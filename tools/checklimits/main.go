@@ -33,8 +33,8 @@ func main() {
 		fmt.Println(p)
 	}
 	if len(problems) > 0 {
-		fmt.Fprintf(os.Stderr, "checklimits: %d problem(s); split the function, do not baseline it "+
-			"(core/docs/style.md)\n", len(problems))
+		fmt.Fprintf(os.Stderr, "checklimits: %d problem(s); split the function. Only a copy commit "+
+			"baselines one, for a function it copied (core/docs/style.md)\n", len(problems))
 		os.Exit(1)
 	}
 }
