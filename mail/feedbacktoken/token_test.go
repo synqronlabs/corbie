@@ -2,22 +2,19 @@ package feedbacktoken
 
 import (
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-
-	"corbie.sh/config"
 )
 
 func TestDeliveryTokenRoundTrip(t *testing.T) {
-	signer, err := NewSigner(config.SMTPFeedbackOneClick{
+	signer, err := NewSigner(Options{
 		BaseURL:       "https://feedback.example.test",
 		TokenIssuer:   "issuer",
 		TokenAudience: "audience",
-		Signing: config.HMACKeyRing{
-			ActiveKID: "kid",
-			Keys:      []config.HMACKey{{KID: "kid", Secret: "secret"}},
-		},
+		ActiveKID:     "kid",
+		Keys:          []Key{{KID: "kid", Secret: "secret"}},
 	})
 	require.NoError(t, err)
 
@@ -30,4 +27,10 @@ func TestDeliveryTokenRoundTrip(t *testing.T) {
 	address := BounceAddress(token, "Example.Test")
 	assert.Equal(t, token, DeliveryTokenFromAddress(address))
 	assert.Error(t, signer.VerifyDeliveryToken(token+"x"))
+}
+
+func TestNewSignerDefaultsTheTokenTTL(t *testing.T) {
+	signer, err := NewSigner(Options{ActiveKID: "kid", Keys: []Key{{KID: "kid", Secret: "secret"}}})
+	require.NoError(t, err)
+	assert.Equal(t, DefaultTokenTTLSeconds*time.Second, signer.TokenTTL())
 }

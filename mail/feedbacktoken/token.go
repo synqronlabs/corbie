@@ -13,8 +13,6 @@ import (
 
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
-
-	"corbie.sh/config"
 )
 
 // Claims is embedded in Corbie one-click unsubscribe URLs.
@@ -37,17 +35,38 @@ type Signer struct {
 	ttl      time.Duration
 	kid      string
 	secret   []byte
-	ring     config.HMACKeyRing
+	keys     []Key
 }
 
-// NewSigner creates a signer from resolved smtp_feedback.one_click config.
-func NewSigner(cfg config.SMTPFeedbackOneClick) (*Signer, error) {
-	kid := strings.TrimSpace(cfg.Signing.ActiveKID)
+// DefaultTokenTTLSeconds is the lifetime of a signed token when Options sets none: 180 days.
+const DefaultTokenTTLSeconds = 15552000
+
+// Key is one HMAC signing key, identified by its kid.
+type Key struct {
+	KID    string
+	Secret string
+}
+
+// Options configures a Signer. The caller resolves them, usually from config's
+// smtp_feedback.one_click section, with the secrets already read.
+type Options struct {
+	BaseURL         string
+	TokenIssuer     string
+	TokenAudience   string
+	TokenTTLSeconds int
+	// ActiveKID names the key in Keys that signs new tokens; every key in Keys verifies.
+	ActiveKID string
+	Keys      []Key
+}
+
+// NewSigner creates a signer from resolved one-click settings.
+func NewSigner(cfg Options) (*Signer, error) {
+	kid := strings.TrimSpace(cfg.ActiveKID)
 	if kid == "" {
 		return nil, fmt.Errorf("feedback token active kid is empty")
 	}
 	var secret string
-	for _, key := range cfg.Signing.Keys {
+	for _, key := range cfg.Keys {
 		if strings.TrimSpace(key.KID) == kid {
 			secret = key.Secret
 			break
@@ -58,7 +77,7 @@ func NewSigner(cfg config.SMTPFeedbackOneClick) (*Signer, error) {
 	}
 	ttlSeconds := cfg.TokenTTLSeconds
 	if ttlSeconds <= 0 {
-		ttlSeconds = config.DefaultSMTPFeedbackTokenTTL
+		ttlSeconds = DefaultTokenTTLSeconds
 	}
 	return &Signer{
 		baseURL:  strings.TrimRight(strings.TrimSpace(cfg.BaseURL), "/"),
@@ -67,7 +86,7 @@ func NewSigner(cfg config.SMTPFeedbackOneClick) (*Signer, error) {
 		ttl:      time.Duration(ttlSeconds) * time.Second,
 		kid:      kid,
 		secret:   []byte(secret),
-		ring:     cfg.Signing,
+		keys:     cfg.Keys,
 	}, nil
 }
 
@@ -135,7 +154,7 @@ func (s *Signer) VerifyDeliveryToken(tokenString string) error {
 	if err != nil {
 		return err
 	}
-	key, err := signingKeyByKID(s.ring, kid)
+	key, err := signingKeyByKID(s.keys, kid)
 	if err != nil {
 		return err
 	}
@@ -185,7 +204,7 @@ func (s *Signer) Verify(tokenString string) (*Claims, error) {
 			return nil, fmt.Errorf("unexpected feedback token alg %q", token.Method.Alg())
 		}
 		kid, _ := token.Header["kid"].(string)
-		return signingKeyByKID(s.ring, kid)
+		return signingKeyByKID(s.keys, kid)
 	}, jwt.WithIssuer(s.issuer), jwt.WithAudience(s.audience), jwt.WithExpirationRequired(), jwt.WithIssuedAt())
 	if err != nil {
 		return nil, err
@@ -196,12 +215,12 @@ func (s *Signer) Verify(tokenString string) (*Claims, error) {
 	return claims, nil
 }
 
-func signingKeyByKID(ring config.HMACKeyRing, kid string) ([]byte, error) {
+func signingKeyByKID(keys []Key, kid string) ([]byte, error) {
 	kid = strings.TrimSpace(kid)
 	if kid == "" {
 		return nil, fmt.Errorf("feedback token missing kid")
 	}
-	for _, key := range ring.Keys {
+	for _, key := range keys {
 		if key.KID == kid {
 			return []byte(key.Secret), nil
 		}

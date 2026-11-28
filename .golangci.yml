@@ -110,12 +110,6 @@ linters:
       # values, not credentials. G304: it reads the operator-supplied config
       # and local secrets files. Carried from mxRaven, scoped to the package
       # because config.go is split into one file per section.
-      # Temporary: the copy of feedbacktoken still takes config types; the next
-      # commit takes the signing settings as parameters and removes this rule.
-      - path: '^mail/feedbacktoken/'
-        linters:
-          - depguard
-        text: "'corbie.sh/config'"
       - path: '^config/[^/]+\.go$'
         linters:
           - gosec
