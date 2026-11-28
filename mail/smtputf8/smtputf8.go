@@ -11,6 +11,8 @@
 package smtputf8
 
 import (
+	"slices"
+
 	ravenio "github.com/synqronlabs/raven/io"
 )
 
@@ -24,10 +26,8 @@ func Requires(mailFrom string, recipients []string, headerBlock []byte) bool {
 	if ravenio.ContainsNonASCII(mailFrom) {
 		return true
 	}
-	for _, recipient := range recipients {
-		if ravenio.ContainsNonASCII(recipient) {
-			return true
-		}
+	if slices.ContainsFunc(recipients, ravenio.ContainsNonASCII) {
+		return true
 	}
 	return ravenio.ContainsNonASCII(string(headerBlock))
 }
