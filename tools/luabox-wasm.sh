@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # luabox-wasm.sh builds the routing script sandbox guest and checks its digest.
 #
-#   tools/scripts/luabox-wasm.sh build    build internal/luabox/guest/dist/luabox.guest.wasm
-#   tools/scripts/luabox-wasm.sh check    build, then require the digest to match guest/digest.txt
-#   tools/scripts/luabox-wasm.sh update   build, then write the digest to guest/digest.txt
+#   core/tools/luabox-wasm.sh build    build core/routing/luabox/guest/dist/luabox.guest.wasm
+#   core/tools/luabox-wasm.sh check    build, then require the digest to match guest/digest.txt
+#   core/tools/luabox-wasm.sh update   build, then write the digest to guest/digest.txt
 #
 # The build is reproducible: the same vendored tree and pinned zig version
 # produce the same bytes, so a digest mismatch is a failure, not a warning.
@@ -12,17 +12,18 @@
 set -euo pipefail
 
 mode="${1:-build}"
-# MXRAVEN_REPO_ROOT lets container builds, which have no .git, run this script.
-repo_root="${MXRAVEN_REPO_ROOT:-$(git rev-parse --show-toplevel)}"
-guest_dir="$repo_root/internal/luabox/guest"
+# Paths are relative to the core module, found from this script, so the script runs the same in
+# the monorepo, in the public core repository, and in a container build without .git.
+core_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+guest_dir="$core_root/routing/luabox/guest"
 dist_dir="$guest_dir/dist"
 artifact="$dist_dir/luabox.guest.wasm"
 digest_file="$guest_dir/digest.txt"
-key_file="$repo_root/.cache/luabox-guest.key"
+key_file="$core_root/.cache/luabox-guest.key"
 
 zig="${ZIG:-}"
 if [[ -z "$zig" ]]; then
-  zig="$("$repo_root/tools/scripts/install-zig.sh")"
+  zig="$("$core_root/tools/install-zig.sh")"
 fi
 zig_version="$("$zig" version)"
 
@@ -38,7 +39,7 @@ cache_key() {
   (
     cd "$guest_dir"
     printf 'zig %s\n' "$zig_version"
-    sha256 "$repo_root/tools/scripts/luabox-wasm.sh"
+    sha256 "$core_root/tools/luabox-wasm.sh"
     find . -path ./dist -prune -o -type f \( -name '*.c' -o -name '*.h' -o -name '*.lua' \) -print |
       LC_ALL=C sort | while read -r file; do sha256 "$file"; done
   ) | sha256 | cut -d' ' -f1

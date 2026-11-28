@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
 # install-zig.sh downloads the pinned zig toolchain that builds the routing
-# script sandbox guest (internal/luabox/guest) and verifies it by SHA-256.
+# script sandbox guest (core/routing/luabox/guest) and verifies it by SHA-256.
 #
 # The toolchain lands in .cache/tools/zig-<version>/ and is reused when present.
 # Bumping ZIG_VERSION changes the guest's cache key, so the guest digest in
-# internal/luabox/guest/digest.txt must be refreshed with it.
+# core/routing/luabox/guest/digest.txt must be refreshed with it.
 set -euo pipefail
 
 ZIG_VERSION="${ZIG_VERSION:-0.15.2}"
 
-# MXRAVEN_REPO_ROOT lets container builds, which have no .git, run this script.
-repo_root="${MXRAVEN_REPO_ROOT:-$(git rev-parse --show-toplevel)}"
-install_root="${ZIG_INSTALL_ROOT:-$repo_root/.cache/tools}"
+# Paths are relative to the core module, found from this script (see luabox-wasm.sh).
+core_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+install_root="${ZIG_INSTALL_ROOT:-$core_root/.cache/tools}"
 target_dir="$install_root/zig-$ZIG_VERSION"
 
 if [[ -x "$target_dir/zig" ]]; then
