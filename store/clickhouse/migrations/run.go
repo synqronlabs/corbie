@@ -45,7 +45,13 @@ func migrateLocked(ctx context.Context, db *sql.DB, database string, locker lock
 	if err := validateDatabase(ctx, db, database); err != nil {
 		return err
 	}
-	if err := ensureVersionTable(ctx, db); err != nil {
+	store, err := newVersionTableStore()
+	if err != nil {
+		return err
+	}
+	// Create the version table before validating and before goose runs, so a
+	// pre-existing table of the wrong shape fails here rather than mid-migration.
+	if err := store.CreateVersionTable(ctx, db); err != nil {
 		return err
 	}
 	queryRow := func(ctx context.Context, query string, args ...any) scanRow {
@@ -55,10 +61,10 @@ func migrateLocked(ctx context.Context, db *sql.DB, database string, locker lock
 		return err
 	}
 	provider, err := goose.NewProvider(
-		goose.DialectClickHouse,
+		goose.DialectCustom,
 		db,
 		FS,
-		goose.WithTableName(versionTable),
+		goose.WithStore(store),
 		goose.WithLocker(locker),
 	)
 	if err != nil {
@@ -359,22 +365,6 @@ func expectedColumnCondition(expectedColumns map[string][]columnSpec) (string, i
 		}
 	}
 	return strings.Join(conditions, " OR "), count
-}
-
-func ensureVersionTable(ctx context.Context, db *sql.DB) error {
-	stmt := fmt.Sprintf(`CREATE TABLE IF NOT EXISTS %s
-(
-    version_id Int64,
-    is_applied UInt8,
-    date Date DEFAULT now(),
-    tstamp DateTime DEFAULT now()
-)
-ENGINE = ReplicatedMergeTree
-ORDER BY (date, tstamp, version_id)`, quoteIdent(versionTable))
-	if _, err := db.ExecContext(ctx, stmt); err != nil {
-		return fmt.Errorf("ensure replicated clickhouse migration history: %w", err)
-	}
-	return nil
 }
 
 func validateVersionTable(ctx context.Context, database string, queryRow queryRowFunc) error {
