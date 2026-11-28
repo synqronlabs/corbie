@@ -264,13 +264,19 @@ cannot be built from these.
    `systemmail`.
 7. **Subcommands.** Cloud adds its own workers to its binary: `corbie-cloud` runs core's dispatcher,
    `cmd/corbie/cli`, with `cli.Core()` plus its own commands.
+8. **Configuration sections.** A deployment has one configuration file. Core's `config.Load` reads
+   the sections core owns and ignores every other key; cloud reads its own top-level sections
+   (`paddle`, `billing_worker`, `abuse_control`, `outbound_scan`) from the same file and overlay with
+   `config.LoadSection`, into types in `cloud/config` that carry their own defaults, validation, and
+   secret resolution through core's `config.SecretRef` and secret provider. Core names none of
+   cloud's sections.
 
 ## Configuration and secrets
 
 Non-sensitive configuration is YAML, loaded in two phases: a bootstrap phase that connects to
 OpenBao, then a resolution phase that replaces secret references with values. Sensitive values are
 always secret references outside development. `docs/concepts/configuration.md` is the schema's
-authoritative description.
+authoritative description. Cloud's sections live in the same file (extension point 8).
 
 ## Deployment
 
