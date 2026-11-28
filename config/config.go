@@ -2685,6 +2685,18 @@ func ResolveControlPlanePlatformMail(env string, cfg ControlPlanePlatformMail, l
 		return ControlPlanePlatformMail{}, fmt.Errorf("control_plane.forwarding_verification was renamed to control_plane.platform_mail; move enabled, confirmation_base_url, and the smtp block there, and move smtp.from_address up to from_address")
 	}
 	production := strings.EqualFold(strings.TrimSpace(env), "production")
+	cfg = normalizePlatformMail(cfg)
+	if !cfg.Enabled {
+		return cfg, nil
+	}
+	if err := validatePlatformMailAddresses(cfg, production); err != nil {
+		return cfg, err
+	}
+	return cfg, validatePlatformMailSMTP(cfg.SMTP)
+}
+
+// normalizePlatformMail trims the addresses and URLs and fills the SMTP client's defaults.
+func normalizePlatformMail(cfg ControlPlanePlatformMail) ControlPlanePlatformMail {
 	cfg.FromAddress = strings.TrimSpace(cfg.FromAddress)
 	cfg.ReplyToAddress = strings.TrimSpace(cfg.ReplyToAddress)
 	cfg.SupportAddress = strings.TrimSpace(cfg.SupportAddress)
@@ -2710,51 +2722,55 @@ func ResolveControlPlanePlatformMail(env string, cfg ControlPlanePlatformMail, l
 	if cfg.SMTP.WriteTimeoutSeconds <= 0 {
 		cfg.SMTP.WriteTimeoutSeconds = 30
 	}
-	if !cfg.Enabled {
-		return cfg, nil
-	}
+	return cfg
+}
+
+// validatePlatformMailAddresses checks the mailboxes and the base URLs that platform mail links to.
+func validatePlatformMailAddresses(cfg ControlPlanePlatformMail, production bool) error {
 	if _, parseErr := mailaddr.ParseMailbox(cfg.FromAddress); parseErr != nil {
-		return cfg, fmt.Errorf("control_plane.platform_mail.from_address must be a valid mailbox: %w", parseErr)
+		return fmt.Errorf("control_plane.platform_mail.from_address must be a valid mailbox: %w", parseErr)
 	}
 	if _, parseErr := mailaddr.ParseMailbox(cfg.ReplyToAddress); parseErr != nil {
-		return cfg, fmt.Errorf("control_plane.platform_mail.reply_to_address must be a valid mailbox: %w", parseErr)
+		return fmt.Errorf("control_plane.platform_mail.reply_to_address must be a valid mailbox: %w", parseErr)
 	}
 	if _, parseErr := mailaddr.ParseMailbox(cfg.SupportAddress); parseErr != nil {
-		return cfg, fmt.Errorf("control_plane.platform_mail.support_address must be a valid mailbox: %w", parseErr)
+		return fmt.Errorf("control_plane.platform_mail.support_address must be a valid mailbox: %w", parseErr)
 	}
 	if err := requirePlatformMailBaseURL("dashboard_base_url", cfg.DashboardBaseURL, production, true); err != nil {
-		return cfg, err
+		return err
 	}
 	if err := requirePlatformMailBaseURL("site_base_url", cfg.SiteBaseURL, production, true); err != nil {
-		return cfg, err
+		return err
 	}
-	if err := requirePlatformMailBaseURL("confirmation_base_url", cfg.ConfirmationBaseURL, production, false); err != nil {
-		return cfg, err
+	return requirePlatformMailBaseURL("confirmation_base_url", cfg.ConfirmationBaseURL, production, false)
+}
+
+// validatePlatformMailSMTP checks the submission client's settings when platform mail is enabled.
+func validatePlatformMailSMTP(smtp ControlPlanePlatformMailSMTP) error {
+	if smtp.Host == "" {
+		return fmt.Errorf("control_plane.platform_mail.smtp.host must not be empty when enabled")
 	}
-	if cfg.SMTP.Host == "" {
-		return cfg, fmt.Errorf("control_plane.platform_mail.smtp.host must not be empty when enabled")
+	if smtp.Port < 1 || smtp.Port > 65535 {
+		return fmt.Errorf("control_plane.platform_mail.smtp.port must be between 1 and 65535")
 	}
-	if cfg.SMTP.Port < 1 || cfg.SMTP.Port > 65535 {
-		return cfg, fmt.Errorf("control_plane.platform_mail.smtp.port must be between 1 and 65535")
-	}
-	if cfg.SMTP.TLSMode != "starttls_required" {
+	if smtp.TLSMode != "starttls_required" {
 		// The SDK submission client always negotiates STARTTLS and marks the dialer
 		// as requiring TLS, so implicit TLS cannot be honoured. Rejecting it here is
 		// better than accepting it and connecting in a mode nobody chose.
-		return cfg, fmt.Errorf("control_plane.platform_mail.smtp.tls_mode must be starttls_required: the submission client negotiates STARTTLS and cannot connect with implicit TLS")
+		return fmt.Errorf("control_plane.platform_mail.smtp.tls_mode must be starttls_required: the submission client negotiates STARTTLS and cannot connect with implicit TLS")
 	}
-	if cfg.SMTP.EHLOHostname == "" {
-		return cfg, fmt.Errorf("control_plane.platform_mail.smtp.ehlo_hostname must not be empty when enabled")
+	if smtp.EHLOHostname == "" {
+		return fmt.Errorf("control_plane.platform_mail.smtp.ehlo_hostname must not be empty when enabled")
 	}
 	// The credentials are required, but only the control plane resolves them: every
 	// service loads this shared block and would otherwise fail startup on a secret
 	// its own Vault policy cannot read and it never uses. The refs are the part every
 	// caller can be held to; the control plane turns an unresolvable or empty secret
 	// into a fatal transport construction error before it serves traffic.
-	if cfg.SMTP.UsernameRef.IsZero() || cfg.SMTP.PasswordRef.IsZero() {
-		return cfg, fmt.Errorf("control_plane.platform_mail.smtp username_ref and password_ref must be set when enabled")
+	if smtp.UsernameRef.IsZero() || smtp.PasswordRef.IsZero() {
+		return fmt.Errorf("control_plane.platform_mail.smtp username_ref and password_ref must be set when enabled")
 	}
-	return cfg, nil
+	return nil
 }
 
 // requirePlatformMailBaseURL validates one configured base URL. A trailing path
