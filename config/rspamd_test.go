@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -24,4 +25,18 @@ func TestResolveRspamdTrimsTLSCA(t *testing.T) {
 	require.Equal(t, "/etc/rspamd/ca.crt", cfg.TLSCAFile)
 	_, err = ResolveRspamdSecrets(context.Background(), nil, "smtp-feedback", Rspamd{ControllerPasswordRef: SecretRef{Path: "services/{service}/rspamd", Field: "controller_password"}})
 	require.ErrorContains(t, err, "secret provider is nil")
+}
+
+func TestResolveRspamd_NormalizesWhitespaceAndDefaults(t *testing.T) {
+	resolved, err := ResolveRspamd(Rspamd{
+		Enabled:        true,
+		Addr:           "  http://localhost:21332  ",
+		ControllerAddr: "  http://localhost:21334  ",
+	})
+	require.NoError(t, err)
+
+	assert.True(t, resolved.Enabled)
+	assert.Equal(t, "http://localhost:21332", resolved.Addr)
+	assert.Equal(t, "http://localhost:21334", resolved.ControllerAddr)
+	assert.Equal(t, DefaultRspamdTimeoutSeconds, resolved.TimeoutSeconds)
 }
