@@ -106,6 +106,14 @@ linters:
         linters:
           - gosec
         text: 'G304'
+      # G101: config names default secret paths and token issuer and audience
+      # values, not credentials. G304: it reads the operator-supplied config
+      # and local secrets files. Carried from mxRaven, scoped to the package
+      # because config.go is split into one file per section.
+      - path: '^config/[^/]+\.go$'
+        linters:
+          - gosec
+        text: 'G101|G304'
       # G304: CA bundles loaded from service configuration. Carried from mxRaven.
       - path: '^(store/clickhouse/chconn\.go|ratelimit/tls\.go)$'
         linters:
