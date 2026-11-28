@@ -47,7 +47,7 @@ type ControlPlaneRateLimitValkey struct {
 }
 
 // ControlPlanePlatformMail configures the platform's own transactional email:
-// the messages mxRaven sends to customers about their workspace, account, and
+// the messages Corbie sends to customers about their workspace, account, and
 // mail service. They are sent as a platform identity and never through a
 // customer listener, so they are not customer mail and carry no customer
 // reputation.
