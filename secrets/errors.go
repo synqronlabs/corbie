@@ -1,4 +1,3 @@
-// Package secrets defines error semantics shared by Vault-backed stores.
 package secrets
 
 import (
