@@ -29,8 +29,6 @@ config/config.go | ResolveControlPlaneSecrets | gocognit
 config/config.go | ResolveControlPlaneSecrets | gocyclo
 config/config.go | ResolveControlPlaneSecrets | nestif
 config/config.go | ResolveNATSAuthCallout | gocyclo
-config/config.go | ResolveOutboundScan | gocognit
-config/config.go | ResolveOutboundScan | gocyclo
 config/config.go | ResolveS3Egress | gocyclo
 config/config.go | ResolveSMTPEgress | funlen
 config/config.go | ResolveSMTPEgress | gocognit

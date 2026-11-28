@@ -2507,6 +2507,17 @@ func ResolvePaddleBilling(cfg PaddleBilling) (PaddleBilling, error) {
 
 // ResolveOutboundScan normalizes and validates outbound-scan worker settings.
 func ResolveOutboundScan(cfg OutboundScan) (OutboundScan, error) {
+	cfg, err := resolveOutboundScanIdentity(cfg)
+	if err != nil {
+		return cfg, err
+	}
+	cfg = applyOutboundScanWorkerDefaults(cfg)
+	return resolveOutboundScanThresholds(cfg)
+}
+
+// resolveOutboundScanIdentity trims the worker's names and fills the node, probe, stream, subject,
+// and consumer defaults.
+func resolveOutboundScanIdentity(cfg OutboundScan) (OutboundScan, error) {
 	cfg.NodeID = strings.TrimSpace(cfg.NodeID)
 	cfg.Probes.Addr = strings.TrimSpace(cfg.Probes.Addr)
 	cfg.StreamName = strings.TrimSpace(cfg.StreamName)
@@ -2532,6 +2543,11 @@ func ResolveOutboundScan(cfg OutboundScan) (OutboundScan, error) {
 	if cfg.ConsumerName == "" {
 		cfg.ConsumerName = DefaultOutboundScanConsumerName
 	}
+	return cfg, nil
+}
+
+// applyOutboundScanWorkerDefaults fills the consumer, scan, and sweep limits left unset.
+func applyOutboundScanWorkerDefaults(cfg OutboundScan) OutboundScan {
 	if cfg.AckWaitSeconds <= 0 {
 		cfg.AckWaitSeconds = DefaultOutboundScanAckWaitSeconds
 	}
@@ -2556,6 +2572,12 @@ func ResolveOutboundScan(cfg OutboundScan) (OutboundScan, error) {
 	if cfg.FindingMinScanned <= 0 {
 		cfg.FindingMinScanned = DefaultOutboundScanFindingMinScanned
 	}
+	return cfg
+}
+
+// resolveOutboundScanThresholds fills and validates the spam-rate and malware thresholds that
+// raise a finding: each within range, and critical at or above high.
+func resolveOutboundScanThresholds(cfg OutboundScan) (OutboundScan, error) {
 	if cfg.SpamRateHighThreshold <= 0 {
 		cfg.SpamRateHighThreshold = DefaultOutboundScanSpamRateHighThreshold
 	}
