@@ -5,3 +5,5 @@
 tools/checkboundary/** | * | The scanner's own tests must contain the terms they detect.
 .golangci.yml | paddle | depguard must name the SDK it denies (ARCHITECTURE.md rule 7).
 .golangci.yml | zitadel | depguard must name the SDK it denies (docs/porting/rules.md).
+mail/mailfacts/content_test.go | invoice | The text of a sample customer email that the parser tests read.
+mail/mailfacts/content_test.go | billing | A link host in the same sample email.

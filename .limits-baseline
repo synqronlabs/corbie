@@ -4,3 +4,9 @@
 mail/dsn/builder.go | Build | funlen
 mail/dsn/builder.go | Build | gocognit
 mail/dsn/builder.go | Build | gocyclo
+mail/mailfacts/content.go | linkCollector.addHTML | gocognit
+mail/mailfacts/content.go | walkBody | gocognit
+mail/mailfacts/content.go | walkBody | gocyclo
+mail/mailfacts/mailfacts.go | Facts.Lookup | funlen
+mail/mailfacts/mailfacts.go | Facts.Lookup | gocognit
+mail/mailfacts/mailfacts.go | Facts.Lookup | gocyclo

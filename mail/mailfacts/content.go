@@ -1,0 +1,396 @@
+package mailfacts
+
+import (
+	"bytes"
+	"errors"
+	"io"
+	"net/url"
+	"os"
+	"regexp"
+	"strings"
+	"sync"
+
+	"github.com/synqronlabs/raven/mail"
+	"golang.org/x/net/html"
+	"golang.org/x/net/html/atom"
+	"golang.org/x/net/publicsuffix"
+)
+
+// Content bounds. They hold whatever the script asks for, so a hostile message
+// cannot make a content read unbounded.
+const (
+	// MaxAttachments caps the attachments mail.body:attachments() reports.
+	MaxAttachments = 32
+	// MaxLinkURLs caps the distinct URLs mail.body:links() reports.
+	MaxLinkURLs = 64
+	// MaxLinkHosts caps the distinct hosts mail.body:links() reports.
+	MaxLinkHosts = 32
+	// MaxLinkMismatches caps the mismatched links mail.body:links() reports.
+	MaxLinkMismatches = 16
+	// MaxURLBytes is the longest URL reported; longer ones are skipped.
+	MaxURLBytes = 2048
+	// maxHTMLBytes caps the HTML part read for text and links.
+	maxHTMLBytes = 256 * 1024
+)
+
+// Attachment describes one attachment part. Its content is never exposed.
+type Attachment struct {
+	Filename    string
+	ContentType string
+	// SizeBytes is the decoded size.
+	SizeBytes int64
+	// Inline reports Content-Disposition: inline (for example an embedded
+	// image) rather than a file attachment.
+	Inline bool
+}
+
+// LinkMismatch is a link whose visible text names a different registrable
+// domain than the URL it opens, a common phishing signal.
+type LinkMismatch struct {
+	TextHost string
+	HrefHost string
+}
+
+// Links summarizes the web links in a message's text and HTML parts.
+type Links struct {
+	URLs       []string
+	Hosts      []string
+	Mismatched []LinkMismatch
+}
+
+// Content is the decoded message content a routing script may read when its
+// listener grants body access. Every method is computed on first use, so a
+// script that never reads content costs nothing.
+type Content interface {
+	// Text returns at most maxBytes of the first text/plain part, or of the
+	// text extracted from the first text/html part when there is none. ok is
+	// false when the message has neither.
+	Text(maxBytes int) (text string, ok bool)
+	// Attachments lists the message's attachment parts, at most
+	// MaxAttachments.
+	Attachments() []Attachment
+	// Links summarizes the links in the text and HTML parts.
+	Links() Links
+}
+
+// ContentFromFile returns a Content over a spooled message body. One value is
+// shared by every recipient context of the message, so the body is parsed
+// once per message, not once per recipient.
+func ContentFromFile(headers mail.Headers, bodyPath string) Content {
+	return &spoolContent{headers: headers, bodyPath: bodyPath}
+}
+
+// ContentFromParts returns a Content over already-decoded parts, for the
+// simulator's synthesized messages.
+func ContentFromParts(text, htmlBody string, attachments []Attachment) Content {
+	parts := walkedParts{plain: text, plainFound: text != "", html: htmlBody, htmlFound: htmlBody != ""}
+	parts.attachments = append([]Attachment(nil), attachments[:min(len(attachments), MaxAttachments)]...)
+	return &staticContent{parts: parts, links: parts.links()}
+}
+
+type staticContent struct {
+	parts walkedParts
+	links Links
+}
+
+// Text returns the leading text of the already-decoded parts.
+func (c *staticContent) Text(maxBytes int) (string, bool) { return c.parts.text(maxBytes) }
+
+// Attachments lists the attachments the caller supplied.
+func (c *staticContent) Attachments() []Attachment { return c.parts.attachments }
+
+// Links summarizes the links found while decoding the supplied parts.
+func (c *staticContent) Links() Links { return c.links }
+
+type spoolContent struct {
+	headers  mail.Headers
+	bodyPath string
+
+	textOnce sync.Once
+	text     walkedParts
+
+	fullOnce sync.Once
+	full     walkedParts
+	links    Links
+}
+
+// Text stops at the first text/plain part, so the common case reads only the
+// start of the body; it walks further only to find an HTML fallback.
+func (c *spoolContent) Text(maxBytes int) (string, bool) {
+	c.textOnce.Do(func() { c.text = walkBody(c.headers, c.bodyPath, false) })
+	return c.text.text(maxBytes)
+}
+
+// Attachments walks the whole body on first use so every part is seen.
+func (c *spoolContent) Attachments() []Attachment {
+	c.walkFull()
+	return c.full.attachments
+}
+
+// Links walks the whole body on first use, reusing the same walk as
+// Attachments.
+func (c *spoolContent) Links() Links {
+	c.walkFull()
+	return c.links
+}
+
+func (c *spoolContent) walkFull() {
+	c.fullOnce.Do(func() {
+		c.full = walkBody(c.headers, c.bodyPath, true)
+		c.links = c.full.links()
+	})
+}
+
+// walkedParts is what one bounded MIME walk collected.
+type walkedParts struct {
+	plain       string
+	plainFound  bool
+	html        string
+	htmlFound   bool
+	attachments []Attachment
+}
+
+func (p walkedParts) text(maxBytes int) (string, bool) {
+	text := p.plain
+	if !p.plainFound {
+		if !p.htmlFound {
+			return "", false
+		}
+		text = htmlText(p.html)
+	}
+	if len(text) > MaxBodyTextBytes {
+		text = text[:MaxBodyTextBytes]
+	}
+	if len(text) > maxBytes {
+		text = text[:maxBytes]
+	}
+	return strings.ToValidUTF8(text, ""), true
+}
+
+var errWalkDone = errors.New("body walk done")
+
+// walkBody reads the body's MIME structure within the walk bounds. Without
+// full it stops at the first text/plain part; with full it also measures
+// attachments and keeps the first text/plain and text/html parts for links.
+// A malformed or truncated body yields whatever was collected before it.
+func walkBody(headers mail.Headers, bodyPath string, full bool) walkedParts {
+	var parts walkedParts
+	file, err := os.Open(bodyPath)
+	if err != nil {
+		return parts
+	}
+	defer func() { _ = file.Close() }()
+
+	_ = mail.WalkMIME(headers, file, mail.MIMEWalkOptions{MaxDepth: bodyWalkMaxDepth, MaxParts: bodyWalkMaxParts}, func(part *mail.MIMEWalkPart) error {
+		if part.IsMultipart() || part.Body == nil {
+			return nil
+		}
+		contentType := strings.ToLower(strings.TrimSpace(part.ContentType))
+		disposition := strings.ToLower(strings.TrimSpace(part.Headers.Get("Content-Disposition")))
+		isAttachment := part.Filename != "" || strings.HasPrefix(disposition, "attachment")
+		body := decodeTransfer(part.ContentTransferEncoding, part.Body)
+		switch {
+		case isAttachment:
+			if full && len(parts.attachments) < MaxAttachments {
+				size, _ := io.Copy(io.Discard, body)
+				parts.attachments = append(parts.attachments, Attachment{
+					Filename:    strings.ToValidUTF8(part.Filename, ""),
+					ContentType: contentType,
+					SizeBytes:   size,
+					Inline:      strings.HasPrefix(disposition, "inline"),
+				})
+			}
+		case (contentType == "" || contentType == "text/plain") && !parts.plainFound:
+			data, readErr := io.ReadAll(io.LimitReader(body, MaxBodyTextBytes))
+			if readErr != nil {
+				return readErr
+			}
+			parts.plain, parts.plainFound = strings.ToValidUTF8(string(data), "�"), true
+			if !full {
+				return errWalkDone
+			}
+		case contentType == "text/html" && !parts.htmlFound:
+			data, readErr := io.ReadAll(io.LimitReader(body, maxHTMLBytes))
+			if readErr != nil {
+				return readErr
+			}
+			parts.html, parts.htmlFound = string(data), true
+		}
+		return nil
+	})
+	return parts
+}
+
+// htmlText extracts the readable text of an HTML document: text nodes outside
+// script, style, and title, with block elements on their own lines and runs of
+// whitespace collapsed. Only a start tag opens a skipped element: an unclosed
+// head hides nothing, and a self-closing script or style (which the tokenizer,
+// like a browser, reads as raw text to the end) is reported rather than
+// dropped, so markup cannot hide a body from a classifier.
+func htmlText(document string) string {
+	var out strings.Builder
+	tokenizer := html.NewTokenizer(strings.NewReader(document))
+	skipping := false
+	for out.Len() < MaxBodyTextBytes {
+		switch tokenizer.Next() {
+		case html.ErrorToken:
+			return strings.TrimSpace(out.String())
+		case html.StartTagToken:
+			name, _ := tokenizer.TagName()
+			tag := atom.Lookup(name)
+			skipping = rawTextElements[tag]
+			if blockElements[tag] {
+				out.WriteByte('\n')
+			}
+		case html.SelfClosingTagToken:
+			name, _ := tokenizer.TagName()
+			if blockElements[atom.Lookup(name)] {
+				out.WriteByte('\n')
+			}
+		case html.EndTagToken:
+			name, _ := tokenizer.TagName()
+			tag := atom.Lookup(name)
+			if rawTextElements[tag] {
+				skipping = false
+			}
+			if blockElements[tag] {
+				out.WriteByte('\n')
+			}
+		case html.TextToken:
+			if !skipping {
+				writeCollapsed(&out, string(tokenizer.Text()))
+			}
+		case html.CommentToken, html.DoctypeToken:
+		}
+	}
+	return strings.TrimSpace(out.String())
+}
+
+// rawTextElements hold no readable text.
+var rawTextElements = map[atom.Atom]bool{atom.Script: true, atom.Style: true, atom.Title: true}
+
+var blockElements = map[atom.Atom]bool{
+	atom.Br: true, atom.P: true, atom.Div: true, atom.Li: true, atom.Tr: true, atom.Table: true,
+	atom.H1: true, atom.H2: true, atom.H3: true, atom.H4: true, atom.H5: true, atom.H6: true, atom.Blockquote: true,
+}
+
+func writeCollapsed(out *strings.Builder, text string) {
+	fields := strings.Fields(text)
+	if len(fields) == 0 {
+		return
+	}
+	if out.Len() > 0 && !strings.HasSuffix(out.String(), "\n") && !strings.HasSuffix(out.String(), " ") {
+		out.WriteByte(' ')
+	}
+	out.WriteString(strings.Join(fields, " "))
+}
+
+var (
+	plainURLPattern = regexp.MustCompile(`https?://[^\s<>"'()\[\]{}]+`)
+	// hostLikePattern finds a domain name in a link's visible text.
+	hostLikePattern = regexp.MustCompile(`(?i)\b(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}\b`)
+)
+
+// links collects the URLs, hosts, and mismatched anchors of the text and HTML
+// parts, deduplicated and capped.
+func (p walkedParts) links() Links {
+	collector := linkCollector{seenURL: map[string]bool{}, seenHost: map[string]bool{}}
+	for _, raw := range plainURLPattern.FindAllString(p.plain, -1) {
+		collector.addURL(strings.TrimRight(raw, ".,;:!?"))
+	}
+	if p.htmlFound {
+		collector.addHTML(p.html)
+	}
+	return collector.links
+}
+
+type linkCollector struct {
+	links    Links
+	seenURL  map[string]bool
+	seenHost map[string]bool
+}
+
+// addURL records an http(s) URL and its host, returning the host ("" when the
+// URL is not a usable web link).
+func (c *linkCollector) addURL(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" || len(raw) > MaxURLBytes {
+		return ""
+	}
+	parsed, err := url.Parse(raw)
+	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Hostname() == "" {
+		return ""
+	}
+	host := strings.ToLower(parsed.Hostname())
+	if !c.seenURL[raw] && len(c.links.URLs) < MaxLinkURLs {
+		c.seenURL[raw] = true
+		c.links.URLs = append(c.links.URLs, strings.ToValidUTF8(raw, ""))
+	}
+	if !c.seenHost[host] && len(c.links.Hosts) < MaxLinkHosts {
+		c.seenHost[host] = true
+		c.links.Hosts = append(c.links.Hosts, strings.ToValidUTF8(host, ""))
+	}
+	return host
+}
+
+func (c *linkCollector) addHTML(document string) {
+	tokenizer := html.NewTokenizer(strings.NewReader(document))
+	var (
+		inAnchor   bool
+		anchorHost string
+		anchorText bytes.Buffer
+	)
+	for {
+		switch tokenizer.Next() {
+		case html.ErrorToken:
+			return
+		case html.StartTagToken:
+			name, hasAttr := tokenizer.TagName()
+			if atom.Lookup(name) != atom.A {
+				continue
+			}
+			href := ""
+			for hasAttr {
+				var key, value []byte
+				key, value, hasAttr = tokenizer.TagAttr()
+				if string(key) == "href" {
+					href = string(value)
+				}
+			}
+			inAnchor, anchorHost = true, c.addURL(href)
+			anchorText.Reset()
+		case html.TextToken:
+			if inAnchor && anchorText.Len() < 1024 {
+				anchorText.Write(tokenizer.Text())
+			}
+		case html.EndTagToken:
+			name, _ := tokenizer.TagName()
+			if atom.Lookup(name) != atom.A || !inAnchor {
+				continue
+			}
+			inAnchor = false
+			c.checkMismatch(anchorText.String(), anchorHost)
+		case html.SelfClosingTagToken, html.CommentToken, html.DoctypeToken:
+		}
+	}
+}
+
+// checkMismatch records an anchor whose visible text names a domain whose
+// registrable domain differs from the one the link opens.
+func (c *linkCollector) checkMismatch(text, hrefHost string) {
+	if hrefHost == "" || len(c.links.Mismatched) >= MaxLinkMismatches {
+		return
+	}
+	textHost := strings.ToLower(hostLikePattern.FindString(text))
+	if textHost == "" || registrableDomain(textHost) == registrableDomain(hrefHost) {
+		return
+	}
+	c.links.Mismatched = append(c.links.Mismatched, LinkMismatch{TextHost: textHost, HrefHost: hrefHost})
+}
+
+func registrableDomain(host string) string {
+	if domain, err := publicsuffix.EffectiveTLDPlusOne(host); err == nil {
+		return domain
+	}
+	return host
+}
