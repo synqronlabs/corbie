@@ -14,7 +14,7 @@ import (
 // SchemaV1 is the only fact schema. Fields are additive within a version; a
 // removal or a semantic change is a new version, and a published revision
 // pins the version it was written against.
-const SchemaV1 = "mxraven/mail/v1"
+const SchemaV1 = "corbie/mail/v1"
 
 // Listener types, matching listeners.listener_type.
 const (

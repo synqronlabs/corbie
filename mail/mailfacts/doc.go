@@ -1,5 +1,5 @@
 // Package mailfacts builds the immutable, versioned fact model that routing
-// scripts read as `mail` (schema mxraven/mail/v1) for both submission and MTA
+// scripts read as `mail` (schema corbie/mail/v1) for both submission and MTA
 // listeners. The listener-type asymmetry is explicit data: groups a listener
 // does not produce (route, auth, verdicts, and body for submission) are
 // absent rather than zero. Facts are platform-produced; in particular Auth is
