@@ -1,0 +1,409 @@
+# Mail path
+
+How a message travels from the moment Corbie accepts it to the moment a remote server accepts it
+from us. The promise to customers: `250` means the message is safe and will be delivered fast. The
+promise to operators: more IPs and more pools mean more delivery capacity, with nothing else to
+change.
+
+The design has one rule for each side of the `250`:
+
+- **Before `250`, the accepting service does all the work.** It may read cached configuration and
+  write whatever it needs. Latency here is acceptable.
+- **After `250`, nothing stands between the queue and the machine that sends.** Edge agents pull
+  finished messages straight from durable per-pool queues and deliver them from their own IPs.
+
+## Overview
+
+```text
+                       compute (Kubernetes, stateless)                            edge agents (where IPs live)
+client --587--> submission --+  1. cached reads, routing script, suppression
+internet --25--> mta --------+  2. choose pool, sign, build per-recipient headers
+                             +  3. put message ----------> SPOOL (JetStream object store)
+                             +  4. publish tasks ---------> EGRESS_<pool> (one stream per pool)
+                             +  5. reply 250
+                                                           EGRESS_<pool A> --pull--> corbie edge (IPs a1, a2) --25--> remote MX
+                                                                           --pull--> corbie edge (IP a3, b1)  --25--> remote MX
+                                                           EGRESS_<pool B> --pull--> corbie edge (IP a3, b1)
+                                                           OUTCOMES <----------publish--- every edge agent
+                       outcomes service: ledger, DSNs, suppressions, reputation
+```
+
+## Placement
+
+- **Compute** runs in Kubernetes: `mta`, `submission`, `relay`, `archive`, `outcomes`, `feedback`,
+  `ledgerwriter`, `rawmessage`, `natscallout`, `scheduler`, and the control plane.
+- **The bus is its own Kubernetes cluster.** Edge agents and client SDKs connect to it from the
+  internet, and the spool is I/O-bound in a way application nodes are not. It holds the `SPOOL`
+  bucket, the `EGRESS_<pool>` streams, and the compute accounts. Compute reaches it over a private
+  link.
+
+**Accounts and leafnodes do different jobs, and the design uses both.** An account is the isolation
+unit *inside* one server: it owns its streams, consumers, key-value buckets, and object stores, and
+nothing crosses it without an explicit export. A leafnode joins a *server* to another account, which
+is what the client tier is.
+
+- **Edge agents are users in the bus account**, not an account of their own. JetStream is
+  account-scoped: an agent in a separate account could not pull the `EGRESS_<pool>` consumers or read
+  `SPOOL`, because a pull consumer's API, message, and acknowledgement subjects all live in the
+  stream's account. Their isolation is per-agent permissions, computed by the auth callout at
+  connect and narrowed to their pools' consumers, `SPOOL`, their own key-value keys, and `OUTCOMES`.
+- **Compute services are users in the same account**, with the per-service subject permissions the
+  deployment already has today.
+- **The client tier stays a leafnode with its own accounts and its own JetStream domain.** Browsers
+  are the untrusted audience, so they get a separate server, separate accounts, and a mirror of
+  `CLIENT_NOTIFY`; their pulls and acknowledgements never touch the bus. That is what bounds what a
+  stolen API key can do, and it is why the tier is not simply another account.
+- **Edge agents** run outside Kubernetes, on the machines that hold sending IPs.
+
+The hop to the bus is on the accept path: every spool write and every task publication crosses it,
+and `250` waits for the acknowledgement. Keep compute and the bus in one region, alert on publish
+round-trip time, and answer `451` rather than `250` while the bus is unreachable.
+
+## Services
+
+Each service does one thing.
+
+| Service | Its one job |
+| --- | --- |
+| `mta` | Accept inbound mail and turn it into a stored message plus tasks |
+| `submission` | The same, for authenticated clients |
+| `edge` | Deliver its pools' tasks from its own IPs, as fast as warmup and throttles allow |
+| `outcomes` | Turn delivery results into ledger entries, DSNs, suppressions, and reputation |
+| `relay` | Deliver to workspace smarthosts, which need stored credentials |
+| `archive` | Copy messages to workspace buckets |
+| `feedback` | Inbound DSN and ARF reports and one-click unsubscribe requests |
+| `controlplane` | Configuration, the API, pools, holds, and the IP inventory |
+
+Client notifications are a publisher library, not a service: `mta` and `submission` publish the
+accepted event, `outcomes` publishes delivery status, and the client tier fans them out.
+
+## Accepting a message
+
+`mta` and `submission` accept in this order:
+
+1. **Stream `DATA` to local scratch.** The body goes to a file on the pod's own scratch volume as it
+   arrives, so a message is never held whole in memory.
+2. **Decide.** Routing script, Rspamd where enabled, suppression, the workspace's holds (`access`,
+   `outbound`), and rate limits, all from the existing in-memory caches backed by Postgres.
+3. **Choose the pool** for each outbound task: the workspace's dedicated pool if it leases one,
+   otherwise a shared pool for the message's stream type (transactional, marketing, system),
+   spreading recipients across eligible pools by weighted hash.
+4. **Sign and prepare.** Compute the body hash once from the scratch file. For each task, build the
+   header block that differs per recipient: the bounce address carrying the feedback token, the
+   one-click unsubscribe headers, and the DKIM signature covering them (RFC 8058 requires that
+   coverage). Forwarded mail gets ARC headers and an SRS envelope sender. The feedback and SRS
+   references are written to Postgres here.
+5. **Store the message** once in the spool: the scratch file with the headers shared by all
+   recipients.
+6. **Publish the tasks** to the chosen pools' streams, asynchronously, and wait for all
+   acknowledgements together.
+7. **Reply `250`**, then delete the scratch file.
+
+Rules:
+
+- `250` is sent only after the spool write and every task publication are acknowledged. Any failure
+  before that is a temporary error, and the client retries.
+- **A held workspace queues nothing.** An `access` hold is refused at `MAIL` with `550 5.7.1` in both
+  services and at `RCPT` in `mta`. An `outbound` hold is refused at `MAIL` with `451 4.7.1` in
+  `submission`, while `mta` keeps accepting inbound mail but publishes no outbound task for that
+  workspace. Suppressing at acceptance is what makes a release take effect on the next message
+  instead of after a backlog.
+- **Inbound mail for an `outbound`-held workspace is stored, not forwarded.** `mta` accepts it,
+  `archive` keeps it, no outbound task is published, the task is recorded as suppressed with the hold
+  as its reason, and the workspace's owners are told once. No DSN goes to the external sender: a
+  billing problem must not become a reputation problem.
+- Each pod has a scratch size limit and a session cap, and answers `421` to new sessions when either
+  runs out, rather than failing a transfer midway.
+- Messages Corbie generates (auto-replies, DSNs, SRS returns) take the same path: build, sign, store,
+  publish.
+- Effects that are not outbound SMTP (archive, notifications) are tasks on their own streams,
+  published in step 6 and served by their own services.
+
+## The spool
+
+- A JetStream object store bucket, `SPOOL`, written once per message by `mta` or `submission` and read
+  by `edge`, `archive`, `rawmessage`, and the hosted scanner.
+- Keys are generated by Corbie, never from request input:
+  `<tenant_id>/<yyyy-mm-dd>/<message_id>`.
+- **The object is the message with the headers shared by every recipient.** Per-recipient headers
+  (the `Message-ID`, the bounce address carrying the feedback token, the one-click unsubscribe
+  headers, and the DKIM signature covering them) travel in the task. Anything that must show the
+  message as delivered — the `.eml` download, the archive, the hosted scanner — therefore needs the
+  task's header block as well as the object, so the task carries it and the outcome event restates
+  it. This is the spool content contract.
+- **Retention and bytes are separate budgets, and both are pinned.** Retention is at least the maximum
+  task lifetime plus the raw-message download window plus a day of margin, because object chunks
+  expire individually and a late retry must never read a partially expired object. `MaxBytes` is
+  capped so that a lost replica can be rebuilt from its peers inside the recovery target: rebuild
+  copy time, not disk, is what bounds the spool. Size from `accepted messages/day × average size ×
+  retention days`, multiplied by the stream replica count.
+- **Storage is node-local NVMe, not network block storage.** An object is written as sequential
+  128 KiB chunk commits, so a 100 MiB message is roughly 800 synchronous commits before `250`.
+  Network block storage at a few thousand IOPS turns that into a queue; a local device does not. The
+  chunk size is the knob if the commit count ever dominates.
+- **Bodies are encrypted at rest on the bus and edge hosts** (LUKS or equivalent on the data
+  directory). Node-local disks have no provider-managed encryption, and every workspace's mail
+  passes across them.
+- `rawmessage` authorizes a download and streams the object.
+- No cleaner service exists: expired objects leave through the bucket's maximum age, including an
+  object written before a publish that then failed.
+- One bucket serves every pool. It cannot be split per pool while the pool is chosen per task,
+  because one message's recipients can hash to several pools; throughput grows by adding bus nodes,
+  not by splitting the bucket.
+
+## Pools and queues
+
+- **A pool is one stream**, `EGRESS_<pool_id>`, with work-queue retention: a task is removed when it
+  is acknowledged, so the stream holds only the backlog.
+- **Each pool has one durable pull consumer**, shared by every edge agent that holds an IP in the
+  pool. JetStream gives each task to exactly one agent.
+- **A pool is one provider's IP family.** Providers block port 25 and reputation attaches to an IP
+  family, so an operator runs one pool per provider and stream type. Two providers' pools can serve
+  one stream type at the same time; that overlap is how capacity moves between providers.
+- **Pool eligibility carries a weight.** Recipients are spread across the eligible pools for their
+  stream type by a weighted hash, so a new pool takes a small share and ramps up while its IPs warm.
+  A uniform hash would hand a brand-new pool an equal share on its first day.
+- **Streams and consumers are reconciled, never created inline.** Postgres holds the intent; a
+  scheduler job converges each pool's stream and consumer and leaves the pool `provisioning` until
+  they exist. Creating them inside the API call would be a dual write across two clusters.
+- **The control plane owns the outcome, operators never touch NATS.** Retiring a drained pool deletes
+  its stream and consumer through the same reconciliation.
+- **Scaling.** In a NATS cluster each stream has its own leader, so more pools spread queues across
+  servers, and more bus nodes give them room. A single pool too busy for one stream leader is split
+  into two pools.
+- **Draining.** A pool can lose its last IP only when its stream is empty, or through an explicit
+  operator action that republishes its backlog to another pool.
+- **A full stream rejects at acceptance.** Each stream has a byte budget; when it is reached, task
+  publication fails and the accept path answers `451`. Watch backlog against budget per pool.
+
+## Edge agents
+
+`corbie edge` runs on each machine that holds sending IPs, as a systemd service from one static
+binary. It depends on NATS only.
+
+- **Enrollment.** `corbie edge enroll <token>` exchanges a single-use token for the agent's own
+  credentials. Credentials rotate and revoke through the API. Revoking one disconnects the agent and
+  leaves its IPs in their pools, so an operator drains the host first.
+- **Connection.** One TLS connection to NATS as a user in the bus account. The auth callout computes
+  the agent's permissions at connect time: pull from the consumers of the pools its IPs belong to,
+  read `SPOOL`, read its own configuration, and publish outcomes and reports under its own agent ID.
+  When its set of pools changes, the control plane bumps its configuration generation and the agent
+  reconnects. The callout is therefore the delivery fleet's authentication gate: an outage refuses
+  new connections and reconnects while established agents keep delivering.
+- **Configuration** comes from two key-value buckets written by the control plane and watched by the
+  agent: one entry for the agent itself (its IPs, each IP's pool, status, warmup schedule and start
+  date, the last reported sent count for today, and a generation number that tells it to reconnect),
+  and one key per held workspace (`holds/<tenant_id>`). A hold change is therefore one write, not one
+  per agent, and the held set stays small. The agent caches both on disk and keeps working if compute
+  is down.
+- **One fetch loop per pool** it holds IPs in. A loop sends only from that pool's IPs and fetches only
+  as many tasks as those IPs' warmup allowance, per-destination throttles, and free capacity
+  permit. Machine-wide resources (CPU, file descriptors, connections) have their own caps, so one
+  busy pool cannot starve another on the same machine.
+- **Delivering a task.** Read the message from `SPOOL`, resolve MX, open or reuse a connection from
+  the chosen IP with raven, apply TLS requirements (STARTTLS, `REQUIRETLS`, MTA-STS, DANE), and
+  stream the task's header block followed by the stored message. Send in-progress acknowledgements
+  during long transfers.
+- **Results.** Publish one outcome event per task, then acknowledge it. On a temporary failure,
+  negatively acknowledge it with the delay from the retry policy (or the delay the remote server
+  asked for). A task past its maximum lifetime becomes a terminal failure.
+- **Suppression is checked again on retry.** The accept path has already checked it; before a retry
+  attempt the agent looks up `suppress/g/<sha256>` and `suppress/t/<tenant_id>/<sha256>` in the
+  key-value bucket. Postgres stays authoritative and a scheduler job reconciles drift. This closes
+  the window where a recipient is suppressed while a task waits out a retry delay.
+- **Held workspaces.** A task for a workspace under an `access` or `outbound` hold is acknowledged as
+  suppressed with the hold as its reason, not sent, and not retried. Nothing is queued for a held
+  workspace at acceptance, so this only catches tasks published in the seconds before the hold.
+  Negatively acknowledging them instead would burn the delivery count, raise terminal-failure DSNs
+  for mail that was never attempted, and deliver a backlog the moment the hold lifts.
+- **Reports.** Every minute, and when anything changes: its IPs (bind and public address), FCrDNS
+  results, capacity, version, and each IP's sent count for today.
+- **Holds no platform credentials.** No database access, no DKIM keys, no workspace credentials, no
+  API tokens. It does read stored messages for every workspace and keeps a connection to the bus, so
+  an edge host is inside the trust boundary: the fleet is operator-run on providers we pay for, hosts
+  are drained and decommissioned by an operator, and no third party gets access to one.
+
+### Agent permissions
+
+The auth callout mints one JWT per agent at connect time, scoped to the pools that agent's IPs are in.
+Permission is deny by default: the table is the whole grant, and everything else is refused.
+
+| The agent may | Subject space |
+| --- | --- |
+| Pull and acknowledge its pools' tasks | consumer message-next and consumer info on `EGRESS_<pool>` for that pool's durable, and publish to its acknowledgement space |
+| Read the spool | create and delete ordered ephemeral consumers on the object store stream, filtered to its chunk subjects, plus stream info for it |
+| Watch its own configuration | consumer create, info, and delete on the agent key-value stream, filtered to `agents.<agent_id>.>`, and receive its own key |
+| Watch held workspaces | the same on the hold key-value stream, filtered to `holds.>` |
+| Read suppression on retry | message-get on the suppression key-value stream |
+| Publish results | the `OUTCOMES` stream and `EDGE_REPORTS.<agent_id>` |
+| Use its inbox | `_INBOX.corbie.edge.<agent_id>.>` |
+
+It may not create, update, delete, or purge a stream, create a consumer outside those four streams, read
+another pool's consumer or acknowledgements, read another agent's configuration, write to the spool,
+or touch the control plane's streams and buckets.
+
+Two consequences to keep in mind rather than discover:
+
+- **Spool reads need consumer-create on the object store stream.** The client library reads an object
+  through an ordered ephemeral consumer, so an agent necessarily holds consumer-create there. It can
+  therefore read any object in the bucket — the same reach the trust-boundary decision above already
+  accepts. A plain read subscription would be a narrower grant but cannot replay chunks that already
+  exist, so this is a property of the object store, not a shortcut.
+- **The exact subjects are pinned by a test, not by this table.** The client library chooses some of
+  them internally, including the consumer-create form and its filter, and that has changed between
+  versions. `T13a` connects as an agent and asserts every allowed operation succeeds and a named list
+  of denied ones fails.
+
+### The agent-to-pool relationship
+
+```text
+IP --belongs to exactly one--> agent   (the machine it is attached to)
+IP --belongs to exactly one--> pool    (the operator's choice)
+
+agent pulls pool P  <=>  the agent holds at least one IP in P   (derived, never configured)
+```
+
+Agents and pools are many-to-many, but nobody configures that: it follows from each IP's machine
+and pool.
+
+## Warmup and throttling
+
+All of it lives in the edge agent that holds the IP, which is the only process sending from that IP.
+
+- **Warmup** is a named schedule: a list of (day, daily cap) steps. Each IP has a start date and a
+  schedule, and the cap is spent as a rate across the day with a bounded burst, never as a lump. The
+  agent counts sends per IP per day in memory and writes the counts to a local file every few
+  seconds. A new or rebuilt agent seeds today's counts from the per-IP count the control plane last
+  recorded.
+- **Idle IPs.** An IP that has not sent for 14 full days steps back one warmup step, never below the
+  first, and resumes its ramp from there; it is not treated as fully warm. The control plane derives
+  each IP's last send date from the agent's reports.
+- **Per-destination throttling** by domain, MX host, and IP plus domain, as in mxRaven, plus an
+  automatic pause of one IP for one destination when its 421 and 4.7.x replies cross a threshold.
+- **Warmup is backpressure.** An agent whose IPs are young fetches fewer tasks; other agents on the
+  same pool take the rest. When every IP in a pool reaches its cap, the pool's backlog grows, which
+  is a metric and an alert. The fix is more IPs in that pool.
+
+## IP inventory
+
+| Fact | Owner |
+| --- | --- |
+| Which IPs exist, on which agent, bind and public address, PTR, FCrDNS result, sent counts | Reported by the agent |
+| Pool membership, `active` or `paused`, warmup schedule and start date, dedicated leases | Operator, through the API |
+| VMs, IPs, and PTR records at providers | OpenTofu or the provider console |
+
+Schema (core):
+
+| Table | Columns |
+| --- | --- |
+| `edge_agents` | id, name, version, credential reference, status, last seen |
+| `ip_addresses` | public IP, bind IP, agent, PTR hostname, FCrDNS checked at, pool, status (`provisioning`, `active`, `paused`), pause reason, warmup schedule, warmup started at, last sent at, today's sent count (both reported) |
+| `ip_pools` | name, stream type, status (`provisioning`, `active`, `paused`, `draining`), weight |
+| `dedicated_ip_leases` | workspace, pool |
+| `warmup_schedules` | name, steps (day, daily cap) |
+
+Rules:
+
+- An IP reported for the first time is `provisioning` with no pool.
+- An IP can become `active` only while its PTR equals its hostname and the hostname resolves back to
+  it. A failed recheck pauses it and raises an alert.
+- An agent is enrolled with a single-use token; rotating or revoking its credentials is an API
+  operation. An operator drains a host by removing its IPs from their pools, waiting for the backlog
+  to clear, then revoking the agent.
+- A pool is dedicated when it has a lease; there is no separate pool type.
+- Reputation is measured, not stored: per-IP deferral and bounce rates by destination from the
+  ledger, the automatic per-destination pauses above, and a daily blocklist check of every sending
+  IP by the scheduler. Workspace reputation (`tenant_reputation_states`) is separate and unchanged.
+
+## Outcomes
+
+Edge agents publish to the `OUTCOMES` stream and know nothing about what happens next. An outcome
+carries the spool key, size and digest, the envelope, and the task's per-recipient header block, so
+a consumer that runs after the task was acknowledged still sees the message as it was delivered. The
+`outcomes` service consumes it and writes ledger events, generates DSNs for terminal failures
+(through the normal accept path, on the system pool), and updates suppression and reputation. Other
+consumers, such as the hosted product's outbound scanner, subscribe to the same stream.
+
+## Smarthost relays
+
+Delivery to a workspace's smarthost needs stored credentials, which edge agents never hold. The
+`relay` service in compute delivers those from its own stream. Relays usually listen on 587 or 465,
+which providers do not block. Sending relay traffic from a dedicated pool's IPs is not supported at
+launch.
+
+## Inbound
+
+MX and submission records point at compute's public address, separate from sending IPs, so changing
+sending IPs never touches MX records. Providers restrict outbound port 25; inbound is generally open,
+but confirm it for each compute provider.
+
+Changing sending IPs does touch SPF. Every workspace's domain authorises Corbie through the `_spf`
+DNS projection (per-IP and /22 or /24 membership records, answered dynamically by CoreDNS), so a
+source move adds the new set and removes the old one inside the record TTL — never a single
+swap. DKIM keys live in OpenBao and do not move with the IPs.
+
+## Operator experience
+
+1. Buy a VM and IPs and set their PTR records.
+2. On the VM: `corbie edge enroll <token>`. The agent reports its IPs and checks their FCrDNS.
+3. In the dashboard or CLI: create a pool or pick one, add the discovered IPs, choose a warmup
+   schedule.
+
+The agent starts pulling that pool. Moving an IP to another pool is a change of its pool field.
+
+**Moving providers** is the same sequence at a second provider, run alongside the first: create a
+new pool for the stream type, add its fresh IPs and a warmup schedule, then raise the new pool's
+weight in steps as its IPs warm. Warm sending traffic is not portable at all — a new provider means
+new IPs and a new ramp — so compute and sending-IP moves are separate operations. Compute can move on
+its own, because no IP lives in compute.
+
+## Durability and delivery guarantees
+
+- Delivery is at least once. A task leaves its stream only when acknowledged; an agent that dies
+  mid-task leaves it to be redelivered to another agent after the acknowledgement deadline.
+- On a single bus node, JetStream must sync every write to disk, so that `250` means the message
+  survives a crash. With three replicas, replication provides durability.
+- Losing a node loses one replica and JetStream copies a replacement from a peer. That copy is what
+  bounds the spool's byte budget, so node replacement is one host at a time, waiting for a healthy
+  replica count, and the JetStream node group is never preemptible.
+
+## Changed from mxRaven
+
+- **A pause is retryable, not permanent.** `submission` answers `451 4.7.1` for an `outbound` hold
+  instead of the old `554`, so a short pause does not force the customer's queue to bounce mail.
+- **Holds are suppressed at acceptance.** mxRaven published the task and dropped it at egress; nothing
+  is queued for a held workspace now, and a task caught by a hold is acknowledged rather than
+  redelivered.
+- **Suppression is re-checked on retry** through a key-value projection instead of a database read per
+  attempt.
+- **Warmup is a named schedule** with an intra-day rate, not per-IP rate parameters and burst settings.
+- **The spool is a JetStream object store on its own cluster**, not a shared SeaweedFS filesystem, and
+  one message is stored once instead of once per recipient.
+- **Pool choice is weighted**, so capacity can move between providers gradually.
+
+## Removed from mxRaven
+
+- The shared spool filesystem, its SeaweedFS CSI volume, and `spoolcleaner`.
+- Egress running in the cluster with host networking, per-pool egress Deployments, `owned_pools`,
+  and `source_bindings`.
+- Per-attempt database reads during delivery.
+- Per-IP warmup parameters, burst settings, per-IP `max_concurrency`, `reputation_score`,
+  `pool_type`, and `ip_pool_lifecycle`.
+
+## To verify before relying on it
+
+1. Object store throughput for 100 MiB messages (the configured maximum), written and read
+   concurrently, and the accept latency of ~800 chunk commits on the chosen NVMe.
+2. Time from `250` to the remote server's reply, with an edge agent pulling over the internet in the
+   same region as compute.
+3. Two agents on one pool with different warmup states: fetch shares follow their allowances, and an
+   IP spends its daily cap as a rate rather than a burst.
+4. Negative acknowledgements delayed by hours: tasks survive a bus restart and redeliver on time.
+5. Rebuild time for one lost replica at the intended spool byte budget.
+6. Auth callout permissions for an agent holding IPs in two pools, reconnection when its generation
+   changes, and a denied read outside its own pools.
+7. Accept-time cost of per-recipient DKIM signatures at the 100-recipient ceiling.
+8. Inbound port 25 on each candidate compute provider.
+9. Key-value lookup latency for suppression on a retry, at the expected suppression count.
+10. Weighted pool shares: a new pool at 5% takes about 5%, and a release takes effect on the next
+    attempt.

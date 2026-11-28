@@ -1,0 +1,291 @@
+# Architecture
+
+Corbie is a multi-workspace email platform: inbound and submission SMTP, scriptable routing, and
+outbound delivery, configured through one control-plane API. This document is the map of the code.
+It says where things live, which way dependencies point, and why. When the code and this document
+disagree, one of them is a bug.
+
+The repository is a private monorepo until launch. At launch `core/` is extracted into the public
+repository, and `cloud/` and `apps/` stay private. This file lives in `core/` so it leaves with the
+code; at extraction, "Repository layout" and the cloud rows of the service table are rewritten for
+the public repository.
+
+## Repository layout
+
+```text
+core/      module corbie.sh                          AGPL-3.0; becomes the public repository
+cloud/     module github.com/synqronlabs/corbie-cloud  private; billing, plans, hosted operations
+apps/      dashboard and site                         private; not part of the open core
+```
+
+`cloud/go.mod` requires `corbie.sh` with a `replace corbie.sh => ../core` directive until launch. At
+launch the directive is replaced by a published version and core changes land in the public
+repository first.
+
+The core module path is the product's own domain, as with `tailscale.com`, so imports never depend
+on where the repository is hosted. From launch on, `https://corbie.sh/?go-get=1` must serve a
+`go-import` meta tag pointing at the public repository; the marketing site owns that tag and must
+keep serving it. The dashboard lives at `app.corbie.sh` and plays no part in module resolution.
+The cloud module stays private and keeps a hosting path.
+
+The module boundary is the open-core boundary, and the compiler enforces it: `core` cannot import
+`cloud`. Nothing in core names Paddle, plans, prices, or invoices.
+
+## Services
+
+Every service is a subcommand of one binary. Core builds `corbie`; cloud builds `corbie-cloud`,
+which contains every core subcommand plus the cloud ones. Kubernetes runs one image with different
+arguments.
+
+| Subcommand | Package | Does |
+| --- | --- | --- |
+| `corbie controlplane` | `controlplane/server` | The HTTP API and every authoritative configuration write. Sole token issuer. |
+| `corbie mta` | `service/mta` | Public inbound SMTP on port 25. Resolves each recipient to a workspace route and runs its routing script. |
+| `corbie submission` | `service/submission` | Authenticated SMTP submission on port 587. |
+| `corbie edge` | `service/edge` | Runs on machines that hold sending IPs, outside the cluster. Pulls its pools' tasks from NATS and delivers them from its own IPs within warmup and throttles. Holds no platform credentials. |
+| `corbie outcomes` | `service/outcomes` | Turns delivery outcomes into ledger events, DSNs, suppressions, and reputation. |
+| `corbie relay` | `service/relay` | Delivers to workspace smarthosts, which need stored credentials. |
+| `corbie archive` | `service/archive` | Copies accepted messages from the spool to workspace object storage. |
+| `corbie feedback` | `service/feedback` | Ingests DSN and ARF reports and one-click unsubscribes; applies suppression. |
+| `corbie ledgerwriter` | `service/ledgerwriter` | Persists mail ledger events into ClickHouse. |
+| `corbie rawmessage` | `service/rawmessage` | Authorizes raw `.eml` downloads and streams them from the spool. |
+| `corbie natscallout` | `service/natscallout` | Authenticates client notification connections on the client NATS tier. |
+| `corbie scheduler` | `service/scheduler` | Runs durable reconciliation jobs: DNS, IP pools, secret cleanup. |
+| `corbie migrate` | `store/postgres/migrations`, `store/clickhouse/migrations` | Applies schema. |
+| `corbie nats` | `bus` | Bootstraps JetStream streams and prints callout keys. |
+| `corbie-cloud billing` | `cloud/billing/worker` | Usage snapshots and period settlement with Paddle. |
+| `corbie-cloud abuse` | `cloud/service/abuse` | Evaluates abuse signals, records findings, and sets an `outbound` hold. |
+| `corbie-cloud outboundscan` | `cloud/service/outboundscan` | Scans delivered mail with Rspamd and records findings. |
+
+Abuse control and outbound scanning are hosted features. Core keeps the two things they act
+through: the workspace's **holds** (`access`, `outbound`), which the accepting services check at
+acceptance, edge agents check before sending, and operators can set through the API; and the
+**`OUTCOMES` stream**, which any service may consume. A hold is set by one actor with its own owner
+token, so cloud's abuse hold and cloud's billing hold are independent. Sender **reputation** is core:
+the feedback service maintains it and submission throttles by it. Inbound Rspamd scanning in `mta`,
+switched per workspace, is also core.
+
+## The mail path
+
+```text
+internet --25--> mta --------+--> SPOOL (JetStream object store) <--------- read ----------+
+                             |                                                             |
+client --587--> submission --+--> EGRESS_<pool> (one stream per pool) <-- pull -- edge (where IPs live) --25--> remote MX
+                             |   (routing script decides the tasks;               |
+                             |    signing happens here, before 250)               +--> OUTCOMES --> outcomes --> ledger, DSNs, suppression
+                             +--> relay --> workspace smarthosts
+                             +--> archive --> workspace object storage
+                             +--> notify --> client NATS tier
+                             +--> ledger events --> ledgerwriter --> ClickHouse
+remote DSN/ARF -------------------------------------> feedback --> suppression lists
+```
+
+The SMTP services read configuration from Postgres through cached queries, never by calling the
+control plane. Work crosses service boundaries only as JetStream messages defined in
+`api/proto/corbie`. All work happens before `250`: routing, suppression, holds, pool choice, and
+signing.
+A message is accepted only after it is in the spool and its tasks are durably published. After
+`250`, edge agents pull finished messages straight from their pools' streams; nothing reads
+Postgres on the delivery path. No two services share a filesystem. Sending IPs live on edge agents,
+which connect out to NATS, so compute can move without touching an IP, and capacity grows by adding
+IPs, pools, and agents. The full design is `docs/design/delivery.md`.
+
+## Package layout (core)
+
+```text
+cmd/corbie/        main: flag parsing and subcommand wiring only
+config/            two-phase configuration loading, one file per service section
+controlplane/      the HTTP API (see "Control plane")
+identity/          users, provider identities, sessions, API tokens, OIDC relying party
+service/           one package per long-running service listed above
+routing/           the routing-script engine
+  luabox/            Lua 5.4 compiled to WebAssembly, run by wazero (guest/ holds the C sources)
+  policy/            the mx effect surface, intent validation, outcome mapping
+  runtime/           evaluates a listener's published script inside the SMTP services
+  actionvalidation/  routing action payload contract
+  recipientsets/     recipient-set snapshots for mx.sets
+  httpcall/          mx.http calls to workspace webhook endpoints
+mail/              message and address libraries with no network or storage access
+  mailaddr/  mailbody/  mailfacts/  dsn/  srs/  smtputf8/  feedbackreport/  feedbacktoken/  autoreplytmpl/
+ledger/            mail event model and publisher
+notify/            client notification bodies and publisher
+outbox/            durable protocol-generated SMTP tasks (local DSNs, SRS returns)
+accept/            the shared accept path: build, sign, spool, publish, then answer. Used by
+                     mta, submission, outcomes, and systemmail; owns the per-recipient header block
+                     and the spool content contract
+egresspool/        choosing the pool for an outbound task at acceptance
+jobs/              scheduler job types, subjects, and dedupe keys shared with the control plane
+systemmail/        mail Corbie sends to its own users: invites, security notices
+store/
+  postgres/          pool, migrations, sqlc queries, generated code under gen/
+  clickhouse/        connection, migrations
+  spool/             the message spool: put streamed from a file, get, over the JetStream object store
+  objectkey/         spool and archive object key rules
+bus/               NATS JetStream publish and consume, callout key material
+secrets/           OpenBao-backed stores (Vault API): workspace resource secrets, DKIM keys
+dns/               CoreDNS etcd record projection
+ratelimit/         token, concurrency, and pending reservations (memory and Valkey)
+apikeys/           listener API key hashing
+httpguard/         dialing untrusted URLs only after rejecting non-public addresses
+tlsreload/         validated certificate rotation
+rspamd/            Rspamd HTTP client
+telemetry/         OpenTelemetry setup and health probes
+testutil/          shared test fixtures
+api/proto/         protobuf sources for bus messages
+openapi/           the control-plane OpenAPI source
+deploy/            Kubernetes base and the kind development overlay
+docs/              concepts, design records, and the style guide
+tools/             developer scripts
+```
+
+Go packages in core are importable by `cloud`, so core uses `internal/` only for helpers private to
+one package tree. The supported interfaces are the HTTP API, the SMTP surface, the configuration
+schema, and the bus messages. The Go API is not a stability promise.
+
+## Dependency rules
+
+These are enforced by `depguard` in `.golangci.yml`. A change that needs to break one changes this
+section first.
+
+1. `mail/*` imports only the standard library and other `mail/*` packages.
+2. `routing/*` imports `mail/*`, its own packages, and `store`, `secrets`, and `config` where it
+   reads live configuration.
+3. A `service/*` package never imports another `service/*` package or any `controlplane/*`
+   package. Shared types live in the library that owns them, and shared mail-path work lives in
+   `accept`, `outbox`, `ledger`, or `notify` rather than being duplicated between services.
+4. A `controlplane/<resource>` package imports `controlplane/api` helpers, `identity`, `store`,
+   `jobs`, `secrets`, and libraries. It does not import another resource package, except
+   `controlplane/tenant` for tenant resolution.
+5. Only `cmd/corbie` and `controlplane/server` construct services and wire dependencies.
+6. Generated code lives only under `store/postgres/gen`, `controlplane/api/gen`, and
+   `api/proto/gen`, and is never edited by hand.
+7. Nothing in `core` imports Paddle, the cloud module, or a commercial concept.
+
+## Control plane
+
+The control plane is organized by feature. Each resource package owns its business rules and its
+thin HTTP methods. There are no global `handlers`, `services`, or `repositories` packages.
+
+```text
+controlplane/
+  server/        builds the http.Server, composes resource handlers, runs background work
+  api/           middleware, authentication, problem responses, error mapping, pagination
+    gen/           ogen output for openapi/
+  tenant/        tenant resolution, lifecycle states, and holds (a tenant is a workspace)
+  member/        workspace members, owners, invites
+  domain/        sending and receiving domains, DKIM, DNS instructions   (reference resource)
+  listener/  routingscript/  inboundroute/  recipientset/  autoreply/  forwarding/  relay/
+  storage/  webhook/  apikey/  apitoken/  suppression/  ratelimit/  quota/  analytics/
+  deliverability/  ippool/  audit/      (deliverability: measured reputation)
+```
+
+Rules every resource follows. `controlplane/domain` is the worked example:
+
+- **One `Service` type per resource** holds the business operations. It takes a `store` querier or
+  transaction runner and returns typed domain errors (`domain.ErrAlreadyClaimed`). It never sees
+  HTTP types.
+- **One `Handler` type per resource** implements that resource's slice of the generated ogen
+  interface. Each method decodes, calls the service, and encodes. It holds no business rules.
+- **`server` composes the API by embedding** every resource `Handler` in one struct that
+  satisfies the generated interface. Cloud adds its own handlers to the same composition.
+- **Errors map to HTTP once**, in `api`. A resource registers its error-to-problem table, and
+  handlers do not contain status-code `switch` statements or constraint names.
+- **The tenant is resolved once** per request by middleware, into a value carrying a typed
+  lifecycle state. The lifecycle has two values, `active` and `closed`; every other restriction is a
+  hold. Resources never compare state strings.
+- **Dependencies are checked at construction.** A missing dependency fails startup, not a request.
+- **Files are named by what they hold** (`service.go`, `handler.go`, `errors.go`, `validate.go`),
+  with no version prefixes.
+
+## Identity and authorization
+
+Corbie relies on external identity providers and holds no credentials. The design record is
+`docs/design/identity.md` at the repository root, which stays private; its public form will be `docs/concepts/identity.md`. In short:
+
+- A **user** is global and keyed by `(issuer, subject)`, never by email.
+- A **workspace** (a `tenant` row) is the membership unit and, in the hosted product, the billed
+  unit. Members have roles; every workspace has at least one owner.
+- The control plane is the OIDC relying party for generic OIDC providers and GitHub, and the sole
+  issuer of opaque session and API tokens, stored as SHA-256 hashes.
+- Authorization builds a principal (user, machine, or app) from a session or token lookup and
+  checks route scopes, then ownership at the database boundary.
+- Platform administrators are users with an operator-set flag. That flag is never settable through
+  the API.
+
+## Data
+
+| Store | Owns | Notes |
+| --- | --- | --- |
+| Postgres | All configuration and identity; workflow jobs; outboxes | Core and cloud migration sets with separate version tables; core first. Cloud tables reference core tables, never the reverse. |
+| ClickHouse | The mail ledger and analytics | Append-only. Cloud billing reads usage from it. |
+| NATS JetStream | Work between services; the spool; edge agent and hold configuration | One cluster of its own, on node-local NVMe. Fixed streams are created by `corbie nats bootstrap`; each `EGRESS_<pool>` stream and consumer is converged by a scheduler job from the pool row. Messages are protobuf. Edge agents connect over a public TLS listener as users in the bus account with callout-minted per-agent permissions: JetStream is account-scoped, so an agent in a separate account could not pull its pools' streams. The client tier remains a leafnode with its own accounts and JetStream domain. |
+| JetStream object store (`SPOOL`) | Accepted messages until they expire | Retention is the bucket's maximum age. On a single node, JetStream syncs every write. |
+| Object storage (archives) | Archived messages | Workspace-configured S3-compatible buckets. |
+| OpenBao | Secrets: DKIM keys, workspace integration secrets, SSO client secrets | Vault-compatible API; rows hold references, never secret values. Development uses dev mode. |
+| etcd + CoreDNS | DNS records Corbie publishes | DKIM and verification records. |
+| Valkey | Distributed rate-limit state | |
+
+## Extension points
+
+Cloud extends core in a small number of explicit places. Add a new one only when a cloud feature
+cannot be built from these.
+
+1. **API composition.** Cloud handlers for billing and plan changes, from the cloud OpenAPI spec, are
+   embedded into the server's composed API.
+2. **Workspace lifecycle hooks.** `tenant.Lifecycle` fires after the transaction commits, never fails
+   the core operation, and is idempotent. Core's implementation does nothing; cloud's ends the
+   subscription on closure and adds whatever it needs later. Hosted workspace creation is composed by
+   cloud's own endpoint — choose a plan, core creates the workspace, cloud records billing and opens
+   checkout — so core never grows a "waiting for payment" state. Because the hook spans a money
+   operation, cloud records its intent durably and retries.
+3. **Limits, feature settings, and holds are core data.** Quotas, rate limits, per-workspace feature
+   switches (for example inbound Rspamd scanning), and the workspace's holds are core tables. A hold
+   is a `(scope, owner, reason)` row, where `scope` is `access` or `outbound` and `owner` is an
+   opaque token the caller chooses; the effective state is derived, so any number of actors can hold
+   a workspace and each can only release its own hold. Core never interprets the reason. Cloud
+   writes holds through core's service functions, and its own owner token lives in cloud code.
+4. **Usage is a ledger fact.** Ledger events carry neutral usage units. Cloud prices them.
+5. **Delivery outcomes.** Edge agents publish one outcome per task to the `OUTCOMES` stream, carrying
+   the spool key, the size and digest, the envelope, and the task's per-recipient header block, so a
+   consumer sees the message as delivered rather than the stored object alone. Cloud's outbound
+   scanner consumes it like any other service.
+6. **System mail templates.** Cloud registers its billing, account, and abuse templates with
+   `systemmail`.
+7. **Subcommands.** Cloud adds its own workers to its binary.
+
+## Configuration and secrets
+
+Non-sensitive configuration is YAML, loaded in two phases: a bootstrap phase that connects to
+OpenBao, then a resolution phase that replaces secret references with values. Sensitive values are
+always secret references outside development. `docs/concepts/configuration.md` is the schema's
+authoritative description.
+
+## Deployment
+
+Compute and the bus run on Kubernetes; edge agents run on their own machines. The bus is a
+separate cluster because agents and client SDKs reach it from the internet and the spool is
+I/O-bound, so it gets its own node class with node-local NVMe instead of network block storage.
+`deploy/base` holds generic Kustomize manifests for every service and its dependencies.
+`deploy/kind` is the development overlay:
+
+- single-replica Postgres, ClickHouse, NATS, Valkey, etcd, CoreDNS, and OpenBao in dev mode;
+- one edge agent pod holding one pool, delivering to Mailpit as the destination for all outbound
+  mail;
+- Dex with a static test user, as the identity provider;
+- inbound SMTP exposed through port mappings.
+
+`make dev-up` creates the cluster, builds and loads the image, applies the overlay, runs migrations,
+and prints the URLs. Staging and production overlays, edge agent machines, and infrastructure code
+live in `cloud/`.
+
+## Terms
+
+| Term | Meaning |
+| --- | --- |
+| Workspace | The same entity as a tenant, under its user-facing name. One `tenants` row is one workspace; there is no separate workspace table and no mapping between them. Code and schema say `tenant`; the API, dashboard, and docs say workspace. |
+| Listener | An SMTP entry point owned by a workspace: an MTA route or a submission endpoint. |
+| Routing script | The Lua program a listener runs on each message to decide its effects. |
+| Effect | An action a routing script requests: deliver, forward, archive, reply, reject, notify. |
+| Ledger | The append-only record of what happened to each message. |
+| Platform administrator | An operator of a Corbie installation. |
+| Hold | A core record that blocks one scope of a workspace's behaviour, `access` or `outbound`. It has an owner (the actor that set it) and a free-text reason; core never interprets the reason. |
