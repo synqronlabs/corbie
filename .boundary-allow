@@ -5,3 +5,4 @@
 tools/checkboundary/** | * | The scanner's own tests must contain the terms they detect.
 .golangci.yml | paddle | depguard must name the SDK it denies (ARCHITECTURE.md rule 7).
 .golangci.yml | zitadel | depguard must name the SDK it denies (docs/porting/rules.md).
+mail/smtputf8/smtputf8_test.go | zitadel | A sample From header in a copied test; replaced in the next commit.
