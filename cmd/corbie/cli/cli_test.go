@@ -1,0 +1,119 @@
+package cli_test
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"regexp"
+	"strings"
+	"testing"
+
+	"corbie.sh/cmd/corbie/cli"
+)
+
+func run(t *testing.T, commands []cli.Command, args ...string) (code int, stdout, stderr string) {
+	t.Helper()
+	var out, errOut strings.Builder
+	env := cli.Env{Program: "corbie", Stdout: &out, Stderr: &errOut}
+	code = cli.Run(t.Context(), env, commands, args)
+	return code, out.String(), errOut.String()
+}
+
+func command(name string, err error) cli.Command {
+	return cli.Command{
+		Name:    name,
+		Summary: "the " + name + " command",
+		Run:     func(context.Context, cli.Env, []string) error { return err },
+	}
+}
+
+func TestRunDispatchesToTheNamedCommand(t *testing.T) {
+	var got []string
+	cmds := []cli.Command{
+		command("other", nil),
+		{Name: "serve", Summary: "s", Run: func(_ context.Context, _ cli.Env, args []string) error {
+			got = args
+			return nil
+		}},
+	}
+	code, _, _ := run(t, cmds, "serve", "-addr", ":25", "extra")
+	if code != cli.ExitOK || strings.Join(got, " ") != "-addr :25 extra" {
+		t.Fatalf("code %d, args %q; want 0 and the arguments after the name", code, got)
+	}
+}
+
+func TestRunExitCodes(t *testing.T) {
+	cases := map[string]struct {
+		args []string
+		want int
+	}{
+		"no command":       {nil, cli.ExitUsage},
+		"unknown command":  {[]string{"nope"}, cli.ExitUsage},
+		"help":             {[]string{"help"}, cli.ExitOK},
+		"-h":               {[]string{"-h"}, cli.ExitOK},
+		"command succeeds": {[]string{"ok"}, cli.ExitOK},
+		"command fails":    {[]string{"fail"}, cli.ExitError},
+		"usage error":      {[]string{"misuse"}, cli.ExitUsage},
+		"command help":     {[]string{"help-flag"}, cli.ExitOK},
+	}
+	cmds := []cli.Command{
+		command("ok", nil),
+		command("fail", errors.New("boom")),
+		command("misuse", errors.Join(cli.ErrUsage, errors.New("missing -addr"))),
+		command("help-flag", flag.ErrHelp),
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			if code, _, _ := run(t, cmds, tc.args...); code != tc.want {
+				t.Fatalf("exit code %d, want %d", code, tc.want)
+			}
+		})
+	}
+}
+
+func TestUsageListsCommandsSorted(t *testing.T) {
+	_, stdout, _ := run(t, []cli.Command{command("b", nil), command("a", nil)}, "help")
+	a, b := strings.Index(stdout, "the a command"), strings.Index(stdout, "the b command")
+	if a < 0 || b < 0 || a > b {
+		t.Fatalf("want both commands listed in name order; got:\n%s", stdout)
+	}
+}
+
+func TestInvalidCommandTablesFailEveryInvocation(t *testing.T) {
+	cases := map[string][]cli.Command{
+		"duplicate":    {command("x", nil), command("x", nil)},
+		"empty name":   {command("", nil)},
+		"flag-like":    {command("-x", nil)},
+		"shadows help": {command("help", nil)},
+		"no run":       {{Name: "x"}},
+	}
+	for name, cmds := range cases {
+		t.Run(name, func(t *testing.T) {
+			if code, _, _ := run(t, cmds, "help"); code != cli.ExitError {
+				t.Fatalf("exit code %d, want %d", code, cli.ExitError)
+			}
+		})
+	}
+}
+
+func TestVersionCommand(t *testing.T) {
+	code, stdout, _ := run(t, cli.Core(), "version")
+	want := regexp.MustCompile(`^corbie \S+ \w+/\w+ go\S+\n$`)
+	if code != cli.ExitOK || !want.MatchString(stdout) {
+		t.Fatalf("code %d, output %q; want 0 and %s", code, stdout, want)
+	}
+	for _, args := range [][]string{{"version", "extra"}, {"version", "-bogus"}} {
+		if code, _, _ := run(t, cli.Core(), args...); code != cli.ExitUsage {
+			t.Fatalf("%q: exit code %d, want %d", args, code, cli.ExitUsage)
+		}
+	}
+	if code, _, _ := run(t, cli.Core(), "version", "-h"); code != cli.ExitOK {
+		t.Fatalf("version -h: exit code %d, want %d", code, cli.ExitOK)
+	}
+}
+
+func TestCoreCommandTableIsValid(t *testing.T) {
+	if code, _, stderr := run(t, cli.Core(), "help"); code != cli.ExitOK {
+		t.Fatalf("Core() is not a valid command table: %s", stderr)
+	}
+}

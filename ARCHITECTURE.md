@@ -34,8 +34,8 @@ The module boundary is the open-core boundary, and the compiler enforces it: `co
 ## Services
 
 Every service is a subcommand of one binary. Core builds `corbie`; cloud builds `corbie-cloud`,
-which contains every core subcommand plus the cloud ones. Kubernetes runs one image with different
-arguments.
+which contains every core subcommand plus the cloud ones. `build/Dockerfile` builds either image,
+and Kubernetes runs one image with different arguments. `corbie version` prints the build version.
 
 | Subcommand | Package | Does |
 | --- | --- | --- |
@@ -94,6 +94,7 @@ IPs, pools, and agents. The full design is `docs/design/delivery.md`.
 
 ```text
 cmd/corbie/        main: flag parsing and subcommand wiring only
+  cli/               the subcommand dispatcher and core's command table; corbie-cloud imports it
 config/            two-phase configuration loading, one file per service section
 controlplane/      the HTTP API (see "Control plane")
 identity/          users, provider identities, sessions, API tokens, OIDC relying party
@@ -259,7 +260,8 @@ cannot be built from these.
    scanner consumes it like any other service.
 6. **System mail templates.** Cloud registers its billing, account, and abuse templates with
    `systemmail`.
-7. **Subcommands.** Cloud adds its own workers to its binary.
+7. **Subcommands.** Cloud adds its own workers to its binary: `corbie-cloud` runs core's dispatcher,
+   `cmd/corbie/cli`, with `cli.Core()` plus its own commands.
 
 ## Configuration and secrets
 
