@@ -22,7 +22,6 @@ httpguard/status_callback.go | ValidatePublicDestinationAddr | gocyclo
 config/config.go | ManagedVaultClient.runAppRoleLifetime | gocognit
 config/config.go | ResolveControlPlanePlatformMail | gocyclo
 config/config.go | ResolveControlPlaneSecrets | nestif
-config/config.go | ResolveS3Egress | gocyclo
 config/config.go | ResolveSMTPEgress | funlen
 config/config.go | ResolveSMTPEgress | gocognit
 config/config.go | ResolveSMTPEgress | gocyclo

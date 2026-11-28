@@ -2075,6 +2075,19 @@ func ResolveMailNotifySecrets(ctx context.Context, provider SecretProvider, serv
 
 // ResolveS3Egress normalizes and validates object storage worker settings.
 func ResolveS3Egress(cfg S3Egress) (S3Egress, error) {
+	cfg, err := resolveS3EgressIdentity(cfg)
+	if err != nil {
+		return cfg, err
+	}
+	if err := validateS3EgressLimits(cfg); err != nil {
+		return cfg, err
+	}
+	return cfg, validateS3EgressRetry(cfg.Retry)
+}
+
+// resolveS3EgressIdentity trims the worker's names and fills the node, probe, stream, and subject
+// defaults.
+func resolveS3EgressIdentity(cfg S3Egress) (S3Egress, error) {
 	cfg.NodeID = strings.TrimSpace(cfg.NodeID)
 	cfg.Probes.Addr = strings.TrimSpace(cfg.Probes.Addr)
 	cfg.StreamName = strings.TrimSpace(cfg.StreamName)
@@ -2096,46 +2109,54 @@ func ResolveS3Egress(cfg S3Egress) (S3Egress, error) {
 	if cfg.Subject == "" {
 		cfg.Subject = DefaultS3EgressSubject
 	}
+	return cfg, nil
+}
+
+// validateS3EgressLimits requires every concurrency, timeout, size, and per-bucket limit to be
+// positive.
+func validateS3EgressLimits(cfg S3Egress) error {
 	if cfg.MaxConcurrent <= 0 {
-		return cfg, fmt.Errorf("s3_egress.max_concurrent must be positive")
+		return fmt.Errorf("s3_egress.max_concurrent must be positive")
 	}
 	if cfg.AckWaitSeconds <= 0 {
-		return cfg, fmt.Errorf("s3_egress.ack_wait_seconds must be positive")
+		return fmt.Errorf("s3_egress.ack_wait_seconds must be positive")
 	}
 	if cfg.RequestTimeoutSeconds <= 0 {
-		return cfg, fmt.Errorf("s3_egress.request_timeout_seconds must be positive")
+		return fmt.Errorf("s3_egress.request_timeout_seconds must be positive")
 	}
 	if cfg.MaxPayloadBytes <= 0 {
-		return cfg, fmt.Errorf("s3_egress.max_payload_bytes must be positive")
+		return fmt.Errorf("s3_egress.max_payload_bytes must be positive")
 	}
 	if cfg.PerBucketRatePerSecond <= 0 {
-		return cfg, fmt.Errorf("s3_egress.per_bucket_rate_per_second must be positive")
+		return fmt.Errorf("s3_egress.per_bucket_rate_per_second must be positive")
 	}
 	if cfg.PerBucketBurst <= 0 {
-		return cfg, fmt.Errorf("s3_egress.per_bucket_burst must be positive")
+		return fmt.Errorf("s3_egress.per_bucket_burst must be positive")
 	}
 	if cfg.PerBucketMaxConcurrency <= 0 {
-		return cfg, fmt.Errorf("s3_egress.per_bucket_max_concurrency must be positive")
+		return fmt.Errorf("s3_egress.per_bucket_max_concurrency must be positive")
 	}
-	if cfg.Retry.JitterPercent < 0 || cfg.Retry.JitterPercent > 100 {
-		return cfg, fmt.Errorf("s3_egress.retry.jitter_percent must be between 0 and 100")
+	return nil
+}
+
+// validateS3EgressRetry checks the jitter and each attempt's delay range.
+func validateS3EgressRetry(retry SMTPEgressRetry) error {
+	if retry.JitterPercent < 0 || retry.JitterPercent > 100 {
+		return fmt.Errorf("s3_egress.retry.jitter_percent must be between 0 and 100")
 	}
-	if err := validateS3RetryRange("attempt_1", cfg.Retry.Attempt1MinSeconds, cfg.Retry.Attempt1MaxSeconds); err != nil {
-		return cfg, err
+	if err := validateS3RetryRange("attempt_1", retry.Attempt1MinSeconds, retry.Attempt1MaxSeconds); err != nil {
+		return err
 	}
-	if err := validateS3RetryRange("attempt_2", cfg.Retry.Attempt2MinSeconds, cfg.Retry.Attempt2MaxSeconds); err != nil {
-		return cfg, err
+	if err := validateS3RetryRange("attempt_2", retry.Attempt2MinSeconds, retry.Attempt2MaxSeconds); err != nil {
+		return err
 	}
-	if err := validateS3RetryRange("attempt_3", cfg.Retry.Attempt3MinSeconds, cfg.Retry.Attempt3MaxSeconds); err != nil {
-		return cfg, err
+	if err := validateS3RetryRange("attempt_3", retry.Attempt3MinSeconds, retry.Attempt3MaxSeconds); err != nil {
+		return err
 	}
-	if err := validateS3RetryRange("attempt_4", cfg.Retry.Attempt4MinSeconds, cfg.Retry.Attempt4MaxSeconds); err != nil {
-		return cfg, err
+	if err := validateS3RetryRange("attempt_4", retry.Attempt4MinSeconds, retry.Attempt4MaxSeconds); err != nil {
+		return err
 	}
-	if err := validateS3RetryRange("attempt_5", cfg.Retry.Attempt5MinSeconds, cfg.Retry.Attempt5MaxSeconds); err != nil {
-		return cfg, err
-	}
-	return cfg, nil
+	return validateS3RetryRange("attempt_5", retry.Attempt5MinSeconds, retry.Attempt5MaxSeconds)
 }
 
 // ResolveLedgerWriter normalizes and validates ClickHouse ledger worker
