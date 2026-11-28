@@ -18,3 +18,4 @@ ratelimit/limiter.go | NormalizeBuckets | gocognit
 ratelimit/limiter.go | NormalizeBuckets | gocyclo
 ratelimit/limiter.go | ValkeyLimiter.reserve | gocognit
 ratelimit/limiter.go | ValkeyLimiter.reserve | gocyclo
+httpguard/status_callback.go | ValidatePublicDestinationAddr | gocyclo
