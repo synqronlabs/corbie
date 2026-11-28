@@ -3801,29 +3801,40 @@ func (m *ManagedVaultClient) runAppRoleLifetime(ctx context.Context, vc VaultBoo
 			continue
 		}
 
-		go watcher.Start()
-		for {
-			select {
-			case <-ctx.Done():
-				watcher.Stop()
-				return
-			case <-watcher.RenewCh():
-				retryDelay = time.Second
-				continue
-			case doneErr := <-watcher.DoneCh():
-				// Renewal stopped. The reason is deliberately not used: this branch
-				// re-authenticates unconditionally, and the type has no logger to
-				// report it to.
-				_ = doneErr
-				watcher.Stop()
-				next, ok := m.retryAppRoleLogin(ctx, vc, retryDelay, requireRenewable)
-				if !ok {
-					return
-				}
-				secret = next
-				retryDelay = time.Second
-			}
-			break
+		renewed, ok := watchLifetime(ctx, watcher)
+		if !ok {
+			return
+		}
+		if renewed {
+			retryDelay = time.Second
+		}
+		next, ok := m.retryAppRoleLogin(ctx, vc, retryDelay, requireRenewable)
+		if !ok {
+			return
+		}
+		secret = next
+		retryDelay = time.Second
+	}
+}
+
+// watchLifetime runs watcher until renewal stops, reporting whether it renewed at least once. It
+// returns ok false when ctx ends first. Either way the watcher is stopped.
+func watchLifetime(ctx context.Context, watcher *vaultapi.LifetimeWatcher) (renewed, ok bool) {
+	go watcher.Start()
+	for {
+		select {
+		case <-ctx.Done():
+			watcher.Stop()
+			return renewed, false
+		case <-watcher.RenewCh():
+			renewed = true
+		case doneErr := <-watcher.DoneCh():
+			// Renewal stopped. The reason is deliberately not used: this branch
+			// re-authenticates unconditionally, and the type has no logger to
+			// report it to.
+			_ = doneErr
+			watcher.Stop()
+			return renewed, true
 		}
 	}
 }
