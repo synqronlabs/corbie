@@ -1,4 +1,3 @@
-// Package migrations owns the versioned ClickHouse schema used by Corbie.
 package migrations
 
 import (
