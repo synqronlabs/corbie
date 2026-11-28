@@ -1410,31 +1410,47 @@ func ResolveSMTPSubmissionSourceAbuse(cfg SMTPSubmissionSourceAbuse) (SMTPSubmis
 		return cfg, fmt.Errorf("smtp_submission.source_abuse.backend must be memory or valkey")
 	}
 
-	cfg.Valkey.Username = strings.TrimSpace(cfg.Valkey.Username)
-	cfg.Valkey.Password = strings.TrimSpace(cfg.Valkey.Password)
-	cfg.Valkey.TLSCAFile = strings.TrimSpace(cfg.Valkey.TLSCAFile)
-	cfg.Valkey.TLSServerName = strings.TrimSpace(cfg.Valkey.TLSServerName)
-	cfg.Valkey.KeyPrefix = strings.Trim(strings.TrimSpace(cfg.Valkey.KeyPrefix), ":")
-	if cfg.Valkey.KeyPrefix == "" {
-		cfg.Valkey.KeyPrefix = DefaultSMTPSubmissionSourceAbuseValkeyKeyPrefix
+	valkey, err := resolveSourceAbuseValkey(cfg.Backend, cfg.Valkey)
+	cfg.Valkey = valkey
+	if err != nil {
+		return cfg, err
 	}
-	if cfg.Valkey.ConnectTimeoutSeconds < 0 {
+	return resolveSourceAbuseLimits(cfg)
+}
+
+// resolveSourceAbuseValkey trims and fills the limiter's Valkey settings; the default address
+// applies only to the valkey backend.
+func resolveSourceAbuseValkey(backend string, cfg SMTPSubmissionSourceAbuseValkey) (SMTPSubmissionSourceAbuseValkey, error) {
+	cfg.Username = strings.TrimSpace(cfg.Username)
+	cfg.Password = strings.TrimSpace(cfg.Password)
+	cfg.TLSCAFile = strings.TrimSpace(cfg.TLSCAFile)
+	cfg.TLSServerName = strings.TrimSpace(cfg.TLSServerName)
+	cfg.KeyPrefix = strings.Trim(strings.TrimSpace(cfg.KeyPrefix), ":")
+	if cfg.KeyPrefix == "" {
+		cfg.KeyPrefix = DefaultSMTPSubmissionSourceAbuseValkeyKeyPrefix
+	}
+	if cfg.ConnectTimeoutSeconds < 0 {
 		return cfg, fmt.Errorf("smtp_submission.source_abuse.valkey.connect_timeout_seconds must be non-negative")
 	}
-	if cfg.Valkey.ConnectTimeoutSeconds == 0 {
-		cfg.Valkey.ConnectTimeoutSeconds = DefaultSMTPSubmissionSourceAbuseValkeyConnect
+	if cfg.ConnectTimeoutSeconds == 0 {
+		cfg.ConnectTimeoutSeconds = DefaultSMTPSubmissionSourceAbuseValkeyConnect
 	}
-	for i, address := range cfg.Valkey.Addresses {
-		cfg.Valkey.Addresses[i] = strings.TrimSpace(address)
+	for i, address := range cfg.Addresses {
+		cfg.Addresses[i] = strings.TrimSpace(address)
 	}
-	cfg.Valkey.Addresses = nonEmptyStrings(cfg.Valkey.Addresses)
-	if cfg.Backend == "valkey" && len(cfg.Valkey.Addresses) == 0 {
-		cfg.Valkey.Addresses = []string{DefaultSMTPSubmissionSourceAbuseValkeyAddress}
+	cfg.Addresses = nonEmptyStrings(cfg.Addresses)
+	if backend == "valkey" && len(cfg.Addresses) == 0 {
+		cfg.Addresses = []string{DefaultSMTPSubmissionSourceAbuseValkeyAddress}
 	}
-	if cfg.Valkey.DB < 0 {
+	if cfg.DB < 0 {
 		return cfg, fmt.Errorf("smtp_submission.source_abuse.valkey.db must be non-negative")
 	}
+	return cfg, nil
+}
 
+// resolveSourceAbuseLimits fills and validates the per-source session, concurrency,
+// failed-authentication, lockout, and reservation limits.
+func resolveSourceAbuseLimits(cfg SMTPSubmissionSourceAbuse) (SMTPSubmissionSourceAbuse, error) {
 	if cfg.SessionRatePerMinute < 0 {
 		return cfg, fmt.Errorf("smtp_submission.source_abuse.session_rate_per_minute must be non-negative")
 	}
