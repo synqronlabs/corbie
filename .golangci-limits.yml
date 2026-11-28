@@ -1,0 +1,51 @@
+version: "2"
+
+# The function limits in core/docs/style.md. `make lint-limits` runs this configuration and pipes
+# the report through tools/checklimits, which fails on any finding not in .limits-baseline and on
+# any baseline entry that no longer fails.
+
+issues:
+  # Every limit linter reports on the func line; keep them all, uncapped.
+  uniq-by-line: false
+  max-issues-per-linter: 0
+  max-same-issues: 0
+
+linters:
+  default: none
+  enable:
+    - funlen
+    - gocognit
+    - gocyclo
+    - nestif
+    - revive
+  exclusions:
+    paths:
+      - store/postgres/gen
+      - controlplane/api/gen
+      - api/proto/gen
+    rules:
+      # Test functions are tables of cases and step-by-step scenarios; the limits
+      # target production control flow.
+      - path: _test\.go$
+        linters:
+          - funlen
+          - gocognit
+          - gocyclo
+          - nestif
+          - revive
+  settings:
+    funlen:
+      lines: 80
+      statements: -1
+    gocognit:
+      min-complexity: 20
+    gocyclo:
+      min-complexity: 15
+    nestif:
+      # nestif reports complexity at or above this value, the others only above
+      # theirs, so the style guide's limit of 5 is 6 here.
+      min-complexity: 6
+    revive:
+      rules:
+        - name: argument-limit
+          arguments: [6]

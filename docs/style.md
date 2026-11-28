@@ -20,6 +20,14 @@ single rule here: code in one package should look like code in every other.
 A function over a limit is split, not excluded. An exclusion needs a comment naming the reason, and
 the reviewer should expect the reason to be unusual, such as a generated protocol state table.
 
+The limits apply to production code; test functions are exempt. They run from
+`.golangci-limits.yml` in each module, through `tools/checklimits`, against the module's
+`.limits-baseline`. The baseline exists only for the port: it lists functions copied from mxRaven
+that are over a limit, keyed by file, function, and linter. Only a copy commit adds an entry
+(`docs/porting/rules.md`); the refactor that brings the function within the limits removes it, and
+an entry that no longer fails breaks the check, so the baseline only shrinks. It is empty by
+launch.
+
 ## Packages and files
 
 - Package names are short, lower case, one word, and never contain underscores:

@@ -1,0 +1,3 @@
+# Function-limit violations in code copied from mxRaven, one per line: path | function | linter.
+# Only a copy commit adds an entry; the refactor that brings the function within the limits
+# removes it, and an entry that no longer fails breaks the check. Empty by launch (T52).

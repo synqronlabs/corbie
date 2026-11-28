@@ -1,0 +1,243 @@
+version: "2"
+
+# Lint configuration for the core module. The linters and settings come from mxRaven. The
+# function limits in core/docs/style.md run separately, from .golangci-limits.yml, so that
+# tools/checklimits can apply the limits baseline to them alone. Path-scoped exclusions return
+# with the packages they cover, each with its reason.
+
+issues:
+  # A security gate must surface every finding. golangci-lint otherwise caps a
+  # linter at 50 issues and repeats of the same message at 3, which hides later
+  # gosec findings behind earlier ones.
+  max-issues-per-linter: 0
+  max-same-issues: 0
+
+formatters:
+  enable:
+    - gofmt
+    - goimports
+  settings:
+    goimports:
+      local-prefixes:
+        - corbie.sh
+  exclusions:
+    paths:
+      - store/postgres/gen
+      - controlplane/api/gen
+      - api/proto/gen
+
+linters:
+  enable:
+    - asasalint
+    - bidichk
+    - bodyclose
+    - clickhouselint
+    - containedctx
+    - copyloopvar
+    - depguard
+    - dogsled
+    - errchkjson
+    - errname
+    - errorlint
+    - exhaustive
+    - fatcontext
+    - forcetypeassert
+    - gocheckcompilerdirectives
+    - gochecknoinits
+    - gochecksumtype
+    - gocritic
+    - godoclint
+    - godot
+    - goprintffuncname
+    - gosec
+    - intrange
+    - loggercheck
+    - makezero
+    - mirror
+    - misspell
+    - musttag
+    - nakedret
+    - nilnesserr
+    - noctx
+    - nolintlint
+    - nosprintfhostport
+    - predeclared
+    - protogetter
+    - reassign
+    - recvcheck
+    - revive
+    - rowserrcheck
+    - sloglint
+    - sqlclosecheck
+    - testifylint
+    - thelper
+    - unconvert
+    - unparam
+    - unqueryvet
+    - usestdlibvars
+    - usetesting
+    - wastedassign
+    - whitespace
+  exclusions:
+    # Generated sources (sqlc, ogen, protobuf) are build artifacts; lint the
+    # sources that produce them, not the generated output.
+    paths:
+      - store/postgres/gen
+      - controlplane/api/gen
+      - api/proto/gen
+    rules:
+      # Tests intentionally contain dummy credentials, local DSNs, insecure
+      # TLS settings, and world-readable fixtures. Security scanning them
+      # produces noise rather than actionable findings.
+      - path: _test\.go$
+        linters:
+          - gosec
+      # A failed type assertion in a test panics with the file and line and so
+      # fails the test; requiring comma-ok everywhere adds noise without
+      # adding safety. Production assertions are still enforced.
+      - path: _test\.go$
+        linters:
+          - forcetypeassert
+  settings:
+    # The dependency rules in core/ARCHITECTURE.md, numbered as there. Rules that
+    # forbid importing a sibling package skip test files, because an external test
+    # package imports the package it tests.
+    depguard:
+      rules:
+        rule1-mail:
+          list-mode: strict
+          files:
+            - "**/mail/**"
+            - "!$test"
+          allow:
+            - $gostd
+            - corbie.sh/mail/
+            - corbie.sh/api/proto/gen/
+            # Pure third-party libraries, reviewed one by one. Adding to this
+            # list changes rule 1 in core/ARCHITECTURE.md in the same commit.
+            - github.com/synqronlabs/raven/mail
+            - github.com/synqronlabs/raven/io
+            - github.com/synqronlabs/raven/server
+            - github.com/google/uuid
+            - golang.org/x/net/html
+            - golang.org/x/net/publicsuffix
+            - github.com/golang-jwt/jwt/v5
+            - github.com/microcosm-cc/bluemonday
+        rule1-mail-tests:
+          list-mode: strict
+          files:
+            - "**/mail/**/*_test.go"
+          # The rule1-mail list, plus test libraries. Keep the two lists in step.
+          allow:
+            - $gostd
+            - corbie.sh/mail/
+            - corbie.sh/api/proto/gen/
+            - github.com/synqronlabs/raven/mail
+            - github.com/synqronlabs/raven/io
+            - github.com/synqronlabs/raven/server
+            - github.com/google/uuid
+            - golang.org/x/net/html
+            - golang.org/x/net/publicsuffix
+            - github.com/golang-jwt/jwt/v5
+            - github.com/microcosm-cc/bluemonday
+            - github.com/stretchr/testify
+        rule2-routing:
+          list-mode: lax
+          files:
+            - "**/routing/**"
+          deny:
+            - pkg: corbie.sh/
+              desc: routing imports only mail, routing, store, secrets, and config (ARCHITECTURE.md rule 2)
+          allow:
+            - corbie.sh/mail/
+            - corbie.sh/routing/
+            - corbie.sh/store/
+            - corbie.sh/secrets
+            - corbie.sh/config
+        rule3-service:
+          list-mode: lax
+          files:
+            - "**/service/**"
+            - "!$test"
+          deny:
+            - pkg: corbie.sh/service/
+              desc: a service never imports another service; shared work lives in a library (ARCHITECTURE.md rule 3)
+            - pkg: corbie.sh/controlplane
+              desc: a service never imports the control plane; take the type from the library that owns it (ARCHITECTURE.md rule 3)
+        rule4-controlplane:
+          list-mode: lax
+          files:
+            - "**/controlplane/**"
+            - "!**/controlplane/server/**"
+            - "!$test"
+          deny:
+            - pkg: corbie.sh/controlplane/
+              desc: a resource imports controlplane/api and controlplane/tenant only (ARCHITECTURE.md rule 4)
+            - pkg: corbie.sh/service/
+              desc: only cmd/corbie and controlplane/server construct services (ARCHITECTURE.md rule 5)
+          allow:
+            - corbie.sh/controlplane/api
+            - corbie.sh/controlplane/tenant
+        rule5-libraries:
+          list-mode: lax
+          files:
+            - $all
+            - "!**/cmd/**"
+            - "!**/service/**"
+            - "!**/controlplane/**"
+            - "!$test"
+          deny:
+            - pkg: corbie.sh/service/
+              desc: only cmd/corbie and controlplane/server construct services (ARCHITECTURE.md rule 5)
+            - pkg: corbie.sh/controlplane
+              desc: libraries do not depend on the control plane (ARCHITECTURE.md rule 5)
+        rule7-boundary:
+          list-mode: lax
+          files:
+            - $all
+          deny:
+            - pkg: github.com/synqronlabs/corbie-cloud
+              desc: core never imports the cloud module (ARCHITECTURE.md rule 7)
+            - pkg: github.com/PaddleHQ
+              desc: core never imports Paddle (ARCHITECTURE.md rule 7)
+            - pkg: github.com/zitadel
+              desc: ZITADEL is not ported (docs/porting/rules.md)
+    exhaustive:
+      # A default branch that rejects the remaining members is exhaustive, and
+      # proto *_UNSPECIFIED zero values are not meaningful switch cases.
+      default-signifies-exhaustive: true
+      ignore-constants: '.*_UNSPECIFIED$'
+    gocritic:
+      # cmd/* entrypoints call os.Exit on startup failure; intentional
+      # deferred cleanup is skipped because the process is terminating.
+      disabled-checks:
+        - exitAfterDefer
+    gosec:
+      # No global rule exclusions: every reviewed suppression is either
+      # path-scoped under linters.exclusions.rules or an inline #nosec.
+      config:
+        global:
+          # #nosec is honoured by default; these guards reject any suppression
+          # that does not name the rule and give a justification.
+          nosec-require-rules: true
+          nosec-require-justification: true
+    nakedret:
+      # Naked returns only in functions longer than five lines, replacing the
+      # former standalone nakedret check.
+      max-func-lines: 5
+    nolintlint:
+      # Directives must name the linter they suppress, matching the gosec
+      # nosec policy.
+      require-specific: true
+    revive:
+      rules:
+        - name: exported
+        - name: package-comments
+    testifylint:
+      # require assertions inside httptest handlers are idiomatic here; the
+      # go-require check produces noise without catching real defects. Tests
+      # compare floats on deterministic computed values, so an epsilon compare
+      # would weaken them rather than strengthen them.
+      disable:
+        - go-require
+        - float-compare

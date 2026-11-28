@@ -1,0 +1,7 @@
+# Reviewed exceptions to checkboundary, one per line: glob | term | reason.
+# The glob is relative to the core root and "**" matches any number of directories. The term is
+# one from .boundary-terms, or * for all of them. An entry that matches nothing fails the check,
+# so remove an entry when its reason goes away.
+tools/checkboundary/** | * | The scanner's own tests must contain the terms they detect.
+.golangci.yml | paddle | depguard must name the SDK it denies (ARCHITECTURE.md rule 7).
+.golangci.yml | zitadel | depguard must name the SDK it denies (docs/porting/rules.md).

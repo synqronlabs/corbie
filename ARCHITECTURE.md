@@ -144,10 +144,15 @@ schema, and the bus messages. The Go API is not a stability promise.
 
 ## Dependency rules
 
-These are enforced by `depguard` in `.golangci.yml`. A change that needs to break one changes this
-section first.
+These are enforced by `depguard` in `core/.golangci.yml`. A change that needs to break one changes
+this section first. The rules that forbid importing a sibling package (3, 4, and 5) do not apply to
+test files, because an external test package imports the package it tests.
 
-1. `mail/*` imports only the standard library and other `mail/*` packages.
+1. `mail/*` imports only the standard library, other `mail/*` packages, the generated bus messages
+   under `api/proto/gen`, and a reviewed list of pure third-party libraries kept in the `rule1-mail`
+   depguard rule: raven's `mail`, `io`, and `server` packages, `google/uuid`, `x/net/html`,
+   `x/net/publicsuffix`, `golang-jwt`, and `bluemonday` (and `testify` in tests). Adding a library
+   changes this list in the same commit. Nothing in `mail/*` reaches the network or storage.
 2. `routing/*` imports `mail/*`, its own packages, and `store`, `secrets`, and `config` where it
    reads live configuration.
 3. A `service/*` package never imports another `service/*` package or any `controlplane/*`
@@ -159,7 +164,10 @@ section first.
 5. Only `cmd/corbie` and `controlplane/server` construct services and wire dependencies.
 6. Generated code lives only under `store/postgres/gen`, `controlplane/api/gen`, and
    `api/proto/gen`, and is never edited by hand.
-7. Nothing in `core` imports Paddle, the cloud module, or a commercial concept.
+7. Nothing in `core` imports Paddle, the cloud module, or a commercial concept. `make check` builds
+   each module with `GOWORK=off`, so the compiler refuses a core import of cloud; depguard refuses
+   it inside the workspace too, and `make check-boundary` catches commercial names that no import
+   reveals.
 
 ## Control plane
 
