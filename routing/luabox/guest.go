@@ -11,7 +11,7 @@ import (
 // tracked .gitkeep so the package compiles on a fresh checkout; the artifact
 // itself is a gitignored build output of `make luabox-wasm`.
 //
-//go:embed guest/dist
+//go:embed all:guest/dist
 var guestFiles embed.FS
 
 // committedDigest is the reviewed SHA-256 of the guest artifact.
