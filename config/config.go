@@ -1602,29 +1602,10 @@ func ResolveSMTPMTARateLimits(cfg SMTPMTARateLimits) (SMTPMTARateLimits, error) 
 		return cfg, fmt.Errorf("smtp_mta.rate_limits.backend must be memory or valkey")
 	}
 
-	cfg.Valkey.Username = strings.TrimSpace(cfg.Valkey.Username)
-	cfg.Valkey.Password = strings.TrimSpace(cfg.Valkey.Password)
-	cfg.Valkey.TLSCAFile = strings.TrimSpace(cfg.Valkey.TLSCAFile)
-	cfg.Valkey.TLSServerName = strings.TrimSpace(cfg.Valkey.TLSServerName)
-	cfg.Valkey.KeyPrefix = strings.Trim(strings.TrimSpace(cfg.Valkey.KeyPrefix), ":")
-	if cfg.Valkey.KeyPrefix == "" {
-		cfg.Valkey.KeyPrefix = DefaultSMTPMTARateLimitValkeyKeyPrefix
-	}
-	if cfg.Valkey.ConnectTimeoutSeconds < 0 {
-		return cfg, fmt.Errorf("smtp_mta.rate_limits.valkey.connect_timeout_seconds must be non-negative")
-	}
-	if cfg.Valkey.ConnectTimeoutSeconds == 0 {
-		cfg.Valkey.ConnectTimeoutSeconds = DefaultSMTPMTARateLimitValkeyConnectTimeout
-	}
-	for i, address := range cfg.Valkey.Addresses {
-		cfg.Valkey.Addresses[i] = strings.TrimSpace(address)
-	}
-	cfg.Valkey.Addresses = nonEmptyStrings(cfg.Valkey.Addresses)
-	if cfg.Backend == "valkey" && len(cfg.Valkey.Addresses) == 0 {
-		cfg.Valkey.Addresses = []string{DefaultSMTPMTARateLimitValkeyAddress}
-	}
-	if cfg.Valkey.DB < 0 {
-		return cfg, fmt.Errorf("smtp_mta.rate_limits.valkey.db must be non-negative")
+	valkey, err := resolveSMTPMTARateLimitValkey(cfg.Backend, cfg.Valkey)
+	cfg.Valkey = valkey
+	if err != nil {
+		return cfg, err
 	}
 
 	policy, err := resolveSMTPMTARateLimitPolicy("smtp_mta.rate_limits.default_policy", cfg.DefaultPolicy)
@@ -1644,6 +1625,42 @@ func ResolveSMTPMTARateLimits(cfg SMTPMTARateLimits) (SMTPMTARateLimits, error) 
 	}
 	cfg.AutoReply = autoReply
 
+	return resolveSMTPMTASessionLimits(cfg)
+}
+
+// resolveSMTPMTARateLimitValkey trims and fills the limiter's Valkey settings; the default address
+// applies only to the valkey backend.
+func resolveSMTPMTARateLimitValkey(backend string, cfg SMTPMTARateLimitValkey) (SMTPMTARateLimitValkey, error) {
+	cfg.Username = strings.TrimSpace(cfg.Username)
+	cfg.Password = strings.TrimSpace(cfg.Password)
+	cfg.TLSCAFile = strings.TrimSpace(cfg.TLSCAFile)
+	cfg.TLSServerName = strings.TrimSpace(cfg.TLSServerName)
+	cfg.KeyPrefix = strings.Trim(strings.TrimSpace(cfg.KeyPrefix), ":")
+	if cfg.KeyPrefix == "" {
+		cfg.KeyPrefix = DefaultSMTPMTARateLimitValkeyKeyPrefix
+	}
+	if cfg.ConnectTimeoutSeconds < 0 {
+		return cfg, fmt.Errorf("smtp_mta.rate_limits.valkey.connect_timeout_seconds must be non-negative")
+	}
+	if cfg.ConnectTimeoutSeconds == 0 {
+		cfg.ConnectTimeoutSeconds = DefaultSMTPMTARateLimitValkeyConnectTimeout
+	}
+	for i, address := range cfg.Addresses {
+		cfg.Addresses[i] = strings.TrimSpace(address)
+	}
+	cfg.Addresses = nonEmptyStrings(cfg.Addresses)
+	if backend == "valkey" && len(cfg.Addresses) == 0 {
+		cfg.Addresses = []string{DefaultSMTPMTARateLimitValkeyAddress}
+	}
+	if cfg.DB < 0 {
+		return cfg, fmt.Errorf("smtp_mta.rate_limits.valkey.db must be non-negative")
+	}
+	return cfg, nil
+}
+
+// resolveSMTPMTASessionLimits fills and validates the session, message, reservation, and policy
+// cache limits.
+func resolveSMTPMTASessionLimits(cfg SMTPMTARateLimits) (SMTPMTARateLimits, error) {
 	if cfg.MaxConcurrentSessions < 0 {
 		return cfg, fmt.Errorf("smtp_mta.rate_limits.max_concurrent_sessions must be non-negative")
 	}
@@ -1680,7 +1697,6 @@ func ResolveSMTPMTARateLimits(cfg SMTPMTARateLimits) (SMTPMTARateLimits, error) 
 	if cfg.PolicyCacheTTLSeconds == 0 {
 		cfg.PolicyCacheTTLSeconds = DefaultSMTPMTAPolicyCacheTTLSeconds
 	}
-
 	return cfg, nil
 }
 
