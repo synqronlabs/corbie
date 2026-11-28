@@ -415,14 +415,6 @@ func TestLoad_Development_MissingLocalFile(t *testing.T) {
 	assert.Equal(t, DefaultLedgerWriterAckWaitSeconds, cfg.LedgerWriter.AckWaitSeconds)
 	assert.Equal(t, DefaultLedgerWriterMaxPending, cfg.LedgerWriter.MaxPending)
 	assert.Equal(t, DefaultLedgerWriterInsertTimeout, cfg.LedgerWriter.InsertTimeoutSeconds)
-	assert.Equal(t, DefaultOutboundScanStreamName, cfg.OutboundScan.StreamName)
-	assert.Equal(t, DefaultOutboundScanProbeAddr, cfg.OutboundScan.Probes.Addr)
-	assert.Equal(t, DefaultOutboundScanSubject, cfg.OutboundScan.Subject)
-	assert.Equal(t, DefaultOutboundScanConsumerName, cfg.OutboundScan.ConsumerName)
-	assert.Equal(t, DefaultOutboundScanAckWaitSeconds, cfg.OutboundScan.AckWaitSeconds)
-	assert.Equal(t, DefaultOutboundScanMaxPending, cfg.OutboundScan.MaxPending)
-	assert.Equal(t, DefaultOutboundScanMaxDeliver, cfg.OutboundScan.MaxDeliver)
-	assert.EqualValues(t, DefaultOutboundScanMaxMessageBytes, cfg.OutboundScan.MaxMessageBytes)
 	assert.Equal(t, DefaultRawMessageAddr, cfg.RawMessage.Addr)
 	assert.Equal(t, DefaultRawMessageReadTimeout, cfg.RawMessage.ReadTimeoutSeconds)
 	assert.Equal(t, DefaultRawMessageWriteTimeout, cfg.RawMessage.WriteTimeoutSeconds)
@@ -1127,34 +1119,6 @@ func TestResolveLedgerWriterRejectsInvalidBatchSettings(t *testing.T) {
 
 	require.Error(t, err)
 	assert.ErrorContains(t, err, "ledger_writer.batch_size")
-}
-
-func TestResolveOutboundScanNormalizesAndDefaults(t *testing.T) {
-	cfg := validOutboundScanConfig()
-	cfg.NodeID = "  scanner-1  "
-	cfg.StreamName = ""
-	cfg.Subject = ""
-	cfg.ConsumerName = ""
-
-	resolved, err := ResolveOutboundScan(cfg)
-	require.NoError(t, err)
-
-	assert.Equal(t, "scanner-1", resolved.NodeID)
-	assert.Equal(t, DefaultOutboundScanStreamName, resolved.StreamName)
-	assert.Equal(t, DefaultOutboundScanSubject, resolved.Subject)
-	assert.Equal(t, DefaultOutboundScanConsumerName, resolved.ConsumerName)
-	assert.Equal(t, DefaultOutboundScanProbeAddr, resolved.Probes.Addr)
-}
-
-func TestResolveOutboundScanRejectsInvalidThresholds(t *testing.T) {
-	cfg := validOutboundScanConfig()
-	cfg.SpamRateHighThreshold = 0.8
-	cfg.SpamRateCriticalThreshold = 0.5
-
-	_, err := ResolveOutboundScan(cfg)
-
-	require.Error(t, err)
-	assert.ErrorContains(t, err, "spam_rate_critical_threshold")
 }
 
 func TestResolveClickHouseDefaultsDatabase(t *testing.T) {
@@ -1897,24 +1861,6 @@ func validLedgerWriterConfig() LedgerWriter {
 		AckWaitSeconds:       30,
 		MaxPending:           1000,
 		InsertTimeoutSeconds: 5,
-	}
-}
-
-func validOutboundScanConfig() OutboundScan {
-	return OutboundScan{
-		NodeID:                    "outbound-scan-node",
-		AckWaitSeconds:            30,
-		MaxPending:                100,
-		MaxDeliver:                3,
-		ScanTimeoutSeconds:        5,
-		MaxMessageBytes:           1024,
-		SweepIntervalSeconds:      60,
-		FindingWindowSeconds:      3600,
-		FindingMinScanned:         5,
-		SpamRateHighThreshold:     0.2,
-		SpamRateCriticalThreshold: 0.5,
-		MalwareHighCount:          1,
-		MalwareCriticalCount:      3,
 	}
 }
 

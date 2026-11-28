@@ -8,8 +8,5 @@ tools/checkboundary/** | * | The scanner's own tests must contain the terms they
 mail/mailfacts/content_test.go | invoice | The text of a sample customer email that the parser tests read.
 mail/mailfacts/content_test.go | billing | A link host in the same sample email.
 bus/natskeys/keys.go | checkout | A comment about a git checkout of the repository.
-config/config.go | paddle | Copied with mxRaven's Paddle settings, which T5 moves to cloud/config.
-config/config.go | billing | Copied with mxRaven's billing worker settings, which T5 moves to cloud/config.
-config/config.go | billable | A comment on the billing worker settings, which T5 moves to cloud/config.
 config/config.go | zitadel | Copied with mxRaven's ZITADEL settings, which T5 removes.
 config/config_test.go | zitadel | Tests of the ZITADEL settings, which T5 removes with them.

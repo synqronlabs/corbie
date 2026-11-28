@@ -181,36 +181,6 @@ const (
 	DefaultLedgerWriterAckWaitSeconds               = 120
 	DefaultLedgerWriterMaxPending                   = 4096
 	DefaultLedgerWriterInsertTimeout                = 30
-	DefaultAbuseControlProbeAddr                    = ":8091"
-	DefaultAbuseControlConsumerName                 = "abuse-control"
-	DefaultAbuseControlAckWaitSeconds               = 120
-	DefaultAbuseControlMaxPending                   = 1024
-	DefaultAbuseControlSweepIntervalSeconds         = 300
-	DefaultAbuseControlSweepLookbackSeconds         = 86400
-	DefaultAbuseControlSweepLimit                   = 500
-	DefaultAbuseControlEvaluationTimeoutSeconds     = 15
-	DefaultBillingWorkerProbeAddr                   = ":8093"
-	DefaultBillingWorkerSnapshotIntervalSeconds     = 3600
-	DefaultBillingWorkerAggregationIntervalSeconds  = 900
-	DefaultBillingWorkerUsageEnforcementSeconds     = 60
-	DefaultBillingWorkerSnapshotBatchSize           = 500
-	DefaultBillingWorkerAggregationBatchSize        = 100
-	DefaultBillingWorkerFinalSpoolRetentionSeconds  = 172800
-	DefaultOutboundScanStreamName                   = bus.OutboundScanStreamName
-	DefaultOutboundScanSubject                      = bus.OutboundScanSubject
-	DefaultOutboundScanConsumerName                 = "outbound-scan"
-	DefaultOutboundScanProbeAddr                    = ":8092"
-	DefaultOutboundScanAckWaitSeconds               = 120
-	DefaultOutboundScanMaxPending                   = 512
-	DefaultOutboundScanMaxDeliver                   = 5
-	DefaultOutboundScanMaxMessageBytes              = 25 * 1024 * 1024
-	DefaultOutboundScanSweepIntervalSeconds         = 300
-	DefaultOutboundScanFindingWindowSeconds         = 86400
-	DefaultOutboundScanFindingMinScanned            = 20
-	DefaultOutboundScanSpamRateHighThreshold        = 0.20
-	DefaultOutboundScanSpamRateCriticalThreshold    = 0.50
-	DefaultOutboundScanMalwareHighCount             = 1
-	DefaultOutboundScanMalwareCriticalCount         = 3
 	DefaultMessageSpoolRoot                         = "temp/mxraven-spool"
 	DefaultMessageSpoolWorkRoot                     = "temp/mxraven-work"
 	DefaultRspamdAddr                               = "http://localhost:11333"
@@ -305,10 +275,6 @@ type App struct {
 	MailNotify      MailNotify      `koanf:"mail_notify"`
 	S3Egress        S3Egress        `koanf:"s3_egress"`
 	LedgerWriter    LedgerWriter    `koanf:"ledger_writer"`
-	AbuseControl    AbuseControl    `koanf:"abuse_control"`
-	Paddle          PaddleBilling   `koanf:"paddle"`
-	BillingWorker   BillingWorker   `koanf:"billing_worker"`
-	OutboundScan    OutboundScan    `koanf:"outbound_scan"`
 	RawMessage      RawMessageHTTP  `koanf:"raw_message"`
 	SMTPFeedback    SMTPFeedback    `koanf:"smtp_feedback"`
 	Rspamd          Rspamd          `koanf:"rspamd"`
@@ -569,26 +535,6 @@ type ProbeServer struct {
 	Addr string `koanf:"addr"`
 }
 
-// PaddleBilling holds Paddle Billing API settings shared by billing services.
-type PaddleBilling struct {
-	Environment      string    `koanf:"environment"`
-	APIKey           string    `koanf:"api_key"` // deprecated inline secret; rejected by Load.
-	APIKeyRef        SecretRef `koanf:"api_key_ref"`
-	WebhookSecret    string    `koanf:"webhook_secret"` // deprecated inline secret; rejected by Load.
-	WebhookSecretRef SecretRef `koanf:"webhook_secret_ref"`
-}
-
-// BillingWorker controls periodic billable usage collection and aggregation.
-type BillingWorker struct {
-	Probes                     ProbeServer `koanf:"probes"`
-	SnapshotIntervalSeconds    int         `koanf:"snapshot_interval_seconds"`
-	AggregationIntervalSeconds int         `koanf:"aggregation_interval_seconds"`
-	UsageEnforcementSeconds    int         `koanf:"usage_enforcement_interval_seconds"`
-	SnapshotBatchSize          int32       `koanf:"snapshot_batch_size"`
-	AggregationBatchSize       int32       `koanf:"aggregation_batch_size"`
-	FinalSpoolRetentionSeconds int         `koanf:"final_spool_retention_seconds"`
-}
-
 // IsConfigured reports whether all fields required for the ZITADEL client are
 // present.
 func (cfg ControlPlaneZitadel) IsConfigured() bool {
@@ -759,45 +705,6 @@ type LedgerWriter struct {
 	AckWaitSeconds       int         `koanf:"ack_wait_seconds"`
 	MaxPending           int         `koanf:"max_pending"`
 	InsertTimeoutSeconds int         `koanf:"insert_timeout_seconds"`
-}
-
-// AbuseControl consumes mail ledger events and periodically evaluates tenant
-// abuse findings and outbound pause state.
-type AbuseControl struct {
-	NodeID                   string      `koanf:"node_id"`
-	Probes                   ProbeServer `koanf:"probes"`
-	StreamName               string      `koanf:"stream_name"`
-	Subject                  string      `koanf:"subject"`
-	SubjectWildcard          string      `koanf:"subject_wildcard"`
-	ConsumerName             string      `koanf:"consumer_name"`
-	AckWaitSeconds           int         `koanf:"ack_wait_seconds"`
-	MaxPending               int         `koanf:"max_pending"`
-	SweepIntervalSeconds     int         `koanf:"sweep_interval_seconds"`
-	SweepLookbackSeconds     int         `koanf:"sweep_lookback_seconds"`
-	SweepLimit               int32       `koanf:"sweep_limit"`
-	EvaluationTimeoutSeconds int         `koanf:"evaluation_timeout_seconds"`
-}
-
-// OutboundScan consumes post-delivery scan requests, samples by tenant risk,
-// scans delivered SMTP artifacts with Rspamd, and writes scan findings.
-type OutboundScan struct {
-	NodeID                    string      `koanf:"node_id"`
-	Probes                    ProbeServer `koanf:"probes"`
-	StreamName                string      `koanf:"stream_name"`
-	Subject                   string      `koanf:"subject"`
-	ConsumerName              string      `koanf:"consumer_name"`
-	AckWaitSeconds            int         `koanf:"ack_wait_seconds"`
-	MaxPending                int         `koanf:"max_pending"`
-	MaxDeliver                int         `koanf:"max_deliver"`
-	ScanTimeoutSeconds        int         `koanf:"scan_timeout_seconds"`
-	MaxMessageBytes           int64       `koanf:"max_message_bytes"`
-	SweepIntervalSeconds      int         `koanf:"sweep_interval_seconds"`
-	FindingWindowSeconds      int         `koanf:"finding_window_seconds"`
-	FindingMinScanned         int64       `koanf:"finding_min_scanned"`
-	SpamRateHighThreshold     float64     `koanf:"spam_rate_high_threshold"`
-	SpamRateCriticalThreshold float64     `koanf:"spam_rate_critical_threshold"`
-	MalwareHighCount          int64       `koanf:"malware_high_count"`
-	MalwareCriticalCount      int64       `koanf:"malware_critical_count"`
 }
 
 // RawMessage holds signed-URL settings for fetching stored raw messages.
@@ -1360,41 +1267,6 @@ var appDefaults = map[string]any{
 	"ledger_writer.ack_wait_seconds":                                     DefaultLedgerWriterAckWaitSeconds,
 	"ledger_writer.max_pending":                                          DefaultLedgerWriterMaxPending,
 	"ledger_writer.insert_timeout_seconds":                               DefaultLedgerWriterInsertTimeout,
-	"abuse_control.probes.addr":                                          DefaultAbuseControlProbeAddr,
-	"abuse_control.stream_name":                                          DefaultLedgerWriterStreamName,
-	"abuse_control.subject":                                              DefaultLedgerWriterSubject,
-	"abuse_control.subject_wildcard":                                     DefaultLedgerWriterSubjectWildcard,
-	"abuse_control.consumer_name":                                        DefaultAbuseControlConsumerName,
-	"abuse_control.ack_wait_seconds":                                     DefaultAbuseControlAckWaitSeconds,
-	"abuse_control.max_pending":                                          DefaultAbuseControlMaxPending,
-	"abuse_control.sweep_interval_seconds":                               DefaultAbuseControlSweepIntervalSeconds,
-	"abuse_control.sweep_lookback_seconds":                               DefaultAbuseControlSweepLookbackSeconds,
-	"abuse_control.sweep_limit":                                          DefaultAbuseControlSweepLimit,
-	"abuse_control.evaluation_timeout_seconds":                           DefaultAbuseControlEvaluationTimeoutSeconds,
-	"paddle.environment":                                                 "sandbox",
-	"billing_worker.probes.addr":                                         DefaultBillingWorkerProbeAddr,
-	"billing_worker.snapshot_interval_seconds":                           DefaultBillingWorkerSnapshotIntervalSeconds,
-	"billing_worker.aggregation_interval_seconds":                        DefaultBillingWorkerAggregationIntervalSeconds,
-	"billing_worker.usage_enforcement_interval_seconds":                  DefaultBillingWorkerUsageEnforcementSeconds,
-	"billing_worker.snapshot_batch_size":                                 DefaultBillingWorkerSnapshotBatchSize,
-	"billing_worker.aggregation_batch_size":                              DefaultBillingWorkerAggregationBatchSize,
-	"billing_worker.final_spool_retention_seconds":                       DefaultBillingWorkerFinalSpoolRetentionSeconds,
-	"outbound_scan.probes.addr":                                          DefaultOutboundScanProbeAddr,
-	"outbound_scan.stream_name":                                          DefaultOutboundScanStreamName,
-	"outbound_scan.subject":                                              DefaultOutboundScanSubject,
-	"outbound_scan.consumer_name":                                        DefaultOutboundScanConsumerName,
-	"outbound_scan.ack_wait_seconds":                                     DefaultOutboundScanAckWaitSeconds,
-	"outbound_scan.max_pending":                                          DefaultOutboundScanMaxPending,
-	"outbound_scan.max_deliver":                                          DefaultOutboundScanMaxDeliver,
-	"outbound_scan.scan_timeout_seconds":                                 DefaultRspamdTimeoutSeconds,
-	"outbound_scan.max_message_bytes":                                    int64(DefaultOutboundScanMaxMessageBytes),
-	"outbound_scan.sweep_interval_seconds":                               DefaultOutboundScanSweepIntervalSeconds,
-	"outbound_scan.finding_window_seconds":                               DefaultOutboundScanFindingWindowSeconds,
-	"outbound_scan.finding_min_scanned":                                  int64(DefaultOutboundScanFindingMinScanned),
-	"outbound_scan.spam_rate_high_threshold":                             DefaultOutboundScanSpamRateHighThreshold,
-	"outbound_scan.spam_rate_critical_threshold":                         DefaultOutboundScanSpamRateCriticalThreshold,
-	"outbound_scan.malware_high_count":                                   int64(DefaultOutboundScanMalwareHighCount),
-	"outbound_scan.malware_critical_count":                               int64(DefaultOutboundScanMalwareCriticalCount),
 	"raw_message.addr":                                                   DefaultRawMessageAddr,
 	"raw_message.read_timeout_seconds":                                   DefaultRawMessageReadTimeout,
 	"raw_message.write_timeout_seconds":                                  DefaultRawMessageWriteTimeout,
@@ -2406,201 +2278,6 @@ func ResolveLedgerWriter(cfg LedgerWriter) (LedgerWriter, error) {
 	}
 	if cfg.InsertTimeoutSeconds <= 0 {
 		return cfg, fmt.Errorf("ledger_writer.insert_timeout_seconds must be positive")
-	}
-	return cfg, nil
-}
-
-// ResolveAbuseControl normalizes and validates abuse-control worker settings.
-func ResolveAbuseControl(cfg AbuseControl) (AbuseControl, error) {
-	cfg.NodeID = strings.TrimSpace(cfg.NodeID)
-	cfg.Probes.Addr = strings.TrimSpace(cfg.Probes.Addr)
-	cfg.StreamName = strings.TrimSpace(cfg.StreamName)
-	cfg.Subject = strings.TrimSpace(cfg.Subject)
-	cfg.SubjectWildcard = strings.TrimSpace(cfg.SubjectWildcard)
-	cfg.ConsumerName = strings.TrimSpace(cfg.ConsumerName)
-
-	if cfg.NodeID == "" {
-		hostname, _ := os.Hostname()
-		cfg.NodeID = strings.TrimSpace(hostname)
-	}
-	if cfg.NodeID == "" {
-		return cfg, fmt.Errorf("abuse_control.node_id must not be empty")
-	}
-	if cfg.Probes.Addr == "" {
-		cfg.Probes.Addr = DefaultAbuseControlProbeAddr
-	}
-	if cfg.StreamName == "" {
-		cfg.StreamName = DefaultLedgerWriterStreamName
-	}
-	if cfg.Subject == "" {
-		cfg.Subject = DefaultLedgerWriterSubject
-	}
-	if cfg.SubjectWildcard == "" {
-		cfg.SubjectWildcard = DefaultLedgerWriterSubjectWildcard
-	}
-	if cfg.ConsumerName == "" {
-		cfg.ConsumerName = DefaultAbuseControlConsumerName
-	}
-	if cfg.AckWaitSeconds <= 0 {
-		cfg.AckWaitSeconds = DefaultAbuseControlAckWaitSeconds
-	}
-	if cfg.MaxPending <= 0 {
-		cfg.MaxPending = DefaultAbuseControlMaxPending
-	}
-	if cfg.SweepIntervalSeconds <= 0 {
-		cfg.SweepIntervalSeconds = DefaultAbuseControlSweepIntervalSeconds
-	}
-	if cfg.SweepLookbackSeconds <= 0 {
-		cfg.SweepLookbackSeconds = DefaultAbuseControlSweepLookbackSeconds
-	}
-	if cfg.SweepLimit <= 0 {
-		cfg.SweepLimit = DefaultAbuseControlSweepLimit
-	}
-	if cfg.EvaluationTimeoutSeconds <= 0 {
-		cfg.EvaluationTimeoutSeconds = DefaultAbuseControlEvaluationTimeoutSeconds
-	}
-	return cfg, nil
-}
-
-// ResolveBillingWorker normalizes billing-worker collection settings.
-func ResolveBillingWorker(cfg BillingWorker) (BillingWorker, error) {
-	cfg.Probes.Addr = strings.TrimSpace(cfg.Probes.Addr)
-	if cfg.Probes.Addr == "" {
-		cfg.Probes.Addr = DefaultBillingWorkerProbeAddr
-	}
-	if cfg.SnapshotIntervalSeconds <= 0 {
-		cfg.SnapshotIntervalSeconds = DefaultBillingWorkerSnapshotIntervalSeconds
-	}
-	if cfg.AggregationIntervalSeconds <= 0 {
-		cfg.AggregationIntervalSeconds = DefaultBillingWorkerAggregationIntervalSeconds
-	}
-	if cfg.UsageEnforcementSeconds <= 0 {
-		cfg.UsageEnforcementSeconds = DefaultBillingWorkerUsageEnforcementSeconds
-	}
-	if cfg.SnapshotBatchSize <= 0 {
-		cfg.SnapshotBatchSize = DefaultBillingWorkerSnapshotBatchSize
-	}
-	if cfg.AggregationBatchSize <= 0 {
-		cfg.AggregationBatchSize = DefaultBillingWorkerAggregationBatchSize
-	}
-	if cfg.FinalSpoolRetentionSeconds <= 0 {
-		cfg.FinalSpoolRetentionSeconds = DefaultBillingWorkerFinalSpoolRetentionSeconds
-	}
-	return cfg, nil
-}
-
-// ResolvePaddleBilling normalizes and validates Paddle Billing settings.
-func ResolvePaddleBilling(cfg PaddleBilling) (PaddleBilling, error) {
-	cfg.Environment = strings.ToLower(strings.TrimSpace(cfg.Environment))
-	if cfg.Environment == "" {
-		cfg.Environment = "sandbox"
-	}
-	switch cfg.Environment {
-	case "sandbox", "production":
-	default:
-		return cfg, fmt.Errorf("paddle.environment must be sandbox or production")
-	}
-	cfg.APIKey = strings.TrimSpace(cfg.APIKey)
-	cfg.WebhookSecret = strings.TrimSpace(cfg.WebhookSecret)
-	return cfg, nil
-}
-
-// ResolveOutboundScan normalizes and validates outbound-scan worker settings.
-func ResolveOutboundScan(cfg OutboundScan) (OutboundScan, error) {
-	cfg, err := resolveOutboundScanIdentity(cfg)
-	if err != nil {
-		return cfg, err
-	}
-	cfg = applyOutboundScanWorkerDefaults(cfg)
-	return resolveOutboundScanThresholds(cfg)
-}
-
-// resolveOutboundScanIdentity trims the worker's names and fills the node, probe, stream, subject,
-// and consumer defaults.
-func resolveOutboundScanIdentity(cfg OutboundScan) (OutboundScan, error) {
-	cfg.NodeID = strings.TrimSpace(cfg.NodeID)
-	cfg.Probes.Addr = strings.TrimSpace(cfg.Probes.Addr)
-	cfg.StreamName = strings.TrimSpace(cfg.StreamName)
-	cfg.Subject = strings.TrimSpace(cfg.Subject)
-	cfg.ConsumerName = strings.TrimSpace(cfg.ConsumerName)
-
-	if cfg.NodeID == "" {
-		hostname, _ := os.Hostname()
-		cfg.NodeID = strings.TrimSpace(hostname)
-	}
-	if cfg.NodeID == "" {
-		return cfg, fmt.Errorf("outbound_scan.node_id must not be empty")
-	}
-	if cfg.Probes.Addr == "" {
-		cfg.Probes.Addr = DefaultOutboundScanProbeAddr
-	}
-	if cfg.StreamName == "" {
-		cfg.StreamName = DefaultOutboundScanStreamName
-	}
-	if cfg.Subject == "" {
-		cfg.Subject = DefaultOutboundScanSubject
-	}
-	if cfg.ConsumerName == "" {
-		cfg.ConsumerName = DefaultOutboundScanConsumerName
-	}
-	return cfg, nil
-}
-
-// applyOutboundScanWorkerDefaults fills the consumer, scan, and sweep limits left unset.
-func applyOutboundScanWorkerDefaults(cfg OutboundScan) OutboundScan {
-	if cfg.AckWaitSeconds <= 0 {
-		cfg.AckWaitSeconds = DefaultOutboundScanAckWaitSeconds
-	}
-	if cfg.MaxPending <= 0 {
-		cfg.MaxPending = DefaultOutboundScanMaxPending
-	}
-	if cfg.MaxDeliver <= 0 {
-		cfg.MaxDeliver = DefaultOutboundScanMaxDeliver
-	}
-	if cfg.ScanTimeoutSeconds <= 0 {
-		cfg.ScanTimeoutSeconds = DefaultRspamdTimeoutSeconds
-	}
-	if cfg.MaxMessageBytes <= 0 {
-		cfg.MaxMessageBytes = DefaultOutboundScanMaxMessageBytes
-	}
-	if cfg.SweepIntervalSeconds <= 0 {
-		cfg.SweepIntervalSeconds = DefaultOutboundScanSweepIntervalSeconds
-	}
-	if cfg.FindingWindowSeconds <= 0 {
-		cfg.FindingWindowSeconds = DefaultOutboundScanFindingWindowSeconds
-	}
-	if cfg.FindingMinScanned <= 0 {
-		cfg.FindingMinScanned = DefaultOutboundScanFindingMinScanned
-	}
-	return cfg
-}
-
-// resolveOutboundScanThresholds fills and validates the spam-rate and malware thresholds that
-// raise a finding: each within range, and critical at or above high.
-func resolveOutboundScanThresholds(cfg OutboundScan) (OutboundScan, error) {
-	if cfg.SpamRateHighThreshold <= 0 {
-		cfg.SpamRateHighThreshold = DefaultOutboundScanSpamRateHighThreshold
-	}
-	if cfg.SpamRateHighThreshold > 1 {
-		return cfg, fmt.Errorf("outbound_scan.spam_rate_high_threshold must be <= 1")
-	}
-	if cfg.SpamRateCriticalThreshold <= 0 {
-		cfg.SpamRateCriticalThreshold = DefaultOutboundScanSpamRateCriticalThreshold
-	}
-	if cfg.SpamRateCriticalThreshold > 1 {
-		return cfg, fmt.Errorf("outbound_scan.spam_rate_critical_threshold must be <= 1")
-	}
-	if cfg.SpamRateCriticalThreshold < cfg.SpamRateHighThreshold {
-		return cfg, fmt.Errorf("outbound_scan.spam_rate_critical_threshold must be >= spam_rate_high_threshold")
-	}
-	if cfg.MalwareHighCount <= 0 {
-		cfg.MalwareHighCount = DefaultOutboundScanMalwareHighCount
-	}
-	if cfg.MalwareCriticalCount <= 0 {
-		cfg.MalwareCriticalCount = DefaultOutboundScanMalwareCriticalCount
-	}
-	if cfg.MalwareCriticalCount < cfg.MalwareHighCount {
-		return cfg, fmt.Errorf("outbound_scan.malware_critical_count must be >= malware_high_count")
 	}
 	return cfg, nil
 }
@@ -3959,30 +3636,6 @@ func ResolveControlPlaneSecrets(ctx context.Context, provider SecretProvider, se
 	return cfg, nil
 }
 
-// ResolvePaddleBillingSecrets fills Paddle billing credentials from the
-// secret provider, rejecting inline secrets that bypass Vault-backed
-// resolution.
-func ResolvePaddleBillingSecrets(ctx context.Context, provider SecretProvider, serviceName string, cfg PaddleBilling) (PaddleBilling, error) {
-	if provider == nil {
-		return cfg, fmt.Errorf("config: secret provider is nil")
-	}
-	if !cfg.APIKeyRef.IsZero() {
-		apiKey, err := provider.ReadSecret(ctx, cfg.APIKeyRef, serviceName)
-		if err != nil {
-			return cfg, fmt.Errorf("paddle.api_key_ref: %w", err)
-		}
-		cfg.APIKey = apiKey
-	}
-	if !cfg.WebhookSecretRef.IsZero() {
-		secret, err := provider.ReadSecret(ctx, cfg.WebhookSecretRef, serviceName)
-		if err != nil {
-			return cfg, fmt.Errorf("paddle.webhook_secret_ref: %w", err)
-		}
-		cfg.WebhookSecret = secret
-	}
-	return cfg, nil
-}
-
 // ResolveNATSAuthCallout fills unset client notification callout fields with
 // defaults and validates the values that bound revocation latency.
 func ResolveNATSAuthCallout(cfg NATSAuthCallout) (NATSAuthCallout, error) {
@@ -4191,12 +3844,6 @@ func rejectInlineSecrets(cfg App) error {
 	}
 	if strings.TrimSpace(cfg.ControlPlane.Registration.TurnstileSecret) != "" {
 		paths = append(paths, "control_plane.registration.turnstile_secret")
-	}
-	if strings.TrimSpace(cfg.Paddle.APIKey) != "" {
-		paths = append(paths, "paddle.api_key")
-	}
-	if strings.TrimSpace(cfg.Paddle.WebhookSecret) != "" {
-		paths = append(paths, "paddle.webhook_secret")
 	}
 	for i, key := range cfg.RawMessage.Signing.Keys {
 		if strings.TrimSpace(key.Secret) != "" {
