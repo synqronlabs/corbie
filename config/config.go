@@ -3384,6 +3384,21 @@ func ResolveControlPlaneSecrets(ctx context.Context, provider SecretProvider, se
 // ResolveNATSAuthCallout fills unset client notification callout fields with
 // defaults and validates the values that bound revocation latency.
 func ResolveNATSAuthCallout(cfg NATSAuthCallout) (NATSAuthCallout, error) {
+	cfg, err := resolveNATSAuthCalloutTokens(cfg)
+	if err != nil {
+		return cfg, err
+	}
+	cfg.FailedAuth, err = resolveNATSAuthCalloutFailedAuth(cfg.FailedAuth)
+	if err != nil {
+		return cfg, err
+	}
+	cfg.Valkey = applyNATSAuthCalloutValkeyDefaults(cfg.Valkey)
+	return cfg, nil
+}
+
+// resolveNATSAuthCalloutTokens fills and validates the account, the issued JWT's lifetime, the
+// decision cache, and the seed references.
+func resolveNATSAuthCalloutTokens(cfg NATSAuthCallout) (NATSAuthCallout, error) {
 	cfg.Account = strings.TrimSpace(cfg.Account)
 	if cfg.Account == "" {
 		cfg.Account = DefaultNATSAuthCalloutAccount
@@ -3415,39 +3430,48 @@ func ResolveNATSAuthCallout(cfg NATSAuthCallout) (NATSAuthCallout, error) {
 	if cfg.XKeySeedRef.IsZero() {
 		return cfg, fmt.Errorf("nats_auth_callout.xkey_seed_ref must be set")
 	}
+	return cfg, nil
+}
 
-	if cfg.FailedAuth.RatePerMinute < 0 {
+// resolveNATSAuthCalloutFailedAuth fills and validates the failed-authentication limiter, whose
+// defaults are submission's.
+func resolveNATSAuthCalloutFailedAuth(cfg NATSAuthCalloutFailedAuth) (NATSAuthCalloutFailedAuth, error) {
+	if cfg.RatePerMinute < 0 {
 		return cfg, fmt.Errorf("nats_auth_callout.failed_auth.rate_per_minute must be non-negative")
 	}
-	if cfg.FailedAuth.RatePerMinute == 0 {
-		cfg.FailedAuth.RatePerMinute = DefaultSMTPSubmissionFailedAuthRate
+	if cfg.RatePerMinute == 0 {
+		cfg.RatePerMinute = DefaultSMTPSubmissionFailedAuthRate
 	}
-	if cfg.FailedAuth.Burst < 0 {
+	if cfg.Burst < 0 {
 		return cfg, fmt.Errorf("nats_auth_callout.failed_auth.burst must be non-negative")
 	}
-	if cfg.FailedAuth.Burst == 0 {
-		cfg.FailedAuth.Burst = DefaultSMTPSubmissionFailedAuthBurst
+	if cfg.Burst == 0 {
+		cfg.Burst = DefaultSMTPSubmissionFailedAuthBurst
 	}
-	if cfg.FailedAuth.LockoutSeconds < 0 {
+	if cfg.LockoutSeconds < 0 {
 		return cfg, fmt.Errorf("nats_auth_callout.failed_auth.lockout_seconds must be non-negative")
 	}
-	if cfg.FailedAuth.LockoutSeconds == 0 {
-		cfg.FailedAuth.LockoutSeconds = DefaultSMTPSubmissionAuthLockoutSeconds
-	}
-
-	if len(cfg.Valkey.Addresses) == 0 {
-		cfg.Valkey.Addresses = []string{DefaultSMTPSubmissionSourceAbuseValkeyAddress}
-	}
-	if strings.TrimSpace(cfg.Valkey.KeyPrefix) == "" {
-		cfg.Valkey.KeyPrefix = DefaultNATSAuthCalloutValkeyKeyPrefix
-	}
-	if strings.TrimSpace(cfg.Valkey.HashTag) == "" {
-		cfg.Valkey.HashTag = DefaultNATSAuthCalloutValkeyHashTag
-	}
-	if cfg.Valkey.ConnectTimeoutSeconds == 0 {
-		cfg.Valkey.ConnectTimeoutSeconds = DefaultSMTPSubmissionSourceAbuseValkeyConnect
+	if cfg.LockoutSeconds == 0 {
+		cfg.LockoutSeconds = DefaultSMTPSubmissionAuthLockoutSeconds
 	}
 	return cfg, nil
+}
+
+// applyNATSAuthCalloutValkeyDefaults fills the limiter's Valkey settings left unset.
+func applyNATSAuthCalloutValkeyDefaults(cfg NATSAuthCalloutValkey) NATSAuthCalloutValkey {
+	if len(cfg.Addresses) == 0 {
+		cfg.Addresses = []string{DefaultSMTPSubmissionSourceAbuseValkeyAddress}
+	}
+	if strings.TrimSpace(cfg.KeyPrefix) == "" {
+		cfg.KeyPrefix = DefaultNATSAuthCalloutValkeyKeyPrefix
+	}
+	if strings.TrimSpace(cfg.HashTag) == "" {
+		cfg.HashTag = DefaultNATSAuthCalloutValkeyHashTag
+	}
+	if cfg.ConnectTimeoutSeconds == 0 {
+		cfg.ConnectTimeoutSeconds = DefaultSMTPSubmissionSourceAbuseValkeyConnect
+	}
+	return cfg
 }
 
 // ResolveNATSAuthCalloutSecrets resolves the signing seed, the sealing seed, and
