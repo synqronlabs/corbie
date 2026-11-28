@@ -20,13 +20,7 @@ ratelimit/limiter.go | ValkeyLimiter.reserve | gocognit
 ratelimit/limiter.go | ValkeyLimiter.reserve | gocyclo
 httpguard/status_callback.go | ValidatePublicDestinationAddr | gocyclo
 config/config.go | ManagedVaultClient.runAppRoleLifetime | gocognit
-config/config.go | ResolveControlPlane | funlen
-config/config.go | ResolveControlPlane | gocognit
-config/config.go | ResolveControlPlane | gocyclo
-config/config.go | ResolveControlPlane | nestif
 config/config.go | ResolveControlPlanePlatformMail | gocyclo
-config/config.go | ResolveControlPlaneSecrets | gocognit
-config/config.go | ResolveControlPlaneSecrets | gocyclo
 config/config.go | ResolveControlPlaneSecrets | nestif
 config/config.go | ResolveNATSAuthCallout | gocyclo
 config/config.go | ResolveS3Egress | gocyclo

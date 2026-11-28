@@ -191,20 +191,6 @@ const (
 	DefaultControlPlaneRateLimitValkeyAddress       = "localhost:6379"
 	DefaultControlPlaneRateLimitValkeyKeyPrefix     = "mxraven:control-plane:rate-limit"
 	DefaultControlPlaneRateLimitValkeyConnect       = 5
-	DefaultControlPlaneAuthClockSkew                = 30
-	DefaultControlPlaneJWKSRefresh                  = 300
-	DefaultControlPlaneJWKSFetch                    = 10
-	DefaultZitadelAdminTimeout                      = 30
-	DefaultControlPlaneTurnstileVerifyURL           = "https://challenges.cloudflare.com/turnstile/v0/siteverify"
-	DefaultControlPlaneTurnstileTimeout             = 5
-	DefaultControlPlaneRegistrationPerMinute        = 10
-	DefaultControlPlaneRegistrationBurst            = 3
-	DefaultSchedulerIdentityScan                    = 60
-	DefaultSchedulerIdentityDrift                   = 21600
-	DefaultSchedulerIdentityJitter                  = 900
-	DefaultSchedulerIdentityScanLimit               = 100
-	DefaultSchedulerIdentityAttempts                = 10
-	DefaultSchedulerIdentityZitadelMS               = 250
 	DefaultSchedulerWorkflowLease                   = 900
 	DefaultSchedulerProbeAddr                       = ":8082"
 )
@@ -346,14 +332,11 @@ type ControlPlane struct {
 	Addr         string                   `koanf:"addr"`
 	RateLimits   ControlPlaneRateLimits   `koanf:"rate_limits"`
 	DNS          ControlPlaneDNS          `koanf:"dns"`
-	Auth         ControlPlaneAuth         `koanf:"auth"`
-	Zitadel      ControlPlaneZitadel      `koanf:"zitadel"`
 	PlatformMail ControlPlanePlatformMail `koanf:"platform_mail"`
 	// ForwardingVerification is the retired name of PlatformMail. It is read only
 	// so a configuration that still uses the old section fails with a rename
 	// instruction instead of silently dropping its settings.
 	ForwardingVerification ControlPlaneLegacyForwardingVerification `koanf:"forwarding_verification"`
-	Registration           ControlPlaneRegistration                 `koanf:"registration"`
 }
 
 // ControlPlaneRateLimits configures distributed tenant API rate limiting.
@@ -451,21 +434,6 @@ type ControlPlaneLegacyForwardingVerifSMTP struct {
 	WriteTimeoutSeconds   int       `koanf:"write_timeout_seconds"`
 }
 
-// ControlPlaneRegistration configures public customer self-registration. The
-// deploy-time Enabled flag is combined with the runtime kill-switch stored in
-// the database, so either can pause new customer signups. Turnstile verifies
-// the client challenge; its secret is resolved from a secret reference.
-type ControlPlaneRegistration struct {
-	Enabled                 bool      `koanf:"enabled"`
-	AccountOrganizationID   string    `koanf:"account_organization_id"`
-	TurnstileSecret         string    `koanf:"turnstile_secret"` // deprecated inline secret; rejected by Load.
-	TurnstileSecretRef      SecretRef `koanf:"turnstile_secret_ref"`
-	TurnstileVerifyURL      string    `koanf:"turnstile_verify_url"`
-	TurnstileTimeoutSeconds int       `koanf:"turnstile_timeout_seconds"`
-	RequestsPerMinute       float64   `koanf:"requests_per_minute"`
-	Burst                   int       `koanf:"burst"`
-}
-
 // ControlPlaneDNS holds domain-onboarding DNS publication settings.
 type ControlPlaneDNS struct {
 	PlatformZone             string   `koanf:"platform_zone"`
@@ -474,50 +442,10 @@ type ControlPlaneDNS struct {
 	RecordTTLSeconds         int      `koanf:"record_ttl_seconds"`
 }
 
-// ControlPlaneAuth holds JWT verification settings for the control-plane API.
-type ControlPlaneAuth struct {
-	Enabled                   bool      `koanf:"enabled"`
-	Issuer                    string    `koanf:"issuer"`
-	Audiences                 []string  `koanf:"audiences"`
-	InteractiveClientIDs      []string  `koanf:"interactive_client_ids"`
-	JWKSURL                   string    `koanf:"jwks_url"`
-	IntrospectionURL          string    `koanf:"introspection_url"`
-	IntrospectionClientID     string    `koanf:"introspection_client_id"`
-	IntrospectionClientSecret string    `koanf:"introspection_client_secret"` // deprecated inline secret; rejected by Load.
-	IntrospectionSecretRef    SecretRef `koanf:"introspection_client_secret_ref"`
-	AllowedAlgorithms         []string  `koanf:"allowed_algorithms"`
-	ClockSkewSeconds          int       `koanf:"clock_skew_seconds"`
-	RefreshIntervalSeconds    int       `koanf:"refresh_interval_seconds"`
-	RefreshTimeoutSeconds     int       `koanf:"refresh_timeout_seconds"`
-}
-
-// ControlPlaneZitadel holds ZITADEL administrative settings for tenant
-// organization provisioning.
-type ControlPlaneZitadel struct {
-	BaseURL          string    `koanf:"base_url"`
-	AdminPAT         string    `koanf:"admin_pat"` // deprecated inline secret; rejected by Load.
-	AdminPATRef      SecretRef `koanf:"admin_pat_ref"`
-	MxRavenProjectID string    `koanf:"mxraven_project_id"`
-	TenantRoleKeys   []string  `koanf:"tenant_role_keys"`
-	TenantAdminRole  string    `koanf:"tenant_admin_role"`
-	TimeoutSeconds   int       `koanf:"timeout_seconds"`
-}
-
 // Scheduler holds background worker settings.
 type Scheduler struct {
-	Identity SchedulerIdentity `koanf:"identity"`
 	Workflow SchedulerWorkflow `koanf:"workflow"`
 	Probes   SchedulerProbes   `koanf:"probes"`
-}
-
-// SchedulerIdentity controls tenant identity reconciliation cadence and pacing.
-type SchedulerIdentity struct {
-	ScanIntervalSeconds       int   `koanf:"scan_interval_seconds"`
-	ReadyDriftIntervalSeconds int   `koanf:"ready_drift_interval_seconds"`
-	ReadyDriftJitterSeconds   int   `koanf:"ready_drift_jitter_seconds"`
-	ScanLimit                 int32 `koanf:"scan_limit"`
-	MaxAttempts               int32 `koanf:"max_attempts"`
-	ZitadelMinIntervalMS      int   `koanf:"zitadel_min_interval_ms"`
 }
 
 // SchedulerWorkflow controls durable workflow queue claim and retry behavior.
@@ -533,12 +461,6 @@ type SchedulerProbes struct {
 // ProbeServer controls an internal HTTP liveness/readiness endpoint.
 type ProbeServer struct {
 	Addr string `koanf:"addr"`
-}
-
-// IsConfigured reports whether all fields required for the ZITADEL client are
-// present.
-func (cfg ControlPlaneZitadel) IsConfigured() bool {
-	return cfg.BaseURL != "" && cfg.AdminPAT != "" && cfg.MxRavenProjectID != "" && len(cfg.TenantRoleKeys) > 0
 }
 
 // MessageSpool identifies the shared filesystem root that stores rendered
@@ -1308,22 +1230,6 @@ var appDefaults = map[string]any{
 	"control_plane.rate_limits.valkey.connect_timeout_seconds":           DefaultControlPlaneRateLimitValkeyConnect,
 	"control_plane.dns.platform_zone":                                    "corbie.mx",
 	"control_plane.dns.record_ttl_seconds":                               300,
-	"control_plane.auth.allowed_algorithms":                              []string{"RS256"},
-	"control_plane.auth.clock_skew_seconds":                              DefaultControlPlaneAuthClockSkew,
-	"control_plane.auth.refresh_interval_seconds":                        DefaultControlPlaneJWKSRefresh,
-	"control_plane.auth.refresh_timeout_seconds":                         DefaultControlPlaneJWKSFetch,
-	"control_plane.zitadel.timeout_seconds":                              DefaultZitadelAdminTimeout,
-	"control_plane.zitadel.tenant_admin_role":                            "ORG_MXRAVEN_TENANT_USER_ADMIN",
-	"control_plane.registration.turnstile_verify_url":                    DefaultControlPlaneTurnstileVerifyURL,
-	"control_plane.registration.turnstile_timeout_seconds":               DefaultControlPlaneTurnstileTimeout,
-	"control_plane.registration.requests_per_minute":                     DefaultControlPlaneRegistrationPerMinute,
-	"control_plane.registration.burst":                                   DefaultControlPlaneRegistrationBurst,
-	"scheduler.identity.scan_interval_seconds":                           DefaultSchedulerIdentityScan,
-	"scheduler.identity.ready_drift_interval_seconds":                    DefaultSchedulerIdentityDrift,
-	"scheduler.identity.ready_drift_jitter_seconds":                      DefaultSchedulerIdentityJitter,
-	"scheduler.identity.scan_limit":                                      DefaultSchedulerIdentityScanLimit,
-	"scheduler.identity.max_attempts":                                    DefaultSchedulerIdentityAttempts,
-	"scheduler.identity.zitadel_min_interval_ms":                         DefaultSchedulerIdentityZitadelMS,
 	"scheduler.workflow.lease_timeout_seconds":                           DefaultSchedulerWorkflowLease,
 	"scheduler.probes.addr":                                              DefaultSchedulerProbeAddr,
 }
@@ -2739,122 +2645,6 @@ func ResolveControlPlane(env string, cfg ControlPlane) (ControlPlane, error) {
 		cfg.DNS.RecordTTLSeconds = 300
 	}
 
-	auth := cfg.Auth
-	auth.Issuer = strings.TrimSpace(auth.Issuer)
-	auth.JWKSURL = strings.TrimSpace(auth.JWKSURL)
-	auth.Audiences = normalizeStringSlice(auth.Audiences)
-	auth.InteractiveClientIDs = normalizeStringSlice(auth.InteractiveClientIDs)
-	auth.AllowedAlgorithms = normalizeStringSlice(auth.AllowedAlgorithms)
-	if len(auth.AllowedAlgorithms) == 0 {
-		auth.AllowedAlgorithms = []string{"RS256"}
-	}
-	if auth.ClockSkewSeconds <= 0 {
-		auth.ClockSkewSeconds = DefaultControlPlaneAuthClockSkew
-	}
-	if auth.RefreshIntervalSeconds <= 0 {
-		auth.RefreshIntervalSeconds = DefaultControlPlaneJWKSRefresh
-	}
-	if auth.RefreshTimeoutSeconds <= 0 {
-		auth.RefreshTimeoutSeconds = DefaultControlPlaneJWKSFetch
-	}
-	if strings.EqualFold(strings.TrimSpace(env), "production") && !auth.Enabled {
-		return cfg, fmt.Errorf("control_plane.auth.enabled must be true when APP_ENV=production")
-	}
-	if auth.Enabled {
-		if auth.Issuer == "" {
-			return cfg, fmt.Errorf("control_plane.auth.issuer must not be empty when auth is enabled")
-		}
-		if _, err := url.ParseRequestURI(auth.Issuer); err != nil {
-			return cfg, fmt.Errorf("control_plane.auth.issuer must be a valid URL: %w", err)
-		}
-		if len(auth.Audiences) == 0 {
-			return cfg, fmt.Errorf("control_plane.auth.audiences must not be empty when auth is enabled")
-		}
-		if len(auth.InteractiveClientIDs) == 0 {
-			return cfg, fmt.Errorf("control_plane.auth.interactive_client_ids must not be empty when auth is enabled")
-		}
-		if auth.JWKSURL == "" {
-			auth.JWKSURL = strings.TrimRight(auth.Issuer, "/") + "/oauth/v2/keys"
-		}
-		if _, err := url.ParseRequestURI(auth.JWKSURL); err != nil {
-			return cfg, fmt.Errorf("control_plane.auth.jwks_url must be a valid URL: %w", err)
-		}
-		if auth.IntrospectionURL == "" {
-			auth.IntrospectionURL = strings.TrimRight(auth.Issuer, "/") + "/oauth/v2/introspect"
-		}
-		if _, err := url.ParseRequestURI(auth.IntrospectionURL); err != nil {
-			return cfg, fmt.Errorf("control_plane.auth.introspection_url must be a valid URL: %w", err)
-		}
-	}
-	cfg.Auth = auth
-
-	zitadelCfg := cfg.Zitadel
-	zitadelCfg.BaseURL = strings.TrimRight(strings.TrimSpace(zitadelCfg.BaseURL), "/")
-	zitadelCfg.AdminPAT = strings.TrimSpace(zitadelCfg.AdminPAT)
-	zitadelCfg.MxRavenProjectID = strings.TrimSpace(zitadelCfg.MxRavenProjectID)
-	zitadelCfg.TenantRoleKeys = normalizeStringSlice(zitadelCfg.TenantRoleKeys)
-	zitadelCfg.TenantAdminRole = strings.TrimSpace(zitadelCfg.TenantAdminRole)
-	if zitadelCfg.TenantAdminRole == "" {
-		zitadelCfg.TenantAdminRole = "ORG_MXRAVEN_TENANT_USER_ADMIN"
-	}
-	if zitadelCfg.TimeoutSeconds <= 0 {
-		zitadelCfg.TimeoutSeconds = DefaultZitadelAdminTimeout
-	}
-	zitadelFieldsSet := 0
-	for _, value := range []string{
-		zitadelCfg.BaseURL,
-		zitadelCfg.AdminPAT,
-		zitadelCfg.MxRavenProjectID,
-	} {
-		if value != "" {
-			zitadelFieldsSet++
-		}
-	}
-	if len(zitadelCfg.TenantRoleKeys) > 0 {
-		zitadelFieldsSet++
-	}
-	if zitadelFieldsSet > 0 {
-		if !zitadelCfg.IsConfigured() {
-			return cfg, fmt.Errorf("control_plane.zitadel requires base_url, admin_pat, mxraven_project_id, and tenant_role_keys when configured")
-		}
-		if _, err := url.ParseRequestURI(zitadelCfg.BaseURL); err != nil {
-			return cfg, fmt.Errorf("control_plane.zitadel.base_url must be a valid URL: %w", err)
-		}
-	}
-	cfg.Zitadel = zitadelCfg
-
-	registration := cfg.Registration
-	registration.AccountOrganizationID = strings.TrimSpace(registration.AccountOrganizationID)
-	registration.TurnstileSecret = strings.TrimSpace(registration.TurnstileSecret)
-	registration.TurnstileVerifyURL = strings.TrimRight(strings.TrimSpace(registration.TurnstileVerifyURL), "/")
-	if registration.TurnstileVerifyURL == "" {
-		registration.TurnstileVerifyURL = DefaultControlPlaneTurnstileVerifyURL
-	}
-	if registration.TurnstileTimeoutSeconds <= 0 {
-		registration.TurnstileTimeoutSeconds = DefaultControlPlaneTurnstileTimeout
-	}
-	if registration.RequestsPerMinute <= 0 {
-		registration.RequestsPerMinute = DefaultControlPlaneRegistrationPerMinute
-	}
-	if registration.Burst <= 0 {
-		registration.Burst = DefaultControlPlaneRegistrationBurst
-	}
-	if registration.Enabled {
-		if !cfg.Zitadel.IsConfigured() {
-			return cfg, fmt.Errorf("control_plane.registration.enabled requires control_plane.zitadel to be configured")
-		}
-		if registration.AccountOrganizationID == "" {
-			return cfg, fmt.Errorf("control_plane.registration.account_organization_id must not be empty when registration is enabled")
-		}
-		if registration.TurnstileSecretRef.IsZero() && registration.TurnstileSecret == "" {
-			return cfg, fmt.Errorf("control_plane.registration.turnstile_secret_ref must not be empty when registration is enabled")
-		}
-		if _, err := url.ParseRequestURI(registration.TurnstileVerifyURL); err != nil {
-			return cfg, fmt.Errorf("control_plane.registration.turnstile_verify_url must be a valid URL: %w", err)
-		}
-	}
-	cfg.Registration = registration
-
 	platformMail, err := ResolveControlPlanePlatformMail(env, cfg.PlatformMail, cfg.ForwardingVerification)
 	if err != nil {
 		return cfg, err
@@ -3102,30 +2892,6 @@ func validatePublicSendingAddr(addr netip.Addr) error {
 
 // ResolveScheduler normalizes scheduler worker settings.
 func ResolveScheduler(cfg Scheduler) Scheduler {
-	if cfg.Identity.ScanIntervalSeconds <= 0 {
-		cfg.Identity.ScanIntervalSeconds = DefaultSchedulerIdentityScan
-	}
-	if cfg.Identity.ReadyDriftIntervalSeconds <= 0 {
-		cfg.Identity.ReadyDriftIntervalSeconds = DefaultSchedulerIdentityDrift
-	}
-	if cfg.Identity.ReadyDriftJitterSeconds < 0 {
-		cfg.Identity.ReadyDriftJitterSeconds = 0
-	}
-	if cfg.Identity.ReadyDriftJitterSeconds == 0 {
-		cfg.Identity.ReadyDriftJitterSeconds = DefaultSchedulerIdentityJitter
-	}
-	if cfg.Identity.ScanLimit <= 0 {
-		cfg.Identity.ScanLimit = DefaultSchedulerIdentityScanLimit
-	}
-	if cfg.Identity.MaxAttempts <= 0 {
-		cfg.Identity.MaxAttempts = DefaultSchedulerIdentityAttempts
-	}
-	if cfg.Identity.ZitadelMinIntervalMS < 0 {
-		cfg.Identity.ZitadelMinIntervalMS = 0
-	}
-	if cfg.Identity.ZitadelMinIntervalMS == 0 {
-		cfg.Identity.ZitadelMinIntervalMS = DefaultSchedulerIdentityZitadelMS
-	}
 	if cfg.Workflow.LeaseTimeoutSeconds <= 0 {
 		cfg.Workflow.LeaseTimeoutSeconds = DefaultSchedulerWorkflowLease
 	}
@@ -3585,20 +3351,6 @@ func ResolveControlPlaneSecrets(ctx context.Context, provider SecretProvider, se
 	if provider == nil {
 		return cfg, fmt.Errorf("config: secret provider is nil")
 	}
-	if !cfg.Auth.IntrospectionSecretRef.IsZero() {
-		secret, err := provider.ReadSecret(ctx, cfg.Auth.IntrospectionSecretRef, serviceName)
-		if err != nil {
-			return cfg, fmt.Errorf("control_plane.auth.introspection_client_secret_ref: %w", err)
-		}
-		cfg.Auth.IntrospectionClientSecret = secret
-	}
-	if !cfg.Zitadel.AdminPATRef.IsZero() {
-		pat, err := provider.ReadSecret(ctx, cfg.Zitadel.AdminPATRef, serviceName)
-		if err != nil {
-			return cfg, fmt.Errorf("control_plane.zitadel.admin_pat_ref: %w", err)
-		}
-		cfg.Zitadel.AdminPAT = pat
-	}
 	if !cfg.RateLimits.Valkey.PasswordRef.IsZero() {
 		password, err := provider.ReadSecret(ctx, cfg.RateLimits.Valkey.PasswordRef, serviceName)
 		if err != nil {
@@ -3606,7 +3358,7 @@ func ResolveControlPlaneSecrets(ctx context.Context, provider SecretProvider, se
 		}
 		cfg.RateLimits.Valkey.Password = password
 	}
-	// The forwarding-verification and registration secrets belong only to the
+	// The forwarding-verification secrets belong only to the
 	// control-plane service. Sibling services load the same shared config, so
 	// resolving these here would make them read a per-service path that does not
 	// exist.
@@ -3624,13 +3376,6 @@ func ResolveControlPlaneSecrets(ctx context.Context, provider SecretProvider, se
 				return cfg, fmt.Errorf("control_plane.platform_mail.smtp.password_ref: %w", err)
 			}
 			cfg.PlatformMail.SMTP.Password = password
-		}
-		if cfg.Registration.Enabled && !cfg.Registration.TurnstileSecretRef.IsZero() {
-			secret, err := provider.ReadSecret(ctx, cfg.Registration.TurnstileSecretRef, serviceName)
-			if err != nil {
-				return cfg, fmt.Errorf("control_plane.registration.turnstile_secret_ref: %w", err)
-			}
-			cfg.Registration.TurnstileSecret = secret
 		}
 	}
 	return cfg, nil
@@ -3827,12 +3572,6 @@ func rejectInlineSecrets(cfg App) error {
 			paths = append(paths, "smtp_egress.forwarding.srs.keys["+strconv.Itoa(i)+"].secret")
 		}
 	}
-	if strings.TrimSpace(cfg.ControlPlane.Auth.IntrospectionClientSecret) != "" {
-		paths = append(paths, "control_plane.auth.introspection_client_secret")
-	}
-	if strings.TrimSpace(cfg.ControlPlane.Zitadel.AdminPAT) != "" {
-		paths = append(paths, "control_plane.zitadel.admin_pat")
-	}
 	if strings.TrimSpace(cfg.ControlPlane.RateLimits.Valkey.Password) != "" {
 		paths = append(paths, "control_plane.rate_limits.valkey.password")
 	}
@@ -3841,9 +3580,6 @@ func rejectInlineSecrets(cfg App) error {
 	}
 	if strings.TrimSpace(cfg.ControlPlane.PlatformMail.SMTP.Password) != "" {
 		paths = append(paths, "control_plane.platform_mail.smtp.password")
-	}
-	if strings.TrimSpace(cfg.ControlPlane.Registration.TurnstileSecret) != "" {
-		paths = append(paths, "control_plane.registration.turnstile_secret")
 	}
 	for i, key := range cfg.RawMessage.Signing.Keys {
 		if strings.TrimSpace(key.Secret) != "" {

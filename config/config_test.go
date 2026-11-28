@@ -222,38 +222,9 @@ func TestLoad_Development_WithLocalFile(t *testing.T) {
 			"    inbound_smtp_hostname: \"smtp.example.test\"\n"+
 			"    authorized_sending_sources: [\"192.0.2.10\"]\n"+
 			"    record_ttl_seconds: 600\n"+
-			"  auth:\n"+
-			"    enabled: true\n"+
-			"    issuer: \"https://id.example.test/realms/mxraven\"\n"+
-			"    audiences:\n"+
-			"      - \"control-plane\"\n"+
-			"      - \"mxraven-ui\"\n"+
-			"    interactive_client_ids:\n"+
-			"      - \"mxraven-ui\"\n"+
-			"    allowed_algorithms:\n"+
-			"      - \"RS256\"\n"+
-			"      - \"PS256\"\n"+
-			"    clock_skew_seconds: 45\n"+
-			"    refresh_interval_seconds: 120\n"+
-			"    refresh_timeout_seconds: 15\n"+
-			"  zitadel:\n"+
-			"    base_url: \"https://id.example.test\"\n"+
-			"    admin_pat_ref:\n"+
-			"      path: \"services/{service}/zitadel\"\n"+
-			"      field: \"admin_pat\"\n"+
-			"    mxraven_project_id: \"project-123\"\n"+
-			"    tenant_role_keys: [\"tenant.read\", \"tenant.write\"]\n"+
-			"    timeout_seconds: 25\n"+
 			"scheduler:\n"+
 			"  probes:\n"+
-			"    addr: \":18082\"\n"+
-			"  identity:\n"+
-			"    scan_interval_seconds: 30\n"+
-			"    ready_drift_interval_seconds: 3600\n"+
-			"    ready_drift_jitter_seconds: 120\n"+
-			"    scan_limit: 25\n"+
-			"    max_attempts: 4\n"+
-			"    zitadel_min_interval_ms: 50\n",
+			"    addr: \":18082\"\n",
 	), 0o600)
 	require.NoError(t, err)
 
@@ -313,26 +284,6 @@ func TestLoad_Development_WithLocalFile(t *testing.T) {
 	assert.Equal(t, "smtp.example.test", cfg.ControlPlane.DNS.InboundSMTPHostname)
 	assert.Equal(t, []string{"192.0.2.10"}, cfg.ControlPlane.DNS.AuthorizedSendingSources)
 	assert.Equal(t, 600, cfg.ControlPlane.DNS.RecordTTLSeconds)
-	assert.True(t, cfg.ControlPlane.Auth.Enabled)
-	assert.Equal(t, "https://id.example.test/realms/mxraven", cfg.ControlPlane.Auth.Issuer)
-	assert.Equal(t, []string{"control-plane", "mxraven-ui"}, cfg.ControlPlane.Auth.Audiences)
-	assert.Equal(t, []string{"mxraven-ui"}, cfg.ControlPlane.Auth.InteractiveClientIDs)
-	assert.Equal(t, []string{"RS256", "PS256"}, cfg.ControlPlane.Auth.AllowedAlgorithms)
-	assert.Equal(t, 45, cfg.ControlPlane.Auth.ClockSkewSeconds)
-	assert.Equal(t, 120, cfg.ControlPlane.Auth.RefreshIntervalSeconds)
-	assert.Equal(t, 15, cfg.ControlPlane.Auth.RefreshTimeoutSeconds)
-	assert.Equal(t, "https://id.example.test", cfg.ControlPlane.Zitadel.BaseURL)
-	assert.Empty(t, cfg.ControlPlane.Zitadel.AdminPAT)
-	assert.Equal(t, SecretRef{Path: "services/{service}/zitadel", Field: "admin_pat"}, cfg.ControlPlane.Zitadel.AdminPATRef)
-	assert.Equal(t, "project-123", cfg.ControlPlane.Zitadel.MxRavenProjectID)
-	assert.Equal(t, []string{"tenant.read", "tenant.write"}, cfg.ControlPlane.Zitadel.TenantRoleKeys)
-	assert.Equal(t, 25, cfg.ControlPlane.Zitadel.TimeoutSeconds)
-	assert.Equal(t, 30, cfg.Scheduler.Identity.ScanIntervalSeconds)
-	assert.Equal(t, 3600, cfg.Scheduler.Identity.ReadyDriftIntervalSeconds)
-	assert.Equal(t, 120, cfg.Scheduler.Identity.ReadyDriftJitterSeconds)
-	assert.EqualValues(t, 25, cfg.Scheduler.Identity.ScanLimit)
-	assert.EqualValues(t, 4, cfg.Scheduler.Identity.MaxAttempts)
-	assert.Equal(t, 50, cfg.Scheduler.Identity.ZitadelMinIntervalMS)
 	assert.Equal(t, ":18082", cfg.Scheduler.Probes.Addr)
 
 	// App defaults should still be applied.
@@ -435,18 +386,6 @@ func TestLoad_Development_MissingLocalFile(t *testing.T) {
 	assert.Equal(t, "corbie.mx", cfg.ControlPlane.DNS.PlatformZone)
 	assert.Empty(t, cfg.ControlPlane.DNS.AuthorizedSendingSources)
 	assert.Equal(t, 300, cfg.ControlPlane.DNS.RecordTTLSeconds)
-	assert.False(t, cfg.ControlPlane.Auth.Enabled)
-	assert.Equal(t, []string{"RS256"}, cfg.ControlPlane.Auth.AllowedAlgorithms)
-	assert.Equal(t, DefaultControlPlaneAuthClockSkew, cfg.ControlPlane.Auth.ClockSkewSeconds)
-	assert.Equal(t, DefaultControlPlaneJWKSRefresh, cfg.ControlPlane.Auth.RefreshIntervalSeconds)
-	assert.Equal(t, DefaultControlPlaneJWKSFetch, cfg.ControlPlane.Auth.RefreshTimeoutSeconds)
-	assert.Equal(t, DefaultZitadelAdminTimeout, cfg.ControlPlane.Zitadel.TimeoutSeconds)
-	assert.Equal(t, DefaultSchedulerIdentityScan, cfg.Scheduler.Identity.ScanIntervalSeconds)
-	assert.Equal(t, DefaultSchedulerIdentityDrift, cfg.Scheduler.Identity.ReadyDriftIntervalSeconds)
-	assert.Equal(t, DefaultSchedulerIdentityJitter, cfg.Scheduler.Identity.ReadyDriftJitterSeconds)
-	assert.EqualValues(t, DefaultSchedulerIdentityScanLimit, cfg.Scheduler.Identity.ScanLimit)
-	assert.EqualValues(t, DefaultSchedulerIdentityAttempts, cfg.Scheduler.Identity.MaxAttempts)
-	assert.Equal(t, DefaultSchedulerIdentityZitadelMS, cfg.Scheduler.Identity.ZitadelMinIntervalMS)
 	assert.Equal(t, DefaultSchedulerProbeAddr, cfg.Scheduler.Probes.Addr)
 }
 
@@ -1288,56 +1227,6 @@ func TestResolveRspamd_NormalizesWhitespaceAndDefaults(t *testing.T) {
 	assert.Equal(t, DefaultRspamdTimeoutSeconds, resolved.TimeoutSeconds)
 }
 
-func TestResolveControlPlane_NormalizesAuthAndZitadelConfig(t *testing.T) {
-	resolved, err := ResolveControlPlane("development", ControlPlane{
-		Addr: "  :18080  ",
-		DNS: ControlPlaneDNS{
-			PlatformZone:             "  dns.example.test  ",
-			InboundSMTPHostname:      "  SMTP.example.test.  ",
-			AuthorizedSendingSources: []string{" 192.0.2.10 "},
-			RecordTTLSeconds:         600,
-		},
-		Auth: ControlPlaneAuth{
-			Enabled:                true,
-			Issuer:                 "  https://id.example.test/realms/mxraven  ",
-			Audiences:              []string{" control-plane ", "", "control-plane", " mxraven-ui "},
-			InteractiveClientIDs:   []string{" mxraven-ui ", "", "mxraven-ui", " admin-console "},
-			AllowedAlgorithms:      []string{" RS256 ", "", "PS256", "RS256"},
-			ClockSkewSeconds:       45,
-			RefreshIntervalSeconds: 120,
-			RefreshTimeoutSeconds:  15,
-		},
-		Zitadel: ControlPlaneZitadel{
-			BaseURL:          "  https://id.example.test  ",
-			AdminPAT:         "  super-secret  ",
-			MxRavenProjectID: "  project-123  ",
-			TenantRoleKeys:   []string{" tenant.read ", "", "tenant.read", "tenant.write"},
-			TimeoutSeconds:   25,
-		},
-	})
-	require.NoError(t, err)
-
-	assert.Equal(t, ":18080", resolved.Addr)
-	assert.Equal(t, "dns.example.test", resolved.DNS.PlatformZone)
-	assert.Equal(t, "smtp.example.test", resolved.DNS.InboundSMTPHostname)
-	assert.Equal(t, []string{"192.0.2.10"}, resolved.DNS.AuthorizedSendingSources)
-	assert.Equal(t, 600, resolved.DNS.RecordTTLSeconds)
-	assert.Equal(t, "https://id.example.test/realms/mxraven", resolved.Auth.Issuer)
-	assert.Equal(t, "https://id.example.test/realms/mxraven/oauth/v2/keys", resolved.Auth.JWKSURL)
-	assert.Equal(t, "https://id.example.test/realms/mxraven/oauth/v2/introspect", resolved.Auth.IntrospectionURL)
-	assert.Equal(t, []string{"control-plane", "mxraven-ui"}, resolved.Auth.Audiences)
-	assert.Equal(t, []string{"mxraven-ui", "admin-console"}, resolved.Auth.InteractiveClientIDs)
-	assert.Equal(t, []string{"RS256", "PS256"}, resolved.Auth.AllowedAlgorithms)
-	assert.Equal(t, 45, resolved.Auth.ClockSkewSeconds)
-	assert.Equal(t, 120, resolved.Auth.RefreshIntervalSeconds)
-	assert.Equal(t, 15, resolved.Auth.RefreshTimeoutSeconds)
-	assert.Equal(t, "https://id.example.test", resolved.Zitadel.BaseURL)
-	assert.Equal(t, "super-secret", resolved.Zitadel.AdminPAT)
-	assert.Equal(t, "project-123", resolved.Zitadel.MxRavenProjectID)
-	assert.Equal(t, []string{"tenant.read", "tenant.write"}, resolved.Zitadel.TenantRoleKeys)
-	assert.Equal(t, 25, resolved.Zitadel.TimeoutSeconds)
-}
-
 func TestResolveControlPlaneRateLimits_NormalizesValkeyConfig(t *testing.T) {
 	resolved, err := ResolveControlPlaneRateLimits(ControlPlaneRateLimits{
 		Enabled: true,
@@ -1369,47 +1258,6 @@ func TestResolveControlPlaneRequiresInboundSMTPHostname(t *testing.T) {
 	_, err := ResolveControlPlane("development", ControlPlane{})
 	require.Error(t, err)
 	assert.ErrorContains(t, err, "control_plane.dns.inbound_smtp_hostname")
-}
-
-func TestResolveControlPlane_RequiresIssuerWhenAuthEnabled(t *testing.T) {
-	_, err := ResolveControlPlane("development", ControlPlane{
-		DNS: ControlPlaneDNS{InboundSMTPHostname: "smtp.example.test", AuthorizedSendingSources: []string{"192.0.2.10"}},
-		Auth: ControlPlaneAuth{
-			Enabled:   true,
-			Audiences: []string{"control-plane"},
-		},
-	})
-	require.Error(t, err)
-	assert.ErrorContains(t, err, "control_plane.auth.issuer")
-}
-
-func TestResolveControlPlane_RequiresInteractiveClientIDsWhenAuthEnabled(t *testing.T) {
-	_, err := ResolveControlPlane("development", ControlPlane{
-		DNS: ControlPlaneDNS{InboundSMTPHostname: "smtp.example.test", AuthorizedSendingSources: []string{"192.0.2.10"}},
-		Auth: ControlPlaneAuth{
-			Enabled:   true,
-			Issuer:    "https://id.example.test",
-			Audiences: []string{"control-plane"},
-		},
-	})
-	require.Error(t, err)
-	assert.ErrorContains(t, err, "control_plane.auth.interactive_client_ids")
-}
-
-func TestResolveControlPlane_RequiresAuthEnabledInProduction(t *testing.T) {
-	_, err := ResolveControlPlane("production", ControlPlane{
-		DNS: ControlPlaneDNS{InboundSMTPHostname: "smtp.example.test", AuthorizedSendingSources: []string{"192.0.2.10"}},
-	})
-	require.Error(t, err)
-	assert.ErrorContains(t, err, "control_plane.auth.enabled must be true when APP_ENV=production")
-}
-
-func TestResolveControlPlane_AllowsAuthDisabledOutsideProduction(t *testing.T) {
-	resolved, err := ResolveControlPlane("development", ControlPlane{
-		DNS: ControlPlaneDNS{InboundSMTPHostname: "smtp.example.test", AuthorizedSendingSources: []string{"192.0.2.10"}},
-	})
-	require.NoError(t, err)
-	assert.False(t, resolved.Auth.Enabled)
 }
 
 func platformMailFixture() ControlPlanePlatformMail {
@@ -1529,150 +1377,6 @@ func TestResolveControlPlane_PlatformMailDisabledSkipsValidation(t *testing.T) {
 	assert.Equal(t, "starttls_required", resolved.SMTP.TLSMode)
 }
 
-func TestResolveControlPlane_RequiresCompleteZitadelConfig(t *testing.T) {
-	_, err := ResolveControlPlane("development", ControlPlane{
-		DNS: ControlPlaneDNS{InboundSMTPHostname: "smtp.example.test", AuthorizedSendingSources: []string{"192.0.2.10"}},
-		Zitadel: ControlPlaneZitadel{
-			BaseURL:          "https://id.example.test",
-			MxRavenProjectID: "project-123",
-		},
-	})
-	require.Error(t, err)
-	assert.ErrorContains(t, err, "control_plane.zitadel requires")
-}
-
-func TestResolveControlPlane_RegistrationDefaultsWhenDisabled(t *testing.T) {
-	resolved, err := ResolveControlPlane("development", ControlPlane{
-		DNS: ControlPlaneDNS{InboundSMTPHostname: "smtp.example.test", AuthorizedSendingSources: []string{"192.0.2.10"}},
-	})
-	require.NoError(t, err)
-	assert.False(t, resolved.Registration.Enabled)
-	assert.Equal(t, DefaultControlPlaneTurnstileVerifyURL, resolved.Registration.TurnstileVerifyURL)
-	assert.Equal(t, DefaultControlPlaneTurnstileTimeout, resolved.Registration.TurnstileTimeoutSeconds)
-	assert.Equal(t, float64(DefaultControlPlaneRegistrationPerMinute), resolved.Registration.RequestsPerMinute)
-	assert.Equal(t, DefaultControlPlaneRegistrationBurst, resolved.Registration.Burst)
-}
-
-func TestResolveControlPlane_RegistrationNormalizesConfig(t *testing.T) {
-	resolved, err := ResolveControlPlane("development", ControlPlane{
-		DNS: ControlPlaneDNS{InboundSMTPHostname: "smtp.example.test", AuthorizedSendingSources: []string{"192.0.2.10"}},
-		Zitadel: ControlPlaneZitadel{
-			BaseURL: "https://id.example.test", AdminPAT: "pat",
-			MxRavenProjectID: "project-123", TenantRoleKeys: []string{"tenant.read"},
-		},
-		Registration: ControlPlaneRegistration{
-			Enabled:               true,
-			AccountOrganizationID: "  123456789  ",
-			TurnstileSecretRef:    SecretRef{Path: "services/{service}/turnstile", Field: "secret_key"},
-			TurnstileVerifyURL:    " https://turnstile.example.test/siteverify/ ",
-		},
-	})
-	require.NoError(t, err)
-	assert.True(t, resolved.Registration.Enabled)
-	assert.Equal(t, "123456789", resolved.Registration.AccountOrganizationID)
-	assert.Equal(t, "https://turnstile.example.test/siteverify", resolved.Registration.TurnstileVerifyURL)
-}
-
-func TestResolveControlPlane_RegistrationEnabledRequiresZitadel(t *testing.T) {
-	_, err := ResolveControlPlane("development", ControlPlane{
-		DNS:          ControlPlaneDNS{InboundSMTPHostname: "smtp.example.test", AuthorizedSendingSources: []string{"192.0.2.10"}},
-		Registration: ControlPlaneRegistration{Enabled: true, AccountOrganizationID: "123"},
-	})
-	require.Error(t, err)
-	assert.ErrorContains(t, err, "control_plane.registration.enabled requires control_plane.zitadel")
-}
-
-func TestResolveControlPlane_RegistrationEnabledRequiresAccountOrganizationID(t *testing.T) {
-	_, err := ResolveControlPlane("development", ControlPlane{
-		DNS: ControlPlaneDNS{InboundSMTPHostname: "smtp.example.test", AuthorizedSendingSources: []string{"192.0.2.10"}},
-		Zitadel: ControlPlaneZitadel{
-			BaseURL: "https://id.example.test", AdminPAT: "pat",
-			MxRavenProjectID: "project-123", TenantRoleKeys: []string{"tenant.read"},
-		},
-		Registration: ControlPlaneRegistration{Enabled: true},
-	})
-	require.Error(t, err)
-	assert.ErrorContains(t, err, "control_plane.registration.account_organization_id")
-}
-
-func TestResolveControlPlane_RegistrationEnabledRequiresTurnstileSecretRef(t *testing.T) {
-	_, err := ResolveControlPlane("development", ControlPlane{
-		DNS: ControlPlaneDNS{InboundSMTPHostname: "smtp.example.test", AuthorizedSendingSources: []string{"192.0.2.10"}},
-		Zitadel: ControlPlaneZitadel{
-			BaseURL: "https://id.example.test", AdminPAT: "pat",
-			MxRavenProjectID: "project-123", TenantRoleKeys: []string{"tenant.read"},
-		},
-		Registration: ControlPlaneRegistration{Enabled: true, AccountOrganizationID: "123"},
-	})
-	require.Error(t, err)
-	assert.ErrorContains(t, err, "control_plane.registration.turnstile_secret_ref")
-}
-
-func TestResolveControlPlane_RegistrationRejectsInvalidTurnstileURL(t *testing.T) {
-	_, err := ResolveControlPlane("development", ControlPlane{
-		DNS: ControlPlaneDNS{InboundSMTPHostname: "smtp.example.test", AuthorizedSendingSources: []string{"192.0.2.10"}},
-		Zitadel: ControlPlaneZitadel{
-			BaseURL: "https://id.example.test", AdminPAT: "pat",
-			MxRavenProjectID: "project-123", TenantRoleKeys: []string{"tenant.read"},
-		},
-		Registration: ControlPlaneRegistration{Enabled: true, AccountOrganizationID: "123", TurnstileSecretRef: SecretRef{Path: "services/{service}/turnstile", Field: "secret_key"}, TurnstileVerifyURL: "://bad"},
-	})
-	require.Error(t, err)
-	assert.ErrorContains(t, err, "control_plane.registration.turnstile_verify_url")
-}
-
-func TestResolveControlPlaneSecretsResolvesTurnstileSecret(t *testing.T) {
-	provider := &LocalSecretProvider{data: map[string]any{
-		"services": map[string]any{
-			"control-plane": map[string]any{
-				"turnstile": map[string]any{"secret_key": "turnstile-secret"},
-			},
-		},
-	}}
-	resolved, err := ResolveControlPlaneSecrets(context.Background(), provider, "control-plane", ControlPlane{
-		Registration: ControlPlaneRegistration{
-			Enabled:            true,
-			TurnstileSecretRef: SecretRef{Path: "services/{service}/turnstile", Field: "secret_key"},
-		},
-	})
-	require.NoError(t, err)
-	assert.Equal(t, "turnstile-secret", resolved.Registration.TurnstileSecret)
-}
-
-func TestResolveControlPlaneSecretsSkipsTurnstileForSiblingServices(t *testing.T) {
-	provider := &LocalSecretProvider{data: map[string]any{
-		"services": map[string]any{
-			"control-plane": map[string]any{
-				"turnstile": map[string]any{"secret_key": "turnstile-secret"},
-			},
-		},
-	}}
-	resolved, err := ResolveControlPlaneSecrets(context.Background(), provider, "scheduler", ControlPlane{
-		Registration: ControlPlaneRegistration{
-			Enabled:            true,
-			TurnstileSecretRef: SecretRef{Path: "services/{service}/turnstile", Field: "secret_key"},
-		},
-	})
-	require.NoError(t, err)
-	assert.Empty(t, resolved.Registration.TurnstileSecret)
-}
-
-func TestLoadRejectsInlineTurnstileSecret(t *testing.T) {
-	t.Setenv("APP_ENV", "development")
-	dir := t.TempDir()
-	localFile := filepath.Join(dir, "config.local.yaml")
-	err := os.WriteFile(localFile, []byte(
-		"control_plane:\n"+
-			"  registration:\n"+
-			"    turnstile_secret: \"not-allowed\"\n",
-	), 0o600)
-	require.NoError(t, err)
-
-	_, err = Load(context.Background(), localFile)
-	require.Error(t, err)
-	assert.ErrorContains(t, err, "control_plane.registration.turnstile_secret")
-}
-
 func TestLoadRejectsInlinePlatformMailPassword(t *testing.T) {
 	t.Setenv("APP_ENV", "development")
 	dir := t.TempDir()
@@ -1764,12 +1468,6 @@ func TestNormalizeAuthorizedSendingSourcesLimit(t *testing.T) {
 func TestResolveScheduler_NormalizesDefaults(t *testing.T) {
 	resolved := ResolveScheduler(Scheduler{})
 
-	assert.Equal(t, DefaultSchedulerIdentityScan, resolved.Identity.ScanIntervalSeconds)
-	assert.Equal(t, DefaultSchedulerIdentityDrift, resolved.Identity.ReadyDriftIntervalSeconds)
-	assert.Equal(t, DefaultSchedulerIdentityJitter, resolved.Identity.ReadyDriftJitterSeconds)
-	assert.EqualValues(t, DefaultSchedulerIdentityScanLimit, resolved.Identity.ScanLimit)
-	assert.EqualValues(t, DefaultSchedulerIdentityAttempts, resolved.Identity.MaxAttempts)
-	assert.Equal(t, DefaultSchedulerIdentityZitadelMS, resolved.Identity.ZitadelMinIntervalMS)
 	assert.Equal(t, DefaultSchedulerWorkflowLease, resolved.Workflow.LeaseTimeoutSeconds)
 }
 
@@ -1880,4 +1578,31 @@ func validRawMessageHTTPConfig() RawMessageHTTP {
 			},
 		},
 	}
+}
+
+// Sibling services load the same shared config, so the control plane's own secrets must not be
+// read for them: the path is per service and does not exist for a sibling. This guard was tested
+// through the registration secret until registration was dropped.
+func TestResolveControlPlaneSecretsSkipsPlatformMailForSiblingServices(t *testing.T) {
+	provider := &LocalSecretProvider{data: map[string]any{
+		"services": map[string]any{
+			"control-plane": map[string]any{
+				"platform_mail": map[string]any{"password": "smtp-password"},
+			},
+		},
+	}}
+	cfg := ControlPlane{PlatformMail: ControlPlanePlatformMail{
+		Enabled: true,
+		SMTP: ControlPlanePlatformMailSMTP{
+			PasswordRef: SecretRef{Path: "services/{service}/platform_mail", Field: "password"},
+		},
+	}}
+
+	resolved, err := ResolveControlPlaneSecrets(context.Background(), provider, "scheduler", cfg)
+	require.NoError(t, err)
+	assert.Empty(t, resolved.PlatformMail.SMTP.Password)
+
+	resolved, err = ResolveControlPlaneSecrets(context.Background(), provider, "control-plane", cfg)
+	require.NoError(t, err)
+	assert.Equal(t, "smtp-password", resolved.PlatformMail.SMTP.Password)
 }
