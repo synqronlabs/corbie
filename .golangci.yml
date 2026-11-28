@@ -106,6 +106,18 @@ linters:
         linters:
           - gosec
         text: 'G304'
+      # G304: CA bundles loaded from service configuration. Carried from mxRaven.
+      - path: '^(store/clickhouse/chconn\.go|ratelimit/tls\.go)$'
+        linters:
+          - gosec
+        text: 'G304'
+      # The copy of DKIMKeyPairSet from mxRaven's control plane has no doc comment,
+      # and a copy may not add one. T6 documents it in the commit after the copy;
+      # remove this exclusion when T6 lands.
+      - path: '^secrets/dkim_keys\.go$'
+        linters:
+          - revive
+        text: 'exported type DKIMKeyPairSet should have comment'
   settings:
     # The dependency rules in core/ARCHITECTURE.md, numbered as there. Rules that
     # forbid importing a sibling package skip test files, because an external test
