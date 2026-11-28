@@ -4,18 +4,15 @@ package migrations
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"fmt"
 	"strings"
-	"time"
 
 	"github.com/ClickHouse/clickhouse-go/v2"
 	chdriver "github.com/ClickHouse/clickhouse-go/v2/lib/driver"
 	"github.com/pressly/goose/v3"
-	"go.etcd.io/etcd/client/v3/concurrency"
+	"github.com/pressly/goose/v3/lock"
 
 	"corbie.sh/config"
-	etcdstore "corbie.sh/dns/etcd"
 	chconn "corbie.sh/store/clickhouse"
 )
 
@@ -24,14 +21,13 @@ const (
 	LatestVersion = int64(2)
 
 	versionTable = "goose_db_version"
-	lockPrefix   = "/mxraven/locks/clickhouse-migrations/"
-	lockTTL      = 60
 )
 
-// Up serializes and applies all pending ClickHouse migrations.
-func Up(ctx context.Context, dsn string, cfg config.ClickHouse, etcd *etcdstore.Client) error {
-	if etcd == nil || etcd.RawClient() == nil {
-		return fmt.Errorf("clickhouse migration etcd client is nil")
+// Up applies all pending ClickHouse migrations while holding locker, which
+// serializes runs across processes.
+func Up(ctx context.Context, dsn string, cfg config.ClickHouse, locker lock.Locker) error {
+	if locker == nil {
+		return fmt.Errorf("clickhouse migration locker is nil")
 	}
 	db, database, err := openDB(dsn, cfg)
 	if err != nil {
@@ -39,35 +35,10 @@ func Up(ctx context.Context, dsn string, cfg config.ClickHouse, etcd *etcdstore.
 	}
 	defer db.Close() //nolint:errcheck
 
-	session, err := concurrency.NewSession(etcd.RawClient(), concurrency.WithTTL(lockTTL), concurrency.WithContext(ctx))
-	if err != nil {
-		return fmt.Errorf("create clickhouse migration lock session: %w", err)
-	}
-	defer session.Close() //nolint:errcheck
-	mutex := concurrency.NewMutex(session, lockPrefix+database)
-	if err := mutex.Lock(ctx); err != nil {
-		return fmt.Errorf("acquire clickhouse migration lock: %w", err)
-	}
-	defer unlockMigrationMutex(mutex)
-
-	migrationCtx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	go func() {
-		select {
-		case <-session.Done():
-			cancel()
-		case <-migrationCtx.Done():
-		}
-	}()
-
-	err = migrateLocked(migrationCtx, db, database)
-	if errors.Is(migrationCtx.Err(), context.Canceled) && ctx.Err() == nil {
-		return fmt.Errorf("apply clickhouse migrations: migration lock lease lost")
-	}
-	return err
+	return migrateLocked(ctx, db, database, locker)
 }
 
-func migrateLocked(ctx context.Context, db *sql.DB, database string) error {
+func migrateLocked(ctx context.Context, db *sql.DB, database string, locker lock.Locker) error {
 	if err := db.PingContext(ctx); err != nil {
 		return fmt.Errorf("ping clickhouse migration database: %w", err)
 	}
@@ -88,6 +59,7 @@ func migrateLocked(ctx context.Context, db *sql.DB, database string) error {
 		db,
 		FS,
 		goose.WithTableName(versionTable),
+		goose.WithLocker(locker),
 	)
 	if err != nil {
 		return fmt.Errorf("create clickhouse migration provider: %w", err)
@@ -434,12 +406,6 @@ WHERE database = ? AND table = ?`, database, versionTable).Scan(&columnCount, &m
 		return fmt.Errorf("clickhouse migration history columns do not match Goose ClickHouse schema")
 	}
 	return nil
-}
-
-func unlockMigrationMutex(mutex *concurrency.Mutex) {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	_ = mutex.Unlock(ctx)
 }
 
 func normalizedDatabase(database string) string {

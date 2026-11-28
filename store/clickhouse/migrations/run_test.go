@@ -10,6 +10,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"corbie.sh/config"
 )
 
 var migrationFilenamePattern = regexp.MustCompile(`^(\d+)_.*\.sql$`)
@@ -24,6 +26,12 @@ func TestLatestVersionMatchesHighestEmbeddedMigration(t *testing.T) {
 		}
 	}
 	assert.Equal(t, LatestVersion, highest)
+}
+
+func TestUpRejectsNilLocker(t *testing.T) {
+	err := Up(context.Background(), "clickhouse://localhost:9000", config.ClickHouse{}, nil)
+	require.Error(t, err)
+	assert.ErrorContains(t, err, "locker is nil")
 }
 
 func TestVersionTwoAddsTaskAnalyticsColumns(t *testing.T) {

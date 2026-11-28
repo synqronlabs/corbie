@@ -4,6 +4,7 @@ package migrations
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"strings"
 	"sync"
@@ -15,26 +16,22 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/testcontainers/testcontainers-go"
 	"github.com/testcontainers/testcontainers-go/wait"
-	"go.etcd.io/etcd/client/v3/concurrency"
 
 	"corbie.sh/config"
-	etcdstore "corbie.sh/dns/etcd"
 )
 
 func TestIntegrationConcurrentMigrationsCreateReplicatedSchema(t *testing.T) {
 	ctx := context.Background()
 	dsn := newReplicatedClickHouseDSN(t)
-	etcdClient := newEtcdClient(t)
+	locker := newFakeLocker()
 	cfg := config.ClickHouse{Database: "mxraven"}
 
 	var wg sync.WaitGroup
 	errs := make(chan error, 2)
 	for range 2 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			errs <- Up(ctx, dsn, cfg, etcdClient)
-		}()
+		wg.Go(func() {
+			errs <- Up(ctx, dsn, cfg, locker)
+		})
 	}
 	wg.Wait()
 	close(errs)
@@ -69,7 +66,7 @@ func TestIntegrationConcurrentMigrationsCreateReplicatedSchema(t *testing.T) {
 	).Scan(&applied))
 	assert.Equal(t, uint64(1), applied)
 
-	require.NoError(t, Up(ctx, dsn, cfg, etcdClient))
+	require.NoError(t, Up(ctx, dsn, cfg, locker))
 	var appliedAfterRetry uint64
 	require.NoError(t, conn.QueryRow(ctx,
 		"SELECT count() FROM mxraven.goose_db_version WHERE version_id = ? AND is_applied = 1",
@@ -93,17 +90,17 @@ ENGINE = ReplicatedReplacingMergeTree(schema_version)
 PARTITION BY toYYYYMM(occurred_at)
 ORDER BY (tenant_id, event_id)
 TTL occurred_at + INTERVAL 730 DAY`, strings.Join(v1Columns, ", "))))
-	require.NoError(t, Up(ctx, dsn, config.ClickHouse{Database: "partial"}, etcdClient))
+	require.NoError(t, Up(ctx, dsn, config.ClickHouse{Database: "partial"}, locker))
 	require.NoError(t, Verify(ctx, conn, "partial"))
 
 	require.NoError(t, conn.Exec(ctx, "CREATE DATABASE legacy ENGINE = Replicated('/clickhouse/databases/legacy', '01', 'test-1')"))
 	require.NoError(t, conn.Exec(ctx, "CREATE TABLE legacy.mail_events (event_id UUID) ENGINE = MergeTree ORDER BY event_id"))
-	err = Up(ctx, dsn, config.ClickHouse{Database: "legacy"}, etcdClient)
+	err = Up(ctx, dsn, config.ClickHouse{Database: "legacy"}, locker)
 	require.Error(t, err)
 	assert.ErrorContains(t, err, "fresh install requires an empty ledger schema")
 	require.NoError(t, conn.Exec(ctx, "CREATE DATABASE legacy_view ENGINE = Replicated('/clickhouse/databases/legacy_view', '01', 'test-1')"))
 	require.NoError(t, conn.Exec(ctx, "CREATE VIEW legacy_view.mail_event_hashes_body_mv AS SELECT 1 AS body_sha256"))
-	err = Up(ctx, dsn, config.ClickHouse{Database: "legacy_view"}, etcdClient)
+	err = Up(ctx, dsn, config.ClickHouse{Database: "legacy_view"}, locker)
 	require.Error(t, err)
 	assert.ErrorContains(t, err, "fresh install requires an empty ledger schema")
 
@@ -119,7 +116,7 @@ TTL occurred_at + INTERVAL 730 DAY`, strings.Join(v1Columns, ", "))))
 ENGINE = ReplicatedMergeTree
 ORDER BY (date, tstamp, version_id)`))
 	require.NoError(t, conn.Exec(ctx, "INSERT INTO malformed.goose_db_version (version_id, is_applied) VALUES (1, 1)"))
-	err = Up(ctx, dsn, config.ClickHouse{Database: "malformed"}, etcdClient)
+	err = Up(ctx, dsn, config.ClickHouse{Database: "malformed"}, locker)
 	require.Error(t, err)
 	assert.ErrorContains(t, err, "schema objects do not match version 1")
 
@@ -129,10 +126,10 @@ ORDER BY (date, tstamp, version_id)`))
 	assert.ErrorContains(t, err, "schema objects do not match")
 }
 
-func TestIntegrationMigrationPreflightWaitsForLock(t *testing.T) {
+func TestIntegrationMigrationWaitsForLock(t *testing.T) {
 	ctx := context.Background()
 	dsn := newReplicatedClickHouseDSN(t)
-	etcdClient := newEtcdClient(t)
+	locker := newFakeLocker()
 
 	opts, err := clickhouse.ParseDSN(dsn)
 	require.NoError(t, err)
@@ -140,17 +137,12 @@ func TestIntegrationMigrationPreflightWaitsForLock(t *testing.T) {
 	require.NoError(t, err)
 	defer conn.Close() //nolint:errcheck
 	require.NoError(t, conn.Exec(ctx, "CREATE DATABASE locked ENGINE = Replicated('/clickhouse/databases/locked', '01', 'test-1')"))
-	require.NoError(t, conn.Exec(ctx, "CREATE TABLE locked.mail_events (event_id UUID) ENGINE = MergeTree ORDER BY event_id"))
 
-	session, err := concurrency.NewSession(etcdClient.RawClient(), concurrency.WithTTL(lockTTL), concurrency.WithContext(ctx))
-	require.NoError(t, err)
-	defer session.Close() //nolint:errcheck
-	mutex := concurrency.NewMutex(session, lockPrefix+"locked")
-	require.NoError(t, mutex.Lock(ctx))
+	require.NoError(t, locker.Lock(ctx, nil))
 
 	errCh := make(chan error, 1)
 	go func() {
-		errCh <- Up(ctx, dsn, config.ClickHouse{Database: "locked"}, etcdClient)
+		errCh <- Up(ctx, dsn, config.ClickHouse{Database: "locked"}, locker)
 	}()
 
 	select {
@@ -159,10 +151,9 @@ func TestIntegrationMigrationPreflightWaitsForLock(t *testing.T) {
 	case <-time.After(500 * time.Millisecond):
 	}
 
-	require.NoError(t, mutex.Unlock(ctx))
-	err = <-errCh
-	require.Error(t, err)
-	assert.ErrorContains(t, err, "fresh install requires an empty ledger schema")
+	require.NoError(t, locker.Unlock(ctx, nil))
+	require.NoError(t, <-errCh)
+	require.NoError(t, Verify(ctx, conn, "locked"))
 }
 
 func newReplicatedClickHouseDSN(t testing.TB) string {
@@ -206,43 +197,6 @@ func newReplicatedClickHouseDSN(t testing.TB) string {
 	return dsn
 }
 
-func newEtcdClient(t testing.TB) *etcdstore.Client {
-	t.Helper()
-	ctx := context.Background()
-	ctr, err := testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{
-		ContainerRequest: testcontainers.ContainerRequest{
-			Image:        "quay.io/coreos/etcd:v3.6.11",
-			ExposedPorts: []string{"2379/tcp"},
-			Cmd: []string{
-				"/usr/local/bin/etcd",
-				"--name=test",
-				"--data-dir=/tmp/etcd-data",
-				"--advertise-client-urls=http://127.0.0.1:2379",
-				"--listen-client-urls=http://0.0.0.0:2379",
-				"--initial-advertise-peer-urls=http://127.0.0.1:2380",
-				"--listen-peer-urls=http://0.0.0.0:2380",
-				"--initial-cluster=test=http://127.0.0.1:2380",
-				"--initial-cluster-state=new",
-			},
-			WaitingFor: wait.ForLog("ready to serve client requests").WithStartupTimeout(30 * time.Second),
-		},
-		Started: true,
-	})
-	require.NoError(t, err)
-	t.Cleanup(func() { require.NoError(t, ctr.Terminate(ctx)) })
-	host, err := ctr.Host(ctx)
-	require.NoError(t, err)
-	port, err := ctr.MappedPort(ctx, "2379/tcp")
-	require.NoError(t, err)
-	client, err := etcdstore.New(etcdstore.Config{
-		Endpoints:   []string{fmt.Sprintf("http://%s:%s", host, port.Port())},
-		DialTimeout: 10 * time.Second,
-	})
-	require.NoError(t, err)
-	t.Cleanup(func() { require.NoError(t, client.Close()) })
-	return client
-}
-
 const clickHouseKeeperConfig = `
 <clickhouse>
   <keeper_server>
@@ -272,3 +226,31 @@ const clickHouseKeeperConfig = `
   <default_replica_path>/clickhouse/tables/{shard}/{database}/{table}</default_replica_path>
   <default_replica_name>{replica}</default_replica_name>
 </clickhouse>`
+
+// fakeLocker is an in-process lock.Locker: a channel holding one token, so the
+// tests serialize migrations without a lock service.
+type fakeLocker struct {
+	tokens chan struct{}
+}
+
+func newFakeLocker() *fakeLocker {
+	locker := &fakeLocker{tokens: make(chan struct{}, 1)}
+	locker.tokens <- struct{}{}
+	return locker
+}
+
+// Lock takes the token, waiting until it is free.
+func (l *fakeLocker) Lock(ctx context.Context, _ *sql.DB) error {
+	select {
+	case <-l.tokens:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// Unlock returns the token.
+func (l *fakeLocker) Unlock(context.Context, *sql.DB) error {
+	l.tokens <- struct{}{}
+	return nil
+}
