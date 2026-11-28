@@ -5,8 +5,6 @@ import (
 	"fmt"
 	htmltemplate "html/template"
 	texttemplate "text/template"
-
-	"corbie.sh/routing/actionvalidation"
 )
 
 // ValidationData returns the representative template data used to validate
@@ -80,10 +78,16 @@ func RenderHTMLTemplate(source string, data any, name string) (string, error) {
 	return rendered.String(), nil
 }
 
+// Header holds one validated template-generated header.
+type Header struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
+}
+
 // ValidateTemplateSet renders the subject, optional bodies, and headers
 // against representative data so invalid template syntax or unknown fields
 // are rejected before the set is stored.
-func ValidateTemplateSet(subject string, textBody, htmlBody *string, headers []actionvalidation.AutoReplyTemplateHeader) error {
+func ValidateTemplateSet(subject string, textBody, htmlBody *string, headers []Header) error {
 	data := ValidationData()
 	if _, err := RenderTextTemplate(subject, data, "subject"); err != nil {
 		return fmt.Errorf("subject: %w", err)

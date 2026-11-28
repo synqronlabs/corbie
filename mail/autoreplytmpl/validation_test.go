@@ -5,14 +5,12 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-
-	"corbie.sh/routing/actionvalidation"
 )
 
 func TestValidateTemplateSet_AcceptsAllowedVariables(t *testing.T) {
 	textBody := "Hello {{.sender.header.display_name}} for {{.mailbox.address}}"
 	htmlBody := "<p>{{.message.subject}}</p>"
-	headers := []actionvalidation.AutoReplyTemplateHeader{
+	headers := []Header{
 		{Name: "X-Route", Value: "{{.route.domain}}"},
 	}
 

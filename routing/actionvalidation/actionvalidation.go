@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 
+	"corbie.sh/mail/autoreplytmpl"
+
 	"github.com/google/uuid"
 
 	"corbie.sh/mail/mailaddr"
@@ -127,11 +129,10 @@ type AutoReplyPayload struct {
 	TemplateRef string `json:"template_ref"`
 }
 
-// AutoReplyTemplateHeader holds one validated template-generated header.
-type AutoReplyTemplateHeader struct {
-	Name  string `json:"name"`
-	Value string `json:"value"`
-}
+// AutoReplyTemplateHeader holds one validated template-generated header. The type lives in
+// mail/autoreplytmpl, which validates templates and may not import routing (ARCHITECTURE.md
+// rule 1); this name keeps the routing and control-plane callers unchanged.
+type AutoReplyTemplateHeader = autoreplytmpl.Header
 
 var protectedAutoReplyHeaders = map[string]struct{}{
 	"from":                       {},
