@@ -18,7 +18,7 @@ import (
 
 const (
 	// LatestVersion is the highest migration embedded in FS.
-	LatestVersion = int64(2)
+	LatestVersion = int64(1)
 
 	versionTable = "goose_db_version"
 )
@@ -70,13 +70,6 @@ func migrateLocked(ctx context.Context, db *sql.DB, database string, locker lock
 	if err != nil {
 		return fmt.Errorf("create clickhouse migration provider: %w", err)
 	}
-	installedVersion, err := provider.GetDBVersion(ctx)
-	if err != nil {
-		return fmt.Errorf("read installed clickhouse schema version: %w", err)
-	}
-	if err := validatePreMigrationSchema(ctx, database, installedVersion, LatestVersion, schemaValidators, queryRow); err != nil {
-		return err
-	}
 	if _, err := provider.Up(ctx); err != nil {
 		return fmt.Errorf("apply clickhouse migrations: %w", err)
 	}
@@ -123,10 +116,7 @@ func verifyWithQuery(ctx context.Context, database string, queryRow queryRowFunc
 	if databaseEngine != "Replicated" {
 		return fmt.Errorf("clickhouse database %q uses engine %q, require Replicated", database, databaseEngine)
 	}
-	if err := validateSchemaVersion(ctx, database, LatestVersion, schemaValidators, queryRow); err != nil {
-		return err
-	}
-	return nil
+	return validateSchema(ctx, database, queryRow)
 }
 
 func openDB(dsn string, cfg config.ClickHouse) (*sql.DB, string, error) {
@@ -164,10 +154,13 @@ type columnSpec struct {
 	defaultExpression string
 }
 
-var expectedColumnsV1 = map[string][]columnSpec{
+// expectedColumns is the baseline's contract: every column of the two tables,
+// with the type and default the migration creates.
+var expectedColumns = map[string][]columnSpec{
 	"mail_events": {
 		{name: "event_id", typeName: "UUID"},
 		{name: "occurred_at", typeName: "DateTime64(3, 'UTC')"},
+		{name: "task_originated_at", typeName: "Nullable(DateTime64(3, 'UTC'))"},
 		{name: "event_date", typeName: "Date", defaultKind: "MATERIALIZED", defaultExpression: "toDate(occurred_at)"},
 		{name: "schema_version", typeName: "UInt32"},
 		{name: "event_type", typeName: "LowCardinality(String)"},
@@ -177,6 +170,7 @@ var expectedColumnsV1 = map[string][]columnSpec{
 		{name: "direction", typeName: "LowCardinality(String)"},
 		{name: "stream_type", typeName: "LowCardinality(String)"},
 		{name: "delivery_channel", typeName: "LowCardinality(String)"},
+		{name: "task_class", typeName: "LowCardinality(String)"},
 		{name: "message_ref", typeName: "String"},
 		{name: "task_id", typeName: "UUID"},
 		{name: "sender_domain", typeName: "LowCardinality(String)"},
@@ -188,8 +182,8 @@ var expectedColumnsV1 = map[string][]columnSpec{
 		{name: "rendered_eml_sha256", typeName: "String"},
 		{name: "body_sha256", typeName: "String"},
 		{name: "size_bytes", typeName: "UInt64"},
-		{name: "billable_metric", typeName: "LowCardinality(String)"},
-		{name: "billable_units", typeName: "UInt64"},
+		{name: "usage_metric", typeName: "LowCardinality(String)"},
+		{name: "usage_units", typeName: "UInt64"},
 		{name: "smtp_status_code", typeName: "UInt16"},
 		{name: "enhanced_status_code", typeName: "LowCardinality(String)"},
 		{name: "attempt", typeName: "UInt64"},
@@ -214,77 +208,9 @@ var expectedColumnsV1 = map[string][]columnSpec{
 	},
 }
 
-var expectedColumnsV2 = func() map[string][]columnSpec {
-	columns := make(map[string][]columnSpec, len(expectedColumnsV1))
-	for table, specs := range expectedColumnsV1 {
-		columns[table] = append([]columnSpec(nil), specs...)
-	}
-	columns["mail_events"] = append(columns["mail_events"],
-		columnSpec{name: "task_originated_at", typeName: "Nullable(DateTime64(3, 'UTC'))"},
-		columnSpec{name: "task_class", typeName: "LowCardinality(String)"},
-	)
-	return columns
-}()
-
-type schemaValidator func(context.Context, string, queryRowFunc) error
-
-// Keep validators for every version: an upgrade validates its installed schema
-// before applying the next migration.
-var schemaValidators = map[int64]schemaValidator{
-	1: validateSchemaVersion1,
-	2: validateSchemaVersion2,
-}
-
-func validatePreMigrationSchema(
-	ctx context.Context,
-	database string,
-	installedVersion, latestVersion int64,
-	validators map[int64]schemaValidator,
-	queryRow queryRowFunc,
-) error {
-	if installedVersion > latestVersion {
-		return fmt.Errorf("clickhouse schema version is %d, newer than supported version %d", installedVersion, latestVersion)
-	}
-	if installedVersion == 0 {
-		return validateFreshInstall(ctx, database, queryRow)
-	}
-	return validateSchemaVersion(ctx, database, installedVersion, validators, queryRow)
-}
-
-func validateFreshInstall(ctx context.Context, database string, queryRow queryRowFunc) error {
-	if err := validateSchemaVersion1Shape(ctx, database, true, queryRow); err != nil {
-		return fmt.Errorf("clickhouse schema version is 0 but existing mxRaven ledger objects are incompatible with version 1; fresh install requires an empty ledger schema or a compatible partial version 1 schema: %w", err)
-	}
-	return nil
-}
-
-func validateSchemaVersion(
-	ctx context.Context,
-	database string,
-	version int64,
-	validators map[int64]schemaValidator,
-	queryRow queryRowFunc,
-) error {
-	validator, ok := validators[version]
-	if !ok {
-		return fmt.Errorf("clickhouse schema version %d has no schema validator", version)
-	}
-	return validator(ctx, database, queryRow)
-}
-
-func validateSchemaVersion1(ctx context.Context, database string, queryRow queryRowFunc) error {
-	return validateSchemaVersion1Shape(ctx, database, false, queryRow)
-}
-
-func validateSchemaVersion1Shape(ctx context.Context, database string, allowPartial bool, queryRow queryRowFunc) error {
-	return validateSchemaShape(ctx, database, 1, allowPartial, expectedColumnsV1, queryRow)
-}
-
-func validateSchemaVersion2(ctx context.Context, database string, queryRow queryRowFunc) error {
-	return validateSchemaShape(ctx, database, 2, false, expectedColumnsV2, queryRow)
-}
-
-func validateSchemaShape(ctx context.Context, database string, version int64, allowPartial bool, expectedColumns map[string][]columnSpec, queryRow queryRowFunc) error {
+// validateSchema checks that the database holds exactly the baseline's objects
+// and columns, and nothing else.
+func validateSchema(ctx context.Context, database string, queryRow queryRowFunc) error {
 	tableCondition := `(name = 'mail_events'
         AND engine = 'ReplicatedReplacingMergeTree'
         AND sorting_key = 'tenant_id, event_id'
@@ -321,8 +247,8 @@ WHERE database = ?
 	if err := queryRow(ctx, objectQuery, database).Scan(&objectCount, &matchingObjectCount); err != nil {
 		return fmt.Errorf("inspect clickhouse schema objects: %w", err)
 	}
-	if objectCount != matchingObjectCount || (!allowPartial && objectCount != 5) {
-		return fmt.Errorf("clickhouse schema objects do not match version %d", version)
+	if objectCount != matchingObjectCount || objectCount != 5 {
+		return fmt.Errorf("clickhouse schema objects do not match version %d", LatestVersion)
 	}
 
 	columnCondition, expectedColumnCount := expectedColumnCondition(expectedColumns)
@@ -337,13 +263,13 @@ WHERE database = ? AND table IN ('mail_events', 'mail_event_hashes')`, columnCon
 		return fmt.Errorf("inspect clickhouse schema columns: %w", err)
 	}
 	columnCount := eventColumnCount + hashColumnCount
-	eventColumnsMatch := eventColumnCount == uint64(len(expectedColumns["mail_events"])) || (allowPartial && eventColumnCount == 0)
-	hashColumnsMatch := hashColumnCount == uint64(len(expectedColumns["mail_event_hashes"])) || (allowPartial && hashColumnCount == 0)
+	eventColumnsMatch := eventColumnCount == uint64(len(expectedColumns["mail_events"]))
+	hashColumnsMatch := hashColumnCount == uint64(len(expectedColumns["mail_event_hashes"]))
 	if !eventColumnsMatch || !hashColumnsMatch || columnCount != matchingColumnCount {
-		return fmt.Errorf("clickhouse schema columns do not match version %d", version)
+		return fmt.Errorf("clickhouse schema columns do not match version %d", LatestVersion)
 	}
-	if !allowPartial && columnCount != uint64(expectedColumnCount) { // #nosec G115 -- expected column count is a small schema constant
-		return fmt.Errorf("clickhouse schema columns do not match version %d", version)
+	if columnCount != uint64(expectedColumnCount) { // #nosec G115 -- expected column count is a small schema constant
+		return fmt.Errorf("clickhouse schema columns do not match version %d", LatestVersion)
 	}
 	return nil
 }

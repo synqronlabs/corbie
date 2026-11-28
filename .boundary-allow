@@ -11,6 +11,3 @@ bus/natskeys/keys.go | checkout | A comment about a git checkout of the reposito
 routing/luabox/engine.go | checkout | Takes a sandbox instance from the pool; not a purchase.
 routing/luabox/guest.go | checkout | A comment about a git checkout of the repository.
 routing/policy/policy_test.go | invoice | Sample customer mail a routing script classifies and an attachment name in it; not billing.
-store/clickhouse/migrations/00001_mail_ledger.sql | billable | Copied with mxRaven's billable ledger columns; the baseline renames them to usage units in a later T9 commit.
-store/clickhouse/migrations/run.go | billable | The copied expected-columns map names the same columns, renamed with the baseline (T9).
-store/clickhouse/migrations/run.go | upgrade | A copied comment about upgrading an installed schema, not a plan; the baseline drops the per-version validators that carry it (T9).

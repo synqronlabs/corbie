@@ -14,7 +14,11 @@ import (
 	"corbie.sh/config"
 )
 
-var migrationFilenamePattern = regexp.MustCompile(`^(\d+)_.*\.sql$`)
+var (
+	migrationFilenamePattern = regexp.MustCompile(`^(\d+)_.*\.sql$`)
+	createTablePattern       = regexp.MustCompile(`(?s)CREATE TABLE IF NOT EXISTS (\w+)\n\((.*?)\n\)\n`)
+	columnLinePattern        = regexp.MustCompile(`(?m)^    (\w+) `)
+)
 
 func TestLatestVersionMatchesHighestEmbeddedMigration(t *testing.T) {
 	versions := embeddedMigrationVersions(t)
@@ -34,110 +38,58 @@ func TestUpRejectsNilLocker(t *testing.T) {
 	assert.ErrorContains(t, err, "locker is nil")
 }
 
-func TestVersionTwoAddsTaskAnalyticsColumns(t *testing.T) {
-	eventColumns := expectedColumnsV2["mail_events"]
+func TestBaselineHasTaskAndUsageColumns(t *testing.T) {
+	eventColumns := expectedColumns["mail_events"]
 	assert.Contains(t, eventColumns, columnSpec{name: "task_originated_at", typeName: "Nullable(DateTime64(3, 'UTC'))"})
 	assert.Contains(t, eventColumns, columnSpec{name: "task_class", typeName: "LowCardinality(String)"})
+	assert.Contains(t, eventColumns, columnSpec{name: "usage_metric", typeName: "LowCardinality(String)"})
+	assert.Contains(t, eventColumns, columnSpec{name: "usage_units", typeName: "UInt64"})
 }
 
-func TestEveryEmbeddedMigrationHasSchemaValidator(t *testing.T) {
-	for _, version := range embeddedMigrationVersions(t) {
-		assert.Contains(t, schemaValidators, version)
+// TestBaselineCreatesTheExpectedColumns holds the baseline and the contract it
+// is verified against together: a column added to one and not the other is a
+// schema that Verify rejects.
+func TestBaselineCreatesTheExpectedColumns(t *testing.T) {
+	migration, err := fs.ReadFile(FS, "00001_mail_ledger.sql")
+	require.NoError(t, err)
+	created := createdTableColumns(t, string(migration))
+	require.Len(t, created, len(expectedColumns))
+	for table, names := range created {
+		specs, ok := expectedColumns[table]
+		require.True(t, ok, "the migration creates table %q, which the contract does not list", table)
+		want := make([]string, 0, len(specs))
+		for _, spec := range specs {
+			want = append(want, spec.name)
+		}
+		assert.Equal(t, want, names, "columns of %s", table)
 	}
 }
 
-func TestValidatePreMigrationSchemaAllowsCompatiblePartialFreshInstall(t *testing.T) {
-	for _, tc := range []struct {
-		name                string
-		objectCount         uint64
-		matchingObjectCount uint64
-		eventColumnCount    uint64
-		hashColumnCount     uint64
-		matchingColumnCount uint64
-		wantErr             bool
-	}{
-		{name: "empty"},
-		{
-			name:                "compatible partial table",
-			objectCount:         1,
-			matchingObjectCount: 1,
-			eventColumnCount:    uint64(len(expectedColumnsV1["mail_events"])),
-			matchingColumnCount: uint64(len(expectedColumnsV1["mail_events"])),
-		},
-		{
-			name:                "all objects before version record",
-			objectCount:         5,
-			matchingObjectCount: 5,
-			eventColumnCount:    uint64(len(expectedColumnsV1["mail_events"])),
-			hashColumnCount:     uint64(len(expectedColumnsV1["mail_event_hashes"])),
-			matchingColumnCount: uint64(len(expectedColumnsV1["mail_events"]) + len(expectedColumnsV1["mail_event_hashes"])),
-		},
-		{name: "incompatible object", objectCount: 1, wantErr: true},
-		{
-			name:                "incompatible partial table columns",
-			objectCount:         1,
-			matchingObjectCount: 1,
-			eventColumnCount:    uint64(len(expectedColumnsV1["mail_events"]) - 1),
-			matchingColumnCount: uint64(len(expectedColumnsV1["mail_events"]) - 1),
-			wantErr:             true,
-		},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			call := 0
-			queryRow := func(_ context.Context, _ string, _ ...any) scanRow {
-				call++
-				switch call {
-				case 1:
-					return scanFunc(func(dest ...any) error {
-						*dest[0].(*uint64) = tc.objectCount
-						*dest[1].(*uint64) = tc.matchingObjectCount
-						return nil
-					})
-				case 2:
-					return scanFunc(func(dest ...any) error {
-						*dest[0].(*uint64) = tc.eventColumnCount
-						*dest[1].(*uint64) = tc.hashColumnCount
-						*dest[2].(*uint64) = tc.matchingColumnCount
-						return nil
-					})
-				default:
-					return scanFunc(func(...any) error { return fmt.Errorf("unexpected query") })
-				}
-			}
+// createdTableColumns returns the columns each CREATE TABLE of the baseline
+// declares, in the order it declares them.
+func createdTableColumns(t *testing.T, migration string) map[string][]string {
+	t.Helper()
+	created := map[string][]string{}
+	for _, block := range createTablePattern.FindAllStringSubmatch(migration, -1) {
+		columns := make([]string, 0)
+		for _, column := range columnLinePattern.FindAllStringSubmatch(block[2], -1) {
+			columns = append(columns, column[1])
+		}
+		created[block[1]] = columns
+	}
+	return created
+}
 
-			err := validatePreMigrationSchema(context.Background(), "mxraven", 0, 1, nil, queryRow)
-			if tc.wantErr {
-				require.Error(t, err)
-				assert.ErrorContains(t, err, "incompatible with version 1")
-				return
-			}
-			require.NoError(t, err)
+func TestVerifyRejectsNewerInstalledVersion(t *testing.T) {
+	queryRow := func(context.Context, string, ...any) scanRow {
+		return scanFunc(func(dest ...any) error {
+			*dest[0].(*int64) = LatestVersion + 1
+			return nil
 		})
 	}
-}
-
-func TestValidatePreMigrationSchemaUsesInstalledVersionValidator(t *testing.T) {
-	calledVersion := int64(0)
-	validators := map[int64]schemaValidator{
-		1: func(context.Context, string, queryRowFunc) error {
-			calledVersion = 1
-			return nil
-		},
-		2: func(context.Context, string, queryRowFunc) error {
-			calledVersion = 2
-			return nil
-		},
-	}
-
-	err := validatePreMigrationSchema(context.Background(), "mxraven", 1, 2, validators, nil)
-	require.NoError(t, err)
-	assert.Equal(t, int64(1), calledVersion)
-}
-
-func TestValidatePreMigrationSchemaRejectsNewerInstalledVersion(t *testing.T) {
-	err := validatePreMigrationSchema(context.Background(), "mxraven", 2, 1, schemaValidators, nil)
+	err := verifyWithQuery(context.Background(), "mxraven", queryRow)
 	require.Error(t, err)
-	assert.ErrorContains(t, err, "newer than supported version 1")
+	assert.ErrorContains(t, err, fmt.Sprintf("schema version is %d, require %d", LatestVersion+1, LatestVersion))
 }
 
 func TestValidateVersionTableChecksFullShape(t *testing.T) {

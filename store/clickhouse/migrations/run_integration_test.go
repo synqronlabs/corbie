@@ -75,21 +75,21 @@ func TestIntegrationConcurrentMigrationsCreateReplicatedSchema(t *testing.T) {
 	assert.Equal(t, applied, appliedAfterRetry)
 
 	require.NoError(t, conn.Exec(ctx, "CREATE DATABASE partial ENGINE = Replicated('/clickhouse/databases/partial', '01', 'test-1')"))
-	// Build the fixture from the v1 contract instead of copying the latest table,
-	// which gains columns as new migrations are added.
-	v1Columns := make([]string, 0, len(expectedColumnsV1["mail_events"]))
-	for _, column := range expectedColumnsV1["mail_events"] {
+	// Build the fixture from the baseline's contract: the migration must accept a
+	// database that already holds its tables.
+	baselineColumns := make([]string, 0, len(expectedColumns["mail_events"]))
+	for _, column := range expectedColumns["mail_events"] {
 		definition := quoteIdent(column.name) + " " + column.typeName
 		if column.defaultKind != "" {
 			definition += " " + column.defaultKind + " " + column.defaultExpression
 		}
-		v1Columns = append(v1Columns, definition)
+		baselineColumns = append(baselineColumns, definition)
 	}
 	require.NoError(t, conn.Exec(ctx, fmt.Sprintf(`CREATE TABLE partial.mail_events (%s)
 ENGINE = ReplicatedReplacingMergeTree(schema_version)
 PARTITION BY toYYYYMM(occurred_at)
 ORDER BY (tenant_id, event_id)
-TTL occurred_at + INTERVAL 730 DAY`, strings.Join(v1Columns, ", "))))
+TTL occurred_at + INTERVAL 730 DAY`, strings.Join(baselineColumns, ", "))))
 	require.NoError(t, Up(ctx, dsn, config.ClickHouse{Database: "partial"}, locker))
 	require.NoError(t, Verify(ctx, conn, "partial"))
 
@@ -97,12 +97,12 @@ TTL occurred_at + INTERVAL 730 DAY`, strings.Join(v1Columns, ", "))))
 	require.NoError(t, conn.Exec(ctx, "CREATE TABLE legacy.mail_events (event_id UUID) ENGINE = MergeTree ORDER BY event_id"))
 	err = Up(ctx, dsn, config.ClickHouse{Database: "legacy"}, locker)
 	require.Error(t, err)
-	assert.ErrorContains(t, err, "fresh install requires an empty ledger schema")
+	assert.ErrorContains(t, err, "apply clickhouse migrations")
 	require.NoError(t, conn.Exec(ctx, "CREATE DATABASE legacy_view ENGINE = Replicated('/clickhouse/databases/legacy_view', '01', 'test-1')"))
 	require.NoError(t, conn.Exec(ctx, "CREATE VIEW legacy_view.mail_event_hashes_body_mv AS SELECT 1 AS body_sha256"))
 	err = Up(ctx, dsn, config.ClickHouse{Database: "legacy_view"}, locker)
 	require.Error(t, err)
-	assert.ErrorContains(t, err, "fresh install requires an empty ledger schema")
+	assert.ErrorContains(t, err, "schema objects do not match version 1")
 
 	require.NoError(t, conn.Exec(ctx, "CREATE DATABASE malformed ENGINE = Replicated('/clickhouse/databases/malformed', '01', 'test-1')"))
 	require.NoError(t, conn.Exec(ctx, "CREATE TABLE malformed.mail_events (tenant_id UUID, event_id UUID, occurred_at DateTime64(3, 'UTC'), schema_version UInt32) ENGINE = ReplicatedReplacingMergeTree(schema_version) PARTITION BY toYYYYMM(occurred_at) ORDER BY (tenant_id, event_id)"))
