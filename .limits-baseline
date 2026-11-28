@@ -19,3 +19,8 @@ ratelimit/limiter.go | NormalizeBuckets | gocyclo
 ratelimit/limiter.go | ValkeyLimiter.reserve | gocognit
 ratelimit/limiter.go | ValkeyLimiter.reserve | gocyclo
 httpguard/status_callback.go | ValidatePublicDestinationAddr | gocyclo
+routing/luabox/engine.go | hostCall | revive:argument-limit
+routing/luabox/value.go | appendValue | gocognit
+routing/luabox/value.go | appendValue | gocyclo
+routing/luabox/value.go | decodeValue | gocognit
+routing/luabox/value.go | decodeValue | gocyclo

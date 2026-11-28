@@ -19,6 +19,7 @@ require (
 	github.com/nats-io/nkeys v0.4.16
 	github.com/stretchr/testify v1.11.1
 	github.com/synqronlabs/raven v1.10.0
+	github.com/tetratelabs/wazero v1.11.0
 	github.com/valkey-io/valkey-go v1.0.76
 	go.etcd.io/etcd/client/v3 v3.7.0
 	go.opentelemetry.io/otel v1.45.0

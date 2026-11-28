@@ -8,3 +8,5 @@ tools/checkboundary/** | * | The scanner's own tests must contain the terms they
 mail/mailfacts/content_test.go | invoice | The text of a sample customer email that the parser tests read.
 mail/mailfacts/content_test.go | billing | A link host in the same sample email.
 bus/natskeys/keys.go | checkout | A comment about a git checkout of the repository.
+routing/luabox/engine.go | checkout | Takes a sandbox instance from the pool; not a purchase.
+routing/luabox/guest.go | checkout | A comment about a git checkout of the repository.
