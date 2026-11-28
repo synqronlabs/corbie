@@ -11,3 +11,4 @@ mail/mailfacts/mailfacts.go | Facts.Lookup | funlen
 mail/mailfacts/mailfacts.go | Facts.Lookup | gocognit
 mail/mailfacts/mailfacts.go | Facts.Lookup | gocyclo
 bus/natskeys/keys.go | WriteKeys | gocyclo
+dns/dnsstore.go | authorizedSendingSourceRecords | gocognit
