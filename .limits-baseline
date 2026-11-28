@@ -19,6 +19,3 @@ ratelimit/limiter.go | NormalizeBuckets | gocyclo
 ratelimit/limiter.go | ValkeyLimiter.reserve | gocognit
 ratelimit/limiter.go | ValkeyLimiter.reserve | gocyclo
 httpguard/status_callback.go | ValidatePublicDestinationAddr | gocyclo
-config/config.go | ResolveSMTPEgress | funlen
-config/config.go | ResolveSMTPEgress | gocognit
-config/config.go | ResolveSMTPEgress | gocyclo

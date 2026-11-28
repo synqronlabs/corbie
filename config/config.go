@@ -1829,6 +1829,35 @@ func nonEmptyStrings(values []string) []string {
 
 // ResolveSMTPEgress normalizes and validates outbound SMTP worker settings.
 func ResolveSMTPEgress(cfg SMTPEgress) (SMTPEgress, error) {
+	cfg, err := resolveSMTPEgressIdentity(cfg)
+	if err != nil {
+		return cfg, err
+	}
+	forwarding, err := resolveSMTPEgressForwarding(cfg.Forwarding)
+	cfg.Forwarding = forwarding
+	if err != nil {
+		return cfg, err
+	}
+	if err := validateSMTPEgressLimits(cfg); err != nil {
+		return cfg, err
+	}
+	if err := validateSMTPEgressRetry(cfg.Retry); err != nil {
+		return cfg, err
+	}
+	if err := validateSMTPEgressDestinationDefault(cfg.DestinationDefault); err != nil {
+		return cfg, err
+	}
+	for poolIndex := range cfg.OwnedPools {
+		if err := resolveSMTPEgressPool(poolIndex, &cfg.OwnedPools[poolIndex]); err != nil {
+			return cfg, err
+		}
+	}
+	return cfg, nil
+}
+
+// resolveSMTPEgressIdentity trims the worker's names and the forwarding identifiers, and fills the
+// node, probe, stream, subject, and EHLO defaults.
+func resolveSMTPEgressIdentity(cfg SMTPEgress) (SMTPEgress, error) {
 	cfg.NodeID = strings.TrimSpace(cfg.NodeID)
 	cfg.Probes.Addr = strings.TrimSpace(cfg.Probes.Addr)
 	cfg.StreamName = strings.TrimSpace(cfg.StreamName)
@@ -1862,163 +1891,195 @@ func ResolveSMTPEgress(cfg SMTPEgress) (SMTPEgress, error) {
 	if cfg.EHLOHostname == "" {
 		cfg.EHLOHostname = DefaultSMTPEgressEHLOHostname
 	}
-	if cfg.Forwarding.Domain == "" {
+	return cfg, nil
+}
+
+// resolveSMTPEgressForwarding checks the forwarding domain, the ARC and DSN signing keys, and the
+// SRS key ring, defaulting the ARC authserv-id to the domain.
+func resolveSMTPEgressForwarding(cfg SMTPForwarding) (SMTPForwarding, error) {
+	if cfg.Domain == "" {
 		return cfg, fmt.Errorf("smtp_egress.forwarding.domain must not be empty")
 	}
-	if cfg.Forwarding.ARC.Selector == "" {
+	if cfg.ARC.Selector == "" {
 		return cfg, fmt.Errorf("smtp_egress.forwarding.arc.selector must not be empty")
 	}
-	if cfg.Forwarding.ARC.AuthServID == "" {
-		cfg.Forwarding.ARC.AuthServID = cfg.Forwarding.Domain
+	if cfg.ARC.AuthServID == "" {
+		cfg.ARC.AuthServID = cfg.Domain
 	}
-	if cfg.Forwarding.DSN.Selector == "" {
+	if cfg.DSN.Selector == "" {
 		return cfg, fmt.Errorf("smtp_egress.forwarding.dsn.selector must not be empty")
 	}
-	if strings.TrimSpace(cfg.Forwarding.DSN.PrivateKey) == "" {
+	if strings.TrimSpace(cfg.DSN.PrivateKey) == "" {
 		return cfg, fmt.Errorf("smtp_egress.forwarding.dsn.private_key must not be empty after secret resolution")
 	}
-	if strings.TrimSpace(cfg.Forwarding.ARC.PrivateKey) == "" {
+	if strings.TrimSpace(cfg.ARC.PrivateKey) == "" {
 		return cfg, fmt.Errorf("smtp_egress.forwarding.arc.private_key must not be empty after secret resolution")
 	}
-	cfg.Forwarding.SRS.ActiveKID = strings.TrimSpace(cfg.Forwarding.SRS.ActiveKID)
-	for i := range cfg.Forwarding.SRS.Keys {
-		cfg.Forwarding.SRS.Keys[i].KID = strings.TrimSpace(cfg.Forwarding.SRS.Keys[i].KID)
+	cfg.SRS.ActiveKID = strings.TrimSpace(cfg.SRS.ActiveKID)
+	for i := range cfg.SRS.Keys {
+		cfg.SRS.Keys[i].KID = strings.TrimSpace(cfg.SRS.Keys[i].KID)
 	}
-	if err := validateHMACSigning("", "smtp_egress.forwarding.srs", cfg.Forwarding.SRS); err != nil {
-		return cfg, err
-	}
+	return cfg, validateHMACSigning("", "smtp_egress.forwarding.srs", cfg.SRS)
+}
+
+// validateSMTPEgressLimits checks the port and requires every concurrency, timeout, connection,
+// chunk, and burst limit to be positive.
+func validateSMTPEgressLimits(cfg SMTPEgress) error {
 	if cfg.DirectMXPort <= 0 || cfg.DirectMXPort > 65535 {
-		return cfg, fmt.Errorf("smtp_egress.direct_mx_port must be between 1 and 65535")
+		return fmt.Errorf("smtp_egress.direct_mx_port must be between 1 and 65535")
 	}
 	if cfg.MaxConcurrent <= 0 {
-		return cfg, fmt.Errorf("smtp_egress.max_concurrent must be positive")
+		return fmt.Errorf("smtp_egress.max_concurrent must be positive")
 	}
 	if cfg.AckWaitSeconds <= 0 {
-		return cfg, fmt.Errorf("smtp_egress.ack_wait_seconds must be positive")
+		return fmt.Errorf("smtp_egress.ack_wait_seconds must be positive")
 	}
 	if cfg.ConnectTimeoutSeconds <= 0 {
-		return cfg, fmt.Errorf("smtp_egress.connect_timeout_seconds must be positive")
+		return fmt.Errorf("smtp_egress.connect_timeout_seconds must be positive")
 	}
 	if cfg.ReadTimeoutSeconds <= 0 {
-		return cfg, fmt.Errorf("smtp_egress.read_timeout_seconds must be positive")
+		return fmt.Errorf("smtp_egress.read_timeout_seconds must be positive")
 	}
 	if cfg.WriteTimeoutSeconds <= 0 {
-		return cfg, fmt.Errorf("smtp_egress.write_timeout_seconds must be positive")
+		return fmt.Errorf("smtp_egress.write_timeout_seconds must be positive")
 	}
 	if cfg.ConnectionPoolSize <= 0 {
-		return cfg, fmt.Errorf("smtp_egress.connection_pool_size must be positive")
+		return fmt.Errorf("smtp_egress.connection_pool_size must be positive")
 	}
 	if cfg.MaxMessagesPerConnection <= 0 {
-		return cfg, fmt.Errorf("smtp_egress.max_messages_per_connection must be positive")
+		return fmt.Errorf("smtp_egress.max_messages_per_connection must be positive")
 	}
 	if cfg.MaxConnectionIdleSeconds <= 0 {
-		return cfg, fmt.Errorf("smtp_egress.max_connection_idle_seconds must be positive")
+		return fmt.Errorf("smtp_egress.max_connection_idle_seconds must be positive")
 	}
 	if cfg.BDATChunkBytes <= 0 {
-		return cfg, fmt.Errorf("smtp_egress.bdat_chunk_bytes must be positive")
+		return fmt.Errorf("smtp_egress.bdat_chunk_bytes must be positive")
 	}
 	if cfg.BurstWindowSeconds <= 0 {
-		return cfg, fmt.Errorf("smtp_egress.burst_window_seconds must be positive")
+		return fmt.Errorf("smtp_egress.burst_window_seconds must be positive")
 	}
 	if cfg.MaxBurst <= 0 {
-		return cfg, fmt.Errorf("smtp_egress.max_burst must be positive")
+		return fmt.Errorf("smtp_egress.max_burst must be positive")
 	}
-	if cfg.Retry.JitterPercent < 0 || cfg.Retry.JitterPercent > 100 {
-		return cfg, fmt.Errorf("smtp_egress.retry.jitter_percent must be between 0 and 100")
-	}
-	if err := validateRetryRange("attempt_1", cfg.Retry.Attempt1MinSeconds, cfg.Retry.Attempt1MaxSeconds); err != nil {
-		return cfg, err
-	}
-	if err := validateRetryRange("attempt_2", cfg.Retry.Attempt2MinSeconds, cfg.Retry.Attempt2MaxSeconds); err != nil {
-		return cfg, err
-	}
-	if err := validateRetryRange("attempt_3", cfg.Retry.Attempt3MinSeconds, cfg.Retry.Attempt3MaxSeconds); err != nil {
-		return cfg, err
-	}
-	if err := validateRetryRange("attempt_4", cfg.Retry.Attempt4MinSeconds, cfg.Retry.Attempt4MaxSeconds); err != nil {
-		return cfg, err
-	}
-	if err := validateRetryRange("attempt_5", cfg.Retry.Attempt5MinSeconds, cfg.Retry.Attempt5MaxSeconds); err != nil {
-		return cfg, err
-	}
-	if cfg.DestinationDefault.RatePerSecond <= 0 {
-		return cfg, fmt.Errorf("smtp_egress.destination_default.rate_per_second must be positive")
-	}
-	if cfg.DestinationDefault.Burst <= 0 {
-		return cfg, fmt.Errorf("smtp_egress.destination_default.burst must be positive")
-	}
-	if cfg.DestinationDefault.MaxConcurrency <= 0 {
-		return cfg, fmt.Errorf("smtp_egress.destination_default.max_concurrency must be positive")
-	}
-	if cfg.DestinationDefault.Adaptive.Enabled {
-		if cfg.DestinationDefault.Adaptive.WindowSeconds <= 0 {
-			return cfg, fmt.Errorf("smtp_egress.destination_default.adaptive.window_seconds must be positive")
-		}
-		if cfg.DestinationDefault.Adaptive.MinSamples <= 0 {
-			return cfg, fmt.Errorf("smtp_egress.destination_default.adaptive.min_samples must be positive")
-		}
-		if cfg.DestinationDefault.Adaptive.MinRateMultiplier <= 0 || cfg.DestinationDefault.Adaptive.MinRateMultiplier > 1 {
-			return cfg, fmt.Errorf("smtp_egress.destination_default.adaptive.min_rate_multiplier must be > 0 and <= 1")
-		}
-		if cfg.DestinationDefault.Adaptive.RecoverySeconds <= 0 {
-			return cfg, fmt.Errorf("smtp_egress.destination_default.adaptive.recovery_seconds must be positive")
-		}
-	}
+	return nil
+}
 
-	for poolIndex := range cfg.OwnedPools {
-		pool := &cfg.OwnedPools[poolIndex]
-		pool.PoolID = strings.TrimSpace(pool.PoolID)
-		if pool.PoolID == "" {
-			return cfg, fmt.Errorf("smtp_egress.owned_pools[%d].pool_id must not be empty", poolIndex)
-		}
-		for ipIndex := range pool.IPs {
-			ip := &pool.IPs[ipIndex]
-			ip.Address = strings.TrimSpace(ip.Address)
-			if ip.Address == "" {
-				return cfg, fmt.Errorf("smtp_egress.owned_pools[%d].ips[%d].address must not be empty", poolIndex, ipIndex)
-			}
-			if ip.WarmupStartRatePerDay <= 0 {
-				return cfg, fmt.Errorf("smtp_egress.owned_pools[%d].ips[%d].warmup_start_rate_per_day must be positive", poolIndex, ipIndex)
-			}
-			if ip.WarmupMaxRatePerDay < ip.WarmupStartRatePerDay {
-				return cfg, fmt.Errorf("smtp_egress.owned_pools[%d].ips[%d].warmup_max_rate_per_day must be >= warmup_start_rate_per_day", poolIndex, ipIndex)
-			}
-			if ip.WarmupDurationSeconds < 0 {
-				return cfg, fmt.Errorf("smtp_egress.owned_pools[%d].ips[%d].warmup_duration_seconds must be non-negative", poolIndex, ipIndex)
-			}
-			if ip.MaxConcurrency < 0 {
-				return cfg, fmt.Errorf("smtp_egress.owned_pools[%d].ips[%d].max_concurrency must be non-negative", poolIndex, ipIndex)
-			}
-		}
-		publicAddresses := make(map[netip.Addr]struct{}, len(pool.SourceBindings))
-		bindAddresses := make(map[netip.Addr]struct{}, len(pool.SourceBindings))
-		for bindingIndex := range pool.SourceBindings {
-			binding := &pool.SourceBindings[bindingIndex]
-			binding.PublicAddress = strings.TrimSpace(binding.PublicAddress)
-			binding.BindAddress = strings.TrimSpace(binding.BindAddress)
-			publicAddress, err := netip.ParseAddr(binding.PublicAddress)
-			if err != nil || publicAddress.IsUnspecified() {
-				return cfg, fmt.Errorf("smtp_egress.owned_pools[%d].source_bindings[%d].public_address must be a specific IP address", poolIndex, bindingIndex)
-			}
-			bindAddress, err := netip.ParseAddr(binding.BindAddress)
-			if err != nil || bindAddress.IsUnspecified() {
-				return cfg, fmt.Errorf("smtp_egress.owned_pools[%d].source_bindings[%d].bind_address must be a specific IP address", poolIndex, bindingIndex)
-			}
-			if publicAddress.Is4() != bindAddress.Is4() {
-				return cfg, fmt.Errorf("smtp_egress.owned_pools[%d].source_bindings[%d] addresses must use the same IP family", poolIndex, bindingIndex)
-			}
-			if _, exists := publicAddresses[publicAddress]; exists {
-				return cfg, fmt.Errorf("smtp_egress.owned_pools[%d].source_bindings[%d].public_address %s is duplicated", poolIndex, bindingIndex, publicAddress)
-			}
-			if _, exists := bindAddresses[bindAddress]; exists {
-				return cfg, fmt.Errorf("smtp_egress.owned_pools[%d].source_bindings[%d].bind_address %s is duplicated", poolIndex, bindingIndex, bindAddress)
-			}
-			publicAddresses[publicAddress] = struct{}{}
-			bindAddresses[bindAddress] = struct{}{}
+// validateSMTPEgressRetry checks the jitter and each attempt's delay range.
+func validateSMTPEgressRetry(retry SMTPEgressRetry) error {
+	if retry.JitterPercent < 0 || retry.JitterPercent > 100 {
+		return fmt.Errorf("smtp_egress.retry.jitter_percent must be between 0 and 100")
+	}
+	if err := validateRetryRange("attempt_1", retry.Attempt1MinSeconds, retry.Attempt1MaxSeconds); err != nil {
+		return err
+	}
+	if err := validateRetryRange("attempt_2", retry.Attempt2MinSeconds, retry.Attempt2MaxSeconds); err != nil {
+		return err
+	}
+	if err := validateRetryRange("attempt_3", retry.Attempt3MinSeconds, retry.Attempt3MaxSeconds); err != nil {
+		return err
+	}
+	if err := validateRetryRange("attempt_4", retry.Attempt4MinSeconds, retry.Attempt4MaxSeconds); err != nil {
+		return err
+	}
+	return validateRetryRange("attempt_5", retry.Attempt5MinSeconds, retry.Attempt5MaxSeconds)
+}
+
+// validateSMTPEgressDestinationDefault checks the default per-destination throttle and, when
+// enabled, its adaptive controller.
+func validateSMTPEgressDestinationDefault(cfg SMTPEgressThrottle) error {
+	if cfg.RatePerSecond <= 0 {
+		return fmt.Errorf("smtp_egress.destination_default.rate_per_second must be positive")
+	}
+	if cfg.Burst <= 0 {
+		return fmt.Errorf("smtp_egress.destination_default.burst must be positive")
+	}
+	if cfg.MaxConcurrency <= 0 {
+		return fmt.Errorf("smtp_egress.destination_default.max_concurrency must be positive")
+	}
+	if !cfg.Adaptive.Enabled {
+		return nil
+	}
+	if cfg.Adaptive.WindowSeconds <= 0 {
+		return fmt.Errorf("smtp_egress.destination_default.adaptive.window_seconds must be positive")
+	}
+	if cfg.Adaptive.MinSamples <= 0 {
+		return fmt.Errorf("smtp_egress.destination_default.adaptive.min_samples must be positive")
+	}
+	if cfg.Adaptive.MinRateMultiplier <= 0 || cfg.Adaptive.MinRateMultiplier > 1 {
+		return fmt.Errorf("smtp_egress.destination_default.adaptive.min_rate_multiplier must be > 0 and <= 1")
+	}
+	if cfg.Adaptive.RecoverySeconds <= 0 {
+		return fmt.Errorf("smtp_egress.destination_default.adaptive.recovery_seconds must be positive")
+	}
+	return nil
+}
+
+// resolveSMTPEgressPool trims and checks one owned pool: its ID, its IPs' warmup and concurrency,
+// and its source bindings. It changes pool in place.
+func resolveSMTPEgressPool(poolIndex int, pool *SMTPEgressPool) error {
+	pool.PoolID = strings.TrimSpace(pool.PoolID)
+	if pool.PoolID == "" {
+		return fmt.Errorf("smtp_egress.owned_pools[%d].pool_id must not be empty", poolIndex)
+	}
+	for ipIndex := range pool.IPs {
+		if err := resolveSMTPEgressIP(poolIndex, ipIndex, &pool.IPs[ipIndex]); err != nil {
+			return err
 		}
 	}
+	return resolveSMTPEgressSourceBindings(poolIndex, pool.SourceBindings)
+}
 
-	return cfg, nil
+// resolveSMTPEgressIP trims and checks one pool IP. It changes ip in place.
+func resolveSMTPEgressIP(poolIndex, ipIndex int, ip *SMTPEgressIP) error {
+	ip.Address = strings.TrimSpace(ip.Address)
+	if ip.Address == "" {
+		return fmt.Errorf("smtp_egress.owned_pools[%d].ips[%d].address must not be empty", poolIndex, ipIndex)
+	}
+	if ip.WarmupStartRatePerDay <= 0 {
+		return fmt.Errorf("smtp_egress.owned_pools[%d].ips[%d].warmup_start_rate_per_day must be positive", poolIndex, ipIndex)
+	}
+	if ip.WarmupMaxRatePerDay < ip.WarmupStartRatePerDay {
+		return fmt.Errorf("smtp_egress.owned_pools[%d].ips[%d].warmup_max_rate_per_day must be >= warmup_start_rate_per_day", poolIndex, ipIndex)
+	}
+	if ip.WarmupDurationSeconds < 0 {
+		return fmt.Errorf("smtp_egress.owned_pools[%d].ips[%d].warmup_duration_seconds must be non-negative", poolIndex, ipIndex)
+	}
+	if ip.MaxConcurrency < 0 {
+		return fmt.Errorf("smtp_egress.owned_pools[%d].ips[%d].max_concurrency must be non-negative", poolIndex, ipIndex)
+	}
+	return nil
+}
+
+// resolveSMTPEgressSourceBindings trims and checks a pool's source bindings: specific addresses of
+// one family, with no public or bind address used twice. It changes bindings in place.
+func resolveSMTPEgressSourceBindings(poolIndex int, bindings []SMTPEgressSourceBinding) error {
+	publicAddresses := make(map[netip.Addr]struct{}, len(bindings))
+	bindAddresses := make(map[netip.Addr]struct{}, len(bindings))
+	for bindingIndex := range bindings {
+		binding := &bindings[bindingIndex]
+		binding.PublicAddress = strings.TrimSpace(binding.PublicAddress)
+		binding.BindAddress = strings.TrimSpace(binding.BindAddress)
+		publicAddress, err := netip.ParseAddr(binding.PublicAddress)
+		if err != nil || publicAddress.IsUnspecified() {
+			return fmt.Errorf("smtp_egress.owned_pools[%d].source_bindings[%d].public_address must be a specific IP address", poolIndex, bindingIndex)
+		}
+		bindAddress, err := netip.ParseAddr(binding.BindAddress)
+		if err != nil || bindAddress.IsUnspecified() {
+			return fmt.Errorf("smtp_egress.owned_pools[%d].source_bindings[%d].bind_address must be a specific IP address", poolIndex, bindingIndex)
+		}
+		if publicAddress.Is4() != bindAddress.Is4() {
+			return fmt.Errorf("smtp_egress.owned_pools[%d].source_bindings[%d] addresses must use the same IP family", poolIndex, bindingIndex)
+		}
+		if _, exists := publicAddresses[publicAddress]; exists {
+			return fmt.Errorf("smtp_egress.owned_pools[%d].source_bindings[%d].public_address %s is duplicated", poolIndex, bindingIndex, publicAddress)
+		}
+		if _, exists := bindAddresses[bindAddress]; exists {
+			return fmt.Errorf("smtp_egress.owned_pools[%d].source_bindings[%d].bind_address %s is duplicated", poolIndex, bindingIndex, bindAddress)
+		}
+		publicAddresses[publicAddress] = struct{}{}
+		bindAddresses[bindAddress] = struct{}{}
+	}
+	return nil
 }
 
 // ValidateForwardingConfiguration ensures the independently started MTA and
