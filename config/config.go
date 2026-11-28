@@ -3400,22 +3400,34 @@ func ResolveControlPlaneSecrets(ctx context.Context, provider SecretProvider, se
 	// resolving these here would make them read a per-service path that does not
 	// exist.
 	if serviceName == controlPlaneServiceName {
-		if cfg.PlatformMail.Enabled && !cfg.PlatformMail.SMTP.UsernameRef.IsZero() {
-			username, err := provider.ReadSecret(ctx, cfg.PlatformMail.SMTP.UsernameRef, serviceName)
-			if err != nil {
-				return cfg, fmt.Errorf("control_plane.platform_mail.smtp.username_ref: %w", err)
-			}
-			cfg.PlatformMail.SMTP.Username = username
-		}
-		if cfg.PlatformMail.Enabled && !cfg.PlatformMail.SMTP.PasswordRef.IsZero() {
-			password, err := provider.ReadSecret(ctx, cfg.PlatformMail.SMTP.PasswordRef, serviceName)
-			if err != nil {
-				return cfg, fmt.Errorf("control_plane.platform_mail.smtp.password_ref: %w", err)
-			}
-			cfg.PlatformMail.SMTP.Password = password
+		smtp, err := resolvePlatformMailSMTPSecrets(ctx, provider, serviceName, cfg.PlatformMail)
+		cfg.PlatformMail.SMTP = smtp
+		if err != nil {
+			return cfg, err
 		}
 	}
 	return cfg, nil
+}
+
+// resolvePlatformMailSMTPSecrets reads the platform-mail SMTP credentials when platform mail is
+// enabled. On an error it returns what it filled before the failure, as the inline code did.
+func resolvePlatformMailSMTPSecrets(ctx context.Context, provider SecretProvider, serviceName string, cfg ControlPlanePlatformMail) (ControlPlanePlatformMailSMTP, error) {
+	smtp := cfg.SMTP
+	if cfg.Enabled && !smtp.UsernameRef.IsZero() {
+		username, err := provider.ReadSecret(ctx, smtp.UsernameRef, serviceName)
+		if err != nil {
+			return smtp, fmt.Errorf("control_plane.platform_mail.smtp.username_ref: %w", err)
+		}
+		smtp.Username = username
+	}
+	if cfg.Enabled && !smtp.PasswordRef.IsZero() {
+		password, err := provider.ReadSecret(ctx, smtp.PasswordRef, serviceName)
+		if err != nil {
+			return smtp, fmt.Errorf("control_plane.platform_mail.smtp.password_ref: %w", err)
+		}
+		smtp.Password = password
+	}
+	return smtp, nil
 }
 
 // ResolveNATSAuthCallout fills unset client notification callout fields with
