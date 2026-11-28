@@ -28,6 +28,3 @@ config/config.go | ResolveSMTPFeedbackForEnv | gocyclo
 config/config.go | ResolveSMTPMTARateLimits | funlen
 config/config.go | ResolveSMTPMTARateLimits | gocognit
 config/config.go | ResolveSMTPMTARateLimits | gocyclo
-config/config.go | normalizeAuthorizedSendingSources | funlen
-config/config.go | normalizeAuthorizedSendingSources | gocognit
-config/config.go | normalizeAuthorizedSendingSources | gocyclo

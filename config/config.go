@@ -2855,76 +2855,21 @@ func normalizeAuthorizedSendingSources(values []string) ([]string, error) {
 		return nil, fmt.Errorf("must contain no more than 256 sources")
 	}
 
-	type parsedSource struct {
-		text   string
-		addr   netip.Addr
-		prefix netip.Prefix
-	}
-	parsed := make([]parsedSource, 0, len(values))
+	parsed := make([]sendingSource, 0, len(values))
 	seen := make(map[string]struct{}, len(values))
 	for _, value := range values {
-		value = strings.TrimSpace(value)
-		if value == "" {
-			return nil, fmt.Errorf("sources must not be empty")
-		}
-
-		if strings.Contains(value, "/") {
-			prefix, err := netip.ParsePrefix(value)
-			if err != nil {
-				return nil, fmt.Errorf("parse %q: %w", value, err)
-			}
-			if !prefix.Addr().Is4() || (prefix.Bits() != 22 && prefix.Bits() != 24) {
-				return nil, fmt.Errorf("%q must be an IPv4 /22 or /24", value)
-			}
-			if prefix != prefix.Masked() {
-				return nil, fmt.Errorf("%q must use its canonical network address %q", value, prefix.Masked())
-			}
-			if err := validatePublicSendingAddr(prefix.Addr()); err != nil {
-				return nil, fmt.Errorf("%q: %w", value, err)
-			}
-			canonical := prefix.String()
-			if _, ok := seen[canonical]; ok {
-				return nil, fmt.Errorf("duplicate source %q", canonical)
-			}
-			seen[canonical] = struct{}{}
-			parsed = append(parsed, parsedSource{text: canonical, prefix: prefix})
-			continue
-		}
-
-		addr, err := netip.ParseAddr(value)
+		source, err := parseSendingSource(value)
 		if err != nil {
-			return nil, fmt.Errorf("parse %q: %w", value, err)
+			return nil, err
 		}
-		addr = addr.Unmap()
-		if err := validatePublicSendingAddr(addr); err != nil {
-			return nil, fmt.Errorf("%q: %w", value, err)
+		if _, ok := seen[source.text]; ok {
+			return nil, fmt.Errorf("duplicate source %q", source.text)
 		}
-		canonical := addr.String()
-		if _, ok := seen[canonical]; ok {
-			return nil, fmt.Errorf("duplicate source %q", canonical)
-		}
-		seen[canonical] = struct{}{}
-		parsed = append(parsed, parsedSource{text: canonical, addr: addr})
+		seen[source.text] = struct{}{}
+		parsed = append(parsed, source)
 	}
-
-	for i := range parsed {
-		for j := i + 1; j < len(parsed); j++ {
-			left, right := parsed[i], parsed[j]
-			switch {
-			case left.prefix.IsValid() && right.prefix.IsValid():
-				if left.prefix.Overlaps(right.prefix) {
-					return nil, fmt.Errorf("sources %q and %q overlap", left.text, right.text)
-				}
-			case left.prefix.IsValid() && right.addr.IsValid():
-				if left.prefix.Contains(right.addr) {
-					return nil, fmt.Errorf("source %q is already covered by %q", right.text, left.text)
-				}
-			case left.addr.IsValid() && right.prefix.IsValid():
-				if right.prefix.Contains(left.addr) {
-					return nil, fmt.Errorf("source %q is already covered by %q", left.text, right.text)
-				}
-			}
-		}
+	if err := rejectOverlappingSendingSources(parsed); err != nil {
+		return nil, err
 	}
 
 	normalized := make([]string, 0, len(parsed))
@@ -2932,6 +2877,80 @@ func normalizeAuthorizedSendingSources(values []string) ([]string, error) {
 		normalized = append(normalized, source.text)
 	}
 	return normalized, nil
+}
+
+// sendingSource is one authorized sending source: a public IPv4 /22 or /24, or one public address.
+type sendingSource struct {
+	text   string
+	addr   netip.Addr
+	prefix netip.Prefix
+}
+
+// parseSendingSource parses one source into its canonical form.
+func parseSendingSource(value string) (sendingSource, error) {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return sendingSource{}, fmt.Errorf("sources must not be empty")
+	}
+
+	if strings.Contains(value, "/") {
+		prefix, err := netip.ParsePrefix(value)
+		if err != nil {
+			return sendingSource{}, fmt.Errorf("parse %q: %w", value, err)
+		}
+		if !prefix.Addr().Is4() || (prefix.Bits() != 22 && prefix.Bits() != 24) {
+			return sendingSource{}, fmt.Errorf("%q must be an IPv4 /22 or /24", value)
+		}
+		if prefix != prefix.Masked() {
+			return sendingSource{}, fmt.Errorf("%q must use its canonical network address %q", value, prefix.Masked())
+		}
+		if err := validatePublicSendingAddr(prefix.Addr()); err != nil {
+			return sendingSource{}, fmt.Errorf("%q: %w", value, err)
+		}
+		return sendingSource{text: prefix.String(), prefix: prefix}, nil
+	}
+
+	addr, err := netip.ParseAddr(value)
+	if err != nil {
+		return sendingSource{}, fmt.Errorf("parse %q: %w", value, err)
+	}
+	addr = addr.Unmap()
+	if err := validatePublicSendingAddr(addr); err != nil {
+		return sendingSource{}, fmt.Errorf("%q: %w", value, err)
+	}
+	return sendingSource{text: addr.String(), addr: addr}, nil
+}
+
+// rejectOverlappingSendingSources rejects two prefixes that overlap and an address that a prefix
+// already covers.
+func rejectOverlappingSendingSources(parsed []sendingSource) error {
+	for i := range parsed {
+		for j := i + 1; j < len(parsed); j++ {
+			if err := checkSendingSourcePair(parsed[i], parsed[j]); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// checkSendingSourcePair rejects left and right when they overlap or one covers the other.
+func checkSendingSourcePair(left, right sendingSource) error {
+	switch {
+	case left.prefix.IsValid() && right.prefix.IsValid():
+		if left.prefix.Overlaps(right.prefix) {
+			return fmt.Errorf("sources %q and %q overlap", left.text, right.text)
+		}
+	case left.prefix.IsValid() && right.addr.IsValid():
+		if left.prefix.Contains(right.addr) {
+			return fmt.Errorf("source %q is already covered by %q", right.text, left.text)
+		}
+	case left.addr.IsValid() && right.prefix.IsValid():
+		if right.prefix.Contains(left.addr) {
+			return fmt.Errorf("source %q is already covered by %q", left.text, right.text)
+		}
+	}
+	return nil
 }
 
 func validatePublicSendingAddr(addr netip.Addr) error {
