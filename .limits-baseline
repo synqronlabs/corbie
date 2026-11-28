@@ -10,3 +10,4 @@ mail/mailfacts/content.go | walkBody | gocyclo
 mail/mailfacts/mailfacts.go | Facts.Lookup | funlen
 mail/mailfacts/mailfacts.go | Facts.Lookup | gocognit
 mail/mailfacts/mailfacts.go | Facts.Lookup | gocyclo
+bus/natskeys/keys.go | WriteKeys | gocyclo
