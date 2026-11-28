@@ -110,6 +110,12 @@ linters:
       # values, not credentials. G304: it reads the operator-supplied config
       # and local secrets files. Carried from mxRaven, scoped to the package
       # because config.go is split into one file per section.
+      # Temporary: the copy of autoreplytmpl still takes actionvalidation's header
+      # type; the next commit moves the type into autoreplytmpl and removes this rule.
+      - path: '^mail/autoreplytmpl/'
+        linters:
+          - depguard
+        text: "'corbie.sh/routing/actionvalidation'"
       - path: '^config/[^/]+\.go$'
         linters:
           - gosec
