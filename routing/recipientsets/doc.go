@@ -1,0 +1,9 @@
+// Package recipientsets holds tenant recipient-set membership snapshots used
+// by routing scripts (mx.sets:contains and mx.sets:any). Addresses are
+// normalized through internal/mailaddr's provider-canonical form on both the
+// stored and the runtime side, so provider-equivalent addresses match.
+// Snapshots are scoped to one tenant by their loader; the lazy source loads at
+// most once per evaluation so one script cannot observe changing membership
+// mid-run. Load failures are returned to the caller, which treats them as
+// infrastructure faults.
+package recipientsets
