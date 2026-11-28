@@ -31,6 +31,3 @@ config/config.go | ResolveSMTPMTARateLimits | gocyclo
 config/config.go | normalizeAuthorizedSendingSources | funlen
 config/config.go | normalizeAuthorizedSendingSources | gocognit
 config/config.go | normalizeAuthorizedSendingSources | gocyclo
-config/config.go | rejectInlineSecrets | funlen
-config/config.go | rejectInlineSecrets | gocognit
-config/config.go | rejectInlineSecrets | gocyclo

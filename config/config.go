@@ -3597,98 +3597,55 @@ func ReadTLSSecret(ctx context.Context, provider SecretProvider, serviceName, pa
 
 func rejectInlineSecrets(cfg App) error {
 	var paths []string
-	if strings.TrimSpace(cfg.DB.DSN) != "" {
-		paths = append(paths, "db.dsn")
-	}
-	if strings.TrimSpace(cfg.NATS.URL) != "" {
-		paths = append(paths, "nats.url")
-	}
-	if strings.TrimSpace(cfg.NATSAuthCallout.IssuerSeed) != "" {
-		paths = append(paths, "nats_auth_callout.issuer_seed")
-	}
-	if strings.TrimSpace(cfg.NATSAuthCallout.XKeySeed) != "" {
-		paths = append(paths, "nats_auth_callout.xkey_seed")
-	}
-	if strings.TrimSpace(cfg.NATSAuthCallout.Valkey.Password) != "" {
-		paths = append(paths, "nats_auth_callout.valkey.password")
-	}
-	if strings.TrimSpace(cfg.NATS.Username) != "" {
-		paths = append(paths, "nats.username")
-	}
-	if strings.TrimSpace(cfg.NATS.Password) != "" {
-		paths = append(paths, "nats.password")
-	}
-	if strings.TrimSpace(cfg.NATSTier.URL) != "" {
-		paths = append(paths, "nats_client_tier.url")
-	}
-	if strings.TrimSpace(cfg.NATSTier.Username) != "" {
-		paths = append(paths, "nats_client_tier.username")
-	}
-	if strings.TrimSpace(cfg.NATSTier.Password) != "" {
-		paths = append(paths, "nats_client_tier.password")
-	}
-	if strings.TrimSpace(cfg.ClickHouse.DSN) != "" {
-		paths = append(paths, "clickhouse.dsn")
-	}
-	if strings.TrimSpace(cfg.Etcd.Password) != "" {
-		paths = append(paths, "etcd.password")
-	}
+	paths = appendInlineSecret(paths, "db.dsn", cfg.DB.DSN)
+	paths = appendInlineSecret(paths, "nats.url", cfg.NATS.URL)
+	paths = appendInlineSecret(paths, "nats_auth_callout.issuer_seed", cfg.NATSAuthCallout.IssuerSeed)
+	paths = appendInlineSecret(paths, "nats_auth_callout.xkey_seed", cfg.NATSAuthCallout.XKeySeed)
+	paths = appendInlineSecret(paths, "nats_auth_callout.valkey.password", cfg.NATSAuthCallout.Valkey.Password)
+	paths = appendInlineSecret(paths, "nats.username", cfg.NATS.Username)
+	paths = appendInlineSecret(paths, "nats.password", cfg.NATS.Password)
+	paths = appendInlineSecret(paths, "nats_client_tier.url", cfg.NATSTier.URL)
+	paths = appendInlineSecret(paths, "nats_client_tier.username", cfg.NATSTier.Username)
+	paths = appendInlineSecret(paths, "nats_client_tier.password", cfg.NATSTier.Password)
+	paths = appendInlineSecret(paths, "clickhouse.dsn", cfg.ClickHouse.DSN)
+	paths = appendInlineSecret(paths, "etcd.password", cfg.Etcd.Password)
+	// Unlike the others, the Rspamd password is not trimmed: whitespace alone is still inline.
 	if cfg.Rspamd.ControllerPassword != "" {
 		paths = append(paths, "rspamd.controller_password")
 	}
-	if strings.TrimSpace(cfg.SMTPSubmission.ReputationThrottle.Valkey.Password) != "" {
-		paths = append(paths, "smtp_submission.reputation_throttle.valkey.password")
-	}
-	if strings.TrimSpace(cfg.SMTPSubmission.SourceAbuse.Valkey.Password) != "" {
-		paths = append(paths, "smtp_submission.source_abuse.valkey.password")
-	}
-	if strings.TrimSpace(cfg.SMTPMTA.RateLimits.Valkey.Password) != "" {
-		paths = append(paths, "smtp_mta.rate_limits.valkey.password")
-	}
-	for i, key := range cfg.SMTPMTA.Forwarding.SRS.Keys {
-		if strings.TrimSpace(key.Secret) != "" {
-			paths = append(paths, "smtp_mta.forwarding.srs.keys["+strconv.Itoa(i)+"].secret")
-		}
-	}
-	if strings.TrimSpace(cfg.SMTPEgress.Forwarding.ARC.PrivateKey) != "" {
-		paths = append(paths, "smtp_egress.forwarding.arc.private_key")
-	}
-	if strings.TrimSpace(cfg.SMTPEgress.Forwarding.DSN.PrivateKey) != "" {
-		paths = append(paths, "smtp_egress.forwarding.dsn.private_key")
-	}
-	for i, key := range cfg.SMTPEgress.Forwarding.SRS.Keys {
-		if strings.TrimSpace(key.Secret) != "" {
-			paths = append(paths, "smtp_egress.forwarding.srs.keys["+strconv.Itoa(i)+"].secret")
-		}
-	}
-	if strings.TrimSpace(cfg.ControlPlane.RateLimits.Valkey.Password) != "" {
-		paths = append(paths, "control_plane.rate_limits.valkey.password")
-	}
-	if strings.TrimSpace(cfg.ControlPlane.PlatformMail.SMTP.Username) != "" {
-		paths = append(paths, "control_plane.platform_mail.smtp.username")
-	}
-	if strings.TrimSpace(cfg.ControlPlane.PlatformMail.SMTP.Password) != "" {
-		paths = append(paths, "control_plane.platform_mail.smtp.password")
-	}
-	for i, key := range cfg.RawMessage.Signing.Keys {
-		if strings.TrimSpace(key.Secret) != "" {
-			paths = append(paths, "raw_message.signing.keys["+strconv.Itoa(i)+"].secret")
-		}
-	}
-	for i, key := range cfg.MailNotify.Signing.Keys {
-		if strings.TrimSpace(key.Secret) != "" {
-			paths = append(paths, "mail_notify.signing.keys["+strconv.Itoa(i)+"].secret")
-		}
-	}
-	for i, key := range cfg.SMTPFeedback.OneClick.Signing.Keys {
-		if strings.TrimSpace(key.Secret) != "" {
-			paths = append(paths, "smtp_feedback.one_click.signing.keys["+strconv.Itoa(i)+"].secret")
-		}
-	}
+	paths = appendInlineSecret(paths, "smtp_submission.reputation_throttle.valkey.password", cfg.SMTPSubmission.ReputationThrottle.Valkey.Password)
+	paths = appendInlineSecret(paths, "smtp_submission.source_abuse.valkey.password", cfg.SMTPSubmission.SourceAbuse.Valkey.Password)
+	paths = appendInlineSecret(paths, "smtp_mta.rate_limits.valkey.password", cfg.SMTPMTA.RateLimits.Valkey.Password)
+	paths = appendInlineKeySecrets(paths, "smtp_mta.forwarding.srs", cfg.SMTPMTA.Forwarding.SRS.Keys)
+	paths = appendInlineSecret(paths, "smtp_egress.forwarding.arc.private_key", cfg.SMTPEgress.Forwarding.ARC.PrivateKey)
+	paths = appendInlineSecret(paths, "smtp_egress.forwarding.dsn.private_key", cfg.SMTPEgress.Forwarding.DSN.PrivateKey)
+	paths = appendInlineKeySecrets(paths, "smtp_egress.forwarding.srs", cfg.SMTPEgress.Forwarding.SRS.Keys)
+	paths = appendInlineSecret(paths, "control_plane.rate_limits.valkey.password", cfg.ControlPlane.RateLimits.Valkey.Password)
+	paths = appendInlineSecret(paths, "control_plane.platform_mail.smtp.username", cfg.ControlPlane.PlatformMail.SMTP.Username)
+	paths = appendInlineSecret(paths, "control_plane.platform_mail.smtp.password", cfg.ControlPlane.PlatformMail.SMTP.Password)
+	paths = appendInlineKeySecrets(paths, "raw_message.signing", cfg.RawMessage.Signing.Keys)
+	paths = appendInlineKeySecrets(paths, "mail_notify.signing", cfg.MailNotify.Signing.Keys)
+	paths = appendInlineKeySecrets(paths, "smtp_feedback.one_click.signing", cfg.SMTPFeedback.OneClick.Signing.Keys)
 	if len(paths) > 0 {
 		return fmt.Errorf("config: inline secrets are not allowed; use secret refs for %s", strings.Join(paths, ", "))
 	}
 	return nil
+}
+
+// appendInlineSecret appends path when value holds an inline secret.
+func appendInlineSecret(paths []string, path, value string) []string {
+	if strings.TrimSpace(value) != "" {
+		return append(paths, path)
+	}
+	return paths
+}
+
+// appendInlineKeySecrets appends ring.keys[i].secret for each key that holds an inline secret.
+func appendInlineKeySecrets(paths []string, ring string, keys []HMACKey) []string {
+	for i, key := range keys {
+		paths = appendInlineSecret(paths, ring+".keys["+strconv.Itoa(i)+"].secret", key.Secret)
+	}
+	return paths
 }
 
 // ManagedVaultClient owns a Vault API client and, for AppRole authentication,
