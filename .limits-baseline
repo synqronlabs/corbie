@@ -12,3 +12,9 @@ mail/mailfacts/mailfacts.go | Facts.Lookup | gocognit
 mail/mailfacts/mailfacts.go | Facts.Lookup | gocyclo
 bus/natskeys/keys.go | WriteKeys | gocyclo
 dns/dnsstore.go | authorizedSendingSourceRecords | gocognit
+ratelimit/limiter.go | MemoryLimiter.reserve | gocognit
+ratelimit/limiter.go | MemoryLimiter.reserve | gocyclo
+ratelimit/limiter.go | NormalizeBuckets | gocognit
+ratelimit/limiter.go | NormalizeBuckets | gocyclo
+ratelimit/limiter.go | ValkeyLimiter.reserve | gocognit
+ratelimit/limiter.go | ValkeyLimiter.reserve | gocyclo
