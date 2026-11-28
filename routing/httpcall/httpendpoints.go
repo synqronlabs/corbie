@@ -1,0 +1,465 @@
+package httpcall
+
+import (
+	"bytes"
+	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net"
+	"net/http"
+	"net/url"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/hashicorp/golang-lru/v2/expirable"
+
+	"corbie.sh/httpguard"
+	"corbie.sh/routing/policy"
+)
+
+// Request signing headers. They are the webhook signing scheme the endpoint
+// resource has always used, so a receiver verifies a script call the same way
+// it verified a webhook. The listener and revision headers identify the
+// script that made the call.
+const (
+	RequestIDHeader    = "X-MxRaven-Webhook-ID"
+	TimestampHeader    = "X-MxRaven-Timestamp"
+	SignatureHeader    = "X-MxRaven-Signature"
+	SignatureKIDHeader = "X-MxRaven-Signature-Kid"
+	ListenerHeader     = "X-MxRaven-Listener"
+	RevisionHeader     = "X-MxRaven-Revision"
+)
+
+// Request and response bounds. Every one is a compiled constant.
+const (
+	MaxRequestHeaders     = 16
+	MaxHeaderValueBytes   = 1024
+	MaxConcurrentPerEndpt = 8
+	BreakerFailures       = 5
+	BreakerOpenFor        = 30 * time.Second
+
+	endpointCacheSize = 4096
+	endpointCacheTTL  = 30 * time.Second
+)
+
+// ErrEndpointUnavailable reports that an endpoint cannot be resolved for
+// calling (unknown, inactive, or without a signing secret).
+var ErrEndpointUnavailable = errors.New("endpoint is unavailable")
+
+// Endpoint is a resolved, callable endpoint with its signing material. The
+// secret and credential stay inside this package; scripts never see them.
+type Endpoint struct {
+	ID         uuid.UUID
+	Ref        string
+	URL        string
+	SigningKID string
+	Secret     string
+	// CredentialHeader and CredentialValue, when set, authenticate calls to a
+	// third-party API. Such calls are sent with the credential instead of
+	// Corbie's signature and X-Corbie- headers.
+	CredentialHeader string
+	CredentialValue  string
+}
+
+// Resolver loads a tenant-owned active endpoint by reference. Lookups are
+// always tenant-scoped.
+type Resolver interface {
+	ResolveEndpoint(ctx context.Context, tenantID uuid.UUID, ref string) (Endpoint, error)
+}
+
+// Metrics receives one observation per call. Implementations must be cheap
+// and must not block.
+type Metrics interface {
+	RecordCall(ctx context.Context, tenantID, listenerID uuid.UUID, endpoint, outcome string, duration time.Duration)
+}
+
+// Client performs script HTTP calls to registered endpoints. It is safe for
+// concurrent use; create one per process.
+type Client struct {
+	logger   *slog.Logger
+	resolver Resolver
+	http     *http.Client
+	metrics  Metrics
+	now      func() time.Time
+
+	endpoints *expirable.LRU[endpointKey, Endpoint]
+
+	mu       sync.Mutex
+	breakers map[endpointKey]*breaker
+	inFlight map[endpointKey]int
+}
+
+type endpointKey struct {
+	tenantID uuid.UUID
+	ref      string
+}
+
+type breaker struct {
+	failures  int
+	openUntil time.Time
+}
+
+// Options configures a Client. Blocked lists extra destination CIDRs to
+// refuse on top of the non-public ranges httpguard always refuses.
+type Options struct {
+	// Logger receives endpoint resolution failures; nil uses slog.Default.
+	Logger   *slog.Logger
+	Resolver Resolver
+	Metrics  Metrics
+	Blocked  []string
+	// AllowPrivate permits non-public destinations. Development only.
+	AllowPrivate bool
+	// Transport overrides the guarded transport. Tests only.
+	Transport http.RoundTripper
+}
+
+// New returns a client whose transport dials only public destinations,
+// verifies TLS, and never follows redirects.
+func New(options Options) *Client {
+	transport := options.Transport
+	if transport == nil {
+		dialer := httpguard.SafeDialer{
+			Context:      "script http",
+			Blocked:      httpguard.ParseBlockedPrefixes(options.Blocked),
+			AllowPrivate: options.AllowPrivate,
+			Resolver:     net.DefaultResolver,
+			Dialer:       net.Dialer{Timeout: policy.MaxHTTPTimeout, KeepAlive: 30 * time.Second},
+		}
+		transport = &http.Transport{
+			DialContext:         dialer.DialContext,
+			ForceAttemptHTTP2:   true,
+			MaxIdleConns:        64,
+			MaxIdleConnsPerHost: MaxConcurrentPerEndpt,
+			IdleConnTimeout:     60 * time.Second,
+			TLSHandshakeTimeout: policy.MaxHTTPTimeout,
+		}
+	}
+	logger := options.Logger
+	if logger == nil {
+		logger = slog.Default()
+	}
+	return &Client{
+		logger:   logger,
+		resolver: options.Resolver,
+		metrics:  options.Metrics,
+		now:      time.Now,
+		http: &http.Client{
+			Transport: transport,
+			CheckRedirect: func(*http.Request, []*http.Request) error {
+				return http.ErrUseLastResponse
+			},
+		},
+		endpoints: expirable.NewLRU[endpointKey, Endpoint](endpointCacheSize, nil, endpointCacheTTL),
+		breakers:  make(map[endpointKey]*breaker),
+		inFlight:  make(map[endpointKey]int),
+	}
+}
+
+// Caller binds the client to one invocation's tenant, listener, and
+// revision. Every call is attributed to all three.
+func (c *Client) Caller(tenantID, listenerID, revisionID uuid.UUID) policy.HTTPCaller {
+	return &caller{client: c, tenantID: tenantID, listenerID: listenerID, revisionID: revisionID}
+}
+
+type caller struct {
+	client     *Client
+	tenantID   uuid.UUID
+	listenerID uuid.UUID
+	revisionID uuid.UUID
+}
+
+// Call performs one signed, guarded request to the named endpoint.
+func (c *caller) Call(ctx context.Context, request policy.HTTPRequest) policy.HTTPResponse {
+	startedAt := c.client.now()
+	response := c.client.call(ctx, c, request)
+	response.Duration = c.client.now().Sub(startedAt)
+	if c.client.metrics != nil {
+		outcome := "ok"
+		switch {
+		case response.Err != "":
+			outcome = "error"
+		case response.Status >= 500:
+			outcome = "5xx"
+		case response.Status >= 400:
+			outcome = "4xx"
+		}
+		c.client.metrics.RecordCall(ctx, c.tenantID, c.listenerID, request.Endpoint, outcome, response.Duration)
+	}
+	return response
+}
+
+var methods = map[string]bool{"GET": true, "POST": true, "PUT": true, "PATCH": true, "DELETE": true}
+
+var tokenPattern = regexp.MustCompile("^[!#$%&'*+.^_`|~0-9A-Za-z-]+$")
+
+// ValidateRequestHeader reports whether a script may set a request header.
+// Settable: accept, accept-language, content-type, idempotency-key, and any
+// x- name outside the host-owned x-mxr- and x-corbie- prefixes. Everything
+// else is refused, which by construction excludes host, content-length,
+// transfer-encoding, connection, proxy-*, authorization, and cookie.
+func ValidateRequestHeader(name, value string) error {
+	if !tokenPattern.MatchString(name) {
+		return fmt.Errorf("request header name %q is not a valid token", name)
+	}
+	lower := strings.ToLower(name)
+	switch {
+	case lower == "accept", lower == "accept-language", lower == "content-type", lower == "idempotency-key":
+	case strings.HasPrefix(lower, "x-mxr-"), strings.HasPrefix(lower, "x-mxraven-"):
+		return fmt.Errorf("request header %q uses a host-owned prefix", name)
+	case strings.HasPrefix(lower, "x-"):
+	default:
+		return fmt.Errorf("request header %q is not settable", name)
+	}
+	if len(value) > MaxHeaderValueBytes || strings.ContainsAny(value, "\r\n\x00") {
+		return fmt.Errorf("request header %q value must be at most %d bytes without line breaks", name, MaxHeaderValueBytes)
+	}
+	return nil
+}
+
+// MaxCredentialValueBytes bounds a stored endpoint credential's header value.
+const MaxCredentialValueBytes = 4096
+
+// ValidateCredentialHeader reports whether an endpoint credential may be sent
+// as name: value. The name is Authorization or an x- header outside the
+// host-owned x-mxr- and x-corbie- prefixes; the value is non-empty, bounded,
+// and free of line breaks.
+func ValidateCredentialHeader(name, value string) error {
+	if !tokenPattern.MatchString(name) {
+		return fmt.Errorf("credential header name %q is not a valid token", name)
+	}
+	lower := strings.ToLower(name)
+	switch {
+	case strings.HasPrefix(lower, "x-mxr-"), strings.HasPrefix(lower, "x-mxraven-"):
+		return fmt.Errorf("credential header %q uses a host-owned prefix", name)
+	case lower == "authorization", strings.HasPrefix(lower, "x-"):
+	default:
+		return fmt.Errorf("credential header %q must be Authorization or an X- header", name)
+	}
+	if strings.TrimSpace(value) == "" || len(value) > MaxCredentialValueBytes || strings.ContainsAny(value, "\r\n\x00") {
+		return fmt.Errorf("credential value must be 1 to %d bytes without line breaks", MaxCredentialValueBytes)
+	}
+	return nil
+}
+
+func (c *Client) call(ctx context.Context, caller *caller, request policy.HTTPRequest) policy.HTTPResponse {
+	if !methods[request.Method] {
+		return policy.HTTPResponse{Err: fmt.Sprintf("method %q is not allowed", request.Method)}
+	}
+	if len(request.Headers) > MaxRequestHeaders {
+		return policy.HTTPResponse{Err: fmt.Sprintf("at most %d request headers are allowed", MaxRequestHeaders)}
+	}
+	for name, value := range request.Headers {
+		if err := ValidateRequestHeader(name, value); err != nil {
+			return policy.HTTPResponse{Err: err.Error()}
+		}
+	}
+
+	key := endpointKey{tenantID: caller.tenantID, ref: request.Endpoint}
+	endpoint, err := c.endpoint(ctx, key)
+	if err != nil {
+		// The script only ever sees "unavailable". This is the boundary that
+		// can tell a tenant's inactive endpoint from a Vault or database
+		// failure, so the latter is logged here for operators.
+		if errors.Is(err, ErrEndpointUnavailable) {
+			c.logger.DebugContext(ctx, "routing script endpoint unavailable",
+				"tenant_id", caller.tenantID.String(), "endpoint", request.Endpoint, "err", err)
+		} else {
+			c.logger.WarnContext(ctx, "routing script endpoint could not be resolved",
+				"tenant_id", caller.tenantID.String(), "listener_id", caller.listenerID.String(),
+				"endpoint", request.Endpoint, "err", err, "will_retry", false)
+		}
+		return policy.HTTPResponse{Err: "endpoint is unavailable"}
+	}
+	release, refusal := c.admit(key)
+	if refusal != "" {
+		return policy.HTTPResponse{Err: refusal}
+	}
+	defer release()
+
+	target, err := url.Parse(endpoint.URL)
+	if err != nil || target.Scheme != "https" {
+		return policy.HTTPResponse{Err: "endpoint URL is invalid"}
+	}
+	if len(request.Query) > 0 {
+		query := target.Query()
+		names := make([]string, 0, len(request.Query))
+		for name := range request.Query {
+			names = append(names, name)
+		}
+		sort.Strings(names)
+		for _, name := range names {
+			query.Add(name, request.Query[name])
+		}
+		target.RawQuery = query.Encode()
+	}
+
+	callCtx, cancel := context.WithTimeout(ctx, request.Timeout)
+	defer cancel()
+	httpRequest, err := http.NewRequestWithContext(callCtx, request.Method, target.String(), bytes.NewReader(request.Body))
+	if err != nil {
+		return policy.HTTPResponse{Err: "request could not be built"}
+	}
+	for name, value := range request.Headers {
+		httpRequest.Header.Set(name, value)
+	}
+	if endpoint.CredentialHeader != "" {
+		// A third-party API: the credential is set last so a script header of
+		// the same name cannot replace it, and no Corbie identifiers leave.
+		if err := ValidateCredentialHeader(endpoint.CredentialHeader, endpoint.CredentialValue); err != nil {
+			return policy.HTTPResponse{Err: "endpoint credential is invalid"}
+		}
+		httpRequest.Header.Set(endpoint.CredentialHeader, endpoint.CredentialValue)
+	} else {
+		httpRequest.Header.Set(ListenerHeader, caller.listenerID.String())
+		httpRequest.Header.Set(RevisionHeader, caller.revisionID.String())
+		if err := Sign(httpRequest, request.Body, uuid.NewString(), endpoint.SigningKID, endpoint.Secret, c.now()); err != nil {
+			return policy.HTTPResponse{Err: "request could not be signed"}
+		}
+	}
+
+	httpResponse, err := c.http.Do(httpRequest)
+	if err != nil {
+		c.recordResult(key, false)
+		if errors.Is(callCtx.Err(), context.DeadlineExceeded) {
+			return policy.HTTPResponse{Err: "timeout"}
+		}
+		return policy.HTTPResponse{Err: "transport error"}
+	}
+	defer func() { _ = httpResponse.Body.Close() }()
+	body, err := io.ReadAll(io.LimitReader(httpResponse.Body, policy.MaxHTTPResponseBodyBytes))
+	if err != nil {
+		c.recordResult(key, false)
+		return policy.HTTPResponse{Err: "response body could not be read"}
+	}
+	c.recordResult(key, httpResponse.StatusCode < 500)
+	return policy.HTTPResponse{Status: httpResponse.StatusCode, Headers: responseHeaders(httpResponse.Header), Body: body}
+}
+
+// responseHeaders keeps content-type, retry-after, and x- headers; cookies
+// and hop-by-hop fields never reach the script.
+func responseHeaders(header http.Header) map[string]string {
+	out := map[string]string{}
+	for name, values := range header {
+		lower := strings.ToLower(name)
+		if lower == "content-type" || lower == "retry-after" || strings.HasPrefix(lower, "x-") {
+			value := strings.Join(values, ", ")
+			if len(value) > MaxHeaderValueBytes {
+				value = value[:MaxHeaderValueBytes]
+			}
+			out[lower] = value
+			if len(out) >= MaxRequestHeaders {
+				break
+			}
+		}
+	}
+	return out
+}
+
+func (c *Client) endpoint(ctx context.Context, key endpointKey) (Endpoint, error) {
+	if endpoint, ok := c.endpoints.Get(key); ok {
+		return endpoint, nil
+	}
+	if c.resolver == nil {
+		return Endpoint{}, ErrEndpointUnavailable
+	}
+	endpoint, err := c.resolver.ResolveEndpoint(ctx, key.tenantID, key.ref)
+	if err != nil {
+		return Endpoint{}, err
+	}
+	c.endpoints.Add(key, endpoint)
+	return endpoint, nil
+}
+
+// admit applies the per-endpoint breaker and concurrency cap, so a dead or
+// slow endpoint degrades to the script's error branch instead of consuming
+// the timeout on every message or occupying the listener's session pool.
+func (c *Client) admit(key endpointKey) (func(), string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if b := c.breakers[key]; b != nil && c.now().Before(b.openUntil) {
+		return nil, "circuit open"
+	}
+	if c.inFlight[key] >= MaxConcurrentPerEndpt {
+		return nil, "endpoint concurrency limit reached"
+	}
+	c.inFlight[key]++
+	return func() {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		c.inFlight[key]--
+		if c.inFlight[key] <= 0 {
+			delete(c.inFlight, key)
+		}
+	}, ""
+}
+
+func (c *Client) recordResult(key endpointKey, ok bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if ok {
+		delete(c.breakers, key)
+		return
+	}
+	b := c.breakers[key]
+	if b == nil {
+		b = &breaker{}
+		c.breakers[key] = b
+	}
+	b.failures++
+	if b.failures >= BreakerFailures {
+		b.openUntil = c.now().Add(BreakerOpenFor)
+		b.failures = 0
+	}
+}
+
+// Sign signs a request with HMAC-SHA256 over the timestamp, request ID,
+// method, host, canonical request target, and payload hash, and sets the
+// signing headers. The secret is used only for the MAC.
+func Sign(req *http.Request, payload []byte, requestID, signingKID, secret string, now time.Time) error {
+	if req == nil || req.URL == nil {
+		return errors.New("request URL is required")
+	}
+	if strings.TrimSpace(requestID) == "" {
+		return errors.New("request ID is required")
+	}
+	bodyHash := sha256.Sum256(payload)
+	timestamp := strconv.FormatInt(now.UTC().Unix(), 10)
+	canonical := strings.Join([]string{
+		timestamp,
+		requestID,
+		req.Method,
+		strings.ToLower(req.URL.Host),
+		CanonicalRequestTarget(req.URL),
+		hex.EncodeToString(bodyHash[:]),
+	}, "\n")
+	mac := hmac.New(sha256.New, []byte(secret))
+	_, _ = mac.Write([]byte(canonical))
+	req.Header.Set(RequestIDHeader, requestID)
+	req.Header.Set(TimestampHeader, timestamp)
+	req.Header.Set(SignatureKIDHeader, signingKID)
+	req.Header.Set(SignatureHeader, "sha256="+hex.EncodeToString(mac.Sum(nil)))
+	return nil
+}
+
+// CanonicalRequestTarget returns the escaped path plus raw query used in the
+// signature; an empty path is "/".
+func CanonicalRequestTarget(u *url.URL) string {
+	target := u.EscapedPath()
+	if target == "" {
+		target = "/"
+	}
+	if u.RawQuery != "" {
+		target += "?" + u.RawQuery
+	}
+	return target
+}

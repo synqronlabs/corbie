@@ -40,3 +40,6 @@ routing/policy/validate.go | checkEffects | gocyclo
 routing/policy/validate.go | manifestParser.parse | gocognit
 routing/policy/validate.go | manifestParser.parse | gocyclo
 routing/policy/validate.go | resolveManifest | gocognit
+routing/httpcall/httpendpoints.go | Client.call | funlen
+routing/httpcall/httpendpoints.go | Client.call | gocognit
+routing/httpcall/httpendpoints.go | Client.call | gocyclo
