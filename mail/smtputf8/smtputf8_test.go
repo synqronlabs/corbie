@@ -14,7 +14,7 @@ func TestRequires(t *testing.T) {
 			name:        "ascii envelope and headers",
 			mailFrom:    "login@abcnotjust.xyz",
 			recipients:  []string{"kush@synqronlabs.com"},
-			headerBlock: "Subject: Test email\r\nFrom: Zitadel <login@abcnotjust.xyz>\r\n\r\n",
+			headerBlock: "Subject: Test email\r\nFrom: Example <login@abcnotjust.xyz>\r\n\r\n",
 			want:        false,
 		},
 		{
