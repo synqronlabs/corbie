@@ -22,6 +22,3 @@ httpguard/status_callback.go | ValidatePublicDestinationAddr | gocyclo
 config/config.go | ResolveSMTPEgress | funlen
 config/config.go | ResolveSMTPEgress | gocognit
 config/config.go | ResolveSMTPEgress | gocyclo
-config/config.go | ResolveSMTPFeedbackForEnv | funlen
-config/config.go | ResolveSMTPFeedbackForEnv | gocognit
-config/config.go | ResolveSMTPFeedbackForEnv | gocyclo

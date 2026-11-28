@@ -2352,6 +2352,25 @@ func ResolveSMTPFeedback(cfg SMTPFeedback) (SMTPFeedback, error) {
 
 // ResolveSMTPFeedbackForEnv normalizes and validates the feedback service settings.
 func ResolveSMTPFeedbackForEnv(env string, cfg SMTPFeedback) (SMTPFeedback, error) {
+	cfg = resolveSMTPFeedbackIntake(cfg)
+	oneClick, err := resolveSMTPFeedbackOneClick(env, cfg.OneClick)
+	cfg.OneClick = oneClick
+	if err != nil {
+		return cfg, err
+	}
+	if cfg.GlobalSuppression.DistinctTenantThreshold <= 0 {
+		cfg.GlobalSuppression.DistinctTenantThreshold = DefaultSMTPFeedbackGlobalThreshold
+	}
+	if cfg.GlobalSuppression.WindowDays <= 0 {
+		cfg.GlobalSuppression.WindowDays = DefaultSMTPFeedbackGlobalWindowDays
+	}
+	cfg.Learning = applySMTPFeedbackLearningDefaults(cfg.Learning)
+	return cfg, nil
+}
+
+// resolveSMTPFeedbackIntake trims and fills the listener, stream, and consumer settings that take
+// in reports.
+func resolveSMTPFeedbackIntake(cfg SMTPFeedback) SMTPFeedback {
 	cfg.Addr = strings.TrimSpace(cfg.Addr)
 	cfg.StreamName = strings.TrimSpace(cfg.StreamName)
 	cfg.Subject = strings.TrimSpace(cfg.Subject)
@@ -2359,14 +2378,6 @@ func ResolveSMTPFeedbackForEnv(env string, cfg SMTPFeedback) (SMTPFeedback, erro
 	cfg.ConsumerName = strings.TrimSpace(cfg.ConsumerName)
 	cfg.RawConsumerName = strings.TrimSpace(cfg.RawConsumerName)
 	cfg.ReportDomains = normalizeDomainList(cfg.ReportDomains)
-	cfg.OneClick.BaseURL = strings.TrimRight(strings.TrimSpace(cfg.OneClick.BaseURL), "/")
-	cfg.OneClick.TokenIssuer = strings.TrimSpace(cfg.OneClick.TokenIssuer)
-	cfg.OneClick.TokenAudience = strings.TrimSpace(cfg.OneClick.TokenAudience)
-	cfg.OneClick.Signing.ActiveKID = strings.TrimSpace(cfg.OneClick.Signing.ActiveKID)
-	for i := range cfg.OneClick.Signing.Keys {
-		cfg.OneClick.Signing.Keys[i].KID = strings.TrimSpace(cfg.OneClick.Signing.Keys[i].KID)
-		cfg.OneClick.Signing.Keys[i].Secret = strings.TrimSpace(cfg.OneClick.Signing.Keys[i].Secret)
-	}
 
 	if cfg.Addr == "" {
 		cfg.Addr = DefaultSMTPFeedbackAddr
@@ -2404,53 +2415,64 @@ func ResolveSMTPFeedbackForEnv(env string, cfg SMTPFeedback) (SMTPFeedback, erro
 	if cfg.MaxReportBytes <= 0 {
 		cfg.MaxReportBytes = DefaultSMTPFeedbackMaxReportBytes
 	}
-	if cfg.OneClick.BaseURL == "" {
+	return cfg
+}
+
+// resolveSMTPFeedbackOneClick trims, fills, and validates the one-click unsubscribe endpoint and
+// its token signing.
+func resolveSMTPFeedbackOneClick(env string, cfg SMTPFeedbackOneClick) (SMTPFeedbackOneClick, error) {
+	cfg.BaseURL = strings.TrimRight(strings.TrimSpace(cfg.BaseURL), "/")
+	cfg.TokenIssuer = strings.TrimSpace(cfg.TokenIssuer)
+	cfg.TokenAudience = strings.TrimSpace(cfg.TokenAudience)
+	cfg.Signing.ActiveKID = strings.TrimSpace(cfg.Signing.ActiveKID)
+	for i := range cfg.Signing.Keys {
+		cfg.Signing.Keys[i].KID = strings.TrimSpace(cfg.Signing.Keys[i].KID)
+		cfg.Signing.Keys[i].Secret = strings.TrimSpace(cfg.Signing.Keys[i].Secret)
+	}
+
+	if cfg.BaseURL == "" {
 		return cfg, fmt.Errorf("smtp_feedback.one_click.base_url must not be empty")
 	}
-	oneClickURL, err := url.ParseRequestURI(cfg.OneClick.BaseURL)
+	oneClickURL, err := url.ParseRequestURI(cfg.BaseURL)
 	if err != nil {
 		return cfg, fmt.Errorf("smtp_feedback.one_click.base_url must be a valid URL: %w", err)
 	}
 	if oneClickURL.Host == "" || (oneClickURL.Scheme != "https" && !allowInsecureLocalURL(env, oneClickURL)) {
 		return cfg, fmt.Errorf("smtp_feedback.one_click.base_url must be an absolute https URL")
 	}
-	if cfg.OneClick.TokenIssuer == "" {
-		cfg.OneClick.TokenIssuer = DefaultSMTPFeedbackTokenIssuer
+	if cfg.TokenIssuer == "" {
+		cfg.TokenIssuer = DefaultSMTPFeedbackTokenIssuer
 	}
-	if cfg.OneClick.TokenAudience == "" {
-		cfg.OneClick.TokenAudience = DefaultSMTPFeedbackTokenAudience
+	if cfg.TokenAudience == "" {
+		cfg.TokenAudience = DefaultSMTPFeedbackTokenAudience
 	}
-	if cfg.OneClick.TokenTTLSeconds <= 0 {
-		cfg.OneClick.TokenTTLSeconds = DefaultSMTPFeedbackTokenTTL
+	if cfg.TokenTTLSeconds <= 0 {
+		cfg.TokenTTLSeconds = DefaultSMTPFeedbackTokenTTL
 	}
-	if cfg.OneClick.ForwardTimeoutSeconds <= 0 {
-		cfg.OneClick.ForwardTimeoutSeconds = DefaultSMTPFeedbackForwardTimeout
+	if cfg.ForwardTimeoutSeconds <= 0 {
+		cfg.ForwardTimeoutSeconds = DefaultSMTPFeedbackForwardTimeout
 	}
-	if err := validateHMACSigning(env, "smtp_feedback.one_click.signing", cfg.OneClick.Signing); err != nil {
-		return cfg, err
+	return cfg, validateHMACSigning(env, "smtp_feedback.one_click.signing", cfg.Signing)
+}
+
+// applySMTPFeedbackLearningDefaults fills the learning endpoint's rate and concurrency limits.
+func applySMTPFeedbackLearningDefaults(cfg SMTPFeedbackLearning) SMTPFeedbackLearning {
+	if cfg.PreAuthRatePerMinute <= 0 {
+		cfg.PreAuthRatePerMinute = DefaultSMTPFeedbackLearningPreAuthRatePerMinute
 	}
-	if cfg.GlobalSuppression.DistinctTenantThreshold <= 0 {
-		cfg.GlobalSuppression.DistinctTenantThreshold = DefaultSMTPFeedbackGlobalThreshold
+	if cfg.PreAuthBurst <= 0 {
+		cfg.PreAuthBurst = DefaultSMTPFeedbackLearningPreAuthBurst
 	}
-	if cfg.GlobalSuppression.WindowDays <= 0 {
-		cfg.GlobalSuppression.WindowDays = DefaultSMTPFeedbackGlobalWindowDays
+	if cfg.TenantRatePerMinute <= 0 {
+		cfg.TenantRatePerMinute = DefaultSMTPFeedbackLearningTenantRatePerMinute
 	}
-	if cfg.Learning.PreAuthRatePerMinute <= 0 {
-		cfg.Learning.PreAuthRatePerMinute = DefaultSMTPFeedbackLearningPreAuthRatePerMinute
+	if cfg.TenantBurst <= 0 {
+		cfg.TenantBurst = DefaultSMTPFeedbackLearningTenantBurst
 	}
-	if cfg.Learning.PreAuthBurst <= 0 {
-		cfg.Learning.PreAuthBurst = DefaultSMTPFeedbackLearningPreAuthBurst
+	if cfg.MaxConcurrency <= 0 {
+		cfg.MaxConcurrency = DefaultSMTPFeedbackLearningMaxConcurrency
 	}
-	if cfg.Learning.TenantRatePerMinute <= 0 {
-		cfg.Learning.TenantRatePerMinute = DefaultSMTPFeedbackLearningTenantRatePerMinute
-	}
-	if cfg.Learning.TenantBurst <= 0 {
-		cfg.Learning.TenantBurst = DefaultSMTPFeedbackLearningTenantBurst
-	}
-	if cfg.Learning.MaxConcurrency <= 0 {
-		cfg.Learning.MaxConcurrency = DefaultSMTPFeedbackLearningMaxConcurrency
-	}
-	return cfg, nil
+	return cfg
 }
 
 // ResolveSMTPFeedbackIngress normalizes only the raw SMTP report settings used by smtp-mta.
