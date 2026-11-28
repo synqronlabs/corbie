@@ -1515,42 +1515,9 @@ func LoadBootstrap() (*Bootstrap, error) {
 // Pass "" for localFile to use APP_CONFIG_FILE or the development default.
 func Load(ctx context.Context, localFile string) (*App, error) {
 	_ = ctx
-	boot, err := LoadBootstrap()
+	k, boot, err := loadLayers(localFile, appDefaults)
 	if err != nil {
 		return nil, err
-	}
-
-	k := koanf.New(".")
-
-	if err := k.Load(confmap.Provider(appDefaults, "."), nil); err != nil {
-		return nil, fmt.Errorf("config: app defaults: %w", err)
-	}
-
-	// Carry bootstrap values forward so App reflects what was resolved at boot time.
-	if err := k.Load(confmap.Provider(map[string]any{
-		"env":          boot.Env,
-		"service_name": boot.ServiceName,
-		"log_level":    boot.LogLevel,
-	}, "."), nil); err != nil {
-		return nil, fmt.Errorf("config: carrying bootstrap values: %w", err)
-	}
-
-	configFile := localFile
-	if configFile == "" {
-		configFile = strings.TrimSpace(boot.ConfigFile)
-	}
-	if configFile == "" && boot.Env == "development" {
-		configFile = "config.local.yaml"
-	}
-	if configFile != "" {
-		if err := loadConfigFile(k, configFile, boot.Env == "development"); err != nil {
-			return nil, err
-		}
-	}
-	if overlayFile := strings.TrimSpace(boot.ConfigOverlayFile); overlayFile != "" {
-		if err := loadConfigFile(k, overlayFile, false); err != nil {
-			return nil, err
-		}
 	}
 
 	if k.Exists("control_plane.forwarding_verification") {
@@ -1568,6 +1535,49 @@ func Load(ctx context.Context, localFile string) (*App, error) {
 		return nil, fmt.Errorf("config: script_http.allow_private_destinations is only valid in development")
 	}
 	return &cfg, nil
+}
+
+// loadLayers reads the configuration in precedence order: the given defaults, the values the
+// bootstrap phase resolved, the config file, and the overlay file.
+func loadLayers(localFile string, defaults map[string]any) (*koanf.Koanf, *Bootstrap, error) {
+	boot, err := LoadBootstrap()
+	if err != nil {
+		return nil, nil, err
+	}
+
+	k := koanf.New(".")
+
+	if err := k.Load(confmap.Provider(defaults, "."), nil); err != nil {
+		return nil, nil, fmt.Errorf("config: app defaults: %w", err)
+	}
+
+	// Carry bootstrap values forward so App reflects what was resolved at boot time.
+	if err := k.Load(confmap.Provider(map[string]any{
+		"env":          boot.Env,
+		"service_name": boot.ServiceName,
+		"log_level":    boot.LogLevel,
+	}, "."), nil); err != nil {
+		return nil, nil, fmt.Errorf("config: carrying bootstrap values: %w", err)
+	}
+
+	configFile := localFile
+	if configFile == "" {
+		configFile = strings.TrimSpace(boot.ConfigFile)
+	}
+	if configFile == "" && boot.Env == "development" {
+		configFile = "config.local.yaml"
+	}
+	if configFile != "" {
+		if err := loadConfigFile(k, configFile, boot.Env == "development"); err != nil {
+			return nil, nil, err
+		}
+	}
+	if overlayFile := strings.TrimSpace(boot.ConfigOverlayFile); overlayFile != "" {
+		if err := loadConfigFile(k, overlayFile, false); err != nil {
+			return nil, nil, err
+		}
+	}
+	return k, boot, nil
 }
 
 // ResolveSMTPSubmission normalizes and validates the smtp-submission listener
