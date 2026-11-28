@@ -98,6 +98,14 @@ linters:
       - path: _test\.go$
         linters:
           - forcetypeassert
+      # G304: mailfacts reads an accepted message's body from the spool path the
+      # SMTP services compose from validated tenant, listener, and message
+      # identifiers, never from request input. Carried from mxRaven; it goes
+      # when the body arrives as a reader instead (docs/porting/followups.md).
+      - path: '^mail/mailfacts/content\.go$'
+        linters:
+          - gosec
+        text: 'G304'
   settings:
     # The dependency rules in core/ARCHITECTURE.md, numbered as there. Rules that
     # forbid importing a sibling package skip test files, because an external test

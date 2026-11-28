@@ -153,7 +153,9 @@ test files, because an external test package imports the package it tests.
    under `api/proto/gen`, and a reviewed list of pure third-party libraries kept in the `rule1-mail`
    depguard rule: raven's `mail`, `io`, and `server` packages, `google/uuid`, `x/net/html`,
    `x/net/publicsuffix`, `golang-jwt`, and `bluemonday` (and `testify` in tests). Adding a library
-   changes this list in the same commit. Nothing in `mail/*` reaches the network or storage.
+   changes this list in the same commit. Nothing in `mail/*` reaches the network or a storage
+   service; `mail/mailfacts` still reads a message body from a local path until the spool moves
+   to the object store (`docs/porting/followups.md`).
 2. `routing/*` imports `mail/*`, its own packages, and `store`, `secrets`, and `config` where it
    reads live configuration.
 3. A `service/*` package never imports another `service/*` package or any `controlplane/*`
