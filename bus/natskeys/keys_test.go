@@ -13,7 +13,7 @@ import (
 func parseKeys(t *testing.T, output string) map[string]string {
 	t.Helper()
 	values := make(map[string]string)
-	for _, line := range strings.Split(strings.TrimSpace(output), "\n") {
+	for line := range strings.SplitSeq(strings.TrimSpace(output), "\n") {
 		key, value, ok := strings.Cut(line, "=")
 		require.Truef(t, ok, "expected KEY=value, got %q", line)
 		values[key] = value
