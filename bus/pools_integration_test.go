@@ -40,3 +40,24 @@ func TestEnsurePoolStreamIsIdempotentAndBounded(t *testing.T) {
 	require.ErrorIs(t, client.EnsurePoolStream(ctx, uuid.New()), bus.ErrTooManyPools)
 	require.NoError(t, client.EnsurePoolStream(ctx, first), "an existing pool is still ensured when the reserve is full")
 }
+
+// Bootstrap creates the edge agents' streams and buckets with the profile's budgets.
+func TestBootstrapCreatesEdgeStreamsAndBuckets(t *testing.T) {
+	client := testutil.NewNATSClient(t)
+	ctx := context.Background()
+
+	require.NoError(t, client.BootstrapStreams(ctx))
+	require.NoError(t, client.BootstrapBuckets(ctx))
+	require.NoError(t, client.BootstrapBuckets(ctx), "bootstrapping twice is safe")
+
+	require.NoError(t, client.VerifyStream(ctx, bus.OutcomesStreamName, bus.OutcomeSubject(uuid.New())))
+	require.NoError(t, client.VerifyStream(ctx, bus.EdgeReportsStreamName, bus.EdgeReportSubject(uuid.New())))
+	require.NoError(t, client.VerifyStream(ctx, bus.RelayStreamName, bus.RelaySubject))
+	for _, spec := range bus.BucketSpecifications(client.StreamProfile()) {
+		kv, err := client.JetStream().KeyValue(ctx, spec.Bucket)
+		require.NoError(t, err, spec.Bucket)
+		status, err := kv.Status(ctx)
+		require.NoError(t, err, spec.Bucket)
+		assert.Equal(t, spec.Bucket, status.Bucket())
+	}
+}

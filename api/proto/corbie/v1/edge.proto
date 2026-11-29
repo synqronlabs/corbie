@@ -82,7 +82,7 @@ message DeliveryOutcome {
   bytes rendered_sha256 = 19;
 }
 
-// EdgeAgentReport is published by an agent to EDGE_REPORTS.<agent_id> every
+// EdgeAgentReport is published by an agent to edge.reports.<agent_id> every
 // minute and whenever anything it reports changes. The control plane records it
 // in the IP inventory.
 message EdgeAgentReport {

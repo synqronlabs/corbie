@@ -204,9 +204,11 @@ binary. It depends on NATS only.
 - **Configuration** comes from two key-value buckets written by the control plane and watched by the
   agent: one entry for the agent itself (its IPs, each IP's pool, status, warmup schedule and start
   date, the last reported sent count for today, and a generation number that tells it to reconnect),
-  and one key per held workspace (`holds/<tenant_id>`). A hold change is therefore one write, not one
+  and one key per held workspace (`holds.<tenant_id>`). A hold change is therefore one write, not one
   per agent, and the held set stays small. The agent caches both on disk and keeps working if compute
   is down.
+  The buckets are `EDGE_AGENTS` (`agents.<agent_id>.config`) and `EDGE_HOLDS`; suppression is a
+  third, `SUPPRESSION`.
 - **One fetch loop per pool** it holds IPs in. A loop sends only from that pool's IPs and fetches only
   as many tasks as those IPs' warmup allowance, per-destination throttles, and free capacity
   permit. Machine-wide resources (CPU, file descriptors, connections) have their own caps, so one
@@ -219,7 +221,7 @@ binary. It depends on NATS only.
   negatively acknowledge it with the delay from the retry policy (or the delay the remote server
   asked for). A task past its maximum lifetime becomes a terminal failure.
 - **Suppression is checked again on retry.** The accept path has already checked it; before a retry
-  attempt the agent looks up `suppress/g/<sha256>` and `suppress/t/<tenant_id>/<sha256>` in the
+  attempt the agent looks up `suppress.g.<sha256>` and `suppress.t.<tenant_id>.<sha256>` in the
   key-value bucket. Postgres stays authoritative and a scheduler job reconciles drift. This closes
   the window where a recipient is suppressed while a task waits out a retry delay.
 - **Held workspaces.** A task for a workspace under an `access` or `outbound` hold is acknowledged as
@@ -246,7 +248,7 @@ Permission is deny by default: the table is the whole grant, and everything else
 | Watch its own configuration | consumer create, info, and delete on the agent key-value stream, filtered to `agents.<agent_id>.>`, and receive its own key |
 | Watch held workspaces | the same on the hold key-value stream, filtered to `holds.>` |
 | Read suppression on retry | message-get on the suppression key-value stream |
-| Publish results | the `OUTCOMES` stream and `EDGE_REPORTS.<agent_id>` |
+| Publish results | the `OUTCOMES` stream on `outcomes.<agent_id>`, and `EDGE_REPORTS` on `edge.reports.<agent_id>` |
 | Use its inbox | `_INBOX.corbie.edge.<agent_id>.>` |
 
 It may not create, update, delete, or purge a stream, create a consumer outside those four streams, read

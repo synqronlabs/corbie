@@ -1,6 +1,7 @@
 package bus
 
 import (
+	"maps"
 	"testing"
 	"time"
 
@@ -80,6 +81,8 @@ func TestStreamMaximumMessageSizesMatchWireContract(t *testing.T) {
 		SMTPFeedbackStreamName:   int32(defaultMaxPayload),
 		ReconciliationStreamName: int32(miB),
 		ClientNotifyStreamName:   int32(miB),
+		OutcomesStreamName:       int32(miB),
+		EdgeReportsStreamName:    int32(miB),
 	}
 	for name := range streamProfiles {
 		profile, err := StreamProfileForEnvironment(name)
@@ -202,7 +205,10 @@ func TestStreamProfileBudgetValidationRejectsIncompleteProfiles(t *testing.T) {
 			SMTPFeedbackStreamName:   giB,
 			ReconciliationStreamName: giB,
 			ClientNotifyStreamName:   giB,
+			OutcomesStreamName:       giB,
+			EdgeReportsStreamName:    giB,
 		},
+		bucketBytes: edgeBucketBytes,
 	}
 	require.ErrorContains(t, overBudget.validate(), "file-store budget")
 
@@ -220,10 +226,19 @@ func TestStreamProfileBudgetValidationRejectsIncompleteProfiles(t *testing.T) {
 			SMTPFeedbackStreamName:   512 * miB,
 			ReconciliationStreamName: 256 * miB,
 			ClientNotifyStreamName:   256 * miB,
+			OutcomesStreamName:       256 * miB,
+			EdgeReportsStreamName:    64 * miB,
 			"NOT_A_STREAM":           giB,
 		},
+		bucketBytes: edgeBucketBytes,
 	}
 	require.ErrorContains(t, unknownStream.validate(), "unknown stream")
+
+	noBuckets := unknownStream
+	noBuckets.maxBytes = maps.Clone(unknownStream.maxBytes)
+	delete(noBuckets.maxBytes, "NOT_A_STREAM")
+	noBuckets.bucketBytes = map[string]int64{EdgeAgentsBucket: miB}
+	require.ErrorContains(t, noBuckets.validate(), "no byte budget for bucket")
 
 	noReplicas := StreamProfile{name: "test", replicas: 0, maxBytes: map[string]int64{}}
 	require.ErrorContains(t, noReplicas.validate(), "invalid replicas")
@@ -248,10 +263,11 @@ func TestStreamProfileBudgetTotals(t *testing.T) {
 	// Pin the reserved totals so a budget change is a visible test failure. The
 	// development profile shares the staging server's 9 GiB file store and the
 	// production profile the 24 GiB per-member store. The pool streams' shared
-	// egress reserve is part of the total.
+	// egress reserve and the edge buckets are part of the total.
+	edge := 64*miB + 16*miB + 16*miB + 256*miB
 	want := map[string]int64{
-		"development": 8 * giB,
-		"production":  15 * giB,
+		"development": 8*giB + 256*miB + edge,
+		"production":  16*giB + edge,
 	}
 	for name, expected := range want {
 		profile, err := StreamProfileForEnvironment(name)
@@ -260,6 +276,9 @@ func TestStreamProfileBudgetTotals(t *testing.T) {
 		reserved := profile.egressReserve
 		for _, spec := range StreamSpecifications(profile) {
 			reserved += spec.MaxBytes
+		}
+		for _, bucket := range BucketSpecifications(profile) {
+			reserved += bucket.MaxBytes
 		}
 		assert.Equal(t, expected, reserved, name)
 		assert.LessOrEqual(t, reserved, profile.fileStoreBudget, name)
@@ -424,4 +443,15 @@ func TestCheckStreamCompatibilityMirrorDrift(t *testing.T) {
 	plain, ok := StreamSpecification(profile, ClientNotifyStreamName)
 	require.True(t, ok)
 	require.Error(t, CheckStreamCompatibility(plain, matching))
+}
+
+func TestEdgeKeysMatchTheAgentPermissionFilters(t *testing.T) {
+	agentID, tenantID := uuid.New(), uuid.New()
+	assert.True(t, subjectMatches("agents."+agentID.String()+".>", AgentConfigKey(agentID)))
+	assert.False(t, subjectMatches("agents."+uuid.NewString()+".>", AgentConfigKey(agentID)), "an agent's filter excludes another agent's entry")
+	assert.True(t, subjectMatches("holds.>", HoldKey(tenantID)))
+	assert.True(t, subjectMatches(OutcomesSubjectWildcard, OutcomeSubject(agentID)))
+	assert.True(t, subjectMatches(EdgeReportsSubjectPrefix+">", EdgeReportSubject(agentID)))
+	assert.Equal(t, "suppress.t."+tenantID.String()+".abc", TenantSuppressionKey(tenantID, "abc"))
+	assert.Equal(t, "suppress.g.abc", GlobalSuppressionKey("abc"))
 }

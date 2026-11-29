@@ -112,7 +112,10 @@ type streamDefinition struct {
 	discard         jetstream.DiscardPolicy
 }
 
-var streamDefinitions = []streamDefinition{
+// streamDefinitions lists the centrally-owned streams; the edge agents' streams are in edge.go.
+var streamDefinitions = append(baseStreamDefinitions, edgeStreamDefinitions...)
+
+var baseStreamDefinitions = []streamDefinition{
 	{
 		name: RelayStreamName, subjects: []string{RelaySubject},
 		retention: jetstream.WorkQueuePolicy, maxAge: 48 * time.Hour, maxMsgSize: int32(miB), duplicateWindow: DefaultDuplicateWindow, discard: jetstream.DiscardNew,
@@ -172,6 +175,8 @@ type StreamProfile struct {
 	// equal part of it.
 	egressReserve int64
 	maxPools      int
+	// bucketBytes is each key-value bucket's byte budget.
+	bucketBytes map[string]int64
 }
 
 type streamProfileValues struct {
@@ -180,12 +185,21 @@ type streamProfileValues struct {
 	maxBytes        map[string]int64
 	egressReserve   int64
 	maxPools        int
+	bucketBytes     map[string]int64
 }
 
 // streamProfiles holds the closed set of supported sizing contracts. The
 // development profile matches the staging server: one replica on a 9 GiB
 // file store. The production profile matches the three-member production
 // cluster: three replicas on a 24 GiB file store per member.
+// edgeBucketBytes is the same in every profile: the buckets hold one small entry per agent, held
+// workspace, or suppressed recipient.
+var edgeBucketBytes = map[string]int64{
+	EdgeAgentsBucket:  16 * miB,
+	EdgeHoldsBucket:   16 * miB,
+	SuppressionBucket: 256 * miB,
+}
+
 // defaultMaxPools is how many pool streams share a profile's egress reserve.
 const defaultMaxPools = 8
 
@@ -203,7 +217,10 @@ var streamProfiles = map[string]streamProfileValues{
 			SMTPFeedbackStreamName:   512 * miB,
 			ReconciliationStreamName: 256 * miB,
 			ClientNotifyStreamName:   256 * miB,
+			OutcomesStreamName:       256 * miB,
+			EdgeReportsStreamName:    64 * miB,
 		},
+		bucketBytes: edgeBucketBytes,
 	},
 	"production": {
 		replicas:        3,
@@ -218,7 +235,10 @@ var streamProfiles = map[string]streamProfileValues{
 			SMTPFeedbackStreamName:   giB,
 			ReconciliationStreamName: 512 * miB,
 			ClientNotifyStreamName:   512 * miB,
+			OutcomesStreamName:       giB,
+			EdgeReportsStreamName:    64 * miB,
 		},
+		bucketBytes: edgeBucketBytes,
 	},
 }
 
@@ -243,6 +263,7 @@ func StreamProfileForEnvironment(env string) (StreamProfile, error) {
 		maxBytes:        values.maxBytes,
 		egressReserve:   values.egressReserve,
 		maxPools:        values.maxPools,
+		bucketBytes:     values.bucketBytes,
 	}
 	if err := profile.validate(); err != nil {
 		return StreamProfile{}, err
@@ -270,6 +291,13 @@ func (p StreamProfile) validate() error {
 		budget, ok := p.maxBytes[definition.name]
 		if !ok || budget <= 0 {
 			return fmt.Errorf("messaging: stream profile %q has no byte budget for stream %q", p.name, definition.name)
+		}
+		reserved += budget
+	}
+	for _, definition := range bucketDefinitions {
+		budget, ok := p.bucketBytes[definition.name]
+		if !ok || budget <= 0 {
+			return fmt.Errorf("messaging: stream profile %q has no byte budget for bucket %q", p.name, definition.name)
 		}
 		reserved += budget
 	}

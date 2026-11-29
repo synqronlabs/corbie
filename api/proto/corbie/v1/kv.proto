@@ -8,7 +8,7 @@ option go_package = "corbie.sh/api/proto/gen/corbie/v1;corbiev1";
 // (core/docs/design/delivery.md, "Edge agents"). Postgres stays authoritative; a
 // scheduler job reconciles drift.
 
-// TenantHolds is the value at holds/<tenant_id>, present while the workspace has
+// TenantHolds is the value at holds.<tenant_id> in EDGE_HOLDS, present while the workspace has
 // at least one hold. A task for a held workspace is acknowledged as suppressed.
 message TenantHolds {
   bool access = 1;
@@ -16,8 +16,8 @@ message TenantHolds {
   int64 updated_at_unix_ms = 3;
 }
 
-// SuppressedRecipient is the value at suppress/g/<sha256> for the global list and
-// suppress/t/<tenant_id>/<sha256> for a workspace's list, where <sha256> is the
+// SuppressedRecipient is the value in SUPPRESSION at suppress.g.<sha256> for the global list
+// and suppress.t.<tenant_id>.<sha256> for a workspace's list, where <sha256> is the
 // hex SHA-256 of the normalized recipient address. An agent checks both before a
 // retry.
 message SuppressedRecipient {
