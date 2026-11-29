@@ -26,7 +26,6 @@ import (
 	"go.opentelemetry.io/otel/trace"
 	"google.golang.org/protobuf/proto"
 
-	feedback "corbie.sh/api/proto/gen/corbie/v1"
 	ledger "corbie.sh/api/proto/gen/corbie/v1"
 	messaging "corbie.sh/bus"
 	"corbie.sh/config"
@@ -128,7 +127,7 @@ func New(opts Options) (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
-	signer, err := feedbacktoken.NewSigner(cfg.OneClick)
+	signer, err := feedbacktoken.NewSigner(feedbackTokenOptions(cfg.OneClick))
 	if err != nil {
 		return nil, err
 	}
@@ -164,6 +163,24 @@ func New(opts Options) (*Service, error) {
 		IdleTimeout:  60 * time.Second,
 	}
 	return svc, nil
+}
+
+// feedbackTokenOptions maps the resolved one-click settings onto the signer's own options: the
+// signer owns the token contract and does not read configuration. The key secrets arrived from
+// their secret references before the service saw them.
+func feedbackTokenOptions(cfg config.SMTPFeedbackOneClick) feedbacktoken.Options {
+	keys := make([]feedbacktoken.Key, 0, len(cfg.Signing.Keys))
+	for _, key := range cfg.Signing.Keys {
+		keys = append(keys, feedbacktoken.Key{KID: key.KID, Secret: key.Secret})
+	}
+	return feedbacktoken.Options{
+		BaseURL:         cfg.BaseURL,
+		TokenIssuer:     cfg.TokenIssuer,
+		TokenAudience:   cfg.TokenAudience,
+		TokenTTLSeconds: cfg.TokenTTLSeconds,
+		ActiveKID:       cfg.Signing.ActiveKID,
+		Keys:            keys,
+	}
 }
 
 // ListenAndServe runs the feedback HTTP server and report consumer until
@@ -233,7 +250,7 @@ func (s *Service) startConsumer(ctx context.Context) (jetstream.ConsumeContext, 
 		outcome := "invalid"
 		defer func() { s.metrics.RecordOperation(messageCtx, "feedback_signal", outcome, time.Since(startedAt)) }()
 		logger := telemetry.LoggerWithTrace(s.logger, messageCtx)
-		var signal feedback.FeedbackSignal
+		var signal ledger.FeedbackSignal
 		if err := proto.Unmarshal(msg.Data(), &signal); err != nil {
 			logger.WarnContext(messageCtx, "smtp feedback signal decode failed", "err", err)
 			_ = messaging.Term(messageCtx, logger, msg)
@@ -272,7 +289,7 @@ func (s *Service) startRawConsumer(ctx context.Context) (jetstream.ConsumeContex
 		outcome := "invalid"
 		defer func() { s.metrics.RecordOperation(messageCtx, "raw_report", outcome, time.Since(startedAt)) }()
 		logger := telemetry.LoggerWithTrace(s.logger, messageCtx)
-		var report feedback.RawFeedbackReport
+		var report ledger.RawFeedbackReport
 		if err := proto.Unmarshal(msg.Data(), &report); err != nil {
 			logger.WarnContext(messageCtx, "smtp raw feedback decode failed", "err", err)
 			_ = messaging.Term(messageCtx, logger, msg)
@@ -427,7 +444,7 @@ func (s *Service) forwardTenantOneClick(ctx context.Context, urls []string) {
 	}
 }
 
-func (s *Service) handleFeedbackSignal(ctx context.Context, msg *feedback.FeedbackSignal) error {
+func (s *Service) handleFeedbackSignal(ctx context.Context, msg *ledger.FeedbackSignal) error {
 	input, eventType, err := signalInputFromProto(msg)
 	if err != nil {
 		return err
@@ -475,7 +492,7 @@ func (s *Service) handleFeedbackSignal(ctx context.Context, msg *feedback.Feedba
 	}
 }
 
-func (s *Service) handleRawFeedbackReport(ctx context.Context, report *feedback.RawFeedbackReport) error {
+func (s *Service) handleRawFeedbackReport(ctx context.Context, report *ledger.RawFeedbackReport) error {
 	logger := telemetry.LoggerWithTrace(s.logger, ctx)
 	if report == nil {
 		return fmt.Errorf("raw feedback report is nil")
@@ -509,7 +526,7 @@ func (s *Service) handleRawFeedbackReport(ctx context.Context, report *feedback.
 		logger.DebugContext(ctx, "smtp raw feedback report is uncorrelated", "report_id", report.GetReportId())
 		return nil
 	}
-	signal := &feedback.FeedbackSignal{
+	signal := &ledger.FeedbackSignal{
 		SignalId:           deterministicUUID("raw-feedback", report.GetReportId(), token, parsed.Signal.Type.String()).String(),
 		OccurredAtUnixMs:   report.GetReceivedAtUnixMs(),
 		SignalType:         parsed.Signal.Type,
@@ -560,7 +577,7 @@ type signalInput struct {
 	DiagnosticText     string
 }
 
-func signalInputFromProto(msg *feedback.FeedbackSignal) (signalInput, ledger.MailEventType, error) {
+func signalInputFromProto(msg *ledger.FeedbackSignal) (signalInput, ledger.MailEventType, error) {
 	if msg == nil {
 		return signalInput{}, ledger.MailEventType_MAIL_EVENT_TYPE_UNSPECIFIED, fmt.Errorf("feedback signal is nil")
 	}
@@ -609,15 +626,15 @@ func signalInputFromProto(msg *feedback.FeedbackSignal) (signalInput, ledger.Mai
 	}, eventType, nil
 }
 
-func mapSignalType(signalType feedback.FeedbackSignalType) (string, ledger.MailEventType, error) {
+func mapSignalType(signalType ledger.FeedbackSignalType) (string, ledger.MailEventType, error) {
 	switch signalType {
-	case feedback.FeedbackSignalType_FEEDBACK_SIGNAL_TYPE_HARD_BOUNCE:
+	case ledger.FeedbackSignalType_FEEDBACK_SIGNAL_TYPE_HARD_BOUNCE:
 		return signalHardBounce, ledger.MailEventType_MAIL_EVENT_TYPE_FEEDBACK_DSN_RECEIVED, nil
-	case feedback.FeedbackSignalType_FEEDBACK_SIGNAL_TYPE_SPAM_COMPLAINT:
+	case ledger.FeedbackSignalType_FEEDBACK_SIGNAL_TYPE_SPAM_COMPLAINT:
 		return signalSpamComplaint, ledger.MailEventType_MAIL_EVENT_TYPE_FEEDBACK_ARF_RECEIVED, nil
-	case feedback.FeedbackSignalType_FEEDBACK_SIGNAL_TYPE_POLICY_VIOLATION:
+	case ledger.FeedbackSignalType_FEEDBACK_SIGNAL_TYPE_POLICY_VIOLATION:
 		return signalPolicyViolation, ledger.MailEventType_MAIL_EVENT_TYPE_FEEDBACK_DSN_RECEIVED, nil
-	case feedback.FeedbackSignalType_FEEDBACK_SIGNAL_TYPE_LIST_UNSUBSCRIBE:
+	case ledger.FeedbackSignalType_FEEDBACK_SIGNAL_TYPE_LIST_UNSUBSCRIBE:
 		return signalListUnsubscribe, ledger.MailEventType_MAIL_EVENT_TYPE_FEEDBACK_ONE_CLICK_UNSUBSCRIBE_RECEIVED, nil
 	default:
 		return "", ledger.MailEventType_MAIL_EVENT_TYPE_UNSPECIFIED, fmt.Errorf("feedback signal_type must be specified")
