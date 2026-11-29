@@ -16,15 +16,6 @@ message DNSVerificationRequested {
   int64 requested_at_utc = 5;
 }
 
-// TenantIdentityReconcileRequested asks the unified reconciler to reconcile
-// ZITADEL tenant identity state for one tenant immediately.
-message TenantIdentityReconcileRequested {
-  string tenant_id = 1;
-  string tenant_slug = 2;
-  string reason = 3;
-  int64 requested_at_utc = 4;
-}
-
 // EgressMetadata contains fields shared by all destination-specific egress
 // tasks published to worker-specific subjects.
 message EgressMetadata {
@@ -448,24 +439,4 @@ message Payload {
 
   // Absolute path to the rendered .eml file on the shared spool filesystem.
   string spool_path = 6;
-}
-
-// OutboundScanRequest asks the asynchronous outbound scanner to inspect a
-// delivered SMTP egress artifact. Producers publish this only after delivery
-// succeeds; scanner failures must not affect delivery.
-message OutboundScanRequest {
-  string request_id = 1;
-  string tenant_id = 2;
-  string listener_id = 3;
-  string task_id = 4;
-  string message_ref = 5;
-  MailDirection mail_direction = 6;
-  MailStreamType mail_stream_type = 7;
-  string spool_path = 8;
-  int64 size_bytes = 9;
-  string mail_from = 10;
-  string rcpt_to = 11;
-  bytes rendered_eml_sha256 = 12;
-  int64 delivered_at_unix_ms = 13;
-  string source_service = 14;
 }
