@@ -102,9 +102,9 @@ linters:
       # SMTP services compose from validated tenant, listener, and message
       # identifiers, never from request input. Carried from mxRaven; it goes
       # when the body arrives as a reader instead (docs/porting/followups.md).
-      # ledger and notify read the message by its spool path the same way, until they read it
-      # through store/spool (docs/porting/followups.md, 27).
-      - path: '^(mail/mailfacts/content|ledger/publisher|notify/payload)\.go$'
+      # notify reads the message by its spool path the same way, until it reads it through
+      # store/spool (docs/porting/followups.md, 27).
+      - path: '^(mail/mailfacts/content|notify/payload)\.go$'
         linters:
           - gosec
         text: 'G304'
