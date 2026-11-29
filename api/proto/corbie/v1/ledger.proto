@@ -87,8 +87,11 @@ message MailEvent {
   bytes body_sha256 = 19;
 
   uint64 size_bytes = 20;
-  string billable_metric = 21;
-  uint64 billable_units = 22;
+
+  // Usage this fact records, in neutral units: usage_metric names what is
+  // counted and usage_units how much (core/ARCHITECTURE.md, extension point 4).
+  string usage_metric = 21;
+  uint64 usage_units = 22;
 
   uint32 smtp_status_code = 23;
   string enhanced_status_code = 24;

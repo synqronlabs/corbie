@@ -41,7 +41,7 @@ message EgressMetadata {
   // terminal outcome here, not the effect that produced it.
   RoutingDecision routing_decision = 6;
 
-  // Billing dimensions copied to downstream workers and the ledger.
+  // Usage dimensions copied to downstream workers and the ledger.
   MailDirection mail_direction = 7;
   MailStreamType mail_stream_type = 8;
 
