@@ -4,6 +4,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/nats-io/nats.go/jetstream"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -71,7 +73,7 @@ func TestStreamSpecificationsAreImmutable(t *testing.T) {
 
 func TestStreamMaximumMessageSizesMatchWireContract(t *testing.T) {
 	want := map[string]int32{
-		SMTPEgressStreamName:     int32(miB),
+		RelayStreamName:          int32(miB),
 		S3EgressStreamName:       int32(miB),
 		MailLedgerStreamName:     int32(miB),
 		OutboundScanStreamName:   int32(miB),
@@ -93,8 +95,8 @@ func TestStreamRetentionPolicies(t *testing.T) {
 	require.NoError(t, err)
 
 	workQueues := map[string]bool{
-		SMTPEgressStreamName: true,
-		S3EgressStreamName:   true,
+		RelayStreamName:    true,
+		S3EgressStreamName: true,
 	}
 	for _, spec := range StreamSpecifications(profile) {
 		if workQueues[spec.Name] {
@@ -108,7 +110,7 @@ func TestStreamRetentionPolicies(t *testing.T) {
 func TestCheckStreamCompatibilityRejectsRetentionDrift(t *testing.T) {
 	profile, err := StreamProfileForEnvironment("staging")
 	require.NoError(t, err)
-	spec, ok := StreamSpecification(profile, SMTPEgressStreamName)
+	spec, ok := StreamSpecification(profile, RelayStreamName)
 	require.True(t, ok)
 
 	limits := spec.jetStreamConfig()
@@ -121,7 +123,7 @@ func TestCheckStreamCompatibilityRejectsRetentionDrift(t *testing.T) {
 func TestCheckStreamCompatibilityIgnoresSubjectOrdering(t *testing.T) {
 	profile, err := StreamProfileForEnvironment("staging")
 	require.NoError(t, err)
-	spec, ok := StreamSpecification(profile, SMTPEgressStreamName)
+	spec, ok := StreamSpecification(profile, SMTPFeedbackStreamName)
 	require.True(t, ok)
 	actual := spec.jetStreamConfig()
 	actual.Subjects[0], actual.Subjects[1] = actual.Subjects[1], actual.Subjects[0]
@@ -151,9 +153,9 @@ func TestCheckStreamCompatibilityRejectsReplicationDrift(t *testing.T) {
 	production, err := StreamProfileForEnvironment("production")
 	require.NoError(t, err)
 
-	stagingSpec, ok := StreamSpecification(staging, SMTPEgressStreamName)
+	stagingSpec, ok := StreamSpecification(staging, RelayStreamName)
 	require.True(t, ok)
-	productionSpec, ok := StreamSpecification(production, SMTPEgressStreamName)
+	productionSpec, ok := StreamSpecification(production, RelayStreamName)
 	require.True(t, ok)
 
 	err = CheckStreamCompatibility(stagingSpec, productionSpec.jetStreamConfig())
@@ -164,13 +166,15 @@ func TestCheckStreamCompatibilityRejectsReplicationDrift(t *testing.T) {
 func TestStreamSpecificationSubjectOwnership(t *testing.T) {
 	profile, err := StreamProfileForEnvironment("staging")
 	require.NoError(t, err)
-	spec, ok := StreamSpecification(profile, SMTPEgressStreamName)
+	spec, ok := StreamSpecification(profile, RelayStreamName)
 	require.True(t, ok)
+	assert.True(t, specOwnsSubject(spec, RelaySubject))
+	assert.False(t, specOwnsSubject(spec, SMTPEgressSubjectPrefix+"pool"))
 
-	assert.True(t, specOwnsSubject(spec, SMTPEgressSubjectPrefix+"tenant-pool"))
-	assert.True(t, specOwnsSubject(spec, SMTPEgressSubjectPrefix+">"))
-	assert.True(t, specOwnsSubject(spec, SMTPEgressSmarthostSubject))
-	assert.False(t, specOwnsSubject(spec, "smtp.egress.unowned"))
+	poolID := uuid.New()
+	pool := PoolStreamSpecification(profile, poolID)
+	assert.True(t, specOwnsSubject(pool, PoolSubject(poolID)))
+	assert.False(t, specOwnsSubject(pool, PoolSubject(uuid.New())), "a pool stream owns only its own pool's subject")
 }
 
 func TestStreamProfileBudgetValidationRejectsIncompleteProfiles(t *testing.T) {
@@ -178,7 +182,9 @@ func TestStreamProfileBudgetValidationRejectsIncompleteProfiles(t *testing.T) {
 		name:            "test",
 		replicas:        1,
 		fileStoreBudget: 8 * giB,
-		maxBytes:        map[string]int64{SMTPEgressStreamName: giB},
+		egressReserve:   giB,
+		maxPools:        defaultMaxPools,
+		maxBytes:        map[string]int64{RelayStreamName: giB},
 	}
 	require.ErrorContains(t, incomplete.validate(), "no byte budget for stream")
 
@@ -186,8 +192,10 @@ func TestStreamProfileBudgetValidationRejectsIncompleteProfiles(t *testing.T) {
 		name:            "test",
 		replicas:        1,
 		fileStoreBudget: giB,
+		egressReserve:   giB,
+		maxPools:        defaultMaxPools,
 		maxBytes: map[string]int64{
-			SMTPEgressStreamName:     2 * giB,
+			RelayStreamName:          2 * giB,
 			S3EgressStreamName:       giB,
 			MailLedgerStreamName:     giB,
 			OutboundScanStreamName:   giB,
@@ -202,8 +210,10 @@ func TestStreamProfileBudgetValidationRejectsIncompleteProfiles(t *testing.T) {
 		name:            "test",
 		replicas:        1,
 		fileStoreBudget: 8 * giB,
+		egressReserve:   giB,
+		maxPools:        defaultMaxPools,
 		maxBytes: map[string]int64{
-			SMTPEgressStreamName:     2 * giB,
+			RelayStreamName:          giB,
 			S3EgressStreamName:       giB,
 			MailLedgerStreamName:     giB,
 			OutboundScanStreamName:   giB,
@@ -216,22 +226,38 @@ func TestStreamProfileBudgetValidationRejectsIncompleteProfiles(t *testing.T) {
 	require.ErrorContains(t, unknownStream.validate(), "unknown stream")
 
 	noReplicas := StreamProfile{name: "test", replicas: 0, maxBytes: map[string]int64{}}
-	assert.ErrorContains(t, noReplicas.validate(), "invalid replicas")
+	require.ErrorContains(t, noReplicas.validate(), "invalid replicas")
+
+	noPools := StreamProfile{name: "test", replicas: 1, fileStoreBudget: 8 * giB, maxBytes: map[string]int64{}}
+	assert.ErrorContains(t, noPools.validate(), "no egress reserve")
+}
+
+func TestPoolStreamsShareTheEgressReserve(t *testing.T) {
+	for name, share := range map[string]int64{"development": 384 * miB, "production": giB} {
+		profile, err := StreamProfileForEnvironment(name)
+		require.NoError(t, err, name)
+		spec := PoolStreamSpecification(profile, uuid.New())
+		assert.Equal(t, share, spec.MaxBytes, name)
+		assert.Equal(t, jetstream.WorkQueuePolicy, spec.Retention, name)
+		assert.Equal(t, jetstream.DiscardNew, spec.Discard, "%s: a full pool rejects at acceptance", name)
+		assert.Equal(t, profile.Replicas(), spec.Replicas, name)
+	}
 }
 
 func TestStreamProfileBudgetTotals(t *testing.T) {
 	// Pin the reserved totals so a budget change is a visible test failure. The
 	// development profile shares the staging server's 9 GiB file store and the
-	// production profile the 24 GiB per-member store.
+	// production profile the 24 GiB per-member store. The pool streams' shared
+	// egress reserve is part of the total.
 	want := map[string]int64{
-		"development": 7 * giB,
-		"production":  14 * giB,
+		"development": 8 * giB,
+		"production":  15 * giB,
 	}
 	for name, expected := range want {
 		profile, err := StreamProfileForEnvironment(name)
 		require.NoError(t, err, name)
 
-		var reserved int64
+		reserved := profile.egressReserve
 		for _, spec := range StreamSpecifications(profile) {
 			reserved += spec.MaxBytes
 		}

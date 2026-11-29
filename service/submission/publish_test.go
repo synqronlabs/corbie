@@ -209,7 +209,7 @@ func TestSmarthostRelayPublicationWithoutPoolUsesSmarthostSubject(t *testing.T) 
 
 	require.NoError(t, err)
 	require.Len(t, tasks, 1)
-	assert.Equal(t, messaging.SMTPEgressSmarthostSubject, tasks[0].Subject)
+	assert.Equal(t, messaging.RelaySubject, tasks[0].Subject)
 }
 
 type staticPublicationPoolResolver struct {

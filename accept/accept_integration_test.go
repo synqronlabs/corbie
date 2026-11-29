@@ -31,10 +31,20 @@ func TestIntegrationAcceptOverJetStream(t *testing.T) {
 	require.NoError(t, spool.CreateBucket(ctx, js, spool.BucketConfig{MaxAge: time.Hour, MaxBytes: 64 << 20, Replicas: 1}))
 	store, err := spool.Open(ctx, js)
 	require.NoError(t, err)
-	egress := createStream(t, js, bus.SMTPEgressStreamName, bus.SMTPEgressSubjectPrefix+">", 64<<10)
 	createStream(t, js, bus.MailLedgerStreamName, bus.MailLedgerSubjectWildcard, 8<<20)
 
 	f := newFixture(t)
+	require.NoError(t, client.EnsurePoolStream(ctx, f.pool.ID))
+	// The pool's real share of the egress reserve takes too long to fill; a small budget shows the
+	// same refusal.
+	poolCfg := bus.PoolStreamSpecification(client.StreamProfile(), f.pool.ID)
+	small := jetstream.StreamConfig{
+		Name: poolCfg.Name, Subjects: poolCfg.Subjects, Retention: poolCfg.Retention, MaxBytes: 64 << 10,
+		Discard: poolCfg.Discard, Storage: poolCfg.Storage, Duplicates: poolCfg.DuplicateWindow, MaxMsgSize: poolCfg.MaxMsgSize,
+		MaxAge: poolCfg.MaxAge,
+	}
+	egress, err := js.UpdateStream(ctx, small)
+	require.NoError(t, err)
 	f.message.Path = writeScratch(t, "Subject: hello\r\n\r\nbody\r\n")
 	a, err := accept.New("mta", store, client, f.pools, f.signer)
 	require.NoError(t, err)
@@ -43,7 +53,7 @@ func TestIntegrationAcceptOverJetStream(t *testing.T) {
 	object, err := a.Accept(ctx, f.message, []*accept.Task{task})
 	require.NoError(t, err)
 
-	msg, err := egress.GetLastMsgForSubject(ctx, bus.SMTPEgressSubjectPrefix+f.pool.ID.String())
+	msg, err := egress.GetLastMsgForSubject(ctx, bus.PoolSubject(f.pool.ID))
 	require.NoError(t, err)
 	var got corbiev1.SmtpEgressTask
 	require.NoError(t, proto.Unmarshal(msg.Data, &got))

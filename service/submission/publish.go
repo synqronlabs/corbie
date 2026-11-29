@@ -14,8 +14,8 @@ import (
 )
 
 const (
-	smtpEgressPoolSubjectPrefix = "smtp.egress.pool."
-	smtpEgressSmarthostSubject  = "smtp.egress.smarthost"
+	smtpEgressPoolSubjectPrefix = messaging.SMTPEgressSubjectPrefix
+	smtpEgressSmarthostSubject  = messaging.RelaySubject
 )
 
 // publisher abstracts the NATS publishing dependency so that tests can

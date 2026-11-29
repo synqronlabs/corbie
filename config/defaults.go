@@ -85,10 +85,13 @@ const (
 	DefaultSMTPMTAMaxMessageBytes                   = 100 * 1024 * 1024
 	DefaultSMTPMTAReservationTTLSeconds             = 300
 	DefaultSMTPMTAPolicyCacheTTLSeconds             = 30
-	DefaultSMTPEgressStreamName                     = bus.SMTPEgressStreamName
+	// DefaultSMTPEgressStreamName is the stream the service/egress staging copy consumes. Pools now
+	// have their own streams (bus.PoolStreamName) and relays RELAY; the copy and this setting go
+	// when T13a deletes service/egress.
+	DefaultSMTPEgressStreamName                     = "SMTP_EGRESS"
 	DefaultSMTPEgressProbeAddr                      = ":8087"
 	DefaultSMTPEgressSubjectPrefix                  = bus.SMTPEgressSubjectPrefix
-	DefaultSMTPEgressSmarthostSubject               = bus.SMTPEgressSmarthostSubject
+	DefaultSMTPEgressSmarthostSubject               = bus.RelaySubject
 	DefaultSMTPEgressEHLOHostname                   = "localhost"
 	DefaultSMTPEgressAdaptiveWindow                 = 600
 	DefaultSMTPEgressAdaptiveMinSamples             = 20

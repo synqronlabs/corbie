@@ -123,7 +123,7 @@ func routeSMTPTask(out *accept.Task, task egressPublishTask, msg *events.SmtpEgr
 			out.Subject = messaging.SMTPEgressSubjectPrefix + parsed.String()
 			return nil
 		}
-		out.Subject = messaging.SMTPEgressSmarthostSubject
+		out.Subject = messaging.RelaySubject
 		return nil
 	case events.TerminalActionType_TERMINAL_ACTION_TYPE_SMTP_FORWARD,
 		events.TerminalActionType_TERMINAL_ACTION_TYPE_AUTO_REPLY,

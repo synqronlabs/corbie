@@ -3,9 +3,10 @@
 // recipient by running the listener's published routing script (see
 // internal/mailpolicy and docs/concepts/routing-scripts.md), and accepts the
 // result through the accept package: each distinct copy of the message is
-// signed, stored once in the spool, and published with its tasks to
-// SMTP_EGRESS (smtp.egress.pool.<pool_id>, smtp.egress.smarthost) and
-// S3_EGRESS (s3.egress) as appropriate, plus facts to the MAIL_LEDGER stream.
+// signed, stored once in the spool, and published with its tasks to the
+// pool's stream (EGRESS_<pool_id> on smtp.egress.pool.<pool_id>), RELAY
+// (relay.smarthost), and S3_EGRESS (s3.egress) as appropriate, plus facts to
+// the MAIL_LEDGER stream.
 // The shared actionvalidation registry defines the task action names and
 // payload types the script's intents map to. JetStream is the downstream retry
 // mechanism; SMTP success is returned only after all required work is

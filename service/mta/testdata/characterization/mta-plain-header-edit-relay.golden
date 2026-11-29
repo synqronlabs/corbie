@@ -25,7 +25,7 @@ C: QUIT
 S: 221 2.0.0 mx.corbie.test closing connection
 
 == published (3)
-subject: smtp.egress.smarthost
+subject: relay.smarthost
 type: corbie.v1.SmtpEgressTask
 {
   "metadata": {

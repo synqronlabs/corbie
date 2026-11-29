@@ -15,9 +15,12 @@ import (
 // part of the cross-service messaging contract; renaming breaks producers and
 // consumers.
 const (
-	SMTPEgressStreamName        = "SMTP_EGRESS"
-	SMTPEgressSubjectPrefix     = "smtp.egress.pool."
-	SMTPEgressSmarthostSubject  = "smtp.egress.smarthost"
+	// SMTPEgressSubjectPrefix starts each pool's subject; each pool has its own stream (pools.go).
+	SMTPEgressSubjectPrefix = "smtp.egress.pool."
+	// RelayStreamName holds smarthost relay tasks for the relay service, which delivers them with
+	// workspace credentials that edge agents never hold.
+	RelayStreamName             = "RELAY"
+	RelaySubject                = "relay.smarthost"
 	S3EgressStreamName          = "S3_EGRESS"
 	S3EgressSubject             = "s3.egress"
 	MailLedgerStreamName        = "MAIL_LEDGER"
@@ -111,7 +114,7 @@ type streamDefinition struct {
 
 var streamDefinitions = []streamDefinition{
 	{
-		name: SMTPEgressStreamName, subjects: []string{SMTPEgressSubjectPrefix + ">", SMTPEgressSmarthostSubject},
+		name: RelayStreamName, subjects: []string{RelaySubject},
 		retention: jetstream.WorkQueuePolicy, maxAge: 48 * time.Hour, maxMsgSize: int32(miB), duplicateWindow: DefaultDuplicateWindow, discard: jetstream.DiscardNew,
 	},
 	{
@@ -165,24 +168,35 @@ type StreamProfile struct {
 	replicas        int
 	fileStoreBudget int64
 	maxBytes        map[string]int64
+	// egressReserve is the byte budget every pool stream shares; each of maxPools pools gets an
+	// equal part of it.
+	egressReserve int64
+	maxPools      int
 }
 
 type streamProfileValues struct {
 	replicas        int
 	fileStoreBudget int64
 	maxBytes        map[string]int64
+	egressReserve   int64
+	maxPools        int
 }
 
 // streamProfiles holds the closed set of supported sizing contracts. The
 // development profile matches the staging server: one replica on a 9 GiB
 // file store. The production profile matches the three-member production
 // cluster: three replicas on a 24 GiB file store per member.
+// defaultMaxPools is how many pool streams share a profile's egress reserve.
+const defaultMaxPools = 8
+
 var streamProfiles = map[string]streamProfileValues{
 	"development": {
 		replicas:        1,
 		fileStoreBudget: 9 * giB,
+		egressReserve:   3 * giB,
+		maxPools:        defaultMaxPools,
 		maxBytes: map[string]int64{
-			SMTPEgressStreamName:     3 * giB,
+			RelayStreamName:          giB,
 			S3EgressStreamName:       giB,
 			MailLedgerStreamName:     giB,
 			OutboundScanStreamName:   giB,
@@ -194,8 +208,10 @@ var streamProfiles = map[string]streamProfileValues{
 	"production": {
 		replicas:        3,
 		fileStoreBudget: 24 * giB,
+		egressReserve:   8 * giB,
+		maxPools:        defaultMaxPools,
 		maxBytes: map[string]int64{
-			SMTPEgressStreamName:     8 * giB,
+			RelayStreamName:          giB,
 			S3EgressStreamName:       giB,
 			MailLedgerStreamName:     2 * giB,
 			OutboundScanStreamName:   giB,
@@ -225,6 +241,8 @@ func StreamProfileForEnvironment(env string) (StreamProfile, error) {
 		replicas:        values.replicas,
 		fileStoreBudget: values.fileStoreBudget,
 		maxBytes:        values.maxBytes,
+		egressReserve:   values.egressReserve,
+		maxPools:        values.maxPools,
 	}
 	if err := profile.validate(); err != nil {
 		return StreamProfile{}, err
@@ -244,7 +262,10 @@ func (p StreamProfile) validate() error {
 	if p.replicas < 1 {
 		return fmt.Errorf("messaging: stream profile %q has invalid replicas %d", p.name, p.replicas)
 	}
-	var reserved int64
+	if p.maxPools < 1 || p.egressReserve/int64(max(p.maxPools, 1)) <= 0 {
+		return fmt.Errorf("messaging: stream profile %q has no egress reserve to share among %d pools", p.name, p.maxPools)
+	}
+	reserved := p.egressReserve
 	for _, definition := range streamDefinitions {
 		budget, ok := p.maxBytes[definition.name]
 		if !ok || budget <= 0 {

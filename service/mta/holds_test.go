@@ -67,7 +67,7 @@ end`, nil)
 
 	require.NoError(t, err)
 	assert.Equal(t, 1, sess.acceptedMessages)
-	assert.Empty(t, publisher.msgs[messaging.SMTPEgressSmarthostSubject], "a held workspace queues nothing")
+	assert.Empty(t, publisher.msgs[messaging.RelaySubject], "a held workspace queues nothing")
 	assert.Zero(t, storedMessageCount(t, sess))
 	var types []events.MailEventType
 	for _, msg := range publisher.msgs[messaging.MailLedgerSubject] {

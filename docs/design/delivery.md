@@ -182,7 +182,10 @@ Rules:
 - **Draining.** A pool can lose its last IP only when its stream is empty, or through an explicit
   operator action that republishes its backlog to another pool.
 - **A full stream rejects at acceptance.** Each stream has a byte budget; when it is reached, task
-  publication fails and the accept path answers `451`. Watch backlog against budget per pool.
+  publication fails and the accept path answers `451`. Watch backlog against budget per pool. The
+  stream profile reserves one egress budget that every pool shares equally (8 shares by default),
+  so the file store's total is fixed however pools come and go; a pool past the last share is
+  refused until one is retired.
 
 ## Edge agents
 
@@ -339,7 +342,7 @@ consumers, such as the hosted product's outbound scanner, subscribe to the same 
 ## Smarthost relays
 
 Delivery to a workspace's smarthost needs stored credentials, which edge agents never hold. The
-`relay` service in compute delivers those from its own stream. Relays usually listen on 587 or 465,
+`relay` service in compute delivers those from its own stream, `RELAY` on `relay.smarthost`. Relays usually listen on 587 or 465,
 which providers do not block. Sending relay traffic from a dedicated pool's IPs is not supported at
 launch.
 

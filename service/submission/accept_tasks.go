@@ -142,7 +142,7 @@ func (e *egressTaskPublisher) fixedSubject(ctx context.Context, tasks []*events.
 		if strings.TrimSpace(delivery.poolID) != "" {
 			return e.dedicatedPoolSubject(ctx, tasks, delivery.poolID)
 		}
-		return messaging.SMTPEgressSmarthostSubject, nil
+		return messaging.RelaySubject, nil
 	default:
 		return "", fmt.Errorf("no subject routing for terminal action type %v", delivery.terminalActionType)
 	}

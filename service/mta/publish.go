@@ -4,11 +4,12 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	events "corbie.sh/api/proto/gen/corbie/v1"
+	"corbie.sh/bus"
 )
 
 const (
-	smtpEgressPoolSubjectPrefix = "smtp.egress.pool."
-	smtpEgressSmarthostSubject  = "smtp.egress.smarthost"
+	smtpEgressPoolSubjectPrefix = bus.SMTPEgressSubjectPrefix
+	smtpEgressSmarthostSubject  = bus.RelaySubject
 	s3EgressSubject             = "s3.egress"
 )
 
