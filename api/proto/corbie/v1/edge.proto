@@ -75,6 +75,11 @@ message DeliveryOutcome {
   string agent_id = 16;
   string pool_id = 17;
   string source_ip = 18;
+
+  // SHA-256 of the bytes the agent sent: the header block followed by the
+  // stored object. It is the ledger's rendered_eml_sha256, which learning
+  // submissions are matched against. Empty when nothing was sent.
+  bytes rendered_sha256 = 19;
 }
 
 // EdgeAgentReport is published by an agent to EDGE_REPORTS.<agent_id> every

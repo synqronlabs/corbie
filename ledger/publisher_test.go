@@ -45,8 +45,29 @@ func TestTaskCreatedEventBuildsUsageChannelFact(t *testing.T) {
 	assert.Equal(t, time.Unix(1700000000, 0).UnixMilli(), event.GetTaskOriginatedAtUnixMs())
 	assert.Equal(t, corbiev1.MailTaskClass_MAIL_TASK_CLASS_CUSTOMER_ACTION, event.GetTaskClass())
 
-	expectedHash := sha256.Sum256([]byte("Subject: test\r\n\r\nhello"))
-	assert.Equal(t, expectedHash[:], event.GetRenderedEmlSha256())
+	// The delivered bytes are hashed by the edge agent that sends them, not here.
+	assert.Empty(t, event.GetRenderedEmlSha256())
+}
+
+func TestExecutionEventRecordsTheRenderedHashTheAgentReported(t *testing.T) {
+	task := ledgerTestTask(writeLedgerSpool(t, "Subject: test\r\n\r\nhello"))
+	rendered := sha256.Sum256([]byte("DKIM-Signature: x\r\nSubject: test\r\n\r\nhello"))
+	input := ExecutionInput{
+		Channel:           corbiev1.MailDeliveryChannel_MAIL_DELIVERY_CHANNEL_SMTP,
+		EventType:         corbiev1.MailEventType_MAIL_EVENT_TYPE_EGRESS_DELIVERY_SUCCEEDED,
+		SourceService:     SourceSMTPMTA,
+		Task:              task,
+		OccurredAt:        time.Unix(1700000000, 0).UTC(),
+		RenderedEMLSHA256: rendered[:],
+	}
+
+	event, err := ExecutionEvent(input)
+	require.NoError(t, err)
+	assert.Equal(t, rendered[:], event.GetRenderedEmlSha256())
+
+	input.RenderedEMLSHA256 = []byte("short")
+	_, err = ExecutionEvent(input)
+	require.Error(t, err)
 }
 
 func TestExecutionEventBuildsAttemptFactWithoutUsage(t *testing.T) {

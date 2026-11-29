@@ -322,7 +322,11 @@ Rules:
 
 Edge agents publish to the `OUTCOMES` stream and know nothing about what happens next. An outcome
 carries the spool key, size and digest, the envelope, and the task's per-recipient header block, so
-a consumer that runs after the task was acknowledged still sees the message as it was delivered. The
+a consumer that runs after the task was acknowledged still sees the message as it was delivered.
+The agent hashes the bytes it sends, the header block followed by the object, and the outcome
+carries that hash; it is the ledger's `rendered_eml_sha256`, which learning submissions are matched
+against. Acceptance records no rendered hash, because no single stored object is the message as
+delivered. The
 `outcomes` service consumes it and writes ledger events, generates DSNs for terminal failures
 (through the normal accept path, on the system pool), and updates suppression and reputation. Other
 consumers, such as the hosted product's outbound scanner, subscribe to the same stream.

@@ -5,8 +5,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"fmt"
-	"io"
-	"os"
 	"strings"
 	"time"
 
@@ -71,6 +69,9 @@ type ExecutionInput struct {
 	SuppressionReason        string
 	SuppressionFeedbackCount uint64
 	OccurredAt               time.Time
+	// RenderedEMLSHA256 is the SHA-256 of the bytes the attempt sent, as the
+	// edge agent reported it. Empty when the attempt sent nothing.
+	RenderedEMLSHA256 []byte
 }
 
 // AcceptanceInput carries one accepted-message fact for acceptance-event
@@ -319,11 +320,6 @@ func TaskCreatedEvent(channel corbiev1.MailDeliveryChannel, sourceService string
 	if err != nil {
 		return nil, err
 	}
-	hash, err := payloadSHA256(task.GetPayload())
-	if err != nil {
-		return nil, err
-	}
-	event.RenderedEmlSha256 = hash
 	action := task.GetMetadata().GetRoutingDecision().GetTerminalAction()
 	if action != corbiev1.TerminalActionType_TERMINAL_ACTION_TYPE_LOCAL_DSN && action != corbiev1.TerminalActionType_TERMINAL_ACTION_TYPE_SRS_RETURN {
 		event.UsageMetric = UsageMetric(channel)
@@ -384,6 +380,11 @@ func ExecutionEvent(input ExecutionInput) (*corbiev1.MailEvent, error) {
 	if err != nil {
 		return nil, err
 	}
+	renderedHash, err := optionalHash(input.RenderedEMLSHA256, "rendered_eml_sha256")
+	if err != nil {
+		return nil, err
+	}
+	event.RenderedEmlSha256 = renderedHash
 	event.Attempt = input.Attempt
 	event.StatusCode = input.StatusCode
 	event.SmtpStatusCode = input.SMTPStatusCode
@@ -517,26 +518,6 @@ func publish(ctx context.Context, pub Publisher, event *corbiev1.MailEvent) erro
 		return nil
 	}
 	return err
-}
-
-func payloadSHA256(payload *corbiev1.Payload) ([]byte, error) {
-	if payload == nil {
-		return nil, fmt.Errorf("mail ledger payload is nil")
-	}
-	path := strings.TrimSpace(payload.GetSpoolKey())
-	if path == "" {
-		return nil, fmt.Errorf("mail ledger payload spool_path is empty")
-	}
-	file, err := os.Open(path)
-	if err != nil {
-		return nil, fmt.Errorf("open mail ledger spool file: %w", err)
-	}
-	defer file.Close() //nolint:errcheck
-	hash := sha256.New()
-	if _, err := io.Copy(hash, file); err != nil {
-		return nil, fmt.Errorf("hash mail ledger spool file: %w", err)
-	}
-	return hash.Sum(nil), nil
 }
 
 // optionalHash validates an optional raw SHA-256 ledger field. An empty value
