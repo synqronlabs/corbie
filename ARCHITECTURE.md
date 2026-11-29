@@ -110,6 +110,7 @@ mail/              message and address libraries with no network or storage acce
   mailaddr/  mailbody/  mailfacts/  dsn/  srs/  smtputf8/  feedbackreport/  feedbacktoken/  autoreplytmpl/
 ledger/            mail event model and publisher
 notify/            client notification bodies and publisher
+rawtoken/          the signed token that authorizes a raw .eml download
 outbox/            durable protocol-generated SMTP tasks (local DSNs, SRS returns)
 accept/            the shared accept path: build, sign, spool, publish, then answer. Used by
                      mta, submission, outcomes, and systemmail; owns the per-recipient header block
