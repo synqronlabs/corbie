@@ -1,0 +1,135 @@
+== smtp
+C: (connect)
+S: 220 mx.corbie.test ESMTP ready
+C: EHLO client.sender.example
+S: 250-mx.corbie.test
+S: 250-PIPELINING
+S: 250-8BITMIME
+S: 250-ENHANCEDSTATUSCODES
+S: 250-SIZE 104857600
+S: 250-SMTPUTF8
+S: 250-STARTTLS
+S: 250-DELIVERBY 300
+S: 250-DSN
+S: 250-CHUNKING
+S: 250 BINARYMIME
+C: MAIL FROM:<alice@sender.example>
+S: 250 2.1.0 OK
+C: RCPT TO:<bob@example.test>
+S: 250 2.1.5 OK
+C: DATA
+S: 354 Start mail input; end with <CRLF>.<CRLF>
+C: (message)
+S: 250 2.0.0 accepted; message_ref=<uuid-1>
+C: QUIT
+S: 221 2.0.0 mx.corbie.test closing connection
+
+== published (3)
+subject: smtp.egress.smarthost
+type: corbie.v1.SmtpEgressTask
+{
+  "metadata": {
+    "task_id": "<uuid-2>",
+    "tenant_id": "<uuid-3>",
+    "listener_id": "<uuid-4>",
+    "accepted_at_utc": "<now-unix>",
+    "routing_decision": {
+      "terminal_action": "TERMINAL_ACTION_TYPE_RELAY",
+      "script_revision_id": "<uuid-5>",
+      "script_revision": 1
+    },
+    "mail_direction": "MAIL_DIRECTION_INBOUND",
+    "mail_stream_type": "MAIL_STREAM_TYPE_TRANSACTIONAL",
+    "message_ref": "<uuid-1>",
+    "task_originated_at_unix_ms": "<now-unix-ms>",
+    "accepted_task_id": "<uuid-6>"
+  },
+  "payload": {
+    "size_bytes": "398",
+    "envelope": {
+      "mail_from": "alice@sender.example",
+      "rcpt_to": [
+        {
+          "address": "bob@example.test"
+        }
+      ],
+      "body_type": "BODY_TYPE_7BIT"
+    },
+    "spool_key": "<spool:message-1>"
+  },
+  "delivery_target": {
+    "smarthost_relay": {
+      "relay_ref": "relay-primary"
+    }
+  },
+  "signing_policy": "SMTP_SIGNING_POLICY_FORWARD",
+  "arc_seal_context": {
+    "authentication_results": "spf=pass smtp.mailfrom=sender.example; dkim=none; dmarc=pass header.from=sender.example; arc=none",
+    "chain_validation": "ARC_CHAIN_VALIDATION_STATUS_NONE"
+  },
+  "inbound_failure_context": {
+    "original_mail_from": "alice@sender.example",
+    "external_dsn_allowed": true,
+    "authorization": "INBOUND_DSN_AUTHORIZATION_SPF_MAILFROM",
+    "source_action": "TERMINAL_ACTION_TYPE_RELAY"
+  }
+}
+spooled: message-1
+-----
+Authentication-Results: mx.corbie.test; spf=pass
+ smtp.mailfrom=sender.example; dkim=none; dmarc=pass
+ header.from=sender.example; arc=none
+Received: from client.sender.example (192.0.2.25)
+	by mx.corbie.test with ESMTP id <received-id>
+	; <now>
+From: script@sender.example
+To: bob@example.test
+Subject: cron output
+
+/etc/cron.daily/backup: completed in 42s
+-----
+subject: mail.events.v1
+type: corbie.v1.MailEvent
+{
+  "event_id": "<uuid-7>",
+  "occurred_at_unix_ms": "<now-unix-ms>",
+  "schema_version": 2,
+  "event_type": "MAIL_EVENT_TYPE_EGRESS_TASK_CREATED",
+  "source_service": "smtp-mta",
+  "tenant_id": "<uuid-3>",
+  "listener_id": "<uuid-4>",
+  "direction": "MAIL_DIRECTION_INBOUND",
+  "stream_type": "MAIL_STREAM_TYPE_TRANSACTIONAL",
+  "message_ref": "<uuid-1>",
+  "task_id": "<uuid-2>",
+  "sender_domain": "sender.example",
+  "recipient_domain": "example.test",
+  "size_bytes": "398",
+  "usage_metric": "egress_task.smtp",
+  "usage_units": "1",
+  "delivery_channel": "MAIL_DELIVERY_CHANNEL_SMTP",
+  "task_originated_at_unix_ms": "<now-unix-ms>",
+  "task_class": "MAIL_TASK_CLASS_CUSTOMER_ACTION"
+}
+subject: mail.events.v2
+type: corbie.v1.MailEventBatch
+{
+  "batch_id": "<uuid-1>",
+  "events": [
+    {
+      "event_id": "<uuid-8>",
+      "occurred_at_unix_ms": "<now-unix-ms>",
+      "schema_version": 2,
+      "event_type": "MAIL_EVENT_TYPE_MESSAGE_MTA_ACCEPTED",
+      "source_service": "smtp-mta",
+      "tenant_id": "<uuid-3>",
+      "listener_id": "<uuid-4>",
+      "direction": "MAIL_DIRECTION_INBOUND",
+      "stream_type": "MAIL_STREAM_TYPE_TRANSACTIONAL",
+      "message_ref": "<uuid-1>",
+      "sender_domain": "sender.example",
+      "accepted_eml_sha256": "<sha256 of the accepted message, which includes the Received header>",
+      "size_bytes": "253"
+    }
+  ]
+}

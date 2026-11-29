@@ -1,0 +1,27 @@
+== smtp
+C: (connect)
+S: 220 mx.corbie.test ESMTP ready
+C: EHLO client.sender.example
+S: 250-mx.corbie.test
+S: 250-PIPELINING
+S: 250-8BITMIME
+S: 250-ENHANCEDSTATUSCODES
+S: 250-SIZE 104857600
+S: 250-SMTPUTF8
+S: 250-STARTTLS
+S: 250-DELIVERBY 300
+S: 250-DSN
+S: 250-CHUNKING
+S: 250 BINARYMIME
+C: MAIL FROM:<alice@sender.example>
+S: 250 2.1.0 OK
+C: RCPT TO:<bob@example.test>
+S: 250 2.1.5 OK
+C: DATA
+S: 354 Start mail input; end with <CRLF>.<CRLF>
+C: (message)
+S: 451 4.3.0 try later; support_ref=<uuid-1>
+C: QUIT
+S: 221 2.0.0 mx.corbie.test closing connection
+
+== published (0)
