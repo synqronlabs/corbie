@@ -130,3 +130,16 @@ func TestMigrateCommandRejectsArguments(t *testing.T) {
 		t.Fatalf("migrate -h: code %d, stderr %q", code, stderr)
 	}
 }
+
+func TestServiceCommandsRejectArguments(t *testing.T) {
+	for _, name := range []string{"ledgerwriter"} {
+		t.Run(name, func(t *testing.T) {
+			if code, _, stderr := run(t, cli.Core(), name, "extra"); code != cli.ExitUsage || !strings.Contains(stderr, name+" takes no arguments") {
+				t.Fatalf("%s extra: code %d, stderr %q", name, code, stderr)
+			}
+			if code, _, _ := run(t, cli.Core(), name, "-no-such-flag"); code != cli.ExitUsage {
+				t.Fatalf("%s -no-such-flag: code %d, want %d", name, code, cli.ExitUsage)
+			}
+		})
+	}
+}
