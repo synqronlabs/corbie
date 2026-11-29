@@ -11,11 +11,9 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	billingmetrics "github.com/synqronlabs/corbie-cloud/billing/metrics"
 	"google.golang.org/protobuf/proto"
 
-	events "corbie.sh/api/proto/gen/corbie/v1"
-	ledger "corbie.sh/api/proto/gen/corbie/v1"
+	corbiev1 "corbie.sh/api/proto/gen/corbie/v1"
 	messaging "corbie.sh/bus"
 	"corbie.sh/config"
 )
@@ -30,6 +28,10 @@ const (
 	SourceSMTPEgress     = "smtp-egress"
 	SourceS3Egress       = "s3-egress"
 )
+
+// MetricRspamdScanUnit is the usage metric for one message that a listener
+// chose to scan. The value is recorded usage history, so it never changes.
+const MetricRspamdScanUnit = "rspamd.scan_unit"
 
 var eventIDNamespace = uuid.MustParse("3402694b-20ce-5ac0-9358-6d8288eb8f0d")
 
@@ -49,16 +51,16 @@ type StreamVerifier interface {
 // durable metadata plus payload for origin and outcome derivation.
 type EgressTask interface {
 	proto.Message
-	GetMetadata() *events.EgressMetadata
-	GetPayload() *events.Payload
+	GetMetadata() *corbiev1.EgressMetadata
+	GetPayload() *corbiev1.Payload
 }
 
 // ExecutionInput carries one delivery-attempt outcome for execution-event
 // publishing: channel, outcome, attempt, SMTP evidence, and suppression
 // context when the attempt was suppressed.
 type ExecutionInput struct {
-	Channel                  ledger.MailDeliveryChannel
-	EventType                ledger.MailEventType
+	Channel                  corbiev1.MailDeliveryChannel
+	EventType                corbiev1.MailEventType
 	SourceService            string
 	Task                     EgressTask
 	Attempt                  uint64
@@ -77,12 +79,12 @@ type ExecutionInput struct {
 // can retrieve when the producer has it, including receiver-added headers, so
 // downstream hash-evidence lookups match exactly.
 type AcceptanceInput struct {
-	EventType         ledger.MailEventType
+	EventType         corbiev1.MailEventType
 	SourceService     string
 	TenantID          string
 	ListenerID        string
-	Direction         events.MailDirection
-	StreamType        events.MailStreamType
+	Direction         corbiev1.MailDirection
+	StreamType        corbiev1.MailStreamType
 	TransactionRef    string
 	Sender            string
 	SizeBytes         uint64
@@ -104,7 +106,7 @@ func VerifyStream(ctx context.Context, verifier StreamVerifier) error {
 
 // PublishTaskCreated builds and publishes the task-created ledger fact for one
 // egress task. It derives origin time and identity from the task itself.
-func PublishTaskCreated(ctx context.Context, pub Publisher, channel ledger.MailDeliveryChannel, sourceService string, task EgressTask, messageRef string) error {
+func PublishTaskCreated(ctx context.Context, pub Publisher, channel corbiev1.MailDeliveryChannel, sourceService string, task EgressTask, messageRef string) error {
 	originatedAt, err := TaskOriginatedAt(task)
 	if err != nil {
 		return err
@@ -151,7 +153,7 @@ func PublishAcceptanceBatchRequired(ctx context.Context, pub Publisher, batchID 
 
 // AcceptanceBatch builds one prebuilt acceptance batch for durable publish.
 // It validates batch identity and inputs without publishing.
-func AcceptanceBatch(batchID string, inputs []AcceptanceInput) (*ledger.MailEventBatch, error) {
+func AcceptanceBatch(batchID string, inputs []AcceptanceInput) (*corbiev1.MailEventBatch, error) {
 	batchUUID, err := uuid.Parse(strings.TrimSpace(batchID))
 	if err != nil {
 		return nil, fmt.Errorf("parse mail ledger batch id: %w", err)
@@ -159,7 +161,7 @@ func AcceptanceBatch(batchID string, inputs []AcceptanceInput) (*ledger.MailEven
 	if len(inputs) == 0 {
 		return nil, fmt.Errorf("mail ledger acceptance batch is empty")
 	}
-	events := make([]*ledger.MailEvent, 0, len(inputs))
+	events := make([]*corbiev1.MailEvent, 0, len(inputs))
 	for index, input := range inputs {
 		event, err := AcceptanceEvent(input)
 		if err != nil {
@@ -167,15 +169,15 @@ func AcceptanceBatch(batchID string, inputs []AcceptanceInput) (*ledger.MailEven
 		}
 		events = append(events, event)
 	}
-	return &ledger.MailEventBatch{BatchId: batchUUID.String(), Events: events}, nil
+	return &corbiev1.MailEventBatch{BatchId: batchUUID.String(), Events: events}, nil
 }
 
 // AcceptanceEvent builds the ledger fact for one accepted message, deriving
 // event identity and timestamps from the input.
-func AcceptanceEvent(input AcceptanceInput) (*ledger.MailEvent, error) {
+func AcceptanceEvent(input AcceptanceInput) (*corbiev1.MailEvent, error) {
 	switch input.EventType {
-	case ledger.MailEventType_MAIL_EVENT_TYPE_MESSAGE_SUBMISSION_ACCEPTED,
-		ledger.MailEventType_MAIL_EVENT_TYPE_MESSAGE_MTA_ACCEPTED:
+	case corbiev1.MailEventType_MAIL_EVENT_TYPE_MESSAGE_SUBMISSION_ACCEPTED,
+		corbiev1.MailEventType_MAIL_EVENT_TYPE_MESSAGE_MTA_ACCEPTED:
 	default:
 		return nil, fmt.Errorf("mail ledger acceptance event type %s is invalid", input.EventType)
 	}
@@ -192,11 +194,11 @@ func AcceptanceEvent(input AcceptanceInput) (*ledger.MailEvent, error) {
 		return nil, fmt.Errorf("mail ledger acceptance source service is empty")
 	}
 	direction := mapDirection(input.Direction)
-	if direction == ledger.MailDirection_MAIL_DIRECTION_UNSPECIFIED {
+	if direction == corbiev1.MailDirection_MAIL_DIRECTION_UNSPECIFIED {
 		return nil, fmt.Errorf("mail ledger acceptance direction is unspecified")
 	}
 	streamType := mapStreamType(input.StreamType)
-	if streamType == ledger.MailStreamType_MAIL_STREAM_TYPE_UNSPECIFIED {
+	if streamType == corbiev1.MailStreamType_MAIL_STREAM_TYPE_UNSPECIFIED {
 		return nil, fmt.Errorf("mail ledger acceptance stream type is unspecified")
 	}
 	if input.OccurredAt.IsZero() {
@@ -214,7 +216,7 @@ func AcceptanceEvent(input AcceptanceInput) (*ledger.MailEvent, error) {
 		input.ListenerID,
 		streamType.String(),
 	)
-	event := &ledger.MailEvent{
+	event := &corbiev1.MailEvent{
 		AcceptedEmlSha256: acceptedHash,
 		EventId:           eventID.String(),
 		OccurredAtUnixMs:  input.OccurredAt.UTC().UnixMilli(),
@@ -230,21 +232,21 @@ func AcceptanceEvent(input AcceptanceInput) (*ledger.MailEvent, error) {
 		SizeBytes:         input.SizeBytes,
 	}
 	if input.RspamdScanUnits > 0 {
-		event.BillableMetric = billingmetrics.MetricRspamdScanUnit
-		event.BillableUnits = input.RspamdScanUnits
+		event.UsageMetric = MetricRspamdScanUnit
+		event.UsageUnits = input.RspamdScanUnits
 	}
 	return event, nil
 }
 
 // PublishEvent publishes a prebuilt ledger event using its stable event ID as
 // the JetStream deduplication key.
-func PublishEvent(ctx context.Context, pub Publisher, event *ledger.MailEvent) error {
+func PublishEvent(ctx context.Context, pub Publisher, event *corbiev1.MailEvent) error {
 	return publish(ctx, pub, event)
 }
 
 // PublishRequired retries one prebuilt event without changing its identity or
 // timestamp. keepAlive must extend the caller's ownership of the source work.
-func PublishRequired(ctx context.Context, pub Publisher, event *ledger.MailEvent, keepAlive func() error) error {
+func PublishRequired(ctx context.Context, pub Publisher, event *corbiev1.MailEvent, keepAlive func() error) error {
 	var publishErr error
 	for {
 		publishErr = PublishEvent(ctx, pub, event)
@@ -273,7 +275,7 @@ func PublishRequired(ctx context.Context, pub Publisher, event *ledger.MailEvent
 
 // ForwardingDSNReceivedEvent builds an idempotent ledger fact correlated to the
 // original forwarding task rather than the generated SRS return task.
-func ForwardingDSNReceivedEvent(tenantID, listenerID, taskID, messageRef, recipientDomain, signalType string, smtpStatus uint32, enhancedStatus string, fingerprint []byte, relayed bool, now time.Time) (*ledger.MailEvent, error) {
+func ForwardingDSNReceivedEvent(tenantID, listenerID, taskID, messageRef, recipientDomain, signalType string, smtpStatus uint32, enhancedStatus string, fingerprint []byte, relayed bool, now time.Time) (*corbiev1.MailEvent, error) {
 	if _, err := uuid.Parse(strings.TrimSpace(tenantID)); err != nil {
 		return nil, fmt.Errorf("parse forwarding DSN tenant id: %w", err)
 	}
@@ -287,11 +289,11 @@ func ForwardingDSNReceivedEvent(tenantID, listenerID, taskID, messageRef, recipi
 		now = time.Now().UTC()
 	}
 	eventID := deterministicUUID("forwarding-dsn", taskID, fmt.Sprintf("%x", fingerprint))
-	eventType := ledger.MailEventType_MAIL_EVENT_TYPE_FORWARDING_DSN_SUPPRESSED
+	eventType := corbiev1.MailEventType_MAIL_EVENT_TYPE_FORWARDING_DSN_SUPPRESSED
 	if relayed {
-		eventType = ledger.MailEventType_MAIL_EVENT_TYPE_FEEDBACK_DSN_RECEIVED
+		eventType = corbiev1.MailEventType_MAIL_EVENT_TYPE_FEEDBACK_DSN_RECEIVED
 	}
-	return &ledger.MailEvent{
+	return &corbiev1.MailEvent{
 		EventId:            eventID.String(),
 		OccurredAtUnixMs:   now.UTC().UnixMilli(),
 		SchemaVersion:      SchemaVersion,
@@ -299,8 +301,8 @@ func ForwardingDSNReceivedEvent(tenantID, listenerID, taskID, messageRef, recipi
 		SourceService:      SourceSMTPMTA,
 		TenantId:           strings.TrimSpace(tenantID),
 		ListenerId:         strings.TrimSpace(listenerID),
-		Direction:          ledger.MailDirection_MAIL_DIRECTION_INBOUND,
-		StreamType:         ledger.MailStreamType_MAIL_STREAM_TYPE_SYSTEM,
+		Direction:          corbiev1.MailDirection_MAIL_DIRECTION_INBOUND,
+		StreamType:         corbiev1.MailStreamType_MAIL_STREAM_TYPE_SYSTEM,
 		MessageRef:         strings.TrimSpace(messageRef),
 		TaskId:             strings.TrimSpace(taskID),
 		RecipientDomain:    strings.ToLower(strings.TrimSpace(recipientDomain)),
@@ -312,8 +314,8 @@ func ForwardingDSNReceivedEvent(tenantID, listenerID, taskID, messageRef, recipi
 
 // TaskCreatedEvent builds the task-created ledger fact without publishing,
 // deriving origin identity from the task and the supplied timestamp.
-func TaskCreatedEvent(channel ledger.MailDeliveryChannel, sourceService string, task EgressTask, messageRef string, now time.Time) (*ledger.MailEvent, error) {
-	event, err := baseEvent(ledger.MailEventType_MAIL_EVENT_TYPE_EGRESS_TASK_CREATED, channel, sourceService, task, 0, now)
+func TaskCreatedEvent(channel corbiev1.MailDeliveryChannel, sourceService string, task EgressTask, messageRef string, now time.Time) (*corbiev1.MailEvent, error) {
+	event, err := baseEvent(corbiev1.MailEventType_MAIL_EVENT_TYPE_EGRESS_TASK_CREATED, channel, sourceService, task, 0, now)
 	if err != nil {
 		return nil, err
 	}
@@ -323,9 +325,9 @@ func TaskCreatedEvent(channel ledger.MailDeliveryChannel, sourceService string, 
 	}
 	event.RenderedEmlSha256 = hash
 	action := task.GetMetadata().GetRoutingDecision().GetTerminalAction()
-	if action != events.TerminalActionType_TERMINAL_ACTION_TYPE_LOCAL_DSN && action != events.TerminalActionType_TERMINAL_ACTION_TYPE_SRS_RETURN {
-		event.BillableMetric = BillableMetric(channel)
-		event.BillableUnits = 1
+	if action != corbiev1.TerminalActionType_TERMINAL_ACTION_TYPE_LOCAL_DSN && action != corbiev1.TerminalActionType_TERMINAL_ACTION_TYPE_SRS_RETURN {
+		event.UsageMetric = BillableMetric(channel)
+		event.UsageUnits = 1
 	}
 	event.MessageRef = strings.TrimSpace(messageRef)
 	if event.GetMessageRef() == "" {
@@ -359,13 +361,13 @@ func TaskCreatedSource(task EgressTask) (string, error) {
 	}
 	metadata := task.GetMetadata()
 	action := metadata.GetRoutingDecision().GetTerminalAction()
-	if action == events.TerminalActionType_TERMINAL_ACTION_TYPE_LOCAL_DSN {
+	if action == corbiev1.TerminalActionType_TERMINAL_ACTION_TYPE_LOCAL_DSN {
 		return SourceSMTPEgress, nil
 	}
 	switch metadata.GetMailDirection() {
-	case events.MailDirection_MAIL_DIRECTION_OUTBOUND:
+	case corbiev1.MailDirection_MAIL_DIRECTION_OUTBOUND:
 		return SourceSMTPSubmission, nil
-	case events.MailDirection_MAIL_DIRECTION_INBOUND:
+	case corbiev1.MailDirection_MAIL_DIRECTION_INBOUND:
 		return SourceSMTPMTA, nil
 	default:
 		return "", fmt.Errorf("mail ledger task direction is unspecified")
@@ -374,7 +376,7 @@ func TaskCreatedSource(task EgressTask) (string, error) {
 
 // ExecutionEvent builds the execution ledger fact for one delivery attempt
 // without publishing, normalizing outcome and SMTP evidence.
-func ExecutionEvent(input ExecutionInput) (*ledger.MailEvent, error) {
+func ExecutionEvent(input ExecutionInput) (*corbiev1.MailEvent, error) {
 	if input.Attempt == 0 {
 		input.Attempt = 1
 	}
@@ -394,13 +396,13 @@ func ExecutionEvent(input ExecutionInput) (*ledger.MailEvent, error) {
 
 // BillableMetric maps a delivery channel to its billable metric name for
 // usage aggregation. Unknown channels map to a generic metric.
-func BillableMetric(channel ledger.MailDeliveryChannel) string {
+func BillableMetric(channel corbiev1.MailDeliveryChannel) string {
 	switch channel {
-	case ledger.MailDeliveryChannel_MAIL_DELIVERY_CHANNEL_SMTP:
+	case corbiev1.MailDeliveryChannel_MAIL_DELIVERY_CHANNEL_SMTP:
 		return "egress_task.smtp"
-	case ledger.MailDeliveryChannel_MAIL_DELIVERY_CHANNEL_WEBHOOK:
+	case corbiev1.MailDeliveryChannel_MAIL_DELIVERY_CHANNEL_WEBHOOK:
 		return "egress_task.webhook"
-	case ledger.MailDeliveryChannel_MAIL_DELIVERY_CHANNEL_S3:
+	case corbiev1.MailDeliveryChannel_MAIL_DELIVERY_CHANNEL_S3:
 		return "egress_task.s3"
 	default:
 		return ""
@@ -409,20 +411,20 @@ func BillableMetric(channel ledger.MailDeliveryChannel) string {
 
 // EventTypeForOutcome maps a delivery outcome string to its ledger event
 // type. Unknown outcomes map to a generic terminal type.
-func EventTypeForOutcome(outcome string) ledger.MailEventType {
+func EventTypeForOutcome(outcome string) corbiev1.MailEventType {
 	switch strings.ToLower(strings.TrimSpace(outcome)) {
 	case "attempted":
-		return ledger.MailEventType_MAIL_EVENT_TYPE_EGRESS_DELIVERY_ATTEMPTED
+		return corbiev1.MailEventType_MAIL_EVENT_TYPE_EGRESS_DELIVERY_ATTEMPTED
 	case "delivered", "succeeded", "success":
-		return ledger.MailEventType_MAIL_EVENT_TYPE_EGRESS_DELIVERY_SUCCEEDED
+		return corbiev1.MailEventType_MAIL_EVENT_TYPE_EGRESS_DELIVERY_SUCCEEDED
 	case "deferred":
-		return ledger.MailEventType_MAIL_EVENT_TYPE_EGRESS_DELIVERY_DEFERRED
+		return corbiev1.MailEventType_MAIL_EVENT_TYPE_EGRESS_DELIVERY_DEFERRED
 	case "expired":
-		return ledger.MailEventType_MAIL_EVENT_TYPE_EGRESS_DELIVERY_EXPIRED
+		return corbiev1.MailEventType_MAIL_EVENT_TYPE_EGRESS_DELIVERY_EXPIRED
 	case "suppressed":
-		return ledger.MailEventType_MAIL_EVENT_TYPE_EGRESS_DELIVERY_SUPPRESSED
+		return corbiev1.MailEventType_MAIL_EVENT_TYPE_EGRESS_DELIVERY_SUPPRESSED
 	default:
-		return ledger.MailEventType_MAIL_EVENT_TYPE_EGRESS_DELIVERY_FAILED
+		return corbiev1.MailEventType_MAIL_EVENT_TYPE_EGRESS_DELIVERY_FAILED
 	}
 }
 
@@ -432,7 +434,7 @@ func DeterministicTaskID(source, channel, recipient, action string) string {
 	return deterministicUUID("task", source, channel, recipient, action).String()
 }
 
-func baseEvent(eventType ledger.MailEventType, channel ledger.MailDeliveryChannel, sourceService string, task EgressTask, attempt uint64, now time.Time) (*ledger.MailEvent, error) {
+func baseEvent(eventType corbiev1.MailEventType, channel corbiev1.MailDeliveryChannel, sourceService string, task EgressTask, attempt uint64, now time.Time) (*corbiev1.MailEvent, error) {
 	if task == nil {
 		return nil, fmt.Errorf("mail ledger task is nil")
 	}
@@ -463,7 +465,7 @@ func baseEvent(eventType ledger.MailEventType, channel ledger.MailDeliveryChanne
 	if sizeBytes < 0 {
 		return nil, fmt.Errorf("mail ledger task size_bytes must not be negative: %d", sizeBytes)
 	}
-	return &ledger.MailEvent{
+	return &corbiev1.MailEvent{
 		EventId:                eventID.String(),
 		OccurredAtUnixMs:       now.UTC().UnixMilli(),
 		SchemaVersion:          SchemaVersion,
@@ -481,8 +483,8 @@ func baseEvent(eventType ledger.MailEventType, channel ledger.MailDeliveryChanne
 		SenderDomain:           mailboxDomain(payload.GetEnvelope().GetMailFrom()),
 		RecipientDomain:        recipientDomain(payload.GetEnvelope()),
 		SizeBytes:              uint64(sizeBytes),
-		BillableMetric:         "",
-		BillableUnits:          0,
+		UsageMetric:            "",
+		UsageUnits:             0,
 		SmtpStatusCode:         0,
 		EnhancedStatusCode:     "",
 		Attempt:                attempt,
@@ -490,19 +492,19 @@ func baseEvent(eventType ledger.MailEventType, channel ledger.MailDeliveryChanne
 	}, nil
 }
 
-func taskClass(metadata *events.EgressMetadata) ledger.MailTaskClass {
+func taskClass(metadata *corbiev1.EgressMetadata) corbiev1.MailTaskClass {
 	if metadata == nil {
-		return ledger.MailTaskClass_MAIL_TASK_CLASS_UNSPECIFIED
+		return corbiev1.MailTaskClass_MAIL_TASK_CLASS_UNSPECIFIED
 	}
 	action := metadata.GetRoutingDecision().GetTerminalAction()
-	if action == events.TerminalActionType_TERMINAL_ACTION_TYPE_LOCAL_DSN ||
-		action == events.TerminalActionType_TERMINAL_ACTION_TYPE_SRS_RETURN {
-		return ledger.MailTaskClass_MAIL_TASK_CLASS_PROTOCOL_GENERATED
+	if action == corbiev1.TerminalActionType_TERMINAL_ACTION_TYPE_LOCAL_DSN ||
+		action == corbiev1.TerminalActionType_TERMINAL_ACTION_TYPE_SRS_RETURN {
+		return corbiev1.MailTaskClass_MAIL_TASK_CLASS_PROTOCOL_GENERATED
 	}
-	return ledger.MailTaskClass_MAIL_TASK_CLASS_CUSTOMER_ACTION
+	return corbiev1.MailTaskClass_MAIL_TASK_CLASS_CUSTOMER_ACTION
 }
 
-func publish(ctx context.Context, pub Publisher, event *ledger.MailEvent) error {
+func publish(ctx context.Context, pub Publisher, event *corbiev1.MailEvent) error {
 	if pub == nil {
 		return fmt.Errorf("mail ledger publisher is nil")
 	}
@@ -517,11 +519,11 @@ func publish(ctx context.Context, pub Publisher, event *ledger.MailEvent) error 
 	return err
 }
 
-func payloadSHA256(payload *events.Payload) ([]byte, error) {
+func payloadSHA256(payload *corbiev1.Payload) ([]byte, error) {
 	if payload == nil {
 		return nil, fmt.Errorf("mail ledger payload is nil")
 	}
-	path := strings.TrimSpace(payload.GetSpoolPath())
+	path := strings.TrimSpace(payload.GetSpoolKey())
 	if path == "" {
 		return nil, fmt.Errorf("mail ledger payload spool_path is empty")
 	}
@@ -560,27 +562,27 @@ func deterministicUUID(parts ...string) uuid.UUID {
 	return uuid.NewSHA1(eventIDNamespace, hash.Sum(nil))
 }
 
-func mapDirection(direction events.MailDirection) ledger.MailDirection {
+func mapDirection(direction corbiev1.MailDirection) corbiev1.MailDirection {
 	switch direction {
-	case events.MailDirection_MAIL_DIRECTION_OUTBOUND:
-		return ledger.MailDirection_MAIL_DIRECTION_OUTBOUND
-	case events.MailDirection_MAIL_DIRECTION_INBOUND:
-		return ledger.MailDirection_MAIL_DIRECTION_INBOUND
+	case corbiev1.MailDirection_MAIL_DIRECTION_OUTBOUND:
+		return corbiev1.MailDirection_MAIL_DIRECTION_OUTBOUND
+	case corbiev1.MailDirection_MAIL_DIRECTION_INBOUND:
+		return corbiev1.MailDirection_MAIL_DIRECTION_INBOUND
 	default:
-		return ledger.MailDirection_MAIL_DIRECTION_UNSPECIFIED
+		return corbiev1.MailDirection_MAIL_DIRECTION_UNSPECIFIED
 	}
 }
 
-func mapStreamType(streamType events.MailStreamType) ledger.MailStreamType {
+func mapStreamType(streamType corbiev1.MailStreamType) corbiev1.MailStreamType {
 	switch streamType {
-	case events.MailStreamType_MAIL_STREAM_TYPE_TRANSACTIONAL:
-		return ledger.MailStreamType_MAIL_STREAM_TYPE_TRANSACTIONAL
-	case events.MailStreamType_MAIL_STREAM_TYPE_MARKETING:
-		return ledger.MailStreamType_MAIL_STREAM_TYPE_MARKETING
-	case events.MailStreamType_MAIL_STREAM_TYPE_SYSTEM:
-		return ledger.MailStreamType_MAIL_STREAM_TYPE_SYSTEM
+	case corbiev1.MailStreamType_MAIL_STREAM_TYPE_TRANSACTIONAL:
+		return corbiev1.MailStreamType_MAIL_STREAM_TYPE_TRANSACTIONAL
+	case corbiev1.MailStreamType_MAIL_STREAM_TYPE_MARKETING:
+		return corbiev1.MailStreamType_MAIL_STREAM_TYPE_MARKETING
+	case corbiev1.MailStreamType_MAIL_STREAM_TYPE_SYSTEM:
+		return corbiev1.MailStreamType_MAIL_STREAM_TYPE_SYSTEM
 	default:
-		return ledger.MailStreamType_MAIL_STREAM_TYPE_UNSPECIFIED
+		return corbiev1.MailStreamType_MAIL_STREAM_TYPE_UNSPECIFIED
 	}
 }
 
@@ -593,7 +595,7 @@ func mailboxDomain(address string) string {
 	return strings.ToLower(strings.Trim(strings.TrimSpace(address[at+1:]), "."))
 }
 
-func recipientDomain(envelope *events.Envelope) string {
+func recipientDomain(envelope *corbiev1.Envelope) string {
 	if envelope == nil || len(envelope.GetRcptTo()) == 0 {
 		return ""
 	}

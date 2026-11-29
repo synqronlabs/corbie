@@ -13,11 +13,9 @@ import (
 	"github.com/nats-io/nats.go/jetstream"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	billingmetrics "github.com/synqronlabs/corbie-cloud/billing/metrics"
 	"google.golang.org/protobuf/proto"
 
-	events "corbie.sh/api/proto/gen/corbie/v1"
-	ledger "corbie.sh/api/proto/gen/corbie/v1"
+	corbiev1 "corbie.sh/api/proto/gen/corbie/v1"
 	messaging "corbie.sh/bus"
 	"corbie.sh/config"
 )
@@ -27,7 +25,7 @@ func TestTaskCreatedEventBuildsBillableChannelFact(t *testing.T) {
 	task := ledgerTestTask(spoolPath)
 
 	event, err := TaskCreatedEvent(
-		ledger.MailDeliveryChannel_MAIL_DELIVERY_CHANNEL_WEBHOOK,
+		corbiev1.MailDeliveryChannel_MAIL_DELIVERY_CHANNEL_WEBHOOK,
 		SourceSMTPMTA,
 		task,
 		"<source@example.test>",
@@ -35,17 +33,17 @@ func TestTaskCreatedEventBuildsBillableChannelFact(t *testing.T) {
 	)
 
 	require.NoError(t, err)
-	assert.Equal(t, ledger.MailEventType_MAIL_EVENT_TYPE_EGRESS_TASK_CREATED, event.GetEventType())
-	assert.Equal(t, ledger.MailDeliveryChannel_MAIL_DELIVERY_CHANNEL_WEBHOOK, event.GetDeliveryChannel())
-	assert.Equal(t, "egress_task.webhook", event.GetBillableMetric())
-	assert.Equal(t, uint64(1), event.GetBillableUnits())
+	assert.Equal(t, corbiev1.MailEventType_MAIL_EVENT_TYPE_EGRESS_TASK_CREATED, event.GetEventType())
+	assert.Equal(t, corbiev1.MailDeliveryChannel_MAIL_DELIVERY_CHANNEL_WEBHOOK, event.GetDeliveryChannel())
+	assert.Equal(t, "egress_task.webhook", event.GetUsageMetric())
+	assert.Equal(t, uint64(1), event.GetUsageUnits())
 	assert.Equal(t, "<source@example.test>", event.GetMessageRef())
-	assert.Equal(t, ledger.MailDirection_MAIL_DIRECTION_INBOUND, event.GetDirection())
-	assert.Equal(t, ledger.MailStreamType_MAIL_STREAM_TYPE_TRANSACTIONAL, event.GetStreamType())
+	assert.Equal(t, corbiev1.MailDirection_MAIL_DIRECTION_INBOUND, event.GetDirection())
+	assert.Equal(t, corbiev1.MailStreamType_MAIL_STREAM_TYPE_TRANSACTIONAL, event.GetStreamType())
 	assert.Equal(t, "sender.test", event.GetSenderDomain())
 	assert.Equal(t, "recipient.test", event.GetRecipientDomain())
 	assert.Equal(t, time.Unix(1700000000, 0).UnixMilli(), event.GetTaskOriginatedAtUnixMs())
-	assert.Equal(t, ledger.MailTaskClass_MAIL_TASK_CLASS_CUSTOMER_ACTION, event.GetTaskClass())
+	assert.Equal(t, corbiev1.MailTaskClass_MAIL_TASK_CLASS_CUSTOMER_ACTION, event.GetTaskClass())
 
 	expectedHash := sha256.Sum256([]byte("Subject: test\r\n\r\nhello"))
 	assert.Equal(t, expectedHash[:], event.GetRenderedEmlSha256())
@@ -55,8 +53,8 @@ func TestExecutionEventBuildsAttemptFactWithoutBilling(t *testing.T) {
 	task := ledgerTestTask(writeLedgerSpool(t, "Subject: test\r\n\r\nhello"))
 
 	event, err := ExecutionEvent(ExecutionInput{
-		Channel:            ledger.MailDeliveryChannel_MAIL_DELIVERY_CHANNEL_SMTP,
-		EventType:          ledger.MailEventType_MAIL_EVENT_TYPE_EGRESS_DELIVERY_FAILED,
+		Channel:            corbiev1.MailDeliveryChannel_MAIL_DELIVERY_CHANNEL_SMTP,
+		EventType:          corbiev1.MailEventType_MAIL_EVENT_TYPE_EGRESS_DELIVERY_FAILED,
 		SourceService:      SourceSMTPEgress,
 		Task:               task,
 		Attempt:            3,
@@ -66,13 +64,13 @@ func TestExecutionEventBuildsAttemptFactWithoutBilling(t *testing.T) {
 	})
 
 	require.NoError(t, err)
-	assert.Equal(t, ledger.MailEventType_MAIL_EVENT_TYPE_EGRESS_DELIVERY_FAILED, event.GetEventType())
+	assert.Equal(t, corbiev1.MailEventType_MAIL_EVENT_TYPE_EGRESS_DELIVERY_FAILED, event.GetEventType())
 	assert.Equal(t, uint64(3), event.GetAttempt())
 	assert.Equal(t, uint32(550), event.GetSmtpStatusCode())
 	assert.Equal(t, "5.1.1", event.GetEnhancedStatusCode())
-	assert.Empty(t, event.GetBillableMetric())
-	assert.Zero(t, event.GetBillableUnits())
-	assert.Equal(t, ledger.MailTaskClass_MAIL_TASK_CLASS_CUSTOMER_ACTION, event.GetTaskClass())
+	assert.Empty(t, event.GetUsageMetric())
+	assert.Zero(t, event.GetUsageUnits())
+	assert.Equal(t, corbiev1.MailTaskClass_MAIL_TASK_CLASS_CUSTOMER_ACTION, event.GetTaskClass())
 }
 
 func TestExecutionEventRejectsNegativeSize(t *testing.T) {
@@ -80,8 +78,8 @@ func TestExecutionEventRejectsNegativeSize(t *testing.T) {
 	task.Payload.SizeBytes = -1
 
 	_, err := ExecutionEvent(ExecutionInput{
-		Channel:       ledger.MailDeliveryChannel_MAIL_DELIVERY_CHANNEL_SMTP,
-		EventType:     ledger.MailEventType_MAIL_EVENT_TYPE_EGRESS_DELIVERY_FAILED,
+		Channel:       corbiev1.MailDeliveryChannel_MAIL_DELIVERY_CHANNEL_SMTP,
+		EventType:     corbiev1.MailEventType_MAIL_EVENT_TYPE_EGRESS_DELIVERY_FAILED,
 		SourceService: SourceSMTPEgress,
 		Task:          task,
 		OccurredAt:    time.Unix(1700000010, 0).UTC(),
@@ -93,13 +91,13 @@ func TestExecutionEventRejectsNegativeSize(t *testing.T) {
 
 func TestTaskCreatedEventDoesNotBillProtocolGeneratedDSN(t *testing.T) {
 	task := ledgerTestTask(writeLedgerSpool(t, "Subject: failure\r\n\r\nfailed"))
-	task.Metadata.RoutingDecision.TerminalAction = events.TerminalActionType_TERMINAL_ACTION_TYPE_LOCAL_DSN
+	task.Metadata.RoutingDecision.TerminalAction = corbiev1.TerminalActionType_TERMINAL_ACTION_TYPE_LOCAL_DSN
 
-	event, err := TaskCreatedEvent(ledger.MailDeliveryChannel_MAIL_DELIVERY_CHANNEL_SMTP, SourceSMTPEgress, task, "message-ref", time.Now())
+	event, err := TaskCreatedEvent(corbiev1.MailDeliveryChannel_MAIL_DELIVERY_CHANNEL_SMTP, SourceSMTPEgress, task, "message-ref", time.Now())
 	require.NoError(t, err)
-	assert.Empty(t, event.GetBillableMetric())
-	assert.Zero(t, event.GetBillableUnits())
-	assert.Equal(t, ledger.MailTaskClass_MAIL_TASK_CLASS_PROTOCOL_GENERATED, event.GetTaskClass())
+	assert.Empty(t, event.GetUsageMetric())
+	assert.Zero(t, event.GetUsageUnits())
+	assert.Equal(t, corbiev1.MailTaskClass_MAIL_TASK_CLASS_PROTOCOL_GENERATED, event.GetTaskClass())
 }
 
 func TestTaskCreatedSourcePreservesOriginatingService(t *testing.T) {
@@ -109,13 +107,13 @@ func TestTaskCreatedSourcePreservesOriginatingService(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, SourceSMTPMTA, source)
 
-	task.Metadata.MailDirection = events.MailDirection_MAIL_DIRECTION_OUTBOUND
+	task.Metadata.MailDirection = corbiev1.MailDirection_MAIL_DIRECTION_OUTBOUND
 	source, err = TaskCreatedSource(task)
 	require.NoError(t, err)
 	assert.Equal(t, SourceSMTPSubmission, source)
 
-	task.Metadata.MailDirection = events.MailDirection_MAIL_DIRECTION_INBOUND
-	task.Metadata.RoutingDecision.TerminalAction = events.TerminalActionType_TERMINAL_ACTION_TYPE_LOCAL_DSN
+	task.Metadata.MailDirection = corbiev1.MailDirection_MAIL_DIRECTION_INBOUND
+	task.Metadata.RoutingDecision.TerminalAction = corbiev1.TerminalActionType_TERMINAL_ACTION_TYPE_LOCAL_DSN
 	source, err = TaskCreatedSource(task)
 	require.NoError(t, err)
 	assert.Equal(t, SourceSMTPEgress, source)
@@ -125,7 +123,7 @@ func TestExecutionEventBuildsSuppressedFact(t *testing.T) {
 	task := ledgerTestTask(writeLedgerSpool(t, "Subject: test\r\n\r\nhello"))
 
 	event, err := ExecutionEvent(ExecutionInput{
-		Channel:                  ledger.MailDeliveryChannel_MAIL_DELIVERY_CHANNEL_SMTP,
+		Channel:                  corbiev1.MailDeliveryChannel_MAIL_DELIVERY_CHANNEL_SMTP,
 		EventType:                EventTypeForOutcome("suppressed"),
 		SourceService:            SourceSMTPEgress,
 		Task:                     task,
@@ -137,24 +135,24 @@ func TestExecutionEventBuildsSuppressedFact(t *testing.T) {
 	})
 
 	require.NoError(t, err)
-	assert.Equal(t, ledger.MailEventType_MAIL_EVENT_TYPE_EGRESS_DELIVERY_SUPPRESSED, event.GetEventType())
+	assert.Equal(t, corbiev1.MailEventType_MAIL_EVENT_TYPE_EGRESS_DELIVERY_SUPPRESSED, event.GetEventType())
 	assert.Equal(t, "tenant", event.GetSuppressionScope())
 	assert.Equal(t, "unsubscribe", event.GetSuppressionReason())
 	assert.Equal(t, uint64(4), event.GetSuppressionFeedbackCount())
-	assert.Empty(t, event.GetBillableMetric())
-	assert.Zero(t, event.GetBillableUnits())
+	assert.Empty(t, event.GetUsageMetric())
+	assert.Zero(t, event.GetUsageUnits())
 }
 
 func TestPublishTaskCreatedUsesDeterministicEventIDAsMessageID(t *testing.T) {
 	pub := &recordingPublisher{}
 	task := ledgerTestTask(writeLedgerSpool(t, "Subject: test\r\n\r\nhello"))
 
-	err := PublishTaskCreated(context.Background(), pub, ledger.MailDeliveryChannel_MAIL_DELIVERY_CHANNEL_S3, SourceSMTPMTA, task, "<source@example.test>")
+	err := PublishTaskCreated(context.Background(), pub, corbiev1.MailDeliveryChannel_MAIL_DELIVERY_CHANNEL_S3, SourceSMTPMTA, task, "<source@example.test>")
 
 	require.NoError(t, err)
 	require.Len(t, pub.published, 1)
 	assert.Equal(t, config.DefaultLedgerWriterSubject, pub.published[0].subject)
-	event, ok := pub.published[0].msg.(*ledger.MailEvent)
+	event, ok := pub.published[0].msg.(*corbiev1.MailEvent)
 	require.True(t, ok)
 	assert.Equal(t, event.GetEventId(), pub.published[0].messageID)
 }
@@ -163,7 +161,7 @@ func TestPublishTaskCreatedTreatsDuplicateConflictAsSuccess(t *testing.T) {
 	pub := &recordingPublisher{err: duplicateMessageConflictError()}
 	task := ledgerTestTask(writeLedgerSpool(t, "Subject: test\r\n\r\nhello"))
 
-	err := PublishTaskCreated(context.Background(), pub, ledger.MailDeliveryChannel_MAIL_DELIVERY_CHANNEL_WEBHOOK, SourceSMTPMTA, task, "<source@example.test>")
+	err := PublishTaskCreated(context.Background(), pub, corbiev1.MailDeliveryChannel_MAIL_DELIVERY_CHANNEL_WEBHOOK, SourceSMTPMTA, task, "<source@example.test>")
 
 	require.NoError(t, err)
 }
@@ -172,7 +170,7 @@ func TestPublishTaskCreatedReportsOtherPublishFailures(t *testing.T) {
 	pub := &recordingPublisher{err: errors.New("nats: connection closed")}
 	task := ledgerTestTask(writeLedgerSpool(t, "Subject: test\r\n\r\nhello"))
 
-	err := PublishTaskCreated(context.Background(), pub, ledger.MailDeliveryChannel_MAIL_DELIVERY_CHANNEL_WEBHOOK, SourceSMTPMTA, task, "<source@example.test>")
+	err := PublishTaskCreated(context.Background(), pub, corbiev1.MailDeliveryChannel_MAIL_DELIVERY_CHANNEL_WEBHOOK, SourceSMTPMTA, task, "<source@example.test>")
 
 	require.Error(t, err)
 }
@@ -181,7 +179,7 @@ func TestPublishRequiredTreatsDuplicateConflictAsSuccess(t *testing.T) {
 	pub := &recordingPublisher{err: duplicateMessageConflictError()}
 	task := ledgerTestTask(writeLedgerSpool(t, "Subject: test\r\n\r\nhello"))
 	event, err := TaskCreatedEvent(
-		ledger.MailDeliveryChannel_MAIL_DELIVERY_CHANNEL_WEBHOOK,
+		corbiev1.MailDeliveryChannel_MAIL_DELIVERY_CHANNEL_WEBHOOK,
 		SourceSMTPMTA,
 		task,
 		"<source@example.test>",
@@ -203,12 +201,12 @@ func TestPublishAcceptanceBatchRequiredTreatsDuplicateConflictAsSuccess(t *testi
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	err := PublishAcceptanceBatchRequired(ctx, pub, batchID, []AcceptanceInput{{
-		EventType:      ledger.MailEventType_MAIL_EVENT_TYPE_MESSAGE_MTA_ACCEPTED,
+		EventType:      corbiev1.MailEventType_MAIL_EVENT_TYPE_MESSAGE_MTA_ACCEPTED,
 		SourceService:  SourceSMTPMTA,
 		TenantID:       uuid.NewString(),
 		ListenerID:     uuid.NewString(),
-		Direction:      events.MailDirection_MAIL_DIRECTION_INBOUND,
-		StreamType:     events.MailStreamType_MAIL_STREAM_TYPE_TRANSACTIONAL,
+		Direction:      corbiev1.MailDirection_MAIL_DIRECTION_INBOUND,
+		StreamType:     corbiev1.MailStreamType_MAIL_STREAM_TYPE_TRANSACTIONAL,
 		TransactionRef: uuid.NewString(),
 		Sender:         "sender@sender.test",
 		SizeBytes:      128,
@@ -233,12 +231,12 @@ func TestPublishAcceptanceBatchUsesStableBatchIdentity(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	err := PublishAcceptanceBatchRequired(ctx, pub, batchID, []AcceptanceInput{{
-		EventType:         ledger.MailEventType_MAIL_EVENT_TYPE_MESSAGE_MTA_ACCEPTED,
+		EventType:         corbiev1.MailEventType_MAIL_EVENT_TYPE_MESSAGE_MTA_ACCEPTED,
 		SourceService:     SourceSMTPMTA,
 		TenantID:          uuid.NewString(),
 		ListenerID:        uuid.NewString(),
-		Direction:         events.MailDirection_MAIL_DIRECTION_INBOUND,
-		StreamType:        events.MailStreamType_MAIL_STREAM_TYPE_MARKETING,
+		Direction:         corbiev1.MailDirection_MAIL_DIRECTION_INBOUND,
+		StreamType:        corbiev1.MailStreamType_MAIL_STREAM_TYPE_MARKETING,
 		TransactionRef:    batchID,
 		Sender:            "Sender@Example.COM",
 		SizeBytes:         42,
@@ -250,25 +248,25 @@ func TestPublishAcceptanceBatchUsesStableBatchIdentity(t *testing.T) {
 	require.Len(t, pub.published, 1)
 	assert.Equal(t, config.DefaultLedgerWriterBatchSubject, pub.published[0].subject)
 	assert.Equal(t, batchID, pub.published[0].messageID)
-	batch, ok := pub.published[0].msg.(*ledger.MailEventBatch)
+	batch, ok := pub.published[0].msg.(*corbiev1.MailEventBatch)
 	require.True(t, ok)
 	require.Len(t, batch.GetEvents(), 1)
 	event := batch.GetEvents()[0]
 	assert.Equal(t, batchID, event.GetMessageRef())
 	assert.Equal(t, acceptedAt.UnixMilli(), event.GetOccurredAtUnixMs())
 	assert.Equal(t, "example.com", event.GetSenderDomain())
-	assert.Equal(t, ledger.MailStreamType_MAIL_STREAM_TYPE_MARKETING, event.GetStreamType())
+	assert.Equal(t, corbiev1.MailStreamType_MAIL_STREAM_TYPE_MARKETING, event.GetStreamType())
 	assert.Equal(t, acceptedHash[:], event.GetAcceptedEmlSha256())
 }
 
 func TestAcceptanceEventRejectsMalformedAcceptedHash(t *testing.T) {
 	_, err := AcceptanceEvent(AcceptanceInput{
-		EventType:         ledger.MailEventType_MAIL_EVENT_TYPE_MESSAGE_MTA_ACCEPTED,
+		EventType:         corbiev1.MailEventType_MAIL_EVENT_TYPE_MESSAGE_MTA_ACCEPTED,
 		SourceService:     SourceSMTPMTA,
 		TenantID:          uuid.NewString(),
 		ListenerID:        uuid.NewString(),
-		Direction:         events.MailDirection_MAIL_DIRECTION_INBOUND,
-		StreamType:        events.MailStreamType_MAIL_STREAM_TYPE_TRANSACTIONAL,
+		Direction:         corbiev1.MailDirection_MAIL_DIRECTION_INBOUND,
+		StreamType:        corbiev1.MailStreamType_MAIL_STREAM_TYPE_TRANSACTIONAL,
 		TransactionRef:    uuid.NewString(),
 		OccurredAt:        time.Unix(1700000000, 0),
 		AcceptedEMLSHA256: []byte{0x01, 0x02},
@@ -280,12 +278,12 @@ func TestAcceptanceEventRejectsMalformedAcceptedHash(t *testing.T) {
 func TestAcceptanceBatchIsStableAcrossRebuild(t *testing.T) {
 	batchID := uuid.NewString()
 	input := AcceptanceInput{
-		EventType:      ledger.MailEventType_MAIL_EVENT_TYPE_MESSAGE_SUBMISSION_ACCEPTED,
+		EventType:      corbiev1.MailEventType_MAIL_EVENT_TYPE_MESSAGE_SUBMISSION_ACCEPTED,
 		SourceService:  SourceSMTPSubmission,
 		TenantID:       uuid.NewString(),
 		ListenerID:     uuid.NewString(),
-		Direction:      events.MailDirection_MAIL_DIRECTION_OUTBOUND,
-		StreamType:     events.MailStreamType_MAIL_STREAM_TYPE_TRANSACTIONAL,
+		Direction:      corbiev1.MailDirection_MAIL_DIRECTION_OUTBOUND,
+		StreamType:     corbiev1.MailStreamType_MAIL_STREAM_TYPE_TRANSACTIONAL,
 		TransactionRef: batchID,
 		Sender:         "sender@example.test",
 		SizeBytes:      100,
@@ -302,33 +300,33 @@ func TestAcceptanceBatchIsStableAcrossRebuild(t *testing.T) {
 
 func TestMTAAcceptanceEventCarriesRspamdScanUnit(t *testing.T) {
 	input := AcceptanceInput{
-		EventType:      ledger.MailEventType_MAIL_EVENT_TYPE_MESSAGE_MTA_ACCEPTED,
+		EventType:      corbiev1.MailEventType_MAIL_EVENT_TYPE_MESSAGE_MTA_ACCEPTED,
 		SourceService:  SourceSMTPMTA,
 		TenantID:       uuid.NewString(),
 		ListenerID:     uuid.NewString(),
-		Direction:      events.MailDirection_MAIL_DIRECTION_INBOUND,
-		StreamType:     events.MailStreamType_MAIL_STREAM_TYPE_TRANSACTIONAL,
+		Direction:      corbiev1.MailDirection_MAIL_DIRECTION_INBOUND,
+		StreamType:     corbiev1.MailStreamType_MAIL_STREAM_TYPE_TRANSACTIONAL,
 		TransactionRef: uuid.NewString(),
 		OccurredAt:     time.Unix(1700000000, 0).UTC(),
 	}
 	unscanned, err := AcceptanceEvent(input)
 	require.NoError(t, err)
-	assert.Empty(t, unscanned.GetBillableMetric())
-	assert.Zero(t, unscanned.GetBillableUnits())
+	assert.Empty(t, unscanned.GetUsageMetric())
+	assert.Zero(t, unscanned.GetUsageUnits())
 
 	input.RspamdScanUnits = 1
 	scanned, err := AcceptanceEvent(input)
 	require.NoError(t, err)
-	assert.Equal(t, billingmetrics.MetricRspamdScanUnit, scanned.GetBillableMetric())
-	assert.Equal(t, uint64(1), scanned.GetBillableUnits())
+	assert.Equal(t, MetricRspamdScanUnit, scanned.GetUsageMetric())
+	assert.Equal(t, uint64(1), scanned.GetUsageUnits())
 	assert.Equal(t, unscanned.GetEventId(), scanned.GetEventId(), "billing must not change the event identity")
 }
 
 func TestTaskCreatedEventIsStableAcrossRepublish(t *testing.T) {
 	task := ledgerTestTask(writeLedgerSpool(t, "Subject: test\r\n\r\nhello"))
-	first, err := TaskCreatedEvent(ledger.MailDeliveryChannel_MAIL_DELIVERY_CHANNEL_SMTP, SourceSMTPEgress, task, "message-ref", time.Unix(1700000000, 0))
+	first, err := TaskCreatedEvent(corbiev1.MailDeliveryChannel_MAIL_DELIVERY_CHANNEL_SMTP, SourceSMTPEgress, task, "message-ref", time.Unix(1700000000, 0))
 	require.NoError(t, err)
-	second, err := TaskCreatedEvent(ledger.MailDeliveryChannel_MAIL_DELIVERY_CHANNEL_SMTP, SourceSMTPEgress, task, "message-ref", time.Unix(1700000000, 0))
+	second, err := TaskCreatedEvent(corbiev1.MailDeliveryChannel_MAIL_DELIVERY_CHANNEL_SMTP, SourceSMTPEgress, task, "message-ref", time.Unix(1700000000, 0))
 	require.NoError(t, err)
 
 	assert.Equal(t, first.GetEventId(), second.GetEventId())
@@ -363,30 +361,30 @@ func TestForwardingDSNReceivedEventCorrelatesOriginalTask(t *testing.T) {
 	)
 	require.NoError(t, err)
 	assert.Equal(t, taskID, event.GetTaskId())
-	assert.Equal(t, ledger.MailEventType_MAIL_EVENT_TYPE_FEEDBACK_DSN_RECEIVED, event.GetEventType())
+	assert.Equal(t, corbiev1.MailEventType_MAIL_EVENT_TYPE_FEEDBACK_DSN_RECEIVED, event.GetEventType())
 
 	suppressed, err := ForwardingDSNReceivedEvent(uuid.NewString(), uuid.NewString(), taskID, "message-ref", "example.net", "unauthenticated", 0, "", []byte("other"), false, time.Now())
 	require.NoError(t, err)
-	assert.Equal(t, ledger.MailEventType_MAIL_EVENT_TYPE_FORWARDING_DSN_SUPPRESSED, suppressed.GetEventType())
+	assert.Equal(t, corbiev1.MailEventType_MAIL_EVENT_TYPE_FORWARDING_DSN_SUPPRESSED, suppressed.GetEventType())
 }
 
-func ledgerTestTask(spoolPath string) *events.SmtpEgressTask {
-	return &events.SmtpEgressTask{
-		Metadata: &events.EgressMetadata{
+func ledgerTestTask(spoolPath string) *corbiev1.SmtpEgressTask {
+	return &corbiev1.SmtpEgressTask{
+		Metadata: &corbiev1.EgressMetadata{
 			TaskId:          uuid.NewString(),
 			TenantId:        uuid.NewString(),
 			ListenerId:      uuid.NewString(),
 			AcceptedAtUtc:   1700000000,
-			MailDirection:   events.MailDirection_MAIL_DIRECTION_INBOUND,
-			MailStreamType:  events.MailStreamType_MAIL_STREAM_TYPE_TRANSACTIONAL,
-			RoutingDecision: &events.RoutingDecision{TerminalAction: events.TerminalActionType_TERMINAL_ACTION_TYPE_RELAY},
+			MailDirection:   corbiev1.MailDirection_MAIL_DIRECTION_INBOUND,
+			MailStreamType:  corbiev1.MailStreamType_MAIL_STREAM_TYPE_TRANSACTIONAL,
+			RoutingDecision: &corbiev1.RoutingDecision{TerminalAction: corbiev1.TerminalActionType_TERMINAL_ACTION_TYPE_RELAY},
 		},
-		Payload: &events.Payload{
+		Payload: &corbiev1.Payload{
 			SizeBytes: int64(len("Subject: test\r\n\r\nhello")),
-			SpoolPath: spoolPath,
-			Envelope: &events.Envelope{
+			SpoolKey:  spoolPath,
+			Envelope: &corbiev1.Envelope{
 				MailFrom: "sender@sender.test",
-				RcptTo:   []*events.Recipient{{Address: "recipient@recipient.test"}},
+				RcptTo:   []*corbiev1.Recipient{{Address: "recipient@recipient.test"}},
 			},
 		},
 	}
