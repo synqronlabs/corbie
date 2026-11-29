@@ -144,7 +144,7 @@ func TestFormatAuthenticationResultsHeader(t *testing.T) {
 	assert.Contains(t, header, "dmarc=pass header.from=example.test")
 	assert.Contains(t, header, "arc=none")
 	assert.True(t, strings.HasSuffix(header, "\r\n"))
-	for _, line := range strings.Split(strings.TrimSuffix(header, "\r\n"), "\r\n") {
+	for line := range strings.SplitSeq(strings.TrimSuffix(header, "\r\n"), "\r\n") {
 		assert.LessOrEqual(t, len(line), 78, "folded line must stay within the recommended limit")
 	}
 }

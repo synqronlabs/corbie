@@ -1474,32 +1474,30 @@ func (s *session) Data(headers ravenserver.MessageHeaders, body io.Reader) (resu
 		}
 		if outcome.smtpDelivery != nil {
 			task, buildErr := buildSMTPRelayTask(mtaSMTPRelayTaskInput{
-				mtaTaskInput: mtaTaskInput{
-					acceptedAt:                  acceptedAt,
-					spoolRoot:                   s.spoolRoot,
-					workRoot:                    s.workSpoolRoot(),
-					sessionID:                   s.sessionID,
-					sourceMessageID:             sourceMessageID,
-					transactionRef:              transactionRef,
-					messagePath:                 messagePath,
-					originalHeaders:             parsedHeaders,
-					arcSealContext:              forwardArcSealContext,
-					authenticationResultsHeader: authenticationResultsHeader,
-					mailFrom:                    s.mailFrom,
-					recipient:                   effectiveRecipient,
-					listener:                    recipientContext.listener,
-					bodyType:                    s.bodyType,
-					requiresUTF8:                smtputf8.Requires(s.mailFrom, []string{effectiveRecipient.address}, parsedHeaders.ToRaw()),
-					requireTLS:                  s.requireTLS,
-					deliveryBy:                  s.deliveryBy,
-					dsnReturn:                   s.dsnReturn,
-					dsnEnvelopeID:               s.dsnEnvelopeID,
-					dsnAuthorization:            dsnAuthorization,
-					routingDecision:             recipientContext.decision,
-					terminalAction:              events.TerminalActionType_TERMINAL_ACTION_TYPE_RELAY,
-					acceptedTaskID:              acceptedTaskID,
-				},
-				delivery: outcome.smtpDelivery,
+				acceptedAt:                  acceptedAt,
+				spoolRoot:                   s.spoolRoot,
+				workRoot:                    s.workSpoolRoot(),
+				sessionID:                   s.sessionID,
+				sourceMessageID:             sourceMessageID,
+				transactionRef:              transactionRef,
+				messagePath:                 messagePath,
+				originalHeaders:             parsedHeaders,
+				arcSealContext:              forwardArcSealContext,
+				authenticationResultsHeader: authenticationResultsHeader,
+				mailFrom:                    s.mailFrom,
+				recipient:                   effectiveRecipient,
+				listener:                    recipientContext.listener,
+				bodyType:                    s.bodyType,
+				requiresUTF8:                smtputf8.Requires(s.mailFrom, []string{effectiveRecipient.address}, parsedHeaders.ToRaw()),
+				requireTLS:                  s.requireTLS,
+				deliveryBy:                  s.deliveryBy,
+				dsnReturn:                   s.dsnReturn,
+				dsnEnvelopeID:               s.dsnEnvelopeID,
+				dsnAuthorization:            dsnAuthorization,
+				routingDecision:             recipientContext.decision,
+				terminalAction:              events.TerminalActionType_TERMINAL_ACTION_TYPE_RELAY,
+				acceptedTaskID:              acceptedTaskID,
+				delivery:                    outcome.smtpDelivery,
 			})
 			if buildErr != nil {
 				commandReason = "smtp_relay_task_build_failed"
@@ -1865,9 +1863,7 @@ func (s *session) startRecipientScans(ctx context.Context, rawMessage rawMessage
 	}
 	slots := make(chan struct{}, maxConcurrentListenerScans)
 	for _, scan := range listenerScans {
-		scans.wg.Add(1)
-		go func() {
-			defer scans.wg.Done()
+		scans.wg.Go(func() {
 			// The SMTP server recovers panics only on the connection goroutine,
 			// so a panic here becomes this transaction's 451, not a crash.
 			defer func() {
@@ -1889,7 +1885,7 @@ func (s *session) startRecipientScans(ctx context.Context, rawMessage rawMessage
 				scans.errOnce.Do(func() { scans.err = err })
 				cancel()
 			}
-		}()
+		})
 	}
 	return scans, nil
 }
@@ -2171,8 +2167,7 @@ func mtaDataFailureNeedsSupportReference(err error, reason string) bool {
 	if err == nil || reason == "rate_limited" || reason == "routing_reject" {
 		return false
 	}
-	var smtpErr *ravenserver.SMTPError
-	if errors.As(err, &smtpErr) {
+	if smtpErr, ok := errors.AsType[*ravenserver.SMTPError](err); ok {
 		return smtpErr.Temporary()
 	}
 	return true
@@ -2182,8 +2177,7 @@ func smtpErrorWithSupportReference(err error, supportRef string) error {
 	if err == nil || supportRef == "" {
 		return err
 	}
-	var smtpErr *ravenserver.SMTPError
-	if errors.As(err, &smtpErr) {
+	if smtpErr, ok := errors.AsType[*ravenserver.SMTPError](err); ok {
 		result := *smtpErr
 		if result.Message == "" {
 			result.Message = "temporary server failure"
