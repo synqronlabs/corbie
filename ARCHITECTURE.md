@@ -195,6 +195,7 @@ controlplane/
   listener/  routingscript/  inboundroute/  recipientset/  autoreply/  forwarding/  relay/
   storage/  webhook/  apikey/  apitoken/  suppression/  ratelimit/  quota/  analytics/
   deliverability/  ippool/  audit/      (deliverability: measured reputation)
+  relaycreds/    answers edge agents' requests for a relay's smarthost credentials, over NATS
 ```
 
 Rules every resource follows. `controlplane/domain` is the worked example:

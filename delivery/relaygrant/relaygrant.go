@@ -19,6 +19,16 @@ import (
 	events "corbie.sh/api/proto/gen/corbie/v1"
 )
 
+// Why the control plane refuses a credential request, in RelayCredentialResponse.refusal. The
+// agent fails a task whose relay is inactive and defers it on any other refusal: another attempt,
+// perhaps from another agent, may be answered.
+const (
+	RefusalInvalidGrant  = "invalid_grant"
+	RefusalNotAuthorized = "not_authorized"
+	RefusalRelayInactive = "relay_inactive"
+	RefusalUnavailable   = "unavailable"
+)
+
 // ErrInvalid is returned for a grant that does not verify, cannot be read, or has expired.
 var ErrInvalid = errors.New("relaygrant: invalid grant")
 
