@@ -58,7 +58,6 @@ service/egress/service.go | Service.handleMessage | gocognit
 service/egress/service.go | Service.handleMessage | gocyclo
 service/egress/service.go | Service.handleMessage | nestif
 service/egress/service.go | Service.populateConfiguredPoolsFromDB | gocognit
-service/egress/service.go | Service.populateConfiguredPoolsFromDB | gocyclo
 service/egress/service.go | Service.publishLedgerStatus | revive:argument-limit
 service/egress/service.go | Service.publishSuppressedLedgerStatus | revive:argument-limit
 service/egress/service.go | Service.publishLedgerExecution | revive:argument-limit
