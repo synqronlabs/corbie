@@ -4,6 +4,8 @@ package spooltest
 import (
 	"context"
 	"crypto/sha256"
+	"fmt"
+	"io"
 	"os"
 	"sync"
 
@@ -46,4 +48,23 @@ func (s *Spool) Len() int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return len(s.objects)
+}
+
+// Reader reads the spool's messages as *spool.Spool does, for the services that read mail.
+type Reader struct{ spool *Spool }
+
+// Reader returns a reader of the spool's messages.
+func (s *Spool) Reader() Reader { return Reader{spool: s} }
+
+// Get writes the message stored under key to w and returns its description, or spool.ErrNotFound.
+func (r Reader) Get(_ context.Context, key string, w io.Writer) (spool.Object, error) {
+	data, ok := r.spool.Get(key)
+	if !ok {
+		return spool.Object{}, fmt.Errorf("%w: %s", spool.ErrNotFound, key)
+	}
+	if _, err := w.Write(data); err != nil {
+		return spool.Object{}, err
+	}
+	digest := sha256.Sum256(data)
+	return spool.Object{Key: key, Size: int64(len(data)), SHA256: digest[:]}, nil
 }
