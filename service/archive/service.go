@@ -30,14 +30,13 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	events "corbie.sh/api/proto/gen/corbie/v1"
-	ledger "corbie.sh/api/proto/gen/corbie/v1"
 	messaging "corbie.sh/bus"
 	"corbie.sh/config"
+	"corbie.sh/delivery"
 	"corbie.sh/httpguard"
 	mailledger "corbie.sh/ledger"
 	mailnotify "corbie.sh/notify"
 	controlplane "corbie.sh/secrets"
-	smtp_egress "corbie.sh/service/edge"
 	"corbie.sh/store/objectkey"
 	db "corbie.sh/store/postgres/gen"
 	"corbie.sh/telemetry"
@@ -80,7 +79,7 @@ type HTTPDoer interface {
 
 type storageIntegrationQuerier interface {
 	GetStorageIntegrationByRef(context.Context, db.GetStorageIntegrationByRefParams) (db.StorageIntegration, error)
-	IsTenantSuspended(context.Context, uuid.UUID) (bool, error)
+	GetTenantHolds(context.Context, uuid.UUID) (db.GetTenantHoldsRow, error)
 }
 
 type storageSecretStore interface {
@@ -109,7 +108,7 @@ type Service struct {
 	notifications   *mailnotify.Publisher
 	metrics         s3Metrics
 	tracer          trace.Tracer
-	retry           smtp_egress.RetryPolicy
+	retry           delivery.RetryPolicy
 	limiterMu       sync.Mutex
 	limiters        map[string]*bucketLimiter
 	rngMu           sync.Mutex
@@ -169,7 +168,7 @@ func New(opts Options) (*Service, error) {
 		notifications:   opts.Notifications,
 		metrics:         metrics,
 		tracer:          otel.Tracer(instrumentationName),
-		retry:           smtp_egress.NewRetryPolicy(cfg.Retry),
+		retry:           delivery.NewRetryPolicy(cfg.Retry),
 		limiters:        make(map[string]*bucketLimiter),
 		rng:             rand.New(rand.NewSource(time.Now().UnixNano())), // #nosec G404 -- retry jitter only, not security-sensitive
 	}
@@ -395,7 +394,7 @@ func (s *Service) ensureTaskCreatedLedger(ctx context.Context, logger *slog.Logg
 		logger.ErrorContext(ctx, "s3 egress cannot determine task-created ledger time", "task_id", task.GetMetadata().GetTaskId(), "err", err)
 		return true
 	}
-	event, err := mailledger.TaskCreatedEvent(ledger.MailDeliveryChannel_MAIL_DELIVERY_CHANNEL_S3, sourceService, task, task.GetMetadata().GetMessageRef(), originatedAt)
+	event, err := mailledger.TaskCreatedEvent(events.MailDeliveryChannel_MAIL_DELIVERY_CHANNEL_S3, sourceService, task, task.GetMetadata().GetMessageRef(), originatedAt)
 	if err != nil {
 		logger.ErrorContext(ctx, "s3 egress cannot build task-created ledger fact", "task_id", task.GetMetadata().GetTaskId(), "err", err)
 		return true
@@ -408,7 +407,7 @@ func (s *Service) publishLedgerStatus(ctx context.Context, logger *slog.Logger, 
 		return true
 	}
 	event, err := mailledger.ExecutionEvent(mailledger.ExecutionInput{
-		Channel:       ledger.MailDeliveryChannel_MAIL_DELIVERY_CHANNEL_S3,
+		Channel:       events.MailDeliveryChannel_MAIL_DELIVERY_CHANNEL_S3,
 		EventType:     mailledger.EventTypeForOutcome(string(status)),
 		SourceService: mailledger.SourceS3Egress,
 		Task:          task,
@@ -423,7 +422,7 @@ func (s *Service) publishLedgerStatus(ctx context.Context, logger *slog.Logger, 
 	return s.publishRequiredLedgerEvent(ctx, logger, msg, event, string(status))
 }
 
-func (s *Service) publishRequiredLedgerEvent(ctx context.Context, logger *slog.Logger, msg jetstream.Msg, event *ledger.MailEvent, status string) bool {
+func (s *Service) publishRequiredLedgerEvent(ctx context.Context, logger *slog.Logger, msg jetstream.Msg, event *events.MailEvent, status string) bool {
 	if err := mailledger.PublishRequired(ctx, s.ledgerPublisher, event, msg.InProgress); err != nil {
 		logger.WarnContext(ctx, "s3 egress required mail ledger publish stopped", "task_id", event.GetTaskId(), "status", status, "err", err)
 		return false
@@ -455,8 +454,8 @@ func ValidateTask(task *events.S3EgressTask, now time.Time, maxPayloadBytes int6
 	if task.GetPayload().GetEnvelope() == nil {
 		return fmt.Errorf("s3 egress payload envelope is nil")
 	}
-	if strings.TrimSpace(task.GetPayload().GetSpoolPath()) == "" {
-		return fmt.Errorf("s3 egress payload spool_path is empty")
+	if strings.TrimSpace(task.GetPayload().GetSpoolKey()) == "" {
+		return fmt.Errorf("s3 egress payload spool_key is empty")
 	}
 	if task.GetPayload().GetSizeBytes() <= 0 {
 		return fmt.Errorf("s3 egress payload size_bytes must be positive")
@@ -491,7 +490,11 @@ func (s *Service) isTenantSuspended(ctx context.Context, task *events.S3EgressTa
 	if err != nil {
 		return false, fmt.Errorf("parse s3 egress suspension tenant_id: %w", err)
 	}
-	return s.queries.IsTenantSuspended(ctx, tenantID)
+	holds, err := s.queries.GetTenantHolds(ctx, tenantID)
+	if err != nil {
+		return false, fmt.Errorf("read s3 egress tenant holds: %w", err)
+	}
+	return holds.Access, nil
 }
 
 var errTaskExpired = fmt.Errorf("s3 egress task expired")
@@ -524,7 +527,7 @@ func ValidateSpoolFile(task *events.S3EgressTask, spoolRoot string) error {
 	if err != nil {
 		return fmt.Errorf("s3 egress spool root: %w", err)
 	}
-	cleanPath, err := filepath.Abs(filepath.Clean(task.GetPayload().GetSpoolPath()))
+	cleanPath, err := filepath.Abs(filepath.Clean(task.GetPayload().GetSpoolKey()))
 	if err != nil {
 		return fmt.Errorf("s3 egress spool path: %w", err)
 	}
@@ -740,7 +743,7 @@ func (s *Service) delayWithinDeadline(task *events.S3EgressTask, deliveryCount u
 	s.rngMu.Lock()
 	delay := s.retry.AttemptBackoff(deliveryCount, s.rng)
 	s.rngMu.Unlock()
-	delay = smtp_egress.MaxDuration(delay, minimum)
+	delay = delivery.MaxDuration(delay, minimum)
 	if deadline, err := EffectiveDeadline(task); err == nil {
 		remaining := deadline.Sub(now)
 		if remaining <= 0 {
@@ -802,7 +805,7 @@ type AWSObjectWriter struct {
 // classifying API errors into delivered, deferred, or failed results.
 // A pre-existing key counts as delivered for idempotent retry.
 func (w AWSObjectWriter) WriteObject(ctx context.Context, task *events.S3EgressTask, destination StorageDestination) WriteResult {
-	file, err := os.Open(task.GetPayload().GetSpoolPath())
+	file, err := os.Open(task.GetPayload().GetSpoolKey())
 	if err != nil {
 		return WriteResult{Status: WriteStatusFailed, Message: err.Error(), BucketName: destination.BucketName, ObjectKey: task.GetDestination().GetObjectKey()}
 	}

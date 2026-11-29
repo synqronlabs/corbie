@@ -25,8 +25,8 @@ import (
 	events "corbie.sh/api/proto/gen/corbie/v1"
 	messaging "corbie.sh/bus"
 	"corbie.sh/config"
+	"corbie.sh/delivery"
 	controlplane "corbie.sh/secrets"
-	smtp_egress "corbie.sh/service/edge"
 	db "corbie.sh/store/postgres/gen"
 )
 
@@ -160,7 +160,7 @@ func newTestService(spoolRoot string, active bool, writer ObjectWriter, httpClie
 		writer:     writer,
 		httpClient: httpClient,
 		spoolRoot:  spoolRoot,
-		retry:      smtp_egress.NewRetryPolicy(cfg.Retry),
+		retry:      delivery.NewRetryPolicy(cfg.Retry),
 		limiters:   make(map[string]*bucketLimiter),
 		rng:        rand.New(rand.NewSource(1)),
 	}
@@ -211,7 +211,7 @@ func newTestTask(t *testing.T, spoolRoot string, acceptedAt time.Time) *events.S
 		},
 		Payload: &events.Payload{
 			SizeBytes: int64(len(content)),
-			SpoolPath: path,
+			SpoolKey:  path,
 			Envelope: &events.Envelope{
 				MailFrom: "sender@example.test",
 				RcptTo: []*events.Recipient{
@@ -241,8 +241,8 @@ func (q fakeStorageQueries) GetStorageIntegrationByRef(_ context.Context, arg db
 	}, nil
 }
 
-func (q fakeStorageQueries) IsTenantSuspended(context.Context, uuid.UUID) (bool, error) {
-	return q.suspended, nil
+func (q fakeStorageQueries) GetTenantHolds(context.Context, uuid.UUID) (db.GetTenantHoldsRow, error) {
+	return db.GetTenantHoldsRow{Access: q.suspended}, nil
 }
 
 type fakeStorageSecrets struct{}

@@ -40,7 +40,7 @@ func TestIntegrationS3EgressConsumesFromNATSAndStoresObjectInSilo(t *testing.T) 
 	task := newTestTask(t, spoolRoot, time.Now().UTC())
 	task.Destination.StorageRef = "archive"
 	task.Destination.ObjectKey = objectKey
-	expected, err := os.ReadFile(task.GetPayload().GetSpoolPath())
+	expected, err := os.ReadFile(task.GetPayload().GetSpoolKey())
 	require.NoError(t, err)
 
 	cfg := integrationS3Config()
