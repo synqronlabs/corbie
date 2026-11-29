@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"flag"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
@@ -132,7 +134,7 @@ func TestMigrateCommandRejectsArguments(t *testing.T) {
 }
 
 func TestServiceCommandsRejectArguments(t *testing.T) {
-	for _, name := range []string{"feedback", "ledgerwriter", "mta", "natscallout", "submission"} {
+	for _, name := range []string{"edge", "feedback", "ledgerwriter", "mta", "natscallout", "outcomes", "submission"} {
 		t.Run(name, func(t *testing.T) {
 			if code, _, stderr := run(t, cli.Core(), name, "extra"); code != cli.ExitUsage || !strings.Contains(stderr, name+" takes no arguments") {
 				t.Fatalf("%s extra: code %d, stderr %q", name, code, stderr)
@@ -141,5 +143,22 @@ func TestServiceCommandsRejectArguments(t *testing.T) {
 				t.Fatalf("%s -no-such-flag: code %d, want %d", name, code, cli.ExitUsage)
 			}
 		})
+	}
+}
+
+func TestEdgeRefusesASeedOthersCanRead(t *testing.T) {
+	dir := t.TempDir()
+	seed := filepath.Join(dir, "agent.nk")
+	if err := os.WriteFile(seed, []byte("SU..."), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := cli.CheckSeedFile(seed); err == nil || !strings.Contains(err.Error(), "0600") {
+		t.Fatalf("a world-readable seed: %v", err)
+	}
+	if err := os.Chmod(seed, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := cli.CheckSeedFile(seed); err != nil {
+		t.Fatalf("an owner-only seed: %v", err)
 	}
 }
