@@ -4,6 +4,7 @@ package cli
 // lands (core/ARCHITECTURE.md, "Services"); the cloud binary includes all of them.
 func Core() []Command {
 	return []Command{
+		feedbackCommand(),
 		ledgerWriterCommand(),
 		migrateCommand(),
 		versionCommand(),
