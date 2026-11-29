@@ -865,8 +865,7 @@ func classifyS3WriteError(err error) WriteResult {
 	if errors.As(err, &statusCoder) {
 		result.StatusCode = statusCoder.HTTPStatusCode()
 	}
-	var apiErr smithy.APIError
-	if errors.As(err, &apiErr) {
+	if apiErr, ok := errors.AsType[smithy.APIError](err); ok {
 		result.ErrorCode = apiErr.ErrorCode()
 		if apiErr.ErrorMessage() != "" {
 			result.Message = truncateStatusText(apiErr.ErrorMessage(), defaultS3StatusMessageLength)
