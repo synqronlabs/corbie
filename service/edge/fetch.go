@@ -1,0 +1,174 @@
+package edge
+
+import (
+	"context"
+	"errors"
+	"sync"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/nats-io/nats.go/jetstream"
+
+	messaging "corbie.sh/bus"
+)
+
+// A fetch loop takes only as many tasks as its pool's IPs may send now and the machine has room
+// for (core/docs/design/delivery.md, "Edge agents"). It reserves an IP for each task before it
+// fetches, so warmup is backpressure: a pool whose IPs are young fetches fewer tasks, and the
+// pool's other agents take the rest.
+
+// fetchErrorWait is how long a loop waits after a failed fetch before fetching again.
+const fetchErrorWait = 5 * time.Second
+
+// idleWait bounds how long a loop waits for capacity before checking again.
+const idleWait = time.Minute
+
+// slots bounds the deliveries in flight on the machine. It is safe for concurrent use.
+type slots struct {
+	mu    sync.Mutex
+	free  int
+	freed chan struct{}
+}
+
+func newSlots(n int) *slots { return &slots{free: n, freed: make(chan struct{}, 1)} }
+
+// take takes up to n free slots and returns how many it took.
+func (s *slots) take(n int) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	taken := min(n, s.free)
+	s.free -= taken
+	return taken
+}
+
+// idle returns how many slots are free.
+func (s *slots) idle() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.free
+}
+
+// give returns n slots.
+func (s *slots) give(n int) {
+	if n <= 0 {
+		return
+	}
+	s.mu.Lock()
+	s.free += n
+	s.mu.Unlock()
+	select {
+	case s.freed <- struct{}{}:
+	default:
+	}
+}
+
+// fetchLoop delivers one pool's tasks until ctx ends.
+func (a *Agent) fetchLoop(ctx context.Context, poolID uuid.UUID, pool *Pool, deliveries *sync.WaitGroup) {
+	logger := a.logger.With("pool_id", poolID.String())
+	var consumer jetstream.Consumer
+	for ctx.Err() == nil {
+		if consumer == nil {
+			var err error
+			if consumer, err = a.js.Consumer(ctx, messaging.PoolStreamName(poolID), messaging.PoolConsumerName); err != nil {
+				logger.WarnContext(ctx, "edge pool consumer unavailable", "err", err)
+				sleep(ctx, fetchErrorWait)
+				continue
+			}
+		}
+		reservations := a.reserve(ctx, pool)
+		if len(reservations) == 0 {
+			continue
+		}
+		if err := a.fetch(ctx, consumer, poolID, reservations, deliveries); err != nil {
+			logger.WarnContext(ctx, "edge fetch failed", "err", err)
+			sleep(ctx, fetchErrorWait)
+		}
+	}
+}
+
+// reserve waits until the pool may send and the machine has room, then reserves an IP and a slot
+// for each task it may start now. It returns nothing when ctx ends.
+func (a *Agent) reserve(ctx context.Context, pool *Pool) []*Reservation {
+	for ctx.Err() == nil {
+		ready, wait, err := pool.Ready(a.now())
+		if err != nil {
+			sleep(ctx, idleWait)
+			continue
+		}
+		taken := a.slots.take(ready)
+		var reservations []*Reservation
+		for range taken {
+			reservation, _, err := pool.Reserve(a.now())
+			if err != nil || reservation == nil {
+				break
+			}
+			reservations = append(reservations, reservation)
+		}
+		a.slots.give(taken - len(reservations))
+		if len(reservations) > 0 {
+			return reservations
+		}
+		a.waitForCapacity(ctx, pool, ready, wait)
+	}
+	return nil
+}
+
+// waitForCapacity waits for a delivery to finish, or for the pool's next send when its IPs are
+// paced, or for the machine to free a slot when they are not.
+func (a *Agent) waitForCapacity(ctx context.Context, pool *Pool, ready int, wait time.Duration) {
+	if wait <= 0 || wait > idleWait {
+		wait = idleWait
+	}
+	var freed <-chan struct{}
+	if ready > 0 {
+		freed = a.slots.freed
+	}
+	timer := time.NewTimer(wait)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+	case <-pool.changed:
+	case <-freed:
+	case <-timer.C:
+	}
+}
+
+// fetch fetches up to one task per reservation and starts a delivery for each, returning the
+// reservations no task arrived for.
+func (a *Agent) fetch(ctx context.Context, consumer jetstream.Consumer, poolID uuid.UUID, reservations []*Reservation, deliveries *sync.WaitGroup) error {
+	used := 0
+	defer func() {
+		for _, unused := range reservations[used:] {
+			unused.Release(a.now(), true)
+		}
+		a.slots.give(len(reservations) - used)
+	}()
+	batch, err := consumer.Fetch(len(reservations), jetstream.FetchMaxWait(a.cfg.FetchWait))
+	if err != nil {
+		return err
+	}
+	for msg := range batch.Messages() {
+		reservation := reservations[used]
+		used++
+		deliveries.Go(func() {
+			defer a.slots.give(1)
+			// A delivery outlives the agent's stop by up to its timeout, so that stopping drains it.
+			taskCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), a.cfg.TaskTimeout)
+			defer cancel()
+			a.deliverer.Handle(taskCtx, poolID, reservation, msg)
+		})
+	}
+	if err := batch.Error(); err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, jetstream.ErrNoMessages) {
+		return err
+	}
+	return nil
+}
+
+func sleep(ctx context.Context, d time.Duration) {
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+	case <-timer.C:
+	}
+}

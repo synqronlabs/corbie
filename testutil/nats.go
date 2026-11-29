@@ -13,12 +13,20 @@ import (
 	"corbie.sh/bus"
 )
 
-// NewNATSClient spins up a nats:2.14.5-alpine container with JetStream enabled
+// NewNATSClient is NewNATS without the server's URL.
+func NewNATSClient(tb testing.TB) *bus.Client {
+	tb.Helper()
+	client, _ := NewNATS(tb)
+	return client
+}
+
+// NewNATS spins up a nats:2.14.5-alpine container with JetStream enabled
 // and returns a connected messaging.Client. The container runs with the
 // production wire payload limit so stream bootstrap exercises the same
 // max_payload contract as staging and production. The container is torn down
-// automatically when the test finishes.
-func NewNATSClient(tb testing.TB) *bus.Client {
+// automatically when the test finishes. It also returns the server's URL, for a test that opens
+// connections of its own.
+func NewNATS(tb testing.TB) (*bus.Client, string) {
 	tb.Helper()
 	ctx := context.Background()
 
@@ -53,5 +61,5 @@ func NewNATSClient(tb testing.TB) *bus.Client {
 	}
 	tb.Cleanup(client.Close)
 
-	return client
+	return client, url
 }
