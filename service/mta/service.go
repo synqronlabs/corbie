@@ -214,6 +214,7 @@ type serviceOptions struct {
 	forwardingSRS    *srs.Rewriter
 	forwardingDomain string
 	scripts          scriptRouter
+	auth             authenticationVerifier
 }
 
 // withScripts sets the routing script evaluator. A nil runtime leaves it unset
@@ -223,6 +224,14 @@ func withScripts(runtime *routingruntime.Runtime) serviceOption {
 		if runtime != nil {
 			opts.scripts = runtime
 		}
+	}
+}
+
+// withAuthenticationVerifier replaces the DNS-backed SPF, DKIM, ARC, and DMARC verifier, so a
+// test can run the listener without network lookups.
+func withAuthenticationVerifier(verifier authenticationVerifier) serviceOption {
+	return func(opts *serviceOptions) {
+		opts.auth = verifier
 	}
 }
 
@@ -311,6 +320,10 @@ func newService(
 	if err != nil {
 		return nil, fmt.Errorf("smtp mta: metrics: %w", err)
 	}
+	auth := serviceOpts.auth
+	if auth == nil {
+		auth = newAuthenticationVerifier(nil)
+	}
 
 	srv := ravenserver.NewServer(&backend{
 		logger:           logger,
@@ -322,7 +335,7 @@ func newService(
 		routes:           routes,
 		publisher:        pub,
 		evaluator:        serviceOpts.scripts,
-		auth:             newAuthenticationVerifier(nil),
+		auth:             auth,
 		tenantState:      tenantSuspensionStoreFromRoutes(routes),
 		verdicts:         verdicts,
 		feedback:         feedbackCfg,
