@@ -11,11 +11,13 @@ import (
 )
 
 // scannedExtensions are the file types the boundary covers. A file under a testdata directory is
-// scanned whatever its extension, because fixtures are where tangles hide.
+// scanned whatever its extension, because fixtures are where tangles hide. Mail templates are
+// .html and .txt files: what a customer reads is covered too.
 var scannedExtensions = map[string]bool{
 	".go": true, ".sql": true, ".proto": true,
 	".yaml": true, ".yml": true,
 	".tmpl": true, ".gotmpl": true, ".tpl": true,
+	".html": true, ".txt": true,
 }
 
 // exempt are root-relative paths that must be able to describe the boundary.

@@ -48,6 +48,8 @@ func TestRunFindsTermsInNamesAndComments(t *testing.T) {
 		"phrase in camel case": {"x.go", "type CustomerAccount struct{}\n", 1},
 		"import path":          {"go.mod", "require github.com/example/invoice-sdk v1.0.0\n", 1},
 		"fixture any ext":      {"mail/testdata/a.eml", "Subject: your invoice\n", 1},
+		"html template":        {"systemmail/templates/k/body.html", "<p>Your invoice</p>\n", 1},
+		"text template":        {"systemmail/templates/k/body.txt", "Your invoice is ready.\n", 1},
 		"not a prefix":         {"x.go", "var rebilling int\n", 0},
 		"unscanned extension":  {"notes.md", "billing\n", 0},
 		"docs exempt":          {"docs/x.yaml", "billing: true\n", 0},
