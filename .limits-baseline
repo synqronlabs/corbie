@@ -62,8 +62,6 @@ service/egress/service.go | Service.publishLedgerStatus | revive:argument-limit
 service/egress/service.go | Service.publishSuppressedLedgerStatus | revive:argument-limit
 service/egress/service.go | Service.publishLedgerExecution | revive:argument-limit
 service/egress/status.go | Service.emitStatus | revive:argument-limit
-service/egress/transport.go | classifySendError | gocyclo
-service/egress/transport.go | RavenTransport.send | revive:argument-limit
 service/submission/egress_tasks.go | buildEgressTasks | funlen
 service/submission/egress_tasks.go | buildEgressTasks | gocyclo
 service/submission/message_storage.go | writeRenderedMessageFromFile | gocyclo

@@ -117,6 +117,8 @@ accept/            the shared accept path: build, sign, spool, publish, then ans
                      the spool content contract, and the pod's session and scratch caps
 egresspool/        choosing the pool for an outbound task at acceptance
 delivery/          the retry policy of the services that deliver to a remote server (edge, archive)
+  smtp/            the SMTP delivery core of edge and relay: task envelope and deadline, pooled
+                     raven transport, destination throttles, result classification
 jobs/              scheduler job types, subjects, and dedupe keys shared with the control plane
 systemmail/        mail Corbie sends to its own users: invites, security notices
 store/
