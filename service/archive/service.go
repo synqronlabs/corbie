@@ -36,7 +36,7 @@ import (
 	"corbie.sh/httpguard"
 	mailledger "corbie.sh/ledger"
 	mailnotify "corbie.sh/notify"
-	controlplane "corbie.sh/secrets"
+	"corbie.sh/secrets"
 	"corbie.sh/store/objectkey"
 	db "corbie.sh/store/postgres/gen"
 	"corbie.sh/telemetry"
@@ -83,7 +83,7 @@ type storageIntegrationQuerier interface {
 }
 
 type storageSecretStore interface {
-	GetStorageIntegration(context.Context, uuid.UUID, string) (controlplane.StorageIntegrationSecret, error)
+	GetStorageIntegration(context.Context, uuid.UUID, string) (secrets.StorageIntegrationSecret, error)
 }
 
 // ObjectWriter uploads one task's spool file to its storage destination,
