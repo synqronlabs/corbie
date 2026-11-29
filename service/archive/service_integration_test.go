@@ -20,7 +20,7 @@ import (
 
 	messaging "corbie.sh/bus"
 	"corbie.sh/config"
-	controlplane "corbie.sh/secrets"
+	"corbie.sh/secrets"
 	"corbie.sh/testutil"
 )
 
@@ -49,7 +49,7 @@ func TestIntegrationS3EgressConsumesFromNATSAndStoresObjectInSilo(t *testing.T) 
 		Logger:    slog.New(slog.NewTextHandler(io.Discard, nil)),
 		Messaging: natsClient,
 		Queries:   fakeStorageQueries{active: true},
-		Secrets: s3IntegrationSecrets{secret: controlplane.StorageIntegrationSecret{
+		Secrets: s3IntegrationSecrets{secret: secrets.StorageIntegrationSecret{
 			AccessKey:      testutil.SiloAccessKey,
 			SecretKey:      testutil.SiloSecretKey,
 			BucketName:     bucketName,
@@ -113,10 +113,10 @@ func newS3Client(endpoint string) *s3.Client {
 }
 
 type s3IntegrationSecrets struct {
-	secret controlplane.StorageIntegrationSecret
+	secret secrets.StorageIntegrationSecret
 }
 
-func (s s3IntegrationSecrets) GetStorageIntegration(context.Context, uuid.UUID, string) (controlplane.StorageIntegrationSecret, error) {
+func (s s3IntegrationSecrets) GetStorageIntegration(context.Context, uuid.UUID, string) (secrets.StorageIntegrationSecret, error) {
 	return s.secret, nil
 }
 

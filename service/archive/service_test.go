@@ -26,7 +26,7 @@ import (
 	messaging "corbie.sh/bus"
 	"corbie.sh/config"
 	"corbie.sh/delivery"
-	controlplane "corbie.sh/secrets"
+	"corbie.sh/secrets"
 	db "corbie.sh/store/postgres/gen"
 )
 
@@ -247,8 +247,8 @@ func (q fakeStorageQueries) GetTenantHolds(context.Context, uuid.UUID) (db.GetTe
 
 type fakeStorageSecrets struct{}
 
-func (fakeStorageSecrets) GetStorageIntegration(_ context.Context, _ uuid.UUID, _ string) (controlplane.StorageIntegrationSecret, error) {
-	return controlplane.StorageIntegrationSecret{
+func (fakeStorageSecrets) GetStorageIntegration(_ context.Context, _ uuid.UUID, _ string) (secrets.StorageIntegrationSecret, error) {
+	return secrets.StorageIntegrationSecret{
 		AccessKey:      "AKIAIOSFODNN7EXAMPLE",
 		SecretKey:      "super-secret",
 		BucketName:     "tenant-inbound-bucket",
