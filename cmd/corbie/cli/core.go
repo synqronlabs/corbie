@@ -49,6 +49,7 @@ func Core() []Command {
 		feedbackCommand(),
 		ledgerWriterCommand(),
 		migrateCommand(),
+		mtaCommand(),
 		natscalloutCommand(),
 		versionCommand(),
 	}
