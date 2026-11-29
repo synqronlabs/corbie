@@ -25,9 +25,9 @@ type signedMessage struct {
 	prefix     string
 }
 
-// withPrefix returns the message with headers written before it.
+// withPrefix returns the message with headers written before what it already has.
 func (m signedMessage) withPrefix(headers string) signedMessage {
-	m.prefix = headers
+	m.prefix = headers + m.prefix
 	return m
 }
 
@@ -61,21 +61,22 @@ func (r prefixedReaderAt) ReadAt(p []byte, off int64) (int, error) {
 	return n + m, err
 }
 
-// readHeaders reads the header section of the message at the start of file.
-func readHeaders(file *os.File) (ravenmail.Headers, error) {
+// readHeaderSection reads the header section of the message at the start of file, up to and
+// including the blank line that ends it.
+func readHeaderSection(file *os.File) (string, error) {
 	reader := bufio.NewReader(io.NewSectionReader(file, 0, maxHeaderBytes+1))
 	var section strings.Builder
 	for {
 		line, err := reader.ReadString('\n')
 		if err != nil {
-			return nil, fmt.Errorf("accept: read message headers: %w", err)
+			return "", fmt.Errorf("accept: read message headers: %w", err)
 		}
 		section.WriteString(line)
 		if section.Len() > maxHeaderBytes {
-			return nil, fmt.Errorf("accept: message headers exceed %d bytes", maxHeaderBytes)
+			return "", fmt.Errorf("accept: message headers exceed %d bytes", maxHeaderBytes)
 		}
 		if line == "\n" || line == "\r\n" {
-			return ravenmail.ParseHeaders([]byte(section.String())), nil
+			return section.String(), nil
 		}
 	}
 }

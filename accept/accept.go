@@ -39,8 +39,10 @@ type Spool interface {
 
 // Signer builds a task's per-recipient header block: the bounce address carrying the feedback
 // token, the one-click unsubscribe headers, and the DKIM signature covering them, or ARC and SRS for
-// forwarded mail. It sets the block on the task's message, and writes any feedback or SRS reference
-// it needs before it returns. It runs before the message is stored.
+// forwarded mail. A block the service already set on the task, such as a Message-ID for this
+// recipient alone, stays below what the signer adds and is covered by the signature. It sets the
+// block on the task's message, and writes any feedback or SRS reference it needs before it
+// returns. It runs before the message is stored.
 type Signer interface {
 	Sign(ctx context.Context, msg Message, task *Task) error
 }

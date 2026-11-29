@@ -32,6 +32,11 @@ import (
 const signMessage = "From: Sender <sender@example.test>\r\nTo: user@remote.test\r\nSubject: hello\r\n" +
 	"Date: Sun, 29 Nov 2026 10:00:00 +0000\r\nMessage-ID: <m1@example.test>\r\n\r\nbody line\r\n"
 
+// sharedMessage is a message whose Message-ID travels in each task, as submission stores mail for
+// several recipients.
+const sharedMessage = "From: Sender <sender@example.test>\r\nTo: a@remote.test, b@remote.test\r\n" +
+	"Subject: hello\r\nDate: Sun, 29 Nov 2026 10:00:00 +0000\r\n\r\nbody line\r\n"
+
 type signStore struct {
 	domains  map[string]db.Domain
 	feedback []db.InsertFeedbackDeliveryRefParams
@@ -144,7 +149,9 @@ func (f *signFixture) verify(t *testing.T, task *corbiev1.SmtpEgressTask, record
 	resolver := ravendns.MockResolver{TXT: map[string][]string{
 		record: {"v=DKIM1; k=rsa; p=" + base64.StdEncoding.EncodeToString(der)},
 	}}
-	delivered := append(append([]byte(nil), task.GetHeaderBlock()...), signMessage...)
+	stored, err := os.ReadFile(f.msg.Path)
+	require.NoError(t, err)
+	delivered := append(append([]byte(nil), task.GetHeaderBlock()...), stored...)
 	results, err := (&dkim.Verifier{Resolver: resolver}).Verify(t.Context(), delivered)
 	require.NoError(t, err)
 	return results
@@ -280,4 +287,22 @@ func TestMailSignerRefusesAMessageWithoutAHeaderSection(t *testing.T) {
 	err := f.signer.Sign(t.Context(), f.msg, &accept.Task{Message: task})
 
 	require.ErrorContains(t, err, "read message headers")
+}
+
+func TestMailSignerKeepsAndSignsTheHeadersTheServiceSet(t *testing.T) {
+	f := newSignFixture(t, true)
+	require.NoError(t, os.WriteFile(f.msg.Path, []byte(sharedMessage), 0o600))
+	task := f.task(corbiev1.SmtpSigningPolicy_SMTP_SIGNING_POLICY_STANDARD, corbiev1.MailStreamType_MAIL_STREAM_TYPE_TRANSACTIONAL)
+	task.HeaderBlock = []byte("Message-ID: <recipient-a@example.test>\r\n")
+
+	f.sign(t, task)
+
+	block := string(task.GetHeaderBlock())
+	assert.True(t, strings.HasSuffix(block, "\r\nMessage-ID: <recipient-a@example.test>\r\n"), block)
+	results := f.verify(t, task, "s1._domainkey.example.test.")
+	require.Len(t, results, 1)
+	assert.Equal(t, dkim.StatusPass, results[0].Status, results[0].Err)
+	assert.Contains(t, strings.ToLower(strings.Join(results[0].Signature.SignedHeaders, ":")), "message-id")
+	require.Len(t, f.store.feedback, 1)
+	assert.Equal(t, "<recipient-a@example.test>", *f.store.feedback[0].MessageRef)
 }

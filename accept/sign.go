@@ -15,6 +15,8 @@ import (
 	"github.com/synqronlabs/raven/arc"
 	"github.com/synqronlabs/raven/dkim"
 
+	ravenmail "github.com/synqronlabs/raven/mail"
+
 	corbiev1 "corbie.sh/api/proto/gen/corbie/v1"
 	"corbie.sh/config"
 	"corbie.sh/mail/feedbacktoken"
@@ -129,22 +131,28 @@ func (s *MailSigner) Sign(ctx context.Context, msg Message, task *Task) error {
 	if err != nil {
 		return fmt.Errorf("stat message: %w", err)
 	}
-	headers, err := readHeaders(file)
+	section, err := readHeaderSection(file)
 	if err != nil {
 		return err
 	}
-	message := signedMessage{file: file, size: info.Size(), headers: headers, acceptedAt: msg.AcceptedAt}
+	// The service may have set headers for this recipient alone, such as its Message-ID. They stay
+	// at the bottom of the block, and the signature covers them.
+	preset := string(smtp.GetHeaderBlock())
+	message := signedMessage{
+		file: file, size: info.Size(), acceptedAt: msg.AcceptedAt, prefix: preset,
+		headers: ravenmail.ParseHeaders([]byte(preset + section)),
+	}
 	block, ref, err := s.headerBlock(ctx, smtp, message)
 	if err != nil {
 		return err
 	}
-	smtp.HeaderBlock = []byte(block)
+	smtp.HeaderBlock = []byte(block + preset)
 	ref.apply(smtp)
 	return s.rewriteForwardedSender(ctx, smtp, msg.AcceptedAt)
 }
 
-// headerBlock returns the task's per-recipient headers with the signature its policy asks for on
-// top, covering them.
+// headerBlock returns the headers the signer adds to the task, with the signature its policy asks
+// for on top, covering them and whatever the task already carried.
 func (s *MailSigner) headerBlock(ctx context.Context, task *corbiev1.SmtpEgressTask, message signedMessage) (string, *feedbackRef, error) {
 	added, ref, err := s.addFeedback(ctx, task, message)
 	if err != nil {
