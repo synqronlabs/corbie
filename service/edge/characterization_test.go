@@ -7,6 +7,7 @@ import (
 	"crypto/x509"
 	"encoding/pem"
 	"errors"
+	"log/slog"
 	"net"
 	"net/netip"
 	"os"
@@ -15,6 +16,11 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/nats-io/nats.go"
+
+	"corbie.sh/controlplane/relaycreds"
+	"corbie.sh/delivery/relaygrant"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -46,7 +52,8 @@ import (
 //
 // They continue the egress copy's goldens (service/egress/testdata) for its direct-MX cases, and
 // change only where the split changes behavior, each in a commit that says why. Its smarthost cases
-// continue in relay's.
+// continue here too, since agents deliver relays: the agent fetches the relay's credentials from the
+// control plane's broker, which the test runs in process.
 
 var (
 	charTenantID   = uuid.MustParse("00000000-0000-4000-8000-00000000a002")
@@ -75,6 +82,7 @@ type charCase struct {
 	rcptReply  func(line string) string
 	delivered  uint64 // the JetStream delivery count of this attempt
 	inbound    bool   // forwarded inbound mail, which earns a local DSN when it fails
+	smarthost  bool   // a relay to the workspace's smarthost, the recording server
 }
 
 func TestCharacterizeEdge(t *testing.T) {
@@ -104,6 +112,9 @@ func TestCharacterizeEdge(t *testing.T) {
 			rcptReply: reject("bob@remote.example", "451 4.2.1 mailbox busy")},
 		{name: "inbound-forward-permanent-failure", sample: "plain", inbound: true,
 			rcptReply: reject("bob@remote.example", "550 5.1.1 no such user")},
+		{name: "inbound-relay-permanent-failure", sample: "plain", inbound: true, smarthost: true,
+			extensions: []string{"AUTH PLAIN LOGIN"}, rcptReply: reject("bob@remote.example", "550 5.1.1 no such user")},
+		{name: "plain-smarthost", sample: "plain", smarthost: true, extensions: []string{"AUTH PLAIN LOGIN"}},
 		{name: "null-sender", sample: "dsn-bounce", nullSender: true},
 	}
 	for _, tc := range cases {
@@ -123,7 +134,7 @@ func runCharacterization(t *testing.T, tc charCase) {
 
 	task, subject := acceptCharTask(t, acceptor, recorder, tc)
 	msg := &charMsg{data: mustMarshal(t, task), delivered: max(tc.delivered, 1)}
-	transport := charTransport(mx)
+	transport := charTransport(t, mx)
 	sender := charSender(t, transport, stored, recorder)
 	pool := NewPool(charAcceptedAt, []PoolIP{{Public: charPublicIP, Bind: charBindIP, MaxInFlight: 10}})
 	reservation, _, err := pool.Reserve(charAcceptedAt)
@@ -151,6 +162,9 @@ func runCharacterization(t *testing.T, tc charCase) {
 	// A long retry delay puts the next attempt past the report's notion of now; the delay itself
 	// is in the jetstream section.
 	report.Normalize(`"next_attempt_at_unix_ms": "(\d+)"`, "<next-attempt>")
+	// A relay task's grant names its expiry, and its MAC covers it.
+	report.Normalize(`"grant": "([^"]+)"`, "<grant>")
+	report.Normalize(`"mac": "([^"]+)"`, "<mac over the grant>")
 	report.Section("task")
 	report.Linef("subject: %s", subject)
 	report.Linef("delivery count: %d", msg.delivered)
@@ -172,12 +186,16 @@ func acceptCharTask(t *testing.T, acceptor *accept.Acceptor, recorder *character
 		t.Fatal(err)
 	}
 	task := charTask(tc)
+	streamType := "transactional"
+	if tc.smarthost {
+		streamType = "relay"
+	}
 	if _, err := acceptor.Accept(t.Context(), accept.Message{
 		TenantID: charTenantID, MessageID: uuid.MustParse(task.GetMetadata().GetMessageRef()), AcceptedAt: charAcceptedAt, Path: path,
 	}, []*accept.Task{{
 		Message:  task,
 		Channel:  events.MailDeliveryChannel_MAIL_DELIVERY_CHANNEL_SMTP,
-		Outbound: &accept.Outbound{StreamType: "transactional", Recipient: task.GetPayload().GetEnvelope().GetRcptTo()[0].GetAddress()},
+		Outbound: &accept.Outbound{StreamType: streamType, Recipient: task.GetPayload().GetEnvelope().GetRcptTo()[0].GetAddress()},
 		DedupeID: "characterization",
 	}}); err != nil {
 		t.Fatalf("accept: %v", err)
@@ -233,33 +251,112 @@ func charTask(tc charCase) *events.SmtpEgressTask {
 		DeliveryTarget: &events.SmtpDeliveryTarget{Target: &events.SmtpDeliveryTarget_DirectMx{DirectMx: &events.DirectMxDelivery{}}},
 		SigningPolicy:  signing,
 	}
-	if tc.inbound {
+	if tc.smarthost {
+		task.DeliveryTarget = &events.SmtpDeliveryTarget{Target: &events.SmtpDeliveryTarget_SmarthostRelay{
+			SmarthostRelay: &events.SmarthostRelayDelivery{RelayRef: "relay-primary"}}}
+	}
+	if tc.inbound && tc.smarthost {
+		// What mta publishes for relayed inbound mail whose sender passed SPF.
+		charInbound(task, events.TerminalActionType_TERMINAL_ACTION_TYPE_RELAY)
+	} else if tc.inbound {
 		// What mta publishes for inbound mail forwarded to a remote mailbox, whose sender passed SPF.
-		task.Metadata.MailDirection = events.MailDirection_MAIL_DIRECTION_INBOUND
-		task.Metadata.RoutingDecision = &events.RoutingDecision{TerminalAction: events.TerminalActionType_TERMINAL_ACTION_TYPE_SMTP_FORWARD}
-		task.SigningPolicy = events.SmtpSigningPolicy_SMTP_SIGNING_POLICY_FORWARD
-		task.ArcSealContext = &events.ArcSealContext{
-			AuthenticationResults: "spf=pass smtp.mailfrom=sender.example; dkim=none; dmarc=pass header.from=sender.example; arc=none",
-			ChainValidation:       events.ArcChainValidationStatus_ARC_CHAIN_VALIDATION_STATUS_NONE,
-		}
-		task.InboundFailureContext = &events.InboundFailureContext{
-			OriginalMailFrom: envelope.GetMailFrom(), ExternalDsnAllowed: true,
-			Authorization: events.InboundDsnAuthorization_INBOUND_DSN_AUTHORIZATION_SPF_MAILFROM,
-			SourceAction:  events.TerminalActionType_TERMINAL_ACTION_TYPE_SMTP_FORWARD,
-		}
+		charInbound(task, events.TerminalActionType_TERMINAL_ACTION_TYPE_SMTP_FORWARD)
 	}
 	return task
 }
 
-// charTransport is the raven transport pointed at the recording server.
-func charTransport(mx *characterize.MX) *smtp.RavenTransport {
+// charInbound makes task inbound mail whose sender passed SPF, which action sent on.
+func charInbound(task *events.SmtpEgressTask, action events.TerminalActionType) {
+	task.Metadata.MailDirection = events.MailDirection_MAIL_DIRECTION_INBOUND
+	task.Metadata.RoutingDecision = &events.RoutingDecision{TerminalAction: action}
+	task.SigningPolicy = events.SmtpSigningPolicy_SMTP_SIGNING_POLICY_FORWARD
+	task.ArcSealContext = &events.ArcSealContext{
+		AuthenticationResults: "spf=pass smtp.mailfrom=sender.example; dkim=none; dmarc=pass header.from=sender.example; arc=none",
+		ChainValidation:       events.ArcChainValidationStatus_ARC_CHAIN_VALIDATION_STATUS_NONE,
+	}
+	task.InboundFailureContext = &events.InboundFailureContext{
+		OriginalMailFrom: task.GetPayload().GetEnvelope().GetMailFrom(), ExternalDsnAllowed: true,
+		Authorization: events.InboundDsnAuthorization_INBOUND_DSN_AUTHORIZATION_SPF_MAILFROM,
+		SourceAction:  action,
+	}
+}
+
+// charGrants signs the grants accept puts in relay tasks, and the broker verifies them.
+var charGrants = func() *relaygrant.Signer {
+	signer, err := relaygrant.NewSigner(relaygrant.Keys{ActiveKID: "g1", Keys: map[string][]byte{"g1": []byte("characterization-grant-secret-01")}})
+	if err != nil {
+		panic(err)
+	}
+	return signer
+}()
+
+// charBroker is the control plane's credential broker, answering the agent in process. It
+// authorizes the agent for the pool, and the workspace's relay is the recording server.
+type charBroker struct {
+	broker *relaycreds.Broker
+}
+
+func newCharBroker(t *testing.T, mx *characterize.MX) charBroker {
+	t.Helper()
+	broker, err := relaycreds.New(relaycreds.Options{
+		Grants: charGrants, Store: charAuthorizations{},
+		Smarthosts: charSmarthosts{host: mx.Host(), port: mx.Port()},
+		Logger:     slog.New(slog.DiscardHandler),
+		Clock:      func() time.Time { return charAcceptedAt.Add(time.Minute) },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return charBroker{broker: broker}
+}
+
+func (b charBroker) RequestWithContext(ctx context.Context, subject string, data []byte) (*nats.Msg, error) {
+	agentID, err := messaging.RelayCredentialsAgent(subject)
+	if err != nil {
+		return nil, err
+	}
+	var req events.RelayCredentialRequest
+	if err := proto.Unmarshal(data, &req); err != nil {
+		return nil, err
+	}
+	answer, err := proto.Marshal(b.broker.Answer(ctx, agentID, &req))
+	return &nats.Msg{Subject: subject, Data: answer}, err
+}
+
+// charAuthorizations authorizes only the characterization agent, for its pool and workspace.
+type charAuthorizations struct{}
+
+func (charAuthorizations) AuthorizeRelayCredentialFetch(_ context.Context, arg db.AuthorizeRelayCredentialFetchParams) (db.AuthorizeRelayCredentialFetchRow, error) {
+	return db.AuthorizeRelayCredentialFetchRow{
+		AgentHoldsPool:      arg.AgentID == charAgentID && uuid.UUID(arg.PoolID.Bytes) == charPoolID,
+		PoolServesWorkspace: arg.TenantID == charTenantID,
+	}, nil
+}
+
+// charSmarthosts is the workspace's relay, with the egress copy's credentials.
+type charSmarthosts struct {
+	host string
+	port int
+}
+
+func (s charSmarthosts) Lookup(_ context.Context, tenantID uuid.UUID, relayRef string) (smtp.Smarthost, error) {
+	if tenantID != charTenantID || relayRef != "relay-primary" {
+		return smtp.Smarthost{}, pgx.ErrNoRows
+	}
+	return smtp.Smarthost{Host: s.host, Port: s.port, Username: "relay-user", Password: "relay-password"}, nil
+}
+
+// charTransport is the raven transport pointed at the recording server, which is also the
+// workspace's smarthost.
+func charTransport(t *testing.T, mx *characterize.MX) *smtp.RavenTransport {
+	t.Helper()
 	cfg := config.Delivery{
 		EHLOHostname: "edge.corbie.test", DirectMXPort: mx.Port(),
 		ConnectTimeoutSeconds: 5, ReadTimeoutSeconds: 5, WriteTimeoutSeconds: 5,
 		ConnectionPoolSize: 1, MaxMessagesPerConnection: 10, MaxConnectionIdleSeconds: 60, BDATChunkBytes: 65536,
 		DestinationDefault: config.SMTPEgressThrottle{RatePerSecond: 1000, Burst: 1000, MaxConcurrency: 100},
 	}
-	return smtp.NewRavenTransport(cfg, nil).WithResolver(charResolver{}).
+	return smtp.NewRavenTransport(cfg, NewRelayCredentials(newCharBroker(t, mx), charAgentID)).WithResolver(charResolver{}).
 		WithDialer(func(_ string, port int) *ravenclient.Dialer { return ravenclient.NewDialer(mx.Host(), port) })
 }
 
@@ -362,7 +459,8 @@ func charAcceptor(t *testing.T, stored *spooltest.Spool, recorder *characterize.
 		t.Fatal(err)
 	}
 	signer, err := accept.NewMailSigner(accept.SignerConfig{
-		Store: charStore{}, Keys: charKeys{"corbie1_private_key": keyPEM}, SRS: rewriter,
+		RelayGrants: charGrants,
+		Store:       charStore{}, Keys: charKeys{"corbie1_private_key": keyPEM}, SRS: rewriter,
 		Forwarding: config.SMTPForwarding{
 			Domain: "fwd.corbie.test",
 			ARC:    config.SMTPForwardingARC{Selector: "arc1", AuthServID: "mx.corbie.test", PrivateKey: keyPEM},

@@ -1,0 +1,219 @@
+== task
+subject: smtp.egress.pool.<uuid-1>
+delivery count: 1
+
+== remote mx received (1 sessions)
+-- session 1
+S: 220 mx.remote.example ESMTP
+C: EHLO edge.corbie.test
+S: 250-mx.remote.example
+S: 250-ENHANCEDSTATUSCODES
+S: 250-PIPELINING
+S: 250 AUTH PLAIN LOGIN
+C: AUTH PLAIN AHJlbGF5LXVzZXIAcmVsYXktcGFzc3dvcmQ=
+S: 235 2.7.0 Authentication successful
+C: MAIL FROM:<alice@sender.example>
+S: 250 2.1.0 Ok
+C: RCPT TO:<bob@remote.example>
+S: 250 2.1.5 Ok
+C: DATA
+S: 354 End data with <CR><LF>.<CR><LF>
+D: Date: Tue, 03 Nov 2026 09:14:02 +0000
+D: From: Alice Sender <alice@sender.example>
+D: To: Bob <bob@example.test>
+D: Subject: Quarterly figures
+D: Message-ID: <20261103091402.4821@sender.example>
+D: MIME-Version: 1.0
+D: Content-Type: text/plain; charset=us-ascii
+D: Content-Transfer-Encoding: 7bit
+D: 
+D: Hi Bob,
+D: 
+D: The quarterly figures are attached to the shared drive. Let me know if
+D: anything looks off before Friday.
+D: 
+D: ..leading dot line that must be dot-stuffed on the wire
+D: 
+D: Thanks,
+D: Alice
+S: 250 2.0.0 Ok: queued
+C: QUIT
+S: 221 2.0.0 Bye
+
+== jetstream
+ack
+
+== published (5)
+subject: outcomes.<uuid-2>
+type: corbie.v1.DeliveryOutcome
+{
+  "outcome_id": "<uuid-3>",
+  "occurred_at_unix_ms": "1799139660000",
+  "metadata": {
+    "task_id": "<uuid-4>",
+    "tenant_id": "<uuid-5>",
+    "listener_id": "<uuid-6>",
+    "accepted_at_utc": "1799139600",
+    "mail_direction": "MAIL_DIRECTION_OUTBOUND",
+    "mail_stream_type": "MAIL_STREAM_TYPE_TRANSACTIONAL",
+    "message_ref": "<uuid-7>",
+    "accepted_task_id": "<uuid-8>"
+  },
+  "payload": {
+    "size_bytes": "480",
+    "envelope": {
+      "mail_from": "alice@sender.example",
+      "rcpt_to": [
+        {
+          "address": "bob@remote.example"
+        }
+      ],
+      "body_type": "BODY_TYPE_7BIT"
+    },
+    "spool_key": "<spool:message-1>",
+    "sha256": "vDYVX8ucPwdIMK3vLYrQusDOHZYI2BkZXH0xf1b6bfc="
+  },
+  "recipient": "bob@remote.example",
+  "result": "DELIVERY_RESULT_DELIVERED",
+  "attempt": 1,
+  "smtp_status_code": 250,
+  "enhanced_status_code": "2.0.0",
+  "diagnostic": "2.0.0 Ok: queued",
+  "remote_host": "127.0.0.1",
+  "agent_id": "<uuid-2>",
+  "pool_id": "<uuid-1>",
+  "source_ip": "192.0.2.10",
+  "rendered_sha256": "<rendered-sha256>",
+  "reason": "delivered",
+  "attempted": true
+}
+spooled: message-1
+-----
+Date: Tue, 03 Nov 2026 09:14:02 +0000
+From: Alice Sender <alice@sender.example>
+To: Bob <bob@example.test>
+Subject: Quarterly figures
+Message-ID: <20261103091402.4821@sender.example>
+MIME-Version: 1.0
+Content-Type: text/plain; charset=us-ascii
+Content-Transfer-Encoding: 7bit
+
+Hi Bob,
+
+The quarterly figures are attached to the shared drive. Let me know if
+anything looks off before Friday.
+
+.leading dot line that must be dot-stuffed on the wire
+
+Thanks,
+Alice
+-----
+subject: smtp.egress.pool.<uuid-1>
+type: corbie.v1.SmtpEgressTask
+{
+  "metadata": {
+    "task_id": "<uuid-4>",
+    "tenant_id": "<uuid-5>",
+    "listener_id": "<uuid-6>",
+    "accepted_at_utc": "1799139600",
+    "mail_direction": "MAIL_DIRECTION_OUTBOUND",
+    "mail_stream_type": "MAIL_STREAM_TYPE_TRANSACTIONAL",
+    "message_ref": "<uuid-7>",
+    "accepted_task_id": "<uuid-8>"
+  },
+  "payload": {
+    "size_bytes": "480",
+    "envelope": {
+      "mail_from": "alice@sender.example",
+      "rcpt_to": [
+        {
+          "address": "bob@remote.example"
+        }
+      ],
+      "body_type": "BODY_TYPE_7BIT"
+    },
+    "spool_key": "<spool:message-1>",
+    "sha256": "vDYVX8ucPwdIMK3vLYrQusDOHZYI2BkZXH0xf1b6bfc="
+  },
+  "delivery_target": {
+    "smarthost_relay": {
+      "relay_ref": "relay-primary",
+      "grant": {
+        "grant": "<grant>",
+        "kid": "g1",
+        "mac": "<mac over the grant>"
+      }
+    }
+  },
+  "signing_policy": "SMTP_SIGNING_POLICY_PASSTHROUGH"
+}
+spooled: message-1 (above)
+subject: mail.events.v1
+type: corbie.v1.MailEvent
+{
+  "event_id": "<uuid-9>",
+  "occurred_at_unix_ms": "1799139600000",
+  "schema_version": 2,
+  "event_type": "MAIL_EVENT_TYPE_EGRESS_TASK_CREATED",
+  "source_service": "smtp-submission",
+  "tenant_id": "<uuid-5>",
+  "listener_id": "<uuid-6>",
+  "direction": "MAIL_DIRECTION_OUTBOUND",
+  "stream_type": "MAIL_STREAM_TYPE_TRANSACTIONAL",
+  "message_ref": "<uuid-7>",
+  "task_id": "<uuid-4>",
+  "sender_domain": "sender.example",
+  "recipient_domain": "remote.example",
+  "size_bytes": "480",
+  "usage_metric": "egress_task.smtp",
+  "usage_units": "1",
+  "delivery_channel": "MAIL_DELIVERY_CHANNEL_SMTP",
+  "task_originated_at_unix_ms": "1799139600000",
+  "task_class": "MAIL_TASK_CLASS_CUSTOMER_ACTION"
+}
+subject: mail.events.v1
+type: corbie.v1.MailEvent
+{
+  "event_id": "<uuid-10>",
+  "occurred_at_unix_ms": "1799139660000",
+  "schema_version": 2,
+  "event_type": "MAIL_EVENT_TYPE_EGRESS_DELIVERY_ATTEMPTED",
+  "source_service": "smtp-egress",
+  "tenant_id": "<uuid-5>",
+  "listener_id": "<uuid-6>",
+  "direction": "MAIL_DIRECTION_OUTBOUND",
+  "stream_type": "MAIL_STREAM_TYPE_TRANSACTIONAL",
+  "message_ref": "<uuid-7>",
+  "task_id": "<uuid-4>",
+  "sender_domain": "sender.example",
+  "recipient_domain": "remote.example",
+  "size_bytes": "480",
+  "delivery_channel": "MAIL_DELIVERY_CHANNEL_SMTP",
+  "attempt": "1",
+  "task_originated_at_unix_ms": "1799139600000",
+  "task_class": "MAIL_TASK_CLASS_CUSTOMER_ACTION"
+}
+subject: mail.events.v1
+type: corbie.v1.MailEvent
+{
+  "event_id": "<uuid-11>",
+  "occurred_at_unix_ms": "1799139660000",
+  "schema_version": 2,
+  "event_type": "MAIL_EVENT_TYPE_EGRESS_DELIVERY_SUCCEEDED",
+  "source_service": "smtp-egress",
+  "tenant_id": "<uuid-5>",
+  "listener_id": "<uuid-6>",
+  "direction": "MAIL_DIRECTION_OUTBOUND",
+  "stream_type": "MAIL_STREAM_TYPE_TRANSACTIONAL",
+  "message_ref": "<uuid-7>",
+  "task_id": "<uuid-4>",
+  "sender_domain": "sender.example",
+  "recipient_domain": "remote.example",
+  "size_bytes": "480",
+  "smtp_status_code": 250,
+  "enhanced_status_code": "2.0.0",
+  "delivery_channel": "MAIL_DELIVERY_CHANNEL_SMTP",
+  "attempt": "1",
+  "task_originated_at_unix_ms": "1799139600000",
+  "task_class": "MAIL_TASK_CLASS_CUSTOMER_ACTION"
+}
