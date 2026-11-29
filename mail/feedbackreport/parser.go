@@ -253,7 +253,7 @@ func tokenFromHeaderValue(value string) []string {
 	value = strings.Trim(value, "<>")
 	value = strings.TrimPrefix(value, "mxr.")
 	if strings.Contains(value, "@") {
-		local := strings.Split(value, "@")[0]
+		local, _, _ := strings.Cut(value, "@")
 		if strings.HasPrefix(strings.ToLower(local), "b+") {
 			value = local[2:]
 		}
