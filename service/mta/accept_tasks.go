@@ -18,9 +18,11 @@ import (
 	"corbie.sh/store/spool"
 )
 
-// messageAcceptor stores a message and publishes its tasks. *accept.Acceptor implements it.
+// messageAcceptor stores a message and publishes its tasks, or only prepares them for an outbox to
+// publish. *accept.Acceptor implements it.
 type messageAcceptor interface {
 	Accept(ctx context.Context, msg accept.Message, tasks []*accept.Task) (spool.Object, error)
+	Prepare(ctx context.Context, msg accept.Message, tasks []*accept.Task) (*accept.Prepared, error)
 }
 
 // acceptEgressTasks accepts every prepared copy with the tasks that carry it, and returns how many
@@ -150,6 +152,33 @@ func mtaAcceptDedupeID(transactionRef string, msg accept.TaskMessage) string {
 		egressMessageRecipient(msg),
 		metadata.GetRoutingDecision().GetTerminalAction().String(),
 	)
+}
+
+// prepareGenerated signs and stores a task mta generated, and returns its subject and its encoded
+// message for the outbox to publish.
+func (s *session) prepareGenerated(ctx context.Context, copies *scratchCopies, task egressPublishTask, dedupeSource string) (string, []byte, error) {
+	if s.acceptor == nil {
+		return "", nil, errors.New("smtp mta acceptor is nil")
+	}
+	prepared, ok := copies.byPath(task.message.GetPayload().GetSpoolKey())
+	if !ok {
+		return "", nil, errors.New("smtp mta generated task has no prepared copy")
+	}
+	acceptTask, err := toAcceptTask(task, dedupeSource)
+	if err != nil {
+		return "", nil, err
+	}
+	result, err := s.acceptor.Prepare(ctx, accept.Message{
+		TenantID: prepared.tenantID, MessageID: prepared.messageID, AcceptedAt: copies.acceptedAt, Path: prepared.path,
+	}, []*accept.Task{acceptTask})
+	if err != nil {
+		return "", nil, fmt.Errorf("prepare generated task: %w", err)
+	}
+	encoded, err := proto.Marshal(acceptTask.Message)
+	if err != nil {
+		return "", nil, fmt.Errorf("encode generated task: %w", err)
+	}
+	return result.Subject(0), encoded, nil
 }
 
 // storedPayload points payload at the object its copy was stored as.

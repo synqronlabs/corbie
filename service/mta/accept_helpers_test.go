@@ -84,6 +84,14 @@ func (a *sessionAcceptor) Accept(ctx context.Context, msg accept.Message, tasks 
 	return acceptor.Accept(ctx, msg, tasks)
 }
 
+func (a *sessionAcceptor) Prepare(ctx context.Context, msg accept.Message, tasks []*accept.Task) (*accept.Prepared, error) {
+	acceptor, err := accept.New(mailledger.SourceSMTPMTA, a.spool, a.sess.publisher, sharedPoolsOnly{a.sess.routes}, noopSigner{})
+	if err != nil {
+		return nil, err
+	}
+	return acceptor.Prepare(ctx, msg, tasks)
+}
+
 // useTestAcceptor gives sess an acceptor over an in-memory spool.
 func useTestAcceptor(sess *session) {
 	sess.acceptor = &sessionAcceptor{sess: sess, spool: &memSpool{}}

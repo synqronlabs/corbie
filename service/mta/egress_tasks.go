@@ -57,9 +57,8 @@ type mtaTaskInput struct {
 	// client can join a delivery attempt back to the acceptance. Empty for
 	// generated tasks that no acceptance produced, such as an SRS return.
 	acceptedTaskID string
-	// copies, when set, holds the transaction's prepared copies: the payload names its copy in
-	// scratch until the copy is accepted. Without it the payload is copied to the shared spool,
-	// which only the SRS return outbox still uses.
+	// copies holds the transaction's prepared copies: a payload names its copy in scratch until the
+	// copy is accepted.
 	copies *scratchCopies
 }
 
@@ -291,25 +290,6 @@ func buildS3StoreTask(input mtaTaskInput, raw []byte) (egressPublishTask, error)
 	return newEgressPublishTask(s3EgressSubject, task), nil
 }
 
-func buildMTAPayload(spoolRoot string, tenantID, listenerID uuid.UUID, sessionID, taskID string, acceptedAt time.Time, messagePath, prependHeaders string, headerOps []actionvalidation.ModifyHeaderOperation, envelope *events.Envelope) (*events.Payload, error) {
-	spoolPath, totalBytes, err := copyEditedMessageToSpool(
-		spoolRoot,
-		mtaTaskSpoolRelativePath(tenantID, listenerID, sessionID, taskID, acceptedAt),
-		messagePath,
-		[]byte(prependHeaders),
-		headerOps,
-	)
-	if err != nil {
-		return nil, err
-	}
-
-	return &events.Payload{
-		SizeBytes: totalBytes,
-		Envelope:  envelope,
-		SpoolKey:  spoolPath,
-	}, nil
-}
-
 func routingDecisionProto(decision routingDecision, terminalActionType events.TerminalActionType) *events.RoutingDecision {
 	proto := routingruntime.RoutingDecisionProto(decision.Outcome, terminalActionType)
 	proto.UsedListenerDefault = decision.UsedListenerDefault
@@ -523,30 +503,19 @@ func (input mtaTaskInput) envelope() (*events.Envelope, error) {
 	}, nil
 }
 
-func (input mtaTaskInput) payload(taskID string) (*events.Payload, error) {
+func (input mtaTaskInput) payload(_ string) (*events.Payload, error) {
 	envelope, err := input.envelope()
 	if err != nil {
 		return nil, err
 	}
-	if input.copies != nil {
-		prepared, err := input.prepareCopy()
-		if err != nil {
-			return nil, err
-		}
-		return &events.Payload{SizeBytes: prepared.size, Envelope: envelope, SpoolKey: prepared.path}, nil
+	if input.copies == nil {
+		return nil, fmt.Errorf("smtp mta task input has no prepared copies")
 	}
-	return buildMTAPayload(
-		input.spoolRoot,
-		input.recipient.route.TenantID,
-		input.listener.ID,
-		input.sessionID,
-		taskID,
-		input.acceptedAt,
-		input.messagePath,
-		input.authenticationResultsHeader,
-		input.routingDecision.HeaderOperations,
-		envelope,
-	)
+	prepared, err := input.prepareCopy()
+	if err != nil {
+		return nil, err
+	}
+	return &events.Payload{SizeBytes: prepared.size, Envelope: envelope, SpoolKey: prepared.path}, nil
 }
 
 // prepareCopy prepares the copy this input's tasks carry: its message with the Authentication-Results

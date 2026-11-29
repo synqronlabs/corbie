@@ -1,5 +1,11 @@
 // Package outbox dispatches durable SMTP tasks created as protocol
 // consequences, such as local DSNs and authenticated SRS returns.
+//
+// A task reaches the outbox already prepared by accept: its message is signed
+// and stored in the spool, and its subject chosen. The row that holds it is
+// written in the same transaction as the decision to send it, such as an SRS
+// return receipt, and the dispatcher publishes it with its task-created
+// ledger fact.
 package outbox
 
 import (

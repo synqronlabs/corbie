@@ -44,7 +44,7 @@ func newForwardingSRSValidator(cfg config.SMTPMTAForwarding) (*srs.Rewriter, err
 	return srs.New(cfg.Domain, active, verification...)
 }
 
-func (s *session) publishSRSReturns(ctx context.Context, messagePath string, parsedHeaders mail.Headers, acceptedAt time.Time, sizeBytes int64) error {
+func (s *session) publishSRSReturns(ctx context.Context, copies *scratchCopies, messagePath string, parsedHeaders mail.Headers, acceptedAt time.Time, sizeBytes int64) error {
 	raw, err := os.ReadFile(messagePath)
 	if err != nil {
 		return fmt.Errorf("read SRS return message: %w", err)
@@ -116,11 +116,6 @@ func (s *session) publishSRSReturns(ctx context.Context, messagePath string, par
 			params.SmtpStatusCode = int32(matching.SMTPStatusCode) // #nosec G115 -- SMTP reply codes are 3-digit
 			params.EnhancedStatusCode = matching.Status
 		}
-		var generatedSpoolPaths []string
-		cleanupGeneratedSpool := func() {
-			removeSpoolFiles(generatedSpoolPaths)
-			generatedSpoolPaths = nil
-		}
 		if disposition == "relayed" {
 			correlationTaskID := ref.TaskID.String()
 			input := mtaTaskInput{
@@ -146,21 +141,17 @@ func (s *session) publishSRSReturns(ctx context.Context, messagePath string, par
 				requiresUTF8:   smtputf8.Requires("<>", []string{ref.OriginalMailFrom}, parsedHeaders.ToRaw()),
 				requireTLS:     s.requireTLS,
 				terminalAction: events.TerminalActionType_TERMINAL_ACTION_TYPE_SRS_RETURN,
+				copies:         copies,
 			}
 			task, buildErr := buildSRSReturnTask(input, returnTaskID.String(), correlationTaskID, ref.MessageRef)
 			if buildErr != nil {
 				return buildErr
 			}
-			generatedSpoolPaths = spoolPathsForTasks([]egressPublishTask{task})
-			subject, subjectErr := publishSubjectForTask(ctx, s.routes, task)
-			if subjectErr != nil {
-				cleanupGeneratedSpool()
-				return subjectErr
-			}
-			taskData, marshalErr := proto.Marshal(task.message)
-			if marshalErr != nil {
-				cleanupGeneratedSpool()
-				return fmt.Errorf("encode SRS return task: %w", marshalErr)
+			// The return is stored and signed now, and its task recorded in the outbox with the
+			// receipt that decides to send it; the outbox publishes it.
+			subject, taskData, prepareErr := s.prepareGenerated(ctx, copies, task, returnTaskID.String())
+			if prepareErr != nil {
+				return prepareErr
 			}
 			params.OutboxSubject = subject
 			params.OutboxTaskPayload = taskData
@@ -183,25 +174,21 @@ func (s *session) publishSRSReturns(ctx context.Context, messagePath string, par
 			acceptedAt,
 		)
 		if err != nil {
-			cleanupGeneratedSpool()
 			return err
 		}
 		ledgerData, err := proto.Marshal(event)
 		if err != nil {
-			cleanupGeneratedSpool()
 			return fmt.Errorf("encode forwarding DSN ledger event: %w", err)
 		}
 		params.LedgerEventPayload = ledgerData
+		// A stored return whose receipt already existed, or failed to write, expires with the
+		// spool's maximum age.
 		inserted, err := s.routes.InsertSRSReturnReceiptAndOutbox(ctx, params)
 		if err != nil {
-			cleanupGeneratedSpool()
 			return fmt.Errorf("persist SRS return receipt and outbox task: %w", err)
 		}
 		if inserted {
 			createdTasks++
-			generatedSpoolPaths = nil
-		} else {
-			cleanupGeneratedSpool()
 		}
 	}
 	s.metrics.recordAcceptedMessage(ctx, sizeBytes, len(s.acceptedRecipients), len(s.acceptedRecipients))

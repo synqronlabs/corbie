@@ -1188,7 +1188,7 @@ func (s *session) Data(headers ravenserver.MessageHeaders, body io.Reader) (resu
 	forwardArcSealContext := newForwardArcSealContext(authResults)
 	dsnAuthorization := authorizeInboundDSN(s.mailFrom, parsedHeaders, authResults)
 	if s.hasSRSReturnRecipients() {
-		if err := s.publishSRSReturns(ctx, messagePath, parsedHeaders, acceptedAt, headerBytes+bodyBytes); err != nil {
+		if err := s.publishSRSReturns(ctx, copies, messagePath, parsedHeaders, acceptedAt, headerBytes+bodyBytes); err != nil {
 			failureCause = err
 			recordSpanError(span, err)
 			if errors.Is(err, errRateLimited) {

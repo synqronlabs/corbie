@@ -373,7 +373,9 @@ func TestSessionDataAcceptsAndAuditsMalformedSRSReturn(t *testing.T) {
 	assert.NotEmpty(t, receipt.LedgerEventPayload)
 }
 
-func TestSessionDataRemovesDuplicateSRSReturnSpool(t *testing.T) {
+// A return is stored before its receipt decides whether to send it. A duplicate's object is left to
+// expire with the spool's maximum age, and scratch is empty either way.
+func TestSessionDataStoresSRSReturnBeforeItsReceipt(t *testing.T) {
 	now := time.Now().UTC()
 	rewriter, err := srs.New("forward.example.test", []byte(strings.Repeat("a", 32)))
 	require.NoError(t, err)
@@ -410,8 +412,12 @@ func TestSessionDataRemovesDuplicateSRSReturnSpool(t *testing.T) {
 
 	var task events.SmtpEgressTask
 	require.NoError(t, proto.Unmarshal(receipt.OutboxTaskPayload, &task))
-	_, err = os.Stat(task.GetPayload().GetSpoolKey())
-	assert.True(t, os.IsNotExist(err))
+	stored, err := storedMessage(t, sess, task.GetPayload())
+	require.NoError(t, err)
+	assert.Equal(t, int64(len(stored)), task.GetPayload().GetSizeBytes())
+	assert.Contains(t, string(stored), "Final-Recipient: rfc822;owner@example.org")
+	assert.Regexp(t, `^`+tenantID.String()+`/`, task.GetPayload().GetSpoolKey())
+	assertNoFiles(t, sess.workSpoolRoot())
 }
 
 func TestSessionRejectsSRSReturnWithNonNullSender(t *testing.T) {

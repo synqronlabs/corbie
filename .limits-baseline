@@ -96,7 +96,6 @@ service/mta/auto_reply.go | buildAutoReplyMessage | revive:argument-limit
 service/mta/auto_reply.go | buildAutoReplyPublishTask | funlen
 service/mta/auto_reply.go | buildAutoReplyPublishTask | gocognit
 service/mta/auto_reply.go | buildAutoReplyPublishTask | gocyclo
-service/mta/egress_tasks.go | buildMTAPayload | revive:argument-limit
 service/mta/evaluator.go | resolveScriptOutcome | gocognit
 service/mta/evaluator.go | resolveScriptOutcome | gocyclo
 service/mta/forwarding.go | session.publishSRSReturns | funlen

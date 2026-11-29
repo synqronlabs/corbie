@@ -135,7 +135,7 @@ func TestPublishSRSReturnsPreservesRateLimitCause(t *testing.T) {
 		}},
 	}
 
-	err := sess.publishSRSReturns(t.Context(), messagePath, nil, time.Now().UTC(), int64(len("report")))
+	err := sess.publishSRSReturns(t.Context(), nil, messagePath, nil, time.Now().UTC(), int64(len("report")))
 	require.ErrorIs(t, err, errRateLimited)
 	assert.False(t, mtaDataFailureNeedsSupportReference(smtpRateLimitCommandError(err), "rate_limited"))
 }
