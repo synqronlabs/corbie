@@ -1,0 +1,63 @@
+== smtp
+C: (connect)
+S: 220 submit.example.test ESMTP ready
+C: EHLO laptop.sender.example
+S: 250-submit.example.test
+S: 250-PIPELINING
+S: 250-8BITMIME
+S: 250-ENHANCEDSTATUSCODES
+S: 250-SIZE 26214400
+S: 250-SMTPUTF8
+S: 250-STARTTLS
+S: 250-DELIVERBY 300
+S: 250-CHUNKING
+S: 250 BINARYMIME
+C: STARTTLS
+S: 220 Ready to start TLS
+C: EHLO laptop.sender.example
+S: 250-submit.example.test
+S: 250-PIPELINING
+S: 250-8BITMIME
+S: 250-ENHANCEDSTATUSCODES
+S: 250-SIZE 26214400
+S: 250-SMTPUTF8
+S: 250-REQUIRETLS
+S: 250-DELIVERBY 300
+S: 250-CHUNKING
+S: 250-BINARYMIME
+S: 250 AUTH PLAIN LOGIN
+C: AUTH PLAIN <credentials>
+S: 235 2.7.0 Authentication successful
+C: MAIL FROM:<alice@sender.example>
+S: 250 2.1.0 OK
+C: RCPT TO:<bob@example.test>
+S: 250 2.1.5 OK
+C: DATA
+S: 354 Start mail input; end with <CRLF>.<CRLF>
+C: (message)
+S: 250 2.0.0 accepted; message_ref=<uuid-1>
+C: QUIT
+S: 221 2.0.0 submit.example.test closing connection
+
+== published (1)
+subject: mail.events.v2
+type: corbie.v1.MailEventBatch
+{
+  "batch_id": "<uuid-1>",
+  "events": [
+    {
+      "event_id": "<uuid-2>",
+      "occurred_at_unix_ms": "<now-unix-ms>",
+      "schema_version": 2,
+      "event_type": "MAIL_EVENT_TYPE_MESSAGE_SUBMISSION_ACCEPTED",
+      "source_service": "smtp-submission",
+      "tenant_id": "<uuid-3>",
+      "listener_id": "<uuid-4>",
+      "direction": "MAIL_DIRECTION_OUTBOUND",
+      "stream_type": "MAIL_STREAM_TYPE_TRANSACTIONAL",
+      "message_ref": "<uuid-1>",
+      "sender_domain": "sender.example",
+      "size_bytes": "624"
+    }
+  ]
+}

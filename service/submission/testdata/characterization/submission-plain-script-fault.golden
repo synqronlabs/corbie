@@ -1,0 +1,155 @@
+== smtp
+C: (connect)
+S: 220 submit.example.test ESMTP ready
+C: EHLO laptop.sender.example
+S: 250-submit.example.test
+S: 250-PIPELINING
+S: 250-8BITMIME
+S: 250-ENHANCEDSTATUSCODES
+S: 250-SIZE 26214400
+S: 250-SMTPUTF8
+S: 250-STARTTLS
+S: 250-DELIVERBY 300
+S: 250-CHUNKING
+S: 250 BINARYMIME
+C: STARTTLS
+S: 220 Ready to start TLS
+C: EHLO laptop.sender.example
+S: 250-submit.example.test
+S: 250-PIPELINING
+S: 250-8BITMIME
+S: 250-ENHANCEDSTATUSCODES
+S: 250-SIZE 26214400
+S: 250-SMTPUTF8
+S: 250-REQUIRETLS
+S: 250-DELIVERBY 300
+S: 250-CHUNKING
+S: 250-BINARYMIME
+S: 250 AUTH PLAIN LOGIN
+C: AUTH PLAIN <credentials>
+S: 235 2.7.0 Authentication successful
+C: MAIL FROM:<alice@sender.example>
+S: 250 2.1.0 OK
+C: RCPT TO:<bob@example.test>
+S: 250 2.1.5 OK
+C: DATA
+S: 354 Start mail input; end with <CRLF>.<CRLF>
+C: (message)
+S: 250 2.0.0 accepted; message_ref=<uuid-1>
+C: QUIT
+S: 221 2.0.0 submit.example.test closing connection
+
+== published (3)
+subject: smtp.egress.pool.<uuid-2>
+type: corbie.v1.SmtpEgressTask
+{
+  "metadata": {
+    "task_id": "<uuid-3>",
+    "tenant_id": "<uuid-4>",
+    "listener_id": "<uuid-5>",
+    "accepted_at_utc": "<now-unix>",
+    "routing_decision": {
+      "terminal_action": "TERMINAL_ACTION_TYPE_DELIVER",
+      "used_listener_default": true,
+      "script_revision_id": "<uuid-6>",
+      "script_revision": 1,
+      "log": [
+        "script fault (runtime_error) at line 2: script bug"
+      ],
+      "fault": {
+        "reason": "runtime_error",
+        "message": "script bug",
+        "line": 2
+      }
+    },
+    "mail_direction": "MAIL_DIRECTION_OUTBOUND",
+    "mail_stream_type": "MAIL_STREAM_TYPE_TRANSACTIONAL",
+    "message_ref": "<uuid-1>",
+    "task_originated_at_unix_ms": "<now-unix-ms>"
+  },
+  "payload": {
+    "size_bytes": "672",
+    "envelope": {
+      "mail_from": "alice@sender.example",
+      "rcpt_to": [
+        {
+          "address": "bob@example.test"
+        }
+      ],
+      "body_type": "BODY_TYPE_7BIT"
+    },
+    "spool_key": "<spool:message-1>"
+  },
+  "delivery_target": {
+    "direct_mx": {}
+  },
+  "signing_policy": "SMTP_SIGNING_POLICY_STANDARD"
+}
+spooled: message-1
+-----
+Received: from laptop.sender.example (203.0.113.7) by submit.example.test
+ with ESMTPSA id <received-id> ; <now>
+Date: Tue, 03 Nov 2026 09:14:02 +0000
+From: Alice Sender <alice@sender.example>
+To: Bob <bob@example.test>
+Subject: Quarterly figures
+MIME-Version: 1.0
+Content-Type: text/plain; charset=us-ascii
+Content-Transfer-Encoding: 7bit
+X-MXR-ID: <20261103091402.4821@sender.example>
+Message-ID: <20261103091402.4821@sender.example>
+
+Hi Bob,
+
+The quarterly figures are attached to the shared drive. Let me know if
+anything looks off before Friday.
+
+.leading dot line that must be dot-stuffed on the wire
+
+Thanks,
+Alice
+-----
+subject: mail.events.v1
+type: corbie.v1.MailEvent
+{
+  "event_id": "<uuid-7>",
+  "occurred_at_unix_ms": "<now-unix-ms>",
+  "schema_version": 2,
+  "event_type": "MAIL_EVENT_TYPE_EGRESS_TASK_CREATED",
+  "source_service": "smtp-submission",
+  "tenant_id": "<uuid-4>",
+  "listener_id": "<uuid-5>",
+  "direction": "MAIL_DIRECTION_OUTBOUND",
+  "stream_type": "MAIL_STREAM_TYPE_TRANSACTIONAL",
+  "message_ref": "<uuid-1>",
+  "task_id": "<uuid-3>",
+  "sender_domain": "sender.example",
+  "recipient_domain": "example.test",
+  "size_bytes": "672",
+  "usage_metric": "egress_task.smtp",
+  "usage_units": "1",
+  "delivery_channel": "MAIL_DELIVERY_CHANNEL_SMTP",
+  "task_originated_at_unix_ms": "<now-unix-ms>",
+  "task_class": "MAIL_TASK_CLASS_CUSTOMER_ACTION"
+}
+subject: mail.events.v2
+type: corbie.v1.MailEventBatch
+{
+  "batch_id": "<uuid-1>",
+  "events": [
+    {
+      "event_id": "<uuid-8>",
+      "occurred_at_unix_ms": "<now-unix-ms>",
+      "schema_version": 2,
+      "event_type": "MAIL_EVENT_TYPE_MESSAGE_SUBMISSION_ACCEPTED",
+      "source_service": "smtp-submission",
+      "tenant_id": "<uuid-4>",
+      "listener_id": "<uuid-5>",
+      "direction": "MAIL_DIRECTION_OUTBOUND",
+      "stream_type": "MAIL_STREAM_TYPE_TRANSACTIONAL",
+      "message_ref": "<uuid-1>",
+      "sender_domain": "sender.example",
+      "size_bytes": "624"
+    }
+  ]
+}

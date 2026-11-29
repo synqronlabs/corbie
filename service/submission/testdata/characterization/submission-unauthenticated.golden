@@ -1,0 +1,34 @@
+== smtp
+C: (connect)
+S: 220 submit.example.test ESMTP ready
+C: EHLO laptop.sender.example
+S: 250-submit.example.test
+S: 250-PIPELINING
+S: 250-8BITMIME
+S: 250-ENHANCEDSTATUSCODES
+S: 250-SIZE 26214400
+S: 250-SMTPUTF8
+S: 250-STARTTLS
+S: 250-DELIVERBY 300
+S: 250-CHUNKING
+S: 250 BINARYMIME
+C: STARTTLS
+S: 220 Ready to start TLS
+C: EHLO laptop.sender.example
+S: 250-submit.example.test
+S: 250-PIPELINING
+S: 250-8BITMIME
+S: 250-ENHANCEDSTATUSCODES
+S: 250-SIZE 26214400
+S: 250-SMTPUTF8
+S: 250-REQUIRETLS
+S: 250-DELIVERBY 300
+S: 250-CHUNKING
+S: 250-BINARYMIME
+S: 250 AUTH PLAIN LOGIN
+C: MAIL FROM:<alice@sender.example>
+S: 530 5.7.0 Authentication required
+C: QUIT
+S: 221 2.0.0 submit.example.test closing connection
+
+== published (0)
