@@ -63,7 +63,8 @@ type Base struct {
 }
 
 // Envelope returns the shared envelope fields. Message structs embed Base, so
-// every one of them satisfies the interface Render uses to validate an envelope.
+// every one of them satisfies the interface Catalog.Render uses to validate an
+// envelope.
 func (b Base) Envelope() Base { return b }
 
 // Status is the chip above the heading. Label is the wording shown to the
