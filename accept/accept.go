@@ -101,12 +101,40 @@ func New(source string, s Spool, pub bus.Publisher, pools egresspool.Pools, sign
 
 // Accept accepts msg with its tasks, and returns the stored object.
 func (a *Acceptor) Accept(ctx context.Context, msg Message, tasks []*Task) (spool.Object, error) {
-	if err := validate(msg, tasks); err != nil {
+	prepared, err := a.Prepare(ctx, msg, tasks)
+	if err != nil {
 		return spool.Object{}, err
+	}
+	if err := a.Publish(ctx, prepared); err != nil {
+		return spool.Object{}, err
+	}
+	return prepared.Object, nil
+}
+
+// Prepared is a message accepted up to publication: every task routed and signed, and the message
+// stored. A caller that must record its tasks durably before publishing them, such as an outbox,
+// stores each task with its subject and publishes later; otherwise it calls Publish.
+type Prepared struct {
+	// Object is the stored message.
+	Object   spool.Object
+	tasks    []*Task
+	built    []TaskMessage
+	subjects []string
+}
+
+// Subject returns the subject task i is published to.
+func (p *Prepared) Subject(i int) string {
+	return p.subjects[i]
+}
+
+// Prepare routes and signs msg's tasks and stores msg, without publishing anything.
+func (a *Acceptor) Prepare(ctx context.Context, msg Message, tasks []*Task) (*Prepared, error) {
+	if err := validate(msg, tasks); err != nil {
+		return nil, err
 	}
 	subjects, err := a.subjects(ctx, msg.TenantID, tasks)
 	if err != nil {
-		return spool.Object{}, err
+		return nil, err
 	}
 	// The ledger records each task as its service built it: signing rewrites the reverse path to a
 	// bounce or SRS address, which is not the sender the workspace sees.
@@ -114,13 +142,13 @@ func (a *Acceptor) Accept(ctx context.Context, msg Message, tasks []*Task) (spoo
 	for i, task := range tasks {
 		built[i] = proto.CloneOf(task.Message)
 		if err := a.signer.Sign(ctx, msg, task); err != nil {
-			return spool.Object{}, fmt.Errorf("accept: sign: %w", err)
+			return nil, fmt.Errorf("accept: sign: %w", err)
 		}
 	}
 	key := objectkey.SpoolKey(msg.TenantID, msg.AcceptedAt, msg.MessageID)
 	object, err := a.spool.PutFile(ctx, key, msg.Path)
 	if err != nil {
-		return spool.Object{}, fmt.Errorf("accept: store: %w", err)
+		return nil, fmt.Errorf("accept: store: %w", err)
 	}
 	for i, task := range tasks {
 		for _, payload := range []*corbiev1.Payload{task.Message.GetPayload(), built[i].GetPayload()} {
@@ -129,10 +157,12 @@ func (a *Acceptor) Accept(ctx context.Context, msg Message, tasks []*Task) (spoo
 			payload.Sha256 = object.SHA256
 		}
 	}
-	if err := a.publish(ctx, tasks, built, subjects); err != nil {
-		return spool.Object{}, err
-	}
-	return object, nil
+	return &Prepared{Object: object, tasks: tasks, built: built, subjects: subjects}, nil
+}
+
+// Publish publishes a prepared message's tasks and waits for every acknowledgement.
+func (a *Acceptor) Publish(ctx context.Context, prepared *Prepared) error {
+	return a.publish(ctx, prepared.tasks, prepared.built, prepared.subjects)
 }
 
 func validate(msg Message, tasks []*Task) error {

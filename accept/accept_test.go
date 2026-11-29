@@ -343,3 +343,22 @@ func TestAcceptTreatsDuplicateConflictsAsQueued(t *testing.T) {
 		require.NoError(t, err, subject)
 	}
 }
+
+func TestPrepareStoresAndRoutesWithoutPublishing(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	outbound := f.outboundTask("first@example.net")
+	acceptor := f.acceptor(t)
+
+	prepared, err := acceptor.Prepare(t.Context(), f.message, []*accept.Task{outbound})
+	require.NoError(t, err)
+
+	assert.Len(t, f.spool.keys, 1)
+	assert.Empty(t, f.pub.bySubject(""), "nothing is published before Publish")
+	assert.Equal(t, bus.SMTPEgressSubjectPrefix+f.pool.ID.String(), prepared.Subject(0))
+	assert.Equal(t, prepared.Object.Key, outbound.Message.GetPayload().GetSpoolKey())
+	assert.NotEmpty(t, outbound.Message.(*corbiev1.SmtpEgressTask).GetHeaderBlock(), "the task is signed")
+
+	require.NoError(t, acceptor.Publish(t.Context(), prepared))
+	assert.Len(t, f.pub.bySubject(bus.SMTPEgressSubjectPrefix), 1)
+}
