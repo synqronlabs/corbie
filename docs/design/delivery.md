@@ -244,8 +244,8 @@ Permission is deny by default: the table is the whole grant, and everything else
 | The agent may | Subject space |
 | --- | --- |
 | Pull and acknowledge its pools' tasks | consumer message-next and consumer info on `EGRESS_<pool>` for that pool's durable, and publish to its acknowledgement space |
-| Read the spool | create and delete ordered ephemeral consumers on the object store stream, filtered to its chunk subjects, plus stream info for it |
-| Watch its own configuration | consumer create, info, and delete on the agent key-value stream, filtered to `agents.<agent_id>.>`, and receive its own key |
+| Read the spool | create, pull from, look up, and delete ordered ephemeral consumers on the object store stream, filtered to its chunk subjects; direct get of object metadata; and stream info for it |
+| Watch its own configuration | the same ordered consumers on the agent key-value stream, filtered to `agents.<agent_id>.>`, and direct get of its own keys |
 | Watch held workspaces | the same on the hold key-value stream, filtered to `holds.>` |
 | Read suppression on retry | message-get on the suppression key-value stream |
 | Publish results | the `OUTCOMES` stream on `outcomes.<agent_id>`, and `EDGE_REPORTS` on `edge.reports.<agent_id>` |
@@ -262,6 +262,11 @@ Two consequences to keep in mind rather than discover:
   therefore read any object in the bucket — the same reach the trust-boundary decision above already
   accepts. A plain read subscription would be a narrower grant but cannot replay chunks that already
   exist, so this is a property of the object store, not a shortcut.
+- **The hub must send a nonce.** An agent proves its identity by signing the server's nonce with its
+  nkey, whose public key is its `credential_ref`. A server sends one only when it has an nkey user
+  configured, and the configuration file cannot ask for one otherwise, so the hub configures a
+  placeholder nkey user whose seed is discarded and whose permissions deny everything. Hub services
+  keep configured identities, listed as the callout's `auth_users`; the callout sees only agents.
 - **The exact subjects are pinned by a test, not by this table.** The client library chooses some of
   them internally, including the consumer-create form and its filter, and that has changed between
   versions. `T13a` connects as an agent and asserts every allowed operation succeeds and a named list

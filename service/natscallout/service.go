@@ -35,7 +35,7 @@ type HandlerConfig struct {
 type Handler struct {
 	verifier *Verifier
 	issuer   nkeys.KeyPair
-	xkey     nkeys.KeyPair
+	envelope envelope
 	config   HandlerConfig
 	now      func() time.Time
 }
@@ -60,7 +60,7 @@ func NewHandler(verifier *Verifier, issuer nkeys.KeyPair, xkey nkeys.KeyPair, co
 	return &Handler{
 		verifier: verifier,
 		issuer:   issuer,
-		xkey:     xkey,
+		envelope: envelope{xkey: xkey},
 		config:   config,
 		now:      time.Now,
 	}, nil
@@ -78,29 +78,9 @@ func (h *Handler) Handle(ctx context.Context, requestPayload []byte, serverXKey 
 	if h == nil || h.verifier == nil || h.issuer == nil {
 		return nil, fmt.Errorf("nats auth callout: handler is not configured")
 	}
-	if len(requestPayload) == 0 {
-		return nil, fmt.Errorf("nats auth callout: authorization request is empty")
-	}
-
-	plain, err := h.open(requestPayload, serverXKey)
+	request, subject, err := h.envelope.decode(requestPayload, serverXKey)
 	if err != nil {
 		return nil, err
-	}
-
-	request, err := jwt.DecodeAuthorizationRequestClaims(string(plain))
-	if err != nil {
-		return nil, fmt.Errorf("nats auth callout: decode authorization request: %w", err)
-	}
-	// The connection identity is the request's subject: the server mints a fresh
-	// user nkey per attempt and uses it as the subject. UserNkey carries the same
-	// value on requests the server generates, but the subject is what the reply
-	// must name, so it is the value to trust and to echo back.
-	subject := strings.TrimSpace(request.UserNkey)
-	if subject == "" {
-		subject = request.Subject
-	}
-	if subject == "" || request.Server.ID == "" {
-		return nil, fmt.Errorf("nats auth callout: authorization request is missing its connection identity")
 	}
 
 	grant, err := h.verifier.Verify(ctx, Credential{
@@ -116,7 +96,7 @@ func (h *Handler) Handle(ctx context.Context, requestPayload []byte, serverXKey 
 		if encodeErr != nil {
 			return nil, encodeErr
 		}
-		return h.seal(response, request)
+		return h.envelope.seal(response, request)
 	default:
 		return nil, fmt.Errorf("nats auth callout: verify credential: %w", err)
 	}
@@ -129,21 +109,54 @@ func (h *Handler) Handle(ctx context.Context, requestPayload []byte, serverXKey 
 	if err != nil {
 		return nil, err
 	}
-	return h.seal(response, request)
+	return h.envelope.seal(response, request)
+}
+
+// envelope opens authorization requests and seals responses, for both handlers.
+type envelope struct {
+	xkey nkeys.KeyPair
+}
+
+// decode opens and decodes a request, and returns it with the connection identity the reply must
+// name.
+func (e envelope) decode(payload []byte, serverXKey string) (*jwt.AuthorizationRequestClaims, string, error) {
+	if len(payload) == 0 {
+		return nil, "", fmt.Errorf("nats auth callout: authorization request is empty")
+	}
+	plain, err := e.open(payload, serverXKey)
+	if err != nil {
+		return nil, "", err
+	}
+	request, err := jwt.DecodeAuthorizationRequestClaims(string(plain))
+	if err != nil {
+		return nil, "", fmt.Errorf("nats auth callout: decode authorization request: %w", err)
+	}
+	// The connection identity is the request's subject: the server mints a fresh
+	// user nkey per attempt and uses it as the subject. UserNkey carries the same
+	// value on requests the server generates, but the subject is what the reply
+	// must name, so it is the value to trust and to echo back.
+	subject := strings.TrimSpace(request.UserNkey)
+	if subject == "" {
+		subject = request.Subject
+	}
+	if subject == "" || request.Server.ID == "" {
+		return nil, "", fmt.Errorf("nats auth callout: authorization request is missing its connection identity")
+	}
+	return request, subject, nil
 }
 
 // open decrypts a sealed request when sealing is configured. A sealed server
 // requires a sealed answer, so a request that arrives unsealed is a protocol
 // error rather than a case to tolerate.
-func (h *Handler) open(payload []byte, serverXKey string) ([]byte, error) {
-	if h.xkey == nil {
+func (e envelope) open(payload []byte, serverXKey string) ([]byte, error) {
+	if e.xkey == nil {
 		return payload, nil
 	}
 	serverXKey = strings.TrimSpace(serverXKey)
 	if serverXKey == "" {
 		return nil, fmt.Errorf("nats auth callout: sealed callout is configured but the request carries no server xkey")
 	}
-	plain, err := h.xkey.Open(payload, serverXKey)
+	plain, err := e.xkey.Open(payload, serverXKey)
 	if err != nil {
 		return nil, fmt.Errorf("nats auth callout: open sealed authorization request: %w", err)
 	}
@@ -154,14 +167,14 @@ func (h *Handler) open(payload []byte, serverXKey string) ([]byte, error) {
 // sealing failure is returned, never downgraded to sending the response in the
 // clear: the server is expecting a sealed payload and silently answering
 // unsealed would both break the protocol and disclose the verdict channel.
-func (h *Handler) seal(response []byte, request *jwt.AuthorizationRequestClaims) ([]byte, error) {
+func (e envelope) seal(response []byte, request *jwt.AuthorizationRequestClaims) ([]byte, error) {
 	if request.Server.XKey == "" {
 		return response, nil
 	}
-	if h.xkey == nil {
+	if e.xkey == nil {
 		return nil, fmt.Errorf("nats auth callout: server requested a sealed response but no xkey is configured")
 	}
-	sealed, err := h.xkey.Seal(response, request.Server.XKey)
+	sealed, err := e.xkey.Seal(response, request.Server.XKey)
 	if err != nil {
 		return nil, fmt.Errorf("nats auth callout: seal authorization response: %w", err)
 	}
