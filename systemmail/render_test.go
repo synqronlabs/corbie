@@ -425,7 +425,7 @@ func TestRenderEveryKind(t *testing.T) {
 			require.NotEmpty(t, message.Text)
 			require.NotContains(t, message.Text, "<html")
 			require.NotContains(t, message.Text, "ZgotmplZ")
-			for _, line := range strings.Split(message.Text, "\n") {
+			for line := range strings.SplitSeq(message.Text, "\n") {
 				if len(line) <= textWrapWidth {
 					continue
 				}
@@ -479,11 +479,9 @@ func TestTemplateDirectoriesMatchKinds(t *testing.T) {
 // splitting the SMTP header.
 func TestRenderRejectsHeaderInjection(t *testing.T) {
 	message := WorkspaceSuspendedMessage{
-		Base: Base{
-			SupportEmail: fixtureSupport,
-			SiteURL:      fixtureSite,
-			DashboardURL: fixtureHost + "/workspaces/atlas",
-		},
+		SupportEmail:  fixtureSupport,
+		SiteURL:       fixtureSite,
+		DashboardURL:  fixtureHost + "/workspaces/atlas",
 		WorkspaceName: "atlas\r\nBcc: attacker@example.test",
 		Reason:        "test",
 		SuspendedOn:   "3 August 2026",
@@ -503,7 +501,7 @@ func TestRenderRejectsDataWithoutEnvelope(t *testing.T) {
 // the producer never configured.
 func TestRenderRequiresSiteLink(t *testing.T) {
 	message := DomainVerifiedMessage{
-		Base:       Base{SupportEmail: fixtureSupport, DashboardURL: fixtureHost + "/domains"},
+		SupportEmail: fixtureSupport, DashboardURL: fixtureHost + "/domains",
 		DomainName: "northwind.example",
 	}
 	_, err := Render(KindDomainVerified, message)
@@ -514,7 +512,7 @@ func TestRenderRequiresSiteLink(t *testing.T) {
 // act in.
 func TestRenderRequiresDashboardLink(t *testing.T) {
 	message := DomainVerifiedMessage{
-		Base:       Base{SupportEmail: fixtureSupport, SiteURL: fixtureSite},
+		SupportEmail: fixtureSupport, SiteURL: fixtureSite,
 		DomainName: "northwind.example",
 	}
 	_, err := Render(KindDomainVerified, message)
@@ -525,7 +523,7 @@ func TestRenderRequiresDashboardLink(t *testing.T) {
 // recipient has no account, and asserts it stays free of internal identifiers.
 func TestRenderAllowsExternalKindWithoutDashboard(t *testing.T) {
 	message := ForwardingDestinationVerificationMessage{
-		Base:           Base{SupportEmail: fixtureSupport, SiteURL: fixtureSite},
+		SupportEmail: fixtureSupport, SiteURL: fixtureSite,
 		EmailAddress:   "ops@partner.example",
 		Reference:      "fwd_7Q4X2",
 		ConfirmURL:     forwardConfirmURL,
@@ -544,11 +542,11 @@ func hrefs(t *testing.T, html string) []string {
 	var found []string
 	parts := strings.Split(html, `href="`)
 	for _, part := range parts[1:] {
-		end := strings.Index(part, `"`)
-		if end < 0 {
+		before, _, ok := strings.Cut(part, `"`)
+		if !ok {
 			continue
 		}
-		found = append(found, part[:end])
+		found = append(found, before)
 	}
 	return found
 }

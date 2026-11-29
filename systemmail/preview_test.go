@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -32,7 +32,7 @@ func TestWritePreviewDirectory(t *testing.T) {
 
 	samples := fixtures()
 	kinds := Kinds()
-	sort.Slice(kinds, func(i, j int) bool { return kinds[i] < kinds[j] })
+	slices.Sort(kinds)
 
 	var variants []previewVariant
 	for _, kind := range kinds {
