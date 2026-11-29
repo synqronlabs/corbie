@@ -1,0 +1,164 @@
+syntax = "proto3";
+
+package corbie.v1;
+
+option go_package = "corbie.sh/api/proto/gen/corbie/v1;corbiev1";
+
+import "corbie/v1/egress.proto";
+
+// The messages between the control plane and the edge agents, which deliver from
+// the machines that hold sending IPs (core/docs/design/delivery.md, "Edge agents").
+
+// DeliveryResult is what one delivery attempt of a task came to.
+enum DeliveryResult {
+  DELIVERY_RESULT_UNSPECIFIED = 0;
+  // The remote server accepted the message.
+  DELIVERY_RESULT_DELIVERED = 1;
+  // A temporary failure; the task is retried after next_attempt_at_unix_ms.
+  DELIVERY_RESULT_DEFERRED = 2;
+  // A permanent failure; the task is finished.
+  DELIVERY_RESULT_FAILED = 3;
+  // The task outlived its maximum lifetime without being delivered.
+  DELIVERY_RESULT_EXPIRED = 4;
+  // The task was not sent: its recipient is suppressed or its workspace held.
+  DELIVERY_RESULT_SUPPRESSED = 5;
+}
+
+// SuppressionCause says why a task was not sent.
+enum SuppressionCause {
+  SUPPRESSION_CAUSE_UNSPECIFIED = 0;
+  // The recipient is on the global suppression list.
+  SUPPRESSION_CAUSE_GLOBAL_LIST = 1;
+  // The recipient is on the workspace's suppression list.
+  SUPPRESSION_CAUSE_TENANT_LIST = 2;
+  // The workspace has an access hold.
+  SUPPRESSION_CAUSE_ACCESS_HOLD = 3;
+  // The workspace has an outbound hold.
+  SUPPRESSION_CAUSE_OUTBOUND_HOLD = 4;
+}
+
+// DeliveryOutcome is published by an edge agent to the OUTCOMES stream for every
+// attempt of a task, before the task is acknowledged. It restates what the task
+// carried, so a consumer that runs after the task is gone still sees the message
+// as it was delivered.
+message DeliveryOutcome {
+  // Stable UUID for this outcome. An agent republishing the same attempt reuses it.
+  string outcome_id = 1;
+  int64 occurred_at_unix_ms = 2;
+
+  // The task's metadata, its stored message (spool key, size, digest, and
+  // envelope), and its per-recipient header block.
+  EgressMetadata metadata = 3;
+  Payload payload = 4;
+  bytes header_block = 5;
+
+  // The recipient this task delivers to.
+  string recipient = 6;
+
+  DeliveryResult result = 7;
+  // 1 for the first attempt.
+  uint32 attempt = 8;
+  // Set for DEFERRED.
+  int64 next_attempt_at_unix_ms = 9;
+  // Set for SUPPRESSED.
+  SuppressionCause suppression_cause = 10;
+
+  // The remote server's last reply. diagnostic is its text, bounded by the agent.
+  uint32 smtp_status_code = 11;
+  string enhanced_status_code = 12;
+  string diagnostic = 13;
+  // The MX host the attempt connected to, and whether the session used TLS.
+  string remote_host = 14;
+  bool tls = 15;
+
+  // Where the attempt was sent from.
+  string agent_id = 16;
+  string pool_id = 17;
+  string source_ip = 18;
+}
+
+// EdgeAgentReport is published by an agent to EDGE_REPORTS.<agent_id> every
+// minute and whenever anything it reports changes. The control plane records it
+// in the IP inventory.
+message EdgeAgentReport {
+  string agent_id = 1;
+  int64 reported_at_unix_ms = 2;
+  // The agent's build version.
+  string version = 3;
+  // The configuration generation the agent is running.
+  uint64 config_generation = 4;
+  repeated ReportedIP ips = 5;
+  AgentCapacity capacity = 6;
+}
+
+// ReportedIP is what an agent observes about one IP on its machine.
+message ReportedIP {
+  // The public address remote servers see.
+  string public_ip = 1;
+  // The local address the agent binds to send from it.
+  string bind_ip = 2;
+  // The PTR hostname of public_ip, and whether that hostname resolves back to
+  // public_ip, as of fcrdns_checked_at_unix_ms.
+  string ptr_hostname = 3;
+  bool fcrdns_ok = 4;
+  int64 fcrdns_checked_at_unix_ms = 5;
+  // Messages sent from this IP on sent_today_date (UTC, YYYY-MM-DD).
+  uint64 sent_today = 6;
+  string sent_today_date = 7;
+  int64 last_sent_at_unix_ms = 8;
+}
+
+// AgentCapacity is the agent's machine-wide delivery capacity.
+message AgentCapacity {
+  uint32 max_concurrent_deliveries = 1;
+  uint32 active_deliveries = 2;
+}
+
+// EdgeAgentConfig is the agent's entry in the agent key-value bucket, written by
+// the control plane and watched by the agent, which caches it on disk.
+message EdgeAgentConfig {
+  string agent_id = 1;
+  // Bumped when the agent's set of pools changes; the agent reconnects so the
+  // auth callout grants it the new pools.
+  uint64 generation = 2;
+  repeated AgentIP ips = 3;
+}
+
+// AgentIPStatus is the operator's state for one IP.
+enum AgentIPStatus {
+  AGENT_IP_STATUS_UNSPECIFIED = 0;
+  // Reported but not yet sending.
+  AGENT_IP_STATUS_PROVISIONING = 1;
+  AGENT_IP_STATUS_ACTIVE = 2;
+  AGENT_IP_STATUS_PAUSED = 3;
+}
+
+// AgentIP is one of the agent's IPs as the control plane configures it.
+message AgentIP {
+  string public_ip = 1;
+  // Empty until an operator places the IP in a pool.
+  string pool_id = 2;
+  AgentIPStatus status = 3;
+  // The IP's warmup schedule and the day it started; no schedule means the IP is
+  // warm.
+  WarmupSchedule warmup = 4;
+  int64 warmup_started_at_unix_ms = 5;
+  // The last sent count the control plane recorded for sent_today_date, which a
+  // new or rebuilt agent seeds its own count from.
+  uint64 sent_today = 6;
+  string sent_today_date = 7;
+}
+
+// WarmupSchedule is a named list of daily caps (core/docs/design/delivery.md,
+// "Warmup and throttling").
+message WarmupSchedule {
+  string name = 1;
+  repeated WarmupStep steps = 2;
+}
+
+// WarmupStep caps an IP at daily_cap messages from day `day` of its warmup,
+// counting from 1, until the next step.
+message WarmupStep {
+  uint32 day = 1;
+  uint64 daily_cap = 2;
+}
