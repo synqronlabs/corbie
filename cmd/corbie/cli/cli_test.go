@@ -117,3 +117,16 @@ func TestCoreCommandTableIsValid(t *testing.T) {
 		t.Fatalf("Core() is not a valid command table: %s", stderr)
 	}
 }
+
+func TestMigrateCommandRejectsArguments(t *testing.T) {
+	code, _, stderr := run(t, cli.Core(), "migrate", "down")
+	if code != cli.ExitUsage || !strings.Contains(stderr, "migrate takes no arguments") {
+		t.Fatalf("migrate down: code %d, stderr %q", code, stderr)
+	}
+	if code, _, _ := run(t, cli.Core(), "migrate", "-no-such-flag"); code != cli.ExitUsage {
+		t.Fatalf("migrate -no-such-flag: code %d, want %d", code, cli.ExitUsage)
+	}
+	if code, _, stderr := run(t, cli.Core(), "migrate", "-h"); code != cli.ExitOK || !strings.Contains(stderr, "-skip-clickhouse") {
+		t.Fatalf("migrate -h: code %d, stderr %q", code, stderr)
+	}
+}
