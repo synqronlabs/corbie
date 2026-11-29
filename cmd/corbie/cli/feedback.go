@@ -116,7 +116,7 @@ func (a *feedbackApp) connect(ctx context.Context, cfg *config.App, boot *config
 		return err
 	}
 	var err error
-	if a.telemetry, err = telemetry.Init(ctx, feedbackService, boot.Env, ledgerWriterOTLPEndpoint); err != nil {
+	if a.telemetry, err = telemetry.Init(ctx, feedbackService, boot.Env, serviceOTLPEndpoint); err != nil {
 		return fmt.Errorf("init telemetry: %w", err)
 	}
 	if a.pool, err = postgres.New(ctx, cfg.DB); err != nil {
@@ -283,7 +283,7 @@ func (a *feedbackApp) close(ctx context.Context) {
 		a.pool.Close()
 	}
 	if a.telemetry != nil {
-		shutCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), ledgerWriterShutdownTimeout)
+		shutCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), serviceShutdownTimeout)
 		defer cancel()
 		if err := a.telemetry.Shutdown(shutCtx); err != nil {
 			a.logger.Error("telemetry shutdown error", "err", err)

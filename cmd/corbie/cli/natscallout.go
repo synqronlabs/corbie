@@ -124,7 +124,7 @@ func (a *natscalloutApp) connect(ctx context.Context, cfg *config.App, boot *con
 		return err
 	}
 	var err error
-	if a.telemetry, err = telemetry.Init(ctx, natscalloutService, boot.Env, ledgerWriterOTLPEndpoint); err != nil {
+	if a.telemetry, err = telemetry.Init(ctx, natscalloutService, boot.Env, serviceOTLPEndpoint); err != nil {
 		return fmt.Errorf("init telemetry: %w", err)
 	}
 	if a.pool, err = postgres.New(ctx, cfg.DB); err != nil {
@@ -331,7 +331,7 @@ func (a *natscalloutApp) serve(ctx context.Context) error {
 // stopProbes closes the readiness gate and shuts the probe server down.
 func (a *natscalloutApp) stopProbes(ctx context.Context, ready *probes.ReadyFlag, server *probes.Server) {
 	ready.SetReady(false)
-	shutCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), ledgerWriterShutdownTimeout)
+	shutCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), serviceShutdownTimeout)
 	defer cancel()
 	if err := server.Shutdown(shutCtx); err != nil {
 		a.logger.Error("failed to stop probe server", "err", err)
@@ -364,7 +364,7 @@ func (a *natscalloutApp) close(ctx context.Context) {
 		a.pool.Close()
 	}
 	if a.telemetry != nil {
-		shutCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), ledgerWriterShutdownTimeout)
+		shutCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), serviceShutdownTimeout)
 		defer cancel()
 		if err := a.telemetry.Shutdown(shutCtx); err != nil {
 			a.logger.Error("telemetry shutdown error", "err", err)

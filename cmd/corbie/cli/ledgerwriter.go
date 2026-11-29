@@ -6,7 +6,6 @@ import (
 	"flag"
 	"fmt"
 	"log/slog"
-	"time"
 
 	"corbie.sh/bus"
 	"corbie.sh/config"
@@ -17,14 +16,6 @@ import (
 
 // ledgerWriterService names the command when it reads its secrets.
 const ledgerWriterService = "ledgerwriter"
-
-// ledgerWriterOTLPEndpoint receives the command's telemetry when no OTEL_EXPORTER_OTLP_ENDPOINT
-// or signal-specific endpoint is set: the address cmd/ledger-writer exported to.
-const ledgerWriterOTLPEndpoint = "localhost:4317"
-
-// ledgerWriterShutdownTimeout bounds the waits that follow cancellation: flushing telemetry and
-// stopping the probe server.
-const ledgerWriterShutdownTimeout = 5 * time.Second
 
 func ledgerWriterCommand() Command {
 	return Command{
@@ -111,7 +102,7 @@ func (a *ledgerWriterApp) connect(ctx context.Context, cfg *config.App, boot *co
 	if err != nil {
 		return fmt.Errorf("resolve ledger writer: %w", err)
 	}
-	a.telemetry, err = telemetry.Init(ctx, ledgerWriterService, boot.Env, ledgerWriterOTLPEndpoint)
+	a.telemetry, err = telemetry.Init(ctx, ledgerWriterService, boot.Env, serviceOTLPEndpoint)
 	if err != nil {
 		return fmt.Errorf("init telemetry: %w", err)
 	}
@@ -185,7 +176,7 @@ func (a *ledgerWriterApp) serve(ctx context.Context) error {
 // stopProbes closes the readiness gate and shuts the probe server down.
 func (a *ledgerWriterApp) stopProbes(ctx context.Context, ready *probes.ReadyFlag, server *probes.Server) {
 	ready.SetReady(false)
-	shutCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), ledgerWriterShutdownTimeout)
+	shutCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), serviceShutdownTimeout)
 	defer cancel()
 	if err := server.Shutdown(shutCtx); err != nil {
 		a.logger.Error("failed to stop probe server", "err", err)
@@ -206,7 +197,7 @@ func (a *ledgerWriterApp) close(ctx context.Context) {
 		a.bus.Close()
 	}
 	if a.telemetry != nil {
-		shutCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), ledgerWriterShutdownTimeout)
+		shutCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), serviceShutdownTimeout)
 		defer cancel()
 		if err := a.telemetry.Shutdown(shutCtx); err != nil {
 			a.logger.Error("telemetry shutdown error", "err", err)
