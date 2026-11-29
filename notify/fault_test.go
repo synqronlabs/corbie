@@ -7,7 +7,6 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"google.golang.org/protobuf/proto"
 
 	events "corbie.sh/api/proto/gen/corbie/v1"
 )
@@ -17,7 +16,7 @@ func TestBuildFaultPayloadCarriesTheFaultAndItsEvidence(t *testing.T) {
 		TenantID: "tenant", ListenerID: "listener", MessageRef: "ref", MailFrom: "a@example.net", Recipient: "b@example.test",
 		SMTPResponse: "451 4.3.0 temporarily unable to accept this message; try again later",
 		Decision: &events.RoutingDecision{
-			ScriptRevisionId: proto.String("rev-id"), ScriptRevision: 3,
+			ScriptRevisionId: new("rev-id"), ScriptRevision: 3,
 			Log:       []string{"start"},
 			Fault:     &events.RoutingFault{Reason: "runtime_error", Message: "boom", Line: 4},
 			HttpCalls: []*events.RoutingHTTPCall{{Endpoint: "crm", Status: 200, DurationMs: 12}},

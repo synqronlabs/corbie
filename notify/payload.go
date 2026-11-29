@@ -291,11 +291,9 @@ func (b *Builder) rawEmailAccess(task *events.AcceptedMessage, headers mail.Head
 	claims := rawmessage.Claims{
 		TaskID: metadata.GetTaskId(), TenantID: metadata.GetTenantId(), ListenerID: metadata.GetListenerId(),
 		SpoolKey: spoolKey, SizeBytes: task.GetPayload().GetSizeBytes(), SHA256Hex: hash,
-		RegisteredClaims: jwt.RegisteredClaims{
-			Issuer: b.cfg.Issuer, Subject: metadata.GetTaskId(), Audience: jwt.ClaimStrings{b.cfg.Audience},
-			ExpiresAt: jwt.NewNumericDate(expires), NotBefore: jwt.NewNumericDate(now.UTC().Add(-time.Minute)),
-			IssuedAt: jwt.NewNumericDate(now.UTC()), ID: tokenID,
-		},
+		Issuer: b.cfg.Issuer, Subject: metadata.GetTaskId(), Audience: jwt.ClaimStrings{b.cfg.Audience},
+		ExpiresAt: jwt.NewNumericDate(expires), NotBefore: jwt.NewNumericDate(now.UTC().Add(-time.Minute)),
+		IssuedAt: jwt.NewNumericDate(now.UTC()), ID: tokenID,
 	}
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
 	token.Header["kid"] = b.cfg.KeyID
