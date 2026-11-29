@@ -35,18 +35,16 @@ func NewSilo(tb testing.TB) SiloContainer {
 	ctx := context.Background()
 
 	ctr, err := testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{
-		ContainerRequest: testcontainers.ContainerRequest{
-			Image:        siloImage,
-			ExposedPorts: []string{"9000/tcp"},
-			Env: map[string]string{
-				"MINIO_ROOT_USER":     SiloAccessKey,
-				"MINIO_ROOT_PASSWORD": SiloSecretKey,
-			},
-			Cmd: []string{"server", "/data"},
-			WaitingFor: wait.ForHTTP("/minio/health/ready").
-				WithPort("9000/tcp").
-				WithStartupTimeout(60 * time.Second),
+		Image:        siloImage,
+		ExposedPorts: []string{"9000/tcp"},
+		Env: map[string]string{
+			"MINIO_ROOT_USER":     SiloAccessKey,
+			"MINIO_ROOT_PASSWORD": SiloSecretKey,
 		},
+		Cmd: []string{"server", "/data"},
+		WaitingFor: wait.ForHTTP("/minio/health/ready").
+			WithPort("9000/tcp").
+			WithStartupTimeout(60 * time.Second),
 		Started: true,
 	})
 	if err != nil {

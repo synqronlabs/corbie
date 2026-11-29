@@ -25,19 +25,17 @@ func NewPostgresPool(tb testing.TB) *pgxpool.Pool {
 	port := freeTCPPort(tb)
 
 	ctr, err := testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{
-		ContainerRequest: testcontainers.ContainerRequest{
-			Image:       "postgres:18-alpine",
-			NetworkMode: "host",
-			Env: map[string]string{
-				"POSTGRES_USER":     "test",
-				"POSTGRES_PASSWORD": "test",
-				"POSTGRES_DB":       "testdb",
-			},
-			Cmd: []string{"postgres", "-c", "port=" + strconv.Itoa(port)},
-			WaitingFor: wait.ForLog("database system is ready to accept connections").
-				WithOccurrence(2).
-				WithStartupTimeout(30 * time.Second),
+		Image:       "postgres:18-alpine",
+		NetworkMode: "host",
+		Env: map[string]string{
+			"POSTGRES_USER":     "test",
+			"POSTGRES_PASSWORD": "test",
+			"POSTGRES_DB":       "testdb",
 		},
+		Cmd: []string{"postgres", "-c", "port=" + strconv.Itoa(port)},
+		WaitingFor: wait.ForLog("database system is ready to accept connections").
+			WithOccurrence(2).
+			WithStartupTimeout(30 * time.Second),
 		Started: true,
 	})
 	if err != nil {
