@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/jackc/pgx/v5/stdlib"
 
 	"corbie.sh/bus"
 	"corbie.sh/config"
@@ -16,7 +15,6 @@ import (
 	"corbie.sh/service/feedback"
 	"corbie.sh/store/postgres"
 	db "corbie.sh/store/postgres/gen"
-	pgmigrations "corbie.sh/store/postgres/migrations"
 	"corbie.sh/telemetry"
 	"corbie.sh/telemetry/probes"
 )
@@ -122,7 +120,7 @@ func (a *feedbackApp) connect(ctx context.Context, cfg *config.App, boot *config
 	if a.pool, err = postgres.New(ctx, cfg.DB); err != nil {
 		return fmt.Errorf("open postgres pool: %w", err)
 	}
-	if err := verifyFeedbackSchema(ctx, a.pool); err != nil {
+	if err := verifyPostgresSchema(ctx, a.pool); err != nil {
 		return err
 	}
 	if a.bus, err = bus.Connect(cfg.NATS.ConnectionConfig(cfg.Env)); err != nil {
@@ -164,17 +162,6 @@ func resolveFeedbackSecrets(ctx context.Context, provider config.SecretProvider,
 	cfg.SMTPFeedback.OneClick.Signing, err = config.ResolveHMACKeyRingSecrets(ctx, provider, feedbackService, feedbackOneClickSigningLabel, cfg.SMTPFeedback.OneClick.Signing)
 	if err != nil {
 		return fmt.Errorf("resolve one-click signing secrets: %w", err)
-	}
-	return nil
-}
-
-// verifyFeedbackSchema checks the schema version this binary needs instead of migrating it: only
-// corbie migrate writes the schema.
-func verifyFeedbackSchema(ctx context.Context, pool *pgxpool.Pool) error {
-	db := stdlib.OpenDBFromPool(pool)
-	defer func() { _ = db.Close() }()
-	if err := pgmigrations.Verify(ctx, db); err != nil {
-		return fmt.Errorf("postgres schema is not ready: %w", err)
 	}
 	return nil
 }

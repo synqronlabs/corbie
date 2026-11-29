@@ -1,6 +1,17 @@
 package cli
 
-import "time"
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/jackc/pgx/v5/stdlib"
+
+	pgmigrations "corbie.sh/store/postgres/migrations"
+	"corbie.sh/telemetry/probes"
+)
 
 // serviceOTLPEndpoint receives a service command's telemetry when neither OTEL_EXPORTER_OTLP_ENDPOINT
 // nor a signal-specific endpoint is set: the address mxRaven's cmd/* exported to.
@@ -9,6 +20,27 @@ const serviceOTLPEndpoint = "localhost:4317"
 // serviceShutdownTimeout bounds what a service command waits for after its context ends: flushing
 // telemetry and stopping a probe server.
 const serviceShutdownTimeout = 5 * time.Second
+
+// verifyPostgresSchema checks the schema version a service command needs instead of migrating it:
+// only corbie migrate writes the schema.
+func verifyPostgresSchema(ctx context.Context, pool *pgxpool.Pool) error {
+	db := stdlib.OpenDBFromPool(pool)
+	defer func() { _ = db.Close() }()
+	if err := pgmigrations.Verify(ctx, db); err != nil {
+		return fmt.Errorf("postgres schema is not ready: %w", err)
+	}
+	return nil
+}
+
+// stopProbeServer closes a service command's readiness gate and shuts its probe server down.
+func stopProbeServer(ctx context.Context, logger *slog.Logger, ready *probes.ReadyFlag, server *probes.Server) {
+	ready.SetReady(false)
+	shutCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), serviceShutdownTimeout)
+	defer cancel()
+	if err := server.Shutdown(shutCtx); err != nil {
+		logger.Error("failed to stop probe server", "err", err)
+	}
+}
 
 // Core returns the subcommands of the core binary. Each service task adds its command here as it
 // lands (core/ARCHITECTURE.md, "Services"); the cloud binary includes all of them.

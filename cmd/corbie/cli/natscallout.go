@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nkeys"
 
@@ -18,7 +17,6 @@ import (
 	"corbie.sh/service/natscallout"
 	"corbie.sh/store/postgres"
 	db "corbie.sh/store/postgres/gen"
-	pgmigrations "corbie.sh/store/postgres/migrations"
 	"corbie.sh/telemetry"
 	"corbie.sh/telemetry/probes"
 )
@@ -130,7 +128,7 @@ func (a *natscalloutApp) connect(ctx context.Context, cfg *config.App, boot *con
 	if a.pool, err = postgres.New(ctx, cfg.DB); err != nil {
 		return fmt.Errorf("open postgres pool: %w", err)
 	}
-	if err := verifyNatscalloutSchema(ctx, a.pool); err != nil {
+	if err := verifyPostgresSchema(ctx, a.pool); err != nil {
 		return err
 	}
 	// The callout talks to the client-facing tier, not the internal cluster: the tier is the server
@@ -167,17 +165,6 @@ func (a *natscalloutApp) resolveSecrets(ctx context.Context, cfg *config.App) er
 	}
 	if a.cfg, err = config.ResolveNATSAuthCalloutSecrets(ctx, a.provider, natscalloutService, a.cfg); err != nil {
 		return fmt.Errorf("resolve nats auth callout secrets: %w", err)
-	}
-	return nil
-}
-
-// verifyNatscalloutSchema checks the schema version this binary needs instead of migrating it: only
-// corbie migrate writes the schema.
-func verifyNatscalloutSchema(ctx context.Context, pool *pgxpool.Pool) error {
-	db := stdlib.OpenDBFromPool(pool)
-	defer func() { _ = db.Close() }()
-	if err := pgmigrations.Verify(ctx, db); err != nil {
-		return fmt.Errorf("postgres schema is not ready: %w", err)
 	}
 	return nil
 }
@@ -308,7 +295,7 @@ func (a *natscalloutApp) serve(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("start probe server: %w", err)
 	}
-	defer a.stopProbes(ctx, ready, probeServer)
+	defer stopProbeServer(ctx, a.logger, ready, probeServer)
 
 	ready.SetReady(true)
 	a.logger.Info("starting",
@@ -326,16 +313,6 @@ func (a *natscalloutApp) serve(ctx context.Context) error {
 	}
 	a.logger.Info("shutting down", "service", natscalloutService)
 	return nil
-}
-
-// stopProbes closes the readiness gate and shuts the probe server down.
-func (a *natscalloutApp) stopProbes(ctx context.Context, ready *probes.ReadyFlag, server *probes.Server) {
-	ready.SetReady(false)
-	shutCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), serviceShutdownTimeout)
-	defer cancel()
-	if err := server.Shutdown(shutCtx); err != nil {
-		a.logger.Error("failed to stop probe server", "err", err)
-	}
 }
 
 // close releases what connect opened, newest first.

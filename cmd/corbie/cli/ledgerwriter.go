@@ -145,7 +145,7 @@ func (a *ledgerWriterApp) serve(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("start probe server: %w", err)
 	}
-	defer a.stopProbes(ctx, ready, probeServer)
+	defer stopProbeServer(ctx, a.logger, ready, probeServer)
 
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -171,16 +171,6 @@ func (a *ledgerWriterApp) serve(ctx context.Context) error {
 	}
 	a.logger.Info("shutting down", "service", ledgerWriterService)
 	return nil
-}
-
-// stopProbes closes the readiness gate and shuts the probe server down.
-func (a *ledgerWriterApp) stopProbes(ctx context.Context, ready *probes.ReadyFlag, server *probes.Server) {
-	ready.SetReady(false)
-	shutCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), serviceShutdownTimeout)
-	defer cancel()
-	if err := server.Shutdown(shutCtx); err != nil {
-		a.logger.Error("failed to stop probe server", "err", err)
-	}
 }
 
 // close releases what connect opened, newest first.
