@@ -20,6 +20,10 @@ const (
 	// DefaultNATSAuthCalloutAccount is the client-facing account a minted user
 	// JWT targets.
 	DefaultNATSAuthCalloutAccount = "CLIENT"
+	// DefaultNATSAuthCalloutHubAccount is the bus account edge agents join on the hub.
+	DefaultNATSAuthCalloutHubAccount = "BUS"
+	// DefaultNATSAuthCalloutHubJWTLifetimeSeconds bounds a revoked agent's existing connection.
+	DefaultNATSAuthCalloutHubJWTLifetimeSeconds = 300
 
 	// DefaultNATSAuthCalloutJWTLifetimeSeconds bounds how long an admitted
 	// connection may live before the server ends it.
@@ -203,6 +207,9 @@ var appDefaults = map[string]any{
 	"smtp_submission.source_abuse.failed_auth_burst":                     DefaultSMTPSubmissionFailedAuthBurst,
 	"smtp_submission.source_abuse.auth_lockout_seconds":                  DefaultSMTPSubmissionAuthLockoutSeconds,
 	"nats_auth_callout.account":                                          DefaultNATSAuthCalloutAccount,
+	"nats_auth_callout.hub.enabled":                                      false,
+	"nats_auth_callout.hub.account":                                      DefaultNATSAuthCalloutHubAccount,
+	"nats_auth_callout.hub.jwt_lifetime_seconds":                         DefaultNATSAuthCalloutHubJWTLifetimeSeconds,
 	"nats_auth_callout.probes.addr":                                      DefaultNATSAuthCalloutProbeAddr,
 	"nats_auth_callout.jwt_lifetime_seconds":                             DefaultNATSAuthCalloutJWTLifetimeSeconds,
 	"nats_auth_callout.cache_ttl_seconds":                                DefaultNATSAuthCalloutCacheTTLSeconds,

@@ -32,6 +32,8 @@ type NATSAuthCallout struct {
 	XKeySeed   string                    `koanf:"xkey_seed"`
 	FailedAuth NATSAuthCalloutFailedAuth `koanf:"failed_auth"`
 	Valkey     NATSAuthCalloutValkey     `koanf:"valkey"`
+	// Hub is the hub's callout for edge agents, which this service also runs when enabled.
+	Hub NATSAuthCalloutHub `koanf:"hub"`
 }
 
 // NATSAuthCalloutFailedAuth bounds failed client authentications. The platform
@@ -76,7 +78,8 @@ func ResolveNATSAuthCallout(cfg NATSAuthCallout) (NATSAuthCallout, error) {
 		return cfg, err
 	}
 	cfg.Valkey = applyNATSAuthCalloutValkeyDefaults(cfg.Valkey)
-	return cfg, nil
+	cfg.Hub, err = resolveNATSAuthCalloutHub(cfg.Hub)
+	return cfg, err
 }
 
 // resolveNATSAuthCalloutTokens fills and validates the account, the issued JWT's lifetime, the
@@ -181,5 +184,7 @@ func ResolveNATSAuthCalloutSecrets(ctx context.Context, provider SecretProvider,
 		}
 		cfg.Valkey.Password = password
 	}
-	return cfg, nil
+	hub, err := resolveNATSAuthCalloutHubSecrets(ctx, provider, serviceName, cfg.Hub)
+	cfg.Hub = hub
+	return cfg, err
 }

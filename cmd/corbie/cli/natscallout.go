@@ -37,7 +37,7 @@ const (
 func natscalloutCommand() Command {
 	return Command{
 		Name:    natscalloutService,
-		Summary: "authenticate client notification connections on the client NATS tier",
+		Summary: "authenticate client notification connections, and edge agents on the hub when enabled",
 		Run:     runNatscallout,
 	}
 }
@@ -56,6 +56,11 @@ type natscalloutApp struct {
 	lockouts    func()
 	unsubscribe func() error
 	cfg         config.NATSAuthCallout
+	// The hub callout for edge agents, when nats_auth_callout.hub is enabled.
+	hubIssuer      nkeys.KeyPair
+	hubXKey        nkeys.KeyPair
+	hubConn        *nats.Conn
+	hubUnsubscribe func() error
 }
 
 func runNatscallout(ctx context.Context, env Env, args []string) error {
@@ -145,7 +150,52 @@ func (a *natscalloutApp) connect(ctx context.Context, cfg *config.App, boot *con
 	if err != nil {
 		return fmt.Errorf("connect to the client-facing nats tier: %w", err)
 	}
-	return a.start(ctx)
+	if err := a.start(ctx); err != nil {
+		return err
+	}
+	if !a.cfg.Hub.Enabled {
+		return nil
+	}
+	return a.startHub(ctx)
+}
+
+// startHub connects to the hub as the callout's auth user and answers its authorization requests
+// for edge agents. The hub connection verifies the internal cluster's certificate, unlike the
+// client-tier hop.
+func (a *natscalloutApp) startHub(ctx context.Context) error {
+	hub := a.cfg.Hub
+	var err error
+	if a.hubIssuer, err = nkeys.FromSeed([]byte(hub.IssuerSeed)); err != nil {
+		return fmt.Errorf("invalid hub issuer account seed: %w", err)
+	}
+	if a.hubXKey, err = nkeys.FromCurveSeed([]byte(hub.XKeySeed)); err != nil {
+		return fmt.Errorf("invalid hub xkey seed: %w", err)
+	}
+	handler, err := natscallout.NewAgentHandler(db.New(a.pool), a.hubIssuer, a.hubXKey, natscallout.AgentHandlerConfig{
+		Account:     hub.Account,
+		JWTLifetime: time.Duration(hub.JWTLifetimeSeconds) * time.Second,
+	})
+	if err != nil {
+		return err
+	}
+	a.hubConn, err = bus.ConnectCore(bus.ConnectionConfig{
+		URL: hub.URL, Username: hub.Username, Password: hub.Password,
+		TLSCAFile: hub.TLSCAFile, TLSServerName: hub.TLSServerName,
+	})
+	if err != nil {
+		return fmt.Errorf("connect to the hub: %w", err)
+	}
+	sub, err := a.hubConn.Subscribe(authCalloutSubject, func(msg *nats.Msg) {
+		respond(ctx, a.logger, handler, a.hubConn, msg)
+	})
+	if err != nil {
+		return fmt.Errorf("subscribe to the hub's %s: %w", authCalloutSubject, err)
+	}
+	a.hubUnsubscribe = sub.Unsubscribe
+	if err := a.hubConn.Flush(); err != nil {
+		return fmt.Errorf("flush the hub authorization handler: %w", err)
+	}
+	return nil
 }
 
 // resolveSecrets fills in the credentials every dependency authenticates with, and the callout's
@@ -258,10 +308,16 @@ func newNatscalloutLockouts(ctx context.Context, cfg config.NATSAuthCallout) (na
 	return budget, budget.Close, nil
 }
 
+// authHandler answers one authorization request: the client tier's Handler, or the hub's
+// AgentHandler.
+type authHandler interface {
+	Handle(ctx context.Context, requestPayload []byte, serverXKey string) ([]byte, error)
+}
+
 // respond handles one authorization request. A credential refusal is answered with a signed error
 // response; an infrastructure failure publishes nothing and lets the server reject the connection
 // when the callout times out.
-func respond(ctx context.Context, logger *slog.Logger, handler *natscallout.Handler, conn *nats.Conn, msg *nats.Msg) {
+func respond(ctx context.Context, logger *slog.Logger, handler authHandler, conn *nats.Conn, msg *nats.Msg) {
 	serverXKey := ""
 	if msg.Header != nil {
 		serverXKey = msg.Header.Get(serverXKeyHeader)
@@ -280,6 +336,16 @@ func respond(ctx context.Context, logger *slog.Logger, handler *natscallout.Hand
 	}
 }
 
+// probeChecks names what /readyz checks: Postgres, the client tier, and the hub when its callout
+// runs.
+func (a *natscalloutApp) probeChecks() []probes.Check {
+	checks := []probes.Check{probes.Database(a.pool.Ping), probes.NATS(a.conn)}
+	if a.hubConn != nil {
+		checks = append(checks, probes.Named("hub_nats", probes.NATS(a.hubConn).Func))
+	}
+	return checks
+}
+
 // serve answers authorization requests and serves the probe endpoints until the context ends or
 // the probe server fails.
 func (a *natscalloutApp) serve(ctx context.Context) error {
@@ -287,10 +353,7 @@ func (a *natscalloutApp) serve(ctx context.Context) error {
 	probeServer, err := probes.StartServer(a.cfg.Probes.Addr, probes.Options{
 		Logger: a.logger,
 		Ready:  ready.IsReady,
-		Checks: []probes.Check{
-			probes.Database(a.pool.Ping),
-			probes.NATS(a.conn),
-		},
+		Checks: a.probeChecks(),
 	})
 	if err != nil {
 		return fmt.Errorf("start probe server: %w", err)
@@ -303,6 +366,7 @@ func (a *natscalloutApp) serve(ctx context.Context) error {
 		"account", a.cfg.Account,
 		"jwt_lifetime_seconds", a.cfg.JWTLifetimeSeconds,
 		"cache_ttl_seconds", a.cfg.CacheTTLSeconds,
+		"hub_callout", a.cfg.Hub.Enabled,
 	)
 	select {
 	case <-ctx.Done():
@@ -315,11 +379,29 @@ func (a *natscalloutApp) serve(ctx context.Context) error {
 	return nil
 }
 
+// closeHub stops the hub callout, closes its connection, and wipes its keys.
+func (a *natscalloutApp) closeHub() {
+	if a.hubUnsubscribe != nil {
+		if err := a.hubUnsubscribe(); err != nil {
+			a.logger.Error("failed to unsubscribe from the hub's authorization subject", "err", err)
+		}
+	}
+	if a.hubConn != nil {
+		a.hubConn.Close()
+	}
+	for _, key := range []nkeys.KeyPair{a.hubIssuer, a.hubXKey} {
+		if key != nil {
+			key.Wipe()
+		}
+	}
+}
+
 // close releases what connect opened, newest first.
 func (a *natscalloutApp) close(ctx context.Context) {
 	if a == nil {
 		return
 	}
+	a.closeHub()
 	if a.unsubscribe != nil {
 		if err := a.unsubscribe(); err != nil {
 			a.logger.Error("failed to unsubscribe from the authorization subject", "err", err)
