@@ -1,0 +1,8 @@
+Return-Path: <alice@sender.example>
+Date: Tue, 03 Nov 2026 09:20:00 +0000
+From: Alice Sender <alice@sender.example>
+To: Bob <bob@example.test>
+Subject: A client that writes its own Return-Path
+Message-ID: <20261103092000.4822@sender.example>
+
+Return-Path belongs to the final delivery, not to the client.

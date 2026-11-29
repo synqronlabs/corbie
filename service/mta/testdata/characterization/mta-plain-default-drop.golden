@@ -43,7 +43,7 @@ type: corbie.v1.MailEventBatch
       "message_ref": "<uuid-1>",
       "sender_domain": "sender.example",
       "accepted_eml_sha256": "<sha256 of the accepted message, which includes the Received header>",
-      "size_bytes": "653"
+      "size_bytes": "616"
     }
   ]
 }

@@ -52,7 +52,7 @@ type: corbie.v1.SmtpEgressTask
     "accepted_task_id": "<uuid-6>"
   },
   "payload": {
-    "size_bytes": "822",
+    "size_bytes": "785",
     "envelope": {
       "mail_from": "alice@sender.example",
       "rcpt_to": [
@@ -89,7 +89,6 @@ Authentication-Results: mx.corbie.test; spf=pass
 Received: from client.sender.example (192.0.2.25)
 	by mx.corbie.test with ESMTP id <received-id>
 	; <now>
-Return-Path: <alice@sender.example>
 Date: Tue, 03 Nov 2026 09:14:02 +0000
 From: Alice Sender <alice@sender.example>
 To: Bob <bob@example.test>
@@ -126,7 +125,7 @@ type: corbie.v1.MailEvent
   "task_id": "<uuid-2>",
   "sender_domain": "sender.example",
   "recipient_domain": "example.test",
-  "size_bytes": "822",
+  "size_bytes": "785",
   "usage_metric": "egress_task.smtp",
   "usage_units": "1",
   "delivery_channel": "MAIL_DELIVERY_CHANNEL_SMTP",
@@ -151,7 +150,7 @@ type: corbie.v1.MailEventBatch
       "message_ref": "<uuid-1>",
       "sender_domain": "sender.example",
       "accepted_eml_sha256": "<sha256 of the accepted message, which includes the Received header>",
-      "size_bytes": "653"
+      "size_bytes": "616"
     }
   ]
 }

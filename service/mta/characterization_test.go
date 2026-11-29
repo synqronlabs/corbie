@@ -153,6 +153,7 @@ func runMTACharacterization(t *testing.T, tc charCase) {
 		client.Data(characterize.Sample(t, tc.sample))
 	}
 	client.Cmd("QUIT")
+	client.Close()
 
 	cancel()
 	_ = listener.Close()
