@@ -3,7 +3,6 @@ package systemmail
 import (
 	"embed"
 	"fmt"
-	"html/template"
 	"net/mail"
 	"net/url"
 	"reflect"
@@ -18,9 +17,10 @@ import (
 //go:embed templates
 var templatesFS embed.FS
 
-// Template names and paths used by Render.
+// Template names and paths used by the renderer.
 const (
-	layoutFile        = "templates/layout.html"
+	templatesDir      = "templates"
+	layoutFile        = "layout.html"
 	htmlBodyFile      = "body.html"
 	textBodyFile      = "body.txt"
 	layoutTemplate    = "layout"
@@ -104,42 +104,6 @@ const KindForwardingDestinationVerification Kind = "forwarding_destination_verif
 // not be verified.
 const KindForwardingDestinationVerificationFailed Kind = "forwarding_destination_verification_failed"
 
-var allKinds = []Kind{
-	KindWorkspaceWelcome,
-	KindWorkspaceProvisioningFailed,
-	KindWorkspaceDeletionRequested,
-	KindWorkspaceDeleted,
-	KindWorkspaceSuspended,
-	KindWorkspaceSuspensionLifted,
-	KindAccountClosed,
-	KindBillingSuspended,
-	KindBillingRestored,
-	KindTrialEnding,
-	KindPlanChangeApplied,
-	KindPlanChangeFailed,
-	KindAllowanceThreshold,
-	KindUsageAllowancePaused,
-	KindUsageAllowanceRestored,
-	KindOutboundPaused,
-	KindOutboundPauseReleased,
-	KindAbuseFindingDigest,
-	KindDomainVerified,
-	KindDomainSuspended,
-	KindDomainReverified,
-	KindForwardingDestinationVerification,
-	KindForwardingDestinationVerificationFailed,
-}
-
-// kindsWithoutDashboard are the kinds whose recipient has no usable dashboard
-// to act in: the address owner who has no account, or a customer whose
-// workspace or account no longer exists. DashboardURL is not required for them.
-var kindsWithoutDashboard = map[Kind]bool{
-	KindForwardingDestinationVerification: true,
-	KindWorkspaceDeletionRequested:        true,
-	KindWorkspaceDeleted:                  true,
-	KindAccountClosed:                     true,
-}
-
 // Message is one rendered email, ready for the sender.
 type Message struct {
 	// Subject is the SMTP Subject value. It never contains a line break.
@@ -152,87 +116,37 @@ type Message struct {
 	Text string
 }
 
-// Kinds returns every supported kind in declaration order.
-func Kinds() []Kind {
-	return append([]Kind(nil), allKinds...)
-}
-
-// Render renders one kind in HTML and plain text and returns the subject and
-// preheader that belong with them.
-//
-// data must be the message struct this package declares for kind. Render refuses
-// another kind's struct, data that does not carry an envelope, a subject that
-// would inject a header, and an envelope missing the links its kind needs, so a
-// misconfigured producer fails here instead of shipping a broken notice.
-func Render(kind Kind, data any) (Message, error) {
-	if err := validateEnvelope(kind, data); err != nil {
-		return Message{}, err
-	}
-	if err := validateMessageType(kind, data); err != nil {
-		return Message{}, err
-	}
-	htmlBody, err := renderHTML(kind, data)
-	if err != nil {
-		return Message{}, err
-	}
-	subject, preheader, err := renderHeaders(kind, data)
-	if err != nil {
-		return Message{}, err
-	}
-	textBody, err := renderText(kind, data)
-	if err != nil {
-		return Message{}, err
-	}
-	return Message{Subject: subject, Preheader: preheader, HTML: htmlBody, Text: textBody}, nil
-}
-
-func renderHTML(kind Kind, data any) (string, error) {
-	set, err := template.New(htmlBodyFile).ParseFS(templatesFS, layoutFile, kindBodyPath(kind, htmlBodyFile))
-	if err != nil {
-		return "", fmt.Errorf("parse %s html templates: %w", kind, err)
-	}
-	for _, name := range []string{layoutTemplate, contentTemplate} {
-		if set.Lookup(name) == nil {
-			return "", fmt.Errorf("template %s html body does not define %q", kind, name)
-		}
-	}
+// renderHTML executes the kind's parsed body inside the catalog's layout.
+func (t *kindTemplates) renderHTML(data any) (string, error) {
 	var out strings.Builder
-	if err := set.ExecuteTemplate(&out, layoutTemplate, data); err != nil {
-		return "", fmt.Errorf("render %s html body: %w", kind, err)
+	if err := t.html.ExecuteTemplate(&out, layoutTemplate, data); err != nil {
+		return "", fmt.Errorf("render %s html body: %w", t.kind, err)
 	}
 	return out.String(), nil
 }
 
 // renderHeaders renders the subject and preheader through a text template, not
 // an HTML one, so a value containing "&" or "<" is not escaped into the header.
-func renderHeaders(kind Kind, data any) (subject string, preheader string, err error) {
-	set, err := texttemplate.New(htmlBodyFile).ParseFS(templatesFS, kindBodyPath(kind, htmlBodyFile))
+func (t *kindTemplates) renderHeaders(data any) (subject string, preheader string, err error) {
+	subject, err = executeText(t.header, subjectTemplate, data)
 	if err != nil {
-		return "", "", fmt.Errorf("parse %s header templates: %w", kind, err)
-	}
-	subject, err = executeText(set, subjectTemplate, data)
-	if err != nil {
-		return "", "", fmt.Errorf("render %s subject: %w", kind, err)
+		return "", "", fmt.Errorf("render %s subject: %w", t.kind, err)
 	}
 	subject, err = cleanSubject(subject)
 	if err != nil {
-		return "", "", fmt.Errorf("%s subject: %w", kind, err)
+		return "", "", fmt.Errorf("%s subject: %w", t.kind, err)
 	}
-	preheader, err = executeText(set, preheaderTemplate, data)
+	preheader, err = executeText(t.header, preheaderTemplate, data)
 	if err != nil {
-		return "", "", fmt.Errorf("render %s preheader: %w", kind, err)
+		return "", "", fmt.Errorf("render %s preheader: %w", t.kind, err)
 	}
 	return subject, preheader, nil
 }
 
-func renderText(kind Kind, data any) (string, error) {
-	set, err := texttemplate.New(textBodyFile).ParseFS(templatesFS, kindBodyPath(kind, textBodyFile))
+func (t *kindTemplates) renderText(data any) (string, error) {
+	body, err := executeText(t.text, textBodyFile, data)
 	if err != nil {
-		return "", fmt.Errorf("parse %s text body: %w", kind, err)
-	}
-	body, err := executeText(set, textBodyFile, data)
-	if err != nil {
-		return "", fmt.Errorf("render %s text body: %w", kind, err)
+		return "", fmt.Errorf("render %s text body: %w", t.kind, err)
 	}
 	return wrapText(body), nil
 }
@@ -327,23 +241,26 @@ type enveloper interface {
 	Envelope() Base
 }
 
-func validateEnvelope(kind Kind, data any) error {
+// validateEnvelope rejects data that cannot become a message the recipient can
+// act on: no support address to reply to, or a link the kind needs that is
+// missing or not https.
+func (t *kindTemplates) validateEnvelope(data any) error {
 	carrier, ok := data.(enveloper)
 	if !ok {
-		return fmt.Errorf("data for %s does not carry a platformmail.Base envelope", kind)
+		return fmt.Errorf("data for %s does not carry a systemmail.Base envelope", t.kind)
 	}
 	envelope := carrier.Envelope()
 	if _, err := mail.ParseAddress(envelope.SupportEmail); err != nil {
-		return fmt.Errorf("%s support email %q: %w", kind, envelope.SupportEmail, err)
+		return fmt.Errorf("%s support email %q: %w", t.kind, envelope.SupportEmail, err)
 	}
-	if kindsWithoutDashboard[kind] {
+	if t.data.WithoutDashboard {
 		return nil
 	}
 	if err := requireHTTPSURL(envelope.DashboardURL); err != nil {
-		return fmt.Errorf("%s dashboard link: %w", kind, err)
+		return fmt.Errorf("%s dashboard link: %w", t.kind, err)
 	}
 	if err := requireHTTPSURL(envelope.SiteURL); err != nil {
-		return fmt.Errorf("%s site link: %w", kind, err)
+		return fmt.Errorf("%s site link: %w", t.kind, err)
 	}
 	return nil
 }
@@ -351,17 +268,13 @@ func validateEnvelope(kind Kind, data any) error {
 // validateMessageType rejects a message struct that belongs to another kind. The
 // type decides which fields the templates interpolate, so the wrong one renders
 // every value empty without failing.
-func validateMessageType(kind Kind, data any) error {
-	want, ok := kindMessageTypes[kind]
-	if !ok {
-		return nil
-	}
+func (t *kindTemplates) validateMessageType(data any) error {
 	got := reflect.TypeOf(data)
 	if got != nil && got.Kind() == reflect.Pointer {
 		got = got.Elem()
 	}
-	if got != want {
-		return fmt.Errorf("data for %s is %v, not %v", kind, got, want)
+	if got != t.data.Message {
+		return fmt.Errorf("data for %s is %v, not %v", t.kind, got, t.data.Message)
 	}
 	return nil
 }
@@ -380,6 +293,8 @@ func requireHTTPSURL(raw string) error {
 	return nil
 }
 
-func kindBodyPath(kind Kind, file string) string {
-	return "templates/" + string(kind) + "/" + file
+// kindFile is the path of one template file inside a registered fs.FS, which is
+// rooted at a templates directory.
+func kindFile(kind Kind, name string) string {
+	return string(kind) + "/" + name
 }

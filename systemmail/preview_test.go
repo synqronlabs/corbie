@@ -31,7 +31,8 @@ func TestWritePreviewDirectory(t *testing.T) {
 	require.NoError(t, os.MkdirAll(dir, 0o750))
 
 	samples := fixtures()
-	kinds := Kinds()
+	core := catalog(t)
+	kinds := core.Kinds()
 	slices.Sort(kinds)
 
 	var variants []previewVariant
@@ -43,7 +44,7 @@ func TestWritePreviewDirectory(t *testing.T) {
 	index := strings.Builder{}
 	index.WriteString(previewIndexHeader)
 	for _, variant := range variants {
-		message, err := Render(variant.kind, variant.data)
+		message, err := core.Render(variant.kind, variant.data)
 		require.NoError(t, err, "render preview %s", variant.name)
 		require.NoError(t, os.WriteFile(filepath.Join(dir, variant.name+".html"), []byte(message.HTML), 0o640))
 		require.NoError(t, os.WriteFile(filepath.Join(dir, variant.name+".txt"), []byte(message.Text), 0o640))

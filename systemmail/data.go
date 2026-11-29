@@ -15,12 +15,17 @@
 // rendered as plain text for the SMTP headers so a value can never introduce a
 // header; "content" is rendered inside the shared layout in templates/layout.html.
 // The text body is a self-contained fallback with no HTML in it.
+//
+// A Catalog renders the kinds registered with it. NewCatalog registers the kinds
+// core owns; a module that owns more templates registers them with its own
+// fs.FS, so its kinds render inside the same layout (core/ARCHITECTURE.md,
+// extension point 6).
 package systemmail
 
 import "reflect"
 
 // Kind names one transactional email kind. The value is also the template
-// directory name, so a kind without templates fails to render.
+// directory name, so a kind without templates fails to register.
 type Kind string
 
 // Base carries the fields every platform mail renders: the links a recipient
@@ -346,35 +351,34 @@ type ForwardingDestinationVerificationFailedMessage struct {
 	Attempts     string `json:"attempts"`
 }
 
-// kindMessageTypes ties each kind to the message struct its templates read.
-//
-// A kind and its data type are chosen in two different places: the producer
-// builds the payload, and the worker picks the struct it decodes into. Rendering
-// the wrong struct for a kind succeeds with every interpolated value empty, so
-// the recipient would get a plausible message that says nothing. Render compares
-// the type instead, which turns that wiring mistake into an error.
-var kindMessageTypes = map[Kind]reflect.Type{
-	KindWorkspaceWelcome:                        reflect.TypeFor[WorkspaceWelcomeMessage](),
-	KindWorkspaceProvisioningFailed:             reflect.TypeFor[WorkspaceProvisioningFailedMessage](),
-	KindWorkspaceDeletionRequested:              reflect.TypeFor[WorkspaceDeletionRequestedMessage](),
-	KindWorkspaceDeleted:                        reflect.TypeFor[WorkspaceDeletedMessage](),
-	KindWorkspaceSuspended:                      reflect.TypeFor[WorkspaceSuspendedMessage](),
-	KindWorkspaceSuspensionLifted:               reflect.TypeFor[WorkspaceSuspensionLiftedMessage](),
-	KindAccountClosed:                           reflect.TypeFor[AccountClosedMessage](),
-	KindBillingSuspended:                        reflect.TypeFor[BillingSuspendedMessage](),
-	KindBillingRestored:                         reflect.TypeFor[BillingRestoredMessage](),
-	KindTrialEnding:                             reflect.TypeFor[TrialEndingMessage](),
-	KindPlanChangeApplied:                       reflect.TypeFor[PlanChangeAppliedMessage](),
-	KindPlanChangeFailed:                        reflect.TypeFor[PlanChangeFailedMessage](),
-	KindAllowanceThreshold:                      reflect.TypeFor[AllowanceThresholdMessage](),
-	KindUsageAllowancePaused:                    reflect.TypeFor[UsageAllowancePausedMessage](),
-	KindUsageAllowanceRestored:                  reflect.TypeFor[UsageAllowanceRestoredMessage](),
-	KindOutboundPaused:                          reflect.TypeFor[OutboundPausedMessage](),
-	KindOutboundPauseReleased:                   reflect.TypeFor[OutboundPauseReleasedMessage](),
-	KindAbuseFindingDigest:                      reflect.TypeFor[AbuseFindingDigestMessage](),
-	KindDomainVerified:                          reflect.TypeFor[DomainVerifiedMessage](),
-	KindDomainSuspended:                         reflect.TypeFor[DomainSuspendedMessage](),
-	KindDomainReverified:                        reflect.TypeFor[DomainReverifiedMessage](),
-	KindForwardingDestinationVerification:       reflect.TypeFor[ForwardingDestinationVerificationMessage](),
-	KindForwardingDestinationVerificationFailed: reflect.TypeFor[ForwardingDestinationVerificationFailedMessage](),
+// coreKinds ties each kind core owns to the message struct its templates read
+// and to its envelope rules. Catalog.Register documents why the type is part of
+// the registration; WithoutDashboard is the rule for the kinds whose recipient
+// has no dashboard to act in (Base).
+func coreKinds() map[Kind]Registration {
+	return map[Kind]Registration{
+		KindWorkspaceWelcome:                        {Message: reflect.TypeFor[WorkspaceWelcomeMessage]()},
+		KindWorkspaceProvisioningFailed:             {Message: reflect.TypeFor[WorkspaceProvisioningFailedMessage]()},
+		KindWorkspaceDeletionRequested:              {Message: reflect.TypeFor[WorkspaceDeletionRequestedMessage](), WithoutDashboard: true},
+		KindWorkspaceDeleted:                        {Message: reflect.TypeFor[WorkspaceDeletedMessage](), WithoutDashboard: true},
+		KindWorkspaceSuspended:                      {Message: reflect.TypeFor[WorkspaceSuspendedMessage]()},
+		KindWorkspaceSuspensionLifted:               {Message: reflect.TypeFor[WorkspaceSuspensionLiftedMessage]()},
+		KindAccountClosed:                           {Message: reflect.TypeFor[AccountClosedMessage](), WithoutDashboard: true},
+		KindBillingSuspended:                        {Message: reflect.TypeFor[BillingSuspendedMessage]()},
+		KindBillingRestored:                         {Message: reflect.TypeFor[BillingRestoredMessage]()},
+		KindTrialEnding:                             {Message: reflect.TypeFor[TrialEndingMessage]()},
+		KindPlanChangeApplied:                       {Message: reflect.TypeFor[PlanChangeAppliedMessage]()},
+		KindPlanChangeFailed:                        {Message: reflect.TypeFor[PlanChangeFailedMessage]()},
+		KindAllowanceThreshold:                      {Message: reflect.TypeFor[AllowanceThresholdMessage]()},
+		KindUsageAllowancePaused:                    {Message: reflect.TypeFor[UsageAllowancePausedMessage]()},
+		KindUsageAllowanceRestored:                  {Message: reflect.TypeFor[UsageAllowanceRestoredMessage]()},
+		KindOutboundPaused:                          {Message: reflect.TypeFor[OutboundPausedMessage]()},
+		KindOutboundPauseReleased:                   {Message: reflect.TypeFor[OutboundPauseReleasedMessage]()},
+		KindAbuseFindingDigest:                      {Message: reflect.TypeFor[AbuseFindingDigestMessage]()},
+		KindDomainVerified:                          {Message: reflect.TypeFor[DomainVerifiedMessage]()},
+		KindDomainSuspended:                         {Message: reflect.TypeFor[DomainSuspendedMessage]()},
+		KindDomainReverified:                        {Message: reflect.TypeFor[DomainReverifiedMessage]()},
+		KindForwardingDestinationVerification:       {Message: reflect.TypeFor[ForwardingDestinationVerificationMessage](), WithoutDashboard: true},
+		KindForwardingDestinationVerificationFailed: {Message: reflect.TypeFor[ForwardingDestinationVerificationFailedMessage]()},
+	}
 }

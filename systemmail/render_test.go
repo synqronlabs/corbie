@@ -8,6 +8,12 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// catalog returns the catalog under test, with core's kinds registered.
+func catalog(t *testing.T) *Catalog {
+	t.Helper()
+	return NewCatalog()
+}
+
 // Fixture envelope values. The support address is the real one and the host is
 // the production dashboard, so a rendered preview looks like the real message.
 const (
@@ -401,11 +407,12 @@ const forwardConfirmURL = fixtureHost + "/verify-forwarding-destination#token=b7
 // change cannot quietly ship an inaccessible or non-portable message.
 func TestRenderEveryKind(t *testing.T) {
 	samples := fixtures()
-	for _, kind := range Kinds() {
+	core := catalog(t)
+	for _, kind := range core.Kinds() {
 		t.Run(string(kind), func(t *testing.T) {
 			data, ok := samples[kind]
 			require.True(t, ok, "kind %s has no fixture", kind)
-			message, err := Render(kind, data)
+			message, err := core.Render(kind, data)
 			require.NoError(t, err)
 
 			require.NotEmpty(t, message.Subject)
@@ -456,7 +463,7 @@ func TestRenderEveryKind(t *testing.T) {
 // constant drift apart in either direction.
 func TestTemplateDirectoriesMatchKinds(t *testing.T) {
 	onDisk := map[Kind]bool{}
-	entries, err := fs.ReadDir(templatesFS, "templates")
+	entries, err := fs.ReadDir(templatesFS, templatesDir)
 	require.NoError(t, err)
 	for _, entry := range entries {
 		if !entry.IsDir() {
@@ -464,15 +471,16 @@ func TestTemplateDirectoriesMatchKinds(t *testing.T) {
 		}
 		kind := Kind(entry.Name())
 		for _, name := range []string{htmlBodyFile, textBodyFile} {
-			_, statErr := fs.Stat(templatesFS, kindBodyPath(kind, name))
+			_, statErr := fs.Stat(templatesFS, templatesDir+"/"+kindFile(kind, name))
 			require.NoError(t, statErr, "kind %s is missing %s", kind, name)
 		}
 		onDisk[kind] = true
 	}
-	for _, kind := range Kinds() {
+	core := catalog(t)
+	for _, kind := range core.Kinds() {
 		require.True(t, onDisk[kind], "kind %s has no template directory", kind)
 	}
-	require.Len(t, onDisk, len(Kinds()))
+	require.Len(t, onDisk, len(core.Kinds()))
 }
 
 // TestRenderRejectsHeaderInjection keeps a producer-controlled value from
@@ -486,15 +494,30 @@ func TestRenderRejectsHeaderInjection(t *testing.T) {
 		Reason:        "test",
 		SuspendedOn:   "3 August 2026",
 	}
-	_, err := Render(KindWorkspaceSuspended, message)
+	_, err := catalog(t).Render(KindWorkspaceSuspended, message)
 	require.ErrorContains(t, err, "line break")
+}
+
+// TestRenderRejectsAnotherKindsMessage covers the wiring mistake a shared
+// envelope cannot catch: a renderer that decodes a payload into the wrong struct
+// renders every interpolated value empty, so the recipient would get a message
+// that says nothing.
+func TestRenderRejectsAnotherKindsMessage(t *testing.T) {
+	core := catalog(t)
+	lifted := fixtures()[KindWorkspaceSuspensionLifted].(WorkspaceSuspensionLiftedMessage)
+	_, err := core.Render(KindWorkspaceSuspended, lifted)
+	require.ErrorContains(t, err, "data for workspace_suspended is systemmail.WorkspaceSuspensionLiftedMessage, not systemmail.WorkspaceSuspendedMessage")
+
+	pointer := fixtures()[KindWorkspaceSuspended].(WorkspaceSuspendedMessage)
+	_, err = core.Render(KindWorkspaceWelcome, &pointer)
+	require.ErrorContains(t, err, "not systemmail.WorkspaceWelcomeMessage")
 }
 
 // TestRenderRejectsDataWithoutEnvelope fails closed when a producer passes the
 // wrong type instead of sending a message with no recipient or support address.
 func TestRenderRejectsDataWithoutEnvelope(t *testing.T) {
-	_, err := Render(KindWorkspaceWelcome, struct{ WorkspaceName string }{WorkspaceName: "atlas"})
-	require.ErrorContains(t, err, "does not carry a platformmail.Base envelope")
+	_, err := catalog(t).Render(KindWorkspaceWelcome, struct{ WorkspaceName string }{WorkspaceName: "atlas"})
+	require.ErrorContains(t, err, "does not carry a systemmail.Base envelope")
 }
 
 // TestRenderRequiresSiteLink keeps a documentation link from pointing at a host
@@ -504,7 +527,7 @@ func TestRenderRequiresSiteLink(t *testing.T) {
 		SupportEmail: fixtureSupport, DashboardURL: fixtureHost + "/domains",
 		DomainName: "northwind.example",
 	}
-	_, err := Render(KindDomainVerified, message)
+	_, err := catalog(t).Render(KindDomainVerified, message)
 	require.ErrorContains(t, err, "site link")
 }
 
@@ -515,7 +538,7 @@ func TestRenderRequiresDashboardLink(t *testing.T) {
 		SupportEmail: fixtureSupport, SiteURL: fixtureSite,
 		DomainName: "northwind.example",
 	}
-	_, err := Render(KindDomainVerified, message)
+	_, err := catalog(t).Render(KindDomainVerified, message)
 	require.ErrorContains(t, err, "dashboard link")
 }
 
@@ -530,7 +553,7 @@ func TestRenderAllowsExternalKindWithoutDashboard(t *testing.T) {
 		ExpiresIn:      "24 hours",
 		ReplyToSupport: fixtureSupport,
 	}
-	rendered, err := Render(KindForwardingDestinationVerification, message)
+	rendered, err := catalog(t).Render(KindForwardingDestinationVerification, message)
 	require.NoError(t, err)
 	require.NotContains(t, rendered.HTML, "atlas")
 	require.NotContains(t, rendered.Text, "atlas")
