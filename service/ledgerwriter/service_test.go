@@ -234,11 +234,6 @@ func bytesOf(value byte) []byte {
 	return out
 }
 
-//go:fix inline
-func int64Pointer(value int64) *int64 {
-	return new(value)
-}
-
 type recordingWriter struct {
 	rows      []mailEventRow
 	insertErr error
