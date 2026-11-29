@@ -13,7 +13,6 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	events "corbie.sh/api/proto/gen/corbie/v1"
-	ledger "corbie.sh/api/proto/gen/corbie/v1"
 	messaging "corbie.sh/bus"
 	egress "corbie.sh/egresspool"
 	mailledger "corbie.sh/ledger"
@@ -23,7 +22,6 @@ import (
 const (
 	smtpEgressPoolSubjectPrefix = "smtp.egress.pool."
 	smtpEgressSmarthostSubject  = "smtp.egress.smarthost"
-	ipPoolTypeShared            = "shared"
 )
 
 // publisher abstracts the NATS publishing dependency so that tests can
@@ -34,7 +32,7 @@ type publisher interface {
 
 // ipPoolQuerier is the DB subset required to resolve shared pool subjects.
 type ipPoolQuerier interface {
-	GetIPPoolLifecycle(ctx context.Context, poolID uuid.UUID) (string, error)
+	GetIPPool(ctx context.Context, poolID uuid.UUID) (db.IpPool, error)
 	GetDedicatedIPLease(ctx context.Context, arg db.GetDedicatedIPLeaseParams) (db.DedicatedIpLease, error)
 	ListIPPoolsByStreamType(ctx context.Context, streamType string) ([]db.IpPool, error)
 }
@@ -94,18 +92,12 @@ func (e *egressTaskPublisher) publish(
 			recordSpanError(span, wrappedErr)
 			return 0, wrappedErr
 		}
-		sharedPools := make([]db.IpPool, 0, len(allPools))
-		for _, pool := range allPools {
-			if pool.PoolType == ipPoolTypeShared {
-				sharedPools = append(sharedPools, pool)
-			}
-		}
 		// Every recipient's pool is selected before anything is published, so a
 		// selection error publishes nothing.
 		subjects := make([]string, len(tasks))
 		for index, task := range tasks {
 			recipient := egressTaskRecipient(task)
-			selectedPool, err := egress.SelectIPPool(recipient, streamType, sharedPools)
+			selectedPool, err := egress.SelectIPPool(recipient, streamType, allPools)
 			if err != nil {
 				wrappedErr := fmt.Errorf("select shared pool for recipient %q: %w", recipient, err)
 				span.SetAttributes(attribute.Int("corbie.smtp.published_task_count", 0))
@@ -161,11 +153,11 @@ func (e *egressTaskPublisher) publishToDedicatedPool(
 		recordSpanError(span, err)
 		return 0, err
 	}
-	status, err := e.pools.GetIPPoolLifecycle(ctx, poolID)
+	pool, err := e.pools.GetIPPool(ctx, poolID)
 	if err != nil {
 		return fail(fmt.Errorf("get dedicated pool %s lifecycle: %w", poolID, err))
 	}
-	if status != "active" {
+	if pool.Status != "active" {
 		return fail(fmt.Errorf("dedicated pool %s is not active", poolID))
 	}
 	leased := make(map[uuid.UUID]struct{}, 1)
@@ -232,7 +224,7 @@ func (e *egressTaskPublisher) publishSMTPEgressTask(ctx context.Context, subject
 	if err := mailledger.PublishTaskCreated(
 		ctx,
 		e.pub,
-		ledger.MailDeliveryChannel_MAIL_DELIVERY_CHANNEL_SMTP,
+		events.MailDeliveryChannel_MAIL_DELIVERY_CHANNEL_SMTP,
 		mailledger.SourceSMTPSubmission,
 		task,
 		task.GetMetadata().GetMessageRef(),
@@ -293,7 +285,7 @@ func spoolPathsForTasks(tasks []*events.SmtpEgressTask) []string {
 		if task == nil || task.GetPayload() == nil {
 			continue
 		}
-		path := strings.TrimSpace(task.GetPayload().GetSpoolPath())
+		path := strings.TrimSpace(task.GetPayload().GetSpoolKey())
 		if path == "" {
 			continue
 		}

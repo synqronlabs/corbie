@@ -43,7 +43,7 @@ func TestSubmissionAcceptanceNotificationHasNoRawEmailAndHonorsSetting(t *testin
 			RoutingDecision: &events.RoutingDecision{TerminalAction: events.TerminalActionType_TERMINAL_ACTION_TYPE_DELIVER},
 		},
 		Payload: &events.Payload{
-			SpoolPath: spoolPath, SizeBytes: int64(len("From: sender@example.test\r\nTo: recipient@example.test\r\nSubject: outbound\r\n\r\nbody\r\n")),
+			SpoolKey: spoolPath, SizeBytes: int64(len("From: sender@example.test\r\nTo: recipient@example.test\r\nSubject: outbound\r\n\r\nbody\r\n")),
 			Envelope: &events.Envelope{MailFrom: "sender@example.test", RcptTo: []*events.Recipient{{Address: "recipient@example.test"}}},
 		},
 	}

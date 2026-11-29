@@ -29,7 +29,6 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	events "corbie.sh/api/proto/gen/corbie/v1"
-	ledger "corbie.sh/api/proto/gen/corbie/v1"
 	"corbie.sh/apikeys"
 	messaging "corbie.sh/bus"
 	"corbie.sh/config"
@@ -1136,7 +1135,7 @@ func (s *session) Data(headers ravenserver.MessageHeaders, body io.Reader) (resu
 		}
 	}
 	if err := mailledger.PublishAcceptanceBatchRequired(ctx, s.egressPublisher.pub, messageRef, []mailledger.AcceptanceInput{{
-		EventType:      ledger.MailEventType_MAIL_EVENT_TYPE_MESSAGE_SUBMISSION_ACCEPTED,
+		EventType:      events.MailEventType_MAIL_EVENT_TYPE_MESSAGE_SUBMISSION_ACCEPTED,
 		SourceService:  mailledger.SourceSMTPSubmission,
 		TenantID:       s.tenantID.String(),
 		ListenerID:     s.listener.ID.String(),

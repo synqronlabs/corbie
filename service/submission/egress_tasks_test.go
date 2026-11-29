@@ -153,7 +153,7 @@ func TestBuildSubmissionEgressTasksCreatesOneTaskPerRecipient(t *testing.T) {
 		assert.Nil(t, task.GetDeliveryTarget().GetSmarthostRelay())
 		assert.Equal(t, events.SmtpSigningPolicy_SMTP_SIGNING_POLICY_STANDARD, task.GetSigningPolicy())
 		assert.Nil(t, task.GetArcSealContext())
-		assert.NotEmpty(t, task.GetPayload().GetSpoolPath())
+		assert.NotEmpty(t, task.GetPayload().GetSpoolKey())
 		require.NotNil(t, task.GetPayload().GetEnvelope())
 		assert.Equal(t, "sender@example.test", task.GetPayload().GetEnvelope().GetMailFrom())
 		require.Len(t, task.GetPayload().GetEnvelope().GetRcptTo(), 1)
@@ -166,7 +166,7 @@ func TestBuildSubmissionEgressTasksCreatesOneTaskPerRecipient(t *testing.T) {
 		assert.Equal(t, events.DeliveryByMode_DELIVERY_BY_MODE_RETURN, task.GetPayload().GetEnvelope().GetDeliveryBy().GetMode())
 		assert.True(t, task.GetPayload().GetEnvelope().GetDeliveryBy().GetTrace())
 
-		rendered, taskHeaders, renderedBody := renderedMessageParts(t, task.GetPayload().GetSpoolPath())
+		rendered, taskHeaders, renderedBody := renderedMessageParts(t, task.GetPayload().GetSpoolKey())
 		assert.Equal(t, headerPlan.submissionMessageID, taskHeaders.Get(submissionMessageIDHdr))
 		assert.Equal(t, "<original@example.test>", taskHeaders.Get(originalMessageIDHdr))
 		assert.Equal(t, 1, taskHeaders.Count(messageIDHeader))
@@ -175,10 +175,10 @@ func TestBuildSubmissionEgressTasksCreatesOneTaskPerRecipient(t *testing.T) {
 		assert.EqualValues(t, len(rendered), task.GetPayload().GetSizeBytes())
 	}
 	assert.NotEqual(t, tasks[0].GetMetadata().GetTaskId(), tasks[1].GetMetadata().GetTaskId())
-	_, firstHeaders, _ := renderedMessageParts(t, tasks[0].GetPayload().GetSpoolPath())
-	_, secondHeaders, _ := renderedMessageParts(t, tasks[1].GetPayload().GetSpoolPath())
+	_, firstHeaders, _ := renderedMessageParts(t, tasks[0].GetPayload().GetSpoolKey())
+	_, secondHeaders, _ := renderedMessageParts(t, tasks[1].GetPayload().GetSpoolKey())
 	assert.NotEqual(t, firstHeaders.Get(messageIDHeader), secondHeaders.Get(messageIDHeader))
-	assert.NotEqual(t, tasks[0].GetPayload().GetSpoolPath(), tasks[1].GetPayload().GetSpoolPath())
+	assert.NotEqual(t, tasks[0].GetPayload().GetSpoolKey(), tasks[1].GetPayload().GetSpoolKey())
 }
 
 func TestBuildSubmissionEgressTasksKeepsDeduplicatedTaskIdentityAcrossRoutingChanges(t *testing.T) {
@@ -256,7 +256,7 @@ func TestBuildSubmissionEgressTasksSmarthostRelayUsesFilesystemPayload(t *testin
 	})
 	require.NoError(t, err)
 	require.Len(t, tasks, 1)
-	assert.NotEmpty(t, tasks[0].GetPayload().GetSpoolPath())
+	assert.NotEmpty(t, tasks[0].GetPayload().GetSpoolKey())
 	require.NotNil(t, tasks[0].GetDeliveryTarget().GetSmarthostRelay())
 	assert.Equal(t, "default", tasks[0].GetDeliveryTarget().GetSmarthostRelay().GetRelayRef())
 	assert.Equal(t, events.TerminalActionType_TERMINAL_ACTION_TYPE_SMARTHOST_RELAY, tasks[0].GetMetadata().GetRoutingDecision().GetTerminalAction())
@@ -269,7 +269,7 @@ func TestBuildSubmissionEgressTasksSmarthostRelayUsesFilesystemPayload(t *testin
 	assert.False(t, tasks[0].GetPayload().GetEnvelope().GetRequireTls())
 	assert.Nil(t, tasks[0].GetPayload().GetEnvelope().GetDeliveryBy())
 	assert.Equal(t, "relay@example.test", tasks[0].GetPayload().GetEnvelope().GetRcptTo()[0].GetAddress())
-	rendered, taskHeaders, renderedBody := renderedMessageParts(t, tasks[0].GetPayload().GetSpoolPath())
+	rendered, taskHeaders, renderedBody := renderedMessageParts(t, tasks[0].GetPayload().GetSpoolKey())
 	assert.Equal(t, headerPlan.headerBlock, taskHeaders.ToRaw())
 	assert.Equal(t, body, renderedBody)
 	assert.EqualValues(t, len(rendered), tasks[0].GetPayload().GetSizeBytes())
@@ -312,10 +312,10 @@ func TestBuildSubmissionEgressTasksDeliverUsesDirectMxTarget(t *testing.T) {
 	assert.Nil(t, tasks[0].GetDeliveryTarget().GetSmarthostRelay())
 	assert.Equal(t, events.SmtpSigningPolicy_SMTP_SIGNING_POLICY_STANDARD, tasks[0].GetSigningPolicy())
 	assert.Nil(t, tasks[0].GetArcSealContext())
-	assert.NotEmpty(t, tasks[0].GetPayload().GetSpoolPath())
+	assert.NotEmpty(t, tasks[0].GetPayload().GetSpoolKey())
 	assert.Equal(t, events.TerminalActionType_TERMINAL_ACTION_TYPE_DELIVER, tasks[0].GetMetadata().GetRoutingDecision().GetTerminalAction())
 	assert.True(t, tasks[0].GetMetadata().GetRoutingDecision().GetUsedListenerDefault())
-	_, _, renderedBody := renderedMessageParts(t, tasks[0].GetPayload().GetSpoolPath())
+	_, _, renderedBody := renderedMessageParts(t, tasks[0].GetPayload().GetSpoolKey())
 	assert.Equal(t, body, renderedBody)
 }
 

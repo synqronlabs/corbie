@@ -72,9 +72,9 @@ func TestSMTPSubmissionE2EAcceptsMessageWithDevelopmentFixtures(t *testing.T) {
 	assert.Equal(t, "sender@example.test", task.GetPayload().GetEnvelope().GetMailFrom())
 	require.Len(t, task.GetPayload().GetEnvelope().GetRcptTo(), 1)
 	assert.Equal(t, "recipient@example.test", task.GetPayload().GetEnvelope().GetRcptTo()[0].GetAddress())
-	assert.NotEmpty(t, task.GetPayload().GetSpoolPath())
+	assert.NotEmpty(t, task.GetPayload().GetSpoolKey())
 
-	rendered, headers, body := renderedMessageParts(t, task.GetPayload().GetSpoolPath())
+	rendered, headers, body := renderedMessageParts(t, task.GetPayload().GetSpoolKey())
 	assert.Equal(t, "sender@example.test", headers.Get("From"))
 	assert.NotEmpty(t, headers.Get(messageIDHeader))
 	assert.NotEmpty(t, headers.Get(submissionMessageIDHdr))
@@ -280,7 +280,7 @@ func TestSMTPSubmissionE2EReusesLogicalIdentityForClientMessageID(t *testing.T) 
 	require.True(t, ok)
 	assert.Equal(t, firstTask.GetMetadata().GetTaskId(), secondTask.GetMetadata().GetTaskId())
 	assert.Equal(t, firstTask.GetMetadata().GetMessageRef(), secondTask.GetMetadata().GetMessageRef())
-	assert.NotEqual(t, firstTask.GetPayload().GetSpoolPath(), secondTask.GetPayload().GetSpoolPath())
+	assert.NotEqual(t, firstTask.GetPayload().GetSpoolKey(), secondTask.GetPayload().GetSpoolKey())
 }
 
 func TestSMTPSubmissionE2ERejectsDeliveryByBelowServerMinimum(t *testing.T) {

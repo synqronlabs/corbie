@@ -129,7 +129,7 @@ func buildEgressTasks(input egressTaskInput, delivery *smtpDelivery) ([]*events.
 			removeSpoolFiles(createdSpoolPaths)
 			return nil, fmt.Errorf("build smtp egress payload for recipient %q: %w", recipient, err)
 		}
-		createdSpoolPaths = append(createdSpoolPaths, payload.GetSpoolPath())
+		createdSpoolPaths = append(createdSpoolPaths, payload.GetSpoolKey())
 
 		tasks = append(tasks, &events.SmtpEgressTask{
 			Metadata:       metadata,
@@ -195,7 +195,7 @@ func buildPayload(domain, spoolRoot string, tenantID, listenerID uuid.UUID, acce
 	payload := &events.Payload{
 		SizeBytes: totalBytes,
 		Envelope:  envelope,
-		SpoolPath: spoolPath,
+		SpoolKey:  spoolPath,
 	}
 	return payload, nil
 }

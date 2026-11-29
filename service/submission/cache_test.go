@@ -84,7 +84,7 @@ func TestCachedSubmissionStoreCachesPositiveLookups(t *testing.T) {
 			},
 		},
 		poolsByStream: map[string][]db.IpPool{
-			"transactional": {{ID: uuid.New(), Name: "shared-a", PoolType: ipPoolTypeShared, StreamType: "transactional"}},
+			"transactional": {{ID: uuid.New(), Name: "shared-a", StreamType: "transactional"}},
 		},
 		recipientSetRows: map[uuid.UUID][]db.ListRecipientSetMembersByTenantRow{
 			tenantID: {{SetRef: "vip", EmailAddress: "user@example.com"}},
@@ -229,7 +229,7 @@ func TestCachedSubmissionStoreDoesNotCacheEmptyIPPools(t *testing.T) {
 	assert.Empty(t, pools)
 
 	store.poolsByStream["transactional"] = []db.IpPool{
-		{ID: uuid.New(), Name: "shared-a", PoolType: ipPoolTypeShared, StreamType: "transactional"},
+		{ID: uuid.New(), Name: "shared-a", StreamType: "transactional"},
 	}
 
 	pools, err = cached.ListIPPoolsByStreamType(ctx, "transactional")
@@ -280,8 +280,8 @@ func (s *countingSubmissionStore) ListIPPoolsByStreamType(_ context.Context, str
 	return dbclone.IPPools(s.poolsByStream[streamType]), nil
 }
 
-func (s *countingSubmissionStore) GetIPPoolLifecycle(context.Context, uuid.UUID) (string, error) {
-	return "active", nil
+func (s *countingSubmissionStore) GetIPPool(_ context.Context, poolID uuid.UUID) (db.IpPool, error) {
+	return db.IpPool{ID: poolID, Status: "active"}, nil
 }
 
 func (s *countingSubmissionStore) GetDedicatedIPLease(_ context.Context, arg db.GetDedicatedIPLeaseParams) (db.DedicatedIpLease, error) {
@@ -304,12 +304,8 @@ func (s *countingSubmissionStore) GetTenantSubmissionThrottlePolicy(context.Cont
 	}, nil
 }
 
-func (s *countingSubmissionStore) IsTenantOutboundAbusePaused(context.Context, uuid.UUID) (bool, error) {
-	return false, nil
-}
-
-func (s *countingSubmissionStore) IsTenantSuspended(context.Context, uuid.UUID) (bool, error) {
-	return false, nil
+func (s *countingSubmissionStore) GetTenantHolds(context.Context, uuid.UUID) (db.GetTenantHoldsRow, error) {
+	return db.GetTenantHoldsRow{}, nil
 }
 
 type countingTenantStateStore struct {
@@ -318,14 +314,10 @@ type countingTenantStateStore struct {
 	suspendedLookups, pauseLookup int
 }
 
-func (s *countingTenantStateStore) IsTenantSuspended(context.Context, uuid.UUID) (bool, error) {
+func (s *countingTenantStateStore) GetTenantHolds(context.Context, uuid.UUID) (db.GetTenantHoldsRow, error) {
 	s.suspendedLookups++
-	return s.suspended, nil
-}
-
-func (s *countingTenantStateStore) IsTenantOutboundAbusePaused(context.Context, uuid.UUID) (bool, error) {
 	s.pauseLookup++
-	return s.paused, nil
+	return db.GetTenantHoldsRow{Access: s.suspended, Outbound: s.paused}, nil
 }
 
 // Suspension and the abuse pause gate every MAIL. They are cached for

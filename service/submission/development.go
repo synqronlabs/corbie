@@ -207,7 +207,6 @@ func newDevelopmentQueryStore(opts DevelopmentOptions, passwordHash string) *dev
 		pools: []db.IpPool{{
 			ID:         defaultDevelopmentPoolID,
 			Name:       "dev-route-pool",
-			PoolType:   "dedicated",
 			StreamType: opts.StreamType,
 		}},
 	}
@@ -278,14 +277,14 @@ func (s *developmentQueryStore) ListIPPoolsByStreamType(_ context.Context, strea
 	return pools, nil
 }
 
-// GetIPPoolLifecycle returns the requested iP pool lifecycle after verifying tenant ownership.
-func (s *developmentQueryStore) GetIPPoolLifecycle(_ context.Context, poolID uuid.UUID) (string, error) {
+// GetIPPool returns the requested iP pool after verifying tenant ownership.
+func (s *developmentQueryStore) GetIPPool(_ context.Context, poolID uuid.UUID) (db.IpPool, error) {
 	for _, pool := range s.pools {
 		if pool.ID == poolID {
-			return "active", nil
+			return pool, nil
 		}
 	}
-	return "", pgx.ErrNoRows
+	return db.IpPool{}, pgx.ErrNoRows
 }
 
 // GetDedicatedIPLease returns the requested dedicated IP lease after verifying tenant ownership.
@@ -294,7 +293,7 @@ func (s *developmentQueryStore) GetDedicatedIPLease(_ context.Context, arg db.Ge
 		return db.DedicatedIpLease{}, pgx.ErrNoRows
 	}
 	for _, pool := range s.pools {
-		if pool.ID == arg.PoolID && pool.PoolType == "dedicated" {
+		if pool.ID == arg.PoolID {
 			return db.DedicatedIpLease{TenantID: arg.TenantID, PoolID: arg.PoolID}, nil
 		}
 	}
@@ -320,9 +319,9 @@ func (s *developmentQueryStore) IsTenantOutboundAbusePaused(context.Context, uui
 	return false, nil
 }
 
-// IsTenantSuspended implements the IsTenantSuspended control-plane operation for the calling tenant.
-func (s *developmentQueryStore) IsTenantSuspended(context.Context, uuid.UUID) (bool, error) {
-	return false, nil
+// GetTenantHolds implements the GetTenantHolds operation for the calling tenant.
+func (s *developmentQueryStore) GetTenantHolds(context.Context, uuid.UUID) (db.GetTenantHoldsRow, error) {
+	return db.GetTenantHoldsRow{}, nil
 }
 
 type developmentPublishedMessage struct {

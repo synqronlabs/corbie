@@ -223,8 +223,8 @@ type staticPublicationPoolResolver struct {
 	leaseErr error
 }
 
-func (r *staticPublicationPoolResolver) GetIPPoolLifecycle(context.Context, uuid.UUID) (string, error) {
-	return r.status, nil
+func (r *staticPublicationPoolResolver) GetIPPool(_ context.Context, poolID uuid.UUID) (db.IpPool, error) {
+	return db.IpPool{ID: poolID, Status: r.status}, nil
 }
 
 func (r *staticPublicationPoolResolver) GetDedicatedIPLease(_ context.Context, arg db.GetDedicatedIPLeaseParams) (db.DedicatedIpLease, error) {
@@ -246,7 +246,7 @@ func withSubmissionSpool(t *testing.T, task *events.SmtpEgressTask) *events.Smtp
 	message := []byte("Subject: test\r\n\r\nx")
 	path := filepath.Join(t.TempDir(), "message.eml")
 	require.NoError(t, os.WriteFile(path, message, 0o600))
-	task.Payload.SpoolPath = path
+	task.Payload.SpoolKey = path
 	task.Payload.SizeBytes = int64(len(message))
 	return task
 }
@@ -286,7 +286,7 @@ func TestPublishSMTPEgressTaskTreatsDuplicateConflictAsSuccess(t *testing.T) {
 		},
 		Payload: &events.Payload{
 			SizeBytes: 25,
-			SpoolPath: spool,
+			SpoolKey:  spool,
 			Envelope: &events.Envelope{
 				MailFrom: "sender@example.test",
 				RcptTo:   []*events.Recipient{{Address: "rcpt@example.test"}},

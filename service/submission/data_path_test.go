@@ -26,7 +26,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	events "corbie.sh/api/proto/gen/corbie/v1"
-	ledger "corbie.sh/api/proto/gen/corbie/v1"
 
 	ravenio "github.com/synqronlabs/raven/io"
 	"github.com/synqronlabs/raven/mail"
@@ -158,7 +157,7 @@ func TestSessionDataAddRecipientPublishesExpandedEnvelope(t *testing.T) {
 		Status:         new(verifiedSendingDomainStatus),
 		SendingEnabled: true,
 	}, nil).Once()
-	queries.EXPECT().GetIPPoolLifecycle(mock.Anything, poolID).Return("active", nil).Once()
+	queries.EXPECT().GetIPPool(mock.Anything, poolID).Return(db.IpPool{ID: poolID, Status: "active"}, nil).Once()
 	queries.EXPECT().GetDedicatedIPLease(mock.Anything, db.GetDedicatedIPLeaseParams{TenantID: tenantID, PoolID: poolID}).Return(db.DedicatedIpLease{TenantID: tenantID, PoolID: poolID}, nil).Once()
 
 	conn, cleanupConn := newAuthenticatedSubmissionTestConn(t)
@@ -227,20 +226,20 @@ end`, map[string]string{"dev-pool": poolID.String()}),
 	require.Len(t, publisher.acceptanceBatches, 1)
 	batch := publisher.acceptanceBatches[0]
 	require.Len(t, batch.GetEvents(), 1)
-	assert.Equal(t, ledger.MailEventType_MAIL_EVENT_TYPE_MESSAGE_SUBMISSION_ACCEPTED, batch.GetEvents()[0].GetEventType())
+	assert.Equal(t, events.MailEventType_MAIL_EVENT_TYPE_MESSAGE_SUBMISSION_ACCEPTED, batch.GetEvents()[0].GetEventType())
 	assert.NotEmpty(t, publisher.tasks[0].GetMetadata().GetMessageRef())
 	assert.Equal(t, batch.GetBatchId(), publisher.tasks[0].GetMetadata().GetMessageRef())
 	assert.Equal(t, batch.GetBatchId(), publisher.tasks[1].GetMetadata().GetMessageRef())
 	assert.Equal(t, "message_ref="+batch.GetBatchId(), session.DataSuccessResponse())
 
-	_, firstHeaders, firstBody := renderedMessageParts(t, publisher.tasks[0].GetPayload().GetSpoolPath())
-	_, secondHeaders, secondBody := renderedMessageParts(t, publisher.tasks[1].GetPayload().GetSpoolPath())
+	_, firstHeaders, firstBody := renderedMessageParts(t, publisher.tasks[0].GetPayload().GetSpoolKey())
+	_, secondHeaders, secondBody := renderedMessageParts(t, publisher.tasks[1].GetPayload().GetSpoolKey())
 	assert.Equal(t, 1, firstHeaders.Count(messageIDHeader))
 	assert.Equal(t, 1, secondHeaders.Count(messageIDHeader))
 	assert.NotEqual(t, firstHeaders.Get(messageIDHeader), secondHeaders.Get(messageIDHeader))
 	assert.Equal(t, firstHeaders.Get(submissionMessageIDHdr), secondHeaders.Get(submissionMessageIDHdr))
-	assert.Contains(t, publisher.tasks[0].GetPayload().GetSpoolPath(), sanitizeSpoolToken(firstHeaders.Get(submissionMessageIDHdr)))
-	assert.NotEqual(t, publisher.tasks[0].GetPayload().GetSpoolPath(), publisher.tasks[1].GetPayload().GetSpoolPath())
+	assert.Contains(t, publisher.tasks[0].GetPayload().GetSpoolKey(), sanitizeSpoolToken(firstHeaders.Get(submissionMessageIDHdr)))
+	assert.NotEqual(t, publisher.tasks[0].GetPayload().GetSpoolKey(), publisher.tasks[1].GetPayload().GetSpoolKey())
 	assert.Equal(t, []byte(body), firstBody)
 	assert.Equal(t, []byte(body), secondBody)
 	// The client declared BODY=8BITMIME, but the accepted body is ASCII, so the
@@ -265,7 +264,7 @@ func TestSessionDataUsesWorkRootForScratchAndSharedRootForPublishedTasks(t *test
 		Status:         new(verifiedSendingDomainStatus),
 		SendingEnabled: true,
 	}, nil).Once()
-	queries.EXPECT().GetIPPoolLifecycle(mock.Anything, poolID).Return("active", nil).Once()
+	queries.EXPECT().GetIPPool(mock.Anything, poolID).Return(db.IpPool{ID: poolID, Status: "active"}, nil).Once()
 	queries.EXPECT().GetDedicatedIPLease(mock.Anything, db.GetDedicatedIPLeaseParams{TenantID: tenantID, PoolID: poolID}).Return(db.DedicatedIpLease{TenantID: tenantID, PoolID: poolID}, nil).Once()
 
 	conn, cleanupConn := newAuthenticatedSubmissionTestConn(t)
@@ -322,7 +321,7 @@ end`, map[string]string{"dev-pool": poolID.String()}),
 	require.NoError(t, err)
 	require.Len(t, publisher.tasks, 1)
 
-	publishedPath := filepath.Clean(publisher.tasks[0].GetPayload().GetSpoolPath())
+	publishedPath := filepath.Clean(publisher.tasks[0].GetPayload().GetSpoolKey())
 	assert.True(t, strings.HasPrefix(publishedPath, filepath.Clean(sharedRoot)+string(os.PathSeparator)))
 
 	workEntries, readErr := os.ReadDir(workRoot)
@@ -345,7 +344,7 @@ func TestSessionDataPreservesSpoolFilesWhenPublishFails(t *testing.T) {
 		Status:         new(verifiedSendingDomainStatus),
 		SendingEnabled: true,
 	}, nil).Once()
-	queries.EXPECT().GetIPPoolLifecycle(mock.Anything, poolID).Return("active", nil).Once()
+	queries.EXPECT().GetIPPool(mock.Anything, poolID).Return(db.IpPool{ID: poolID, Status: "active"}, nil).Once()
 	queries.EXPECT().GetDedicatedIPLease(mock.Anything, db.GetDedicatedIPLeaseParams{TenantID: tenantID, PoolID: poolID}).Return(db.DedicatedIpLease{TenantID: tenantID, PoolID: poolID}, nil).Once()
 
 	conn, cleanupConn := newAuthenticatedSubmissionTestConn(t)
@@ -407,9 +406,9 @@ end`, map[string]string{"dev-pool": poolID.String()}),
 	assert.Zero(t, session.acceptedMessages)
 	require.Len(t, publisher.tasks, 2)
 
-	_, statErr := os.Stat(publisher.tasks[0].GetPayload().GetSpoolPath())
+	_, statErr := os.Stat(publisher.tasks[0].GetPayload().GetSpoolKey())
 	require.NoError(t, statErr)
-	_, statErr = os.Stat(publisher.tasks[1].GetPayload().GetSpoolPath())
+	_, statErr = os.Stat(publisher.tasks[1].GetPayload().GetSpoolKey())
 	require.NoError(t, statErr)
 	queries.AssertExpectations(t)
 }
@@ -575,7 +574,7 @@ type recordingSubmissionPublisher struct {
 	mu                sync.Mutex
 	subjects          []string
 	tasks             []*events.SmtpEgressTask
-	acceptanceBatches []*ledger.MailEventBatch
+	acceptanceBatches []*events.MailEventBatch
 	failOnCall        int
 	err               error
 	publishCalls      int
@@ -585,8 +584,8 @@ func (p *recordingSubmissionPublisher) Publish(ctx context.Context, subject stri
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.publishCalls++
-	if batch, ok := msg.(*ledger.MailEventBatch); ok {
-		p.acceptanceBatches = append(p.acceptanceBatches, proto.Clone(batch).(*ledger.MailEventBatch))
+	if batch, ok := msg.(*events.MailEventBatch); ok {
+		p.acceptanceBatches = append(p.acceptanceBatches, proto.Clone(batch).(*events.MailEventBatch))
 	}
 	task, ok := msg.(*events.SmtpEgressTask)
 	if !ok {

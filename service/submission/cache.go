@@ -2,7 +2,7 @@ package submission
 
 import (
 	"context"
-	"fmt"
+	"errors"
 	"strings"
 	"time"
 
@@ -36,9 +36,10 @@ const (
 	submissionAuthResultCacheSize = 4096
 	submissionAuthResultTTL       = time.Minute
 
-	// Tenant suspension and the outbound abuse pause gate every MAIL, so they
-	// are cached briefly: a suspension or pause reaches every replica within
-	// submissionTenantStateTTL, matching the MTA's suspension cache.
+	// The tenant's holds gate every MAIL through both the suspension check and
+	// the outbound abuse pause, so the row is cached briefly: a hold reaches
+	// every replica within submissionTenantStateTTL, matching the MTA's
+	// suspension cache.
 	submissionTenantStateCacheSize = 4096
 	submissionTenantStateTTL       = 5 * time.Second
 
@@ -64,8 +65,16 @@ type abuseControlStore interface {
 	IsTenantOutboundAbusePaused(context.Context, uuid.UUID) (bool, error)
 }
 
+// tenantSuspensionStore is the access-hold check a session makes. The cache wrapper implements it,
+// reading the store behind it through tenantHoldQueryStore; abuseControlStore is the session's
+// outbound-hold check, which the same wrapper and the same read answer.
 type tenantSuspensionStore interface {
 	IsTenantSuspended(context.Context, uuid.UUID) (bool, error)
+}
+
+// tenantHoldQueryStore is the hold read the cache wrapper makes against the store it wraps.
+type tenantHoldQueryStore interface {
+	GetTenantHolds(context.Context, uuid.UUID) (db.GetTenantHoldsRow, error)
 }
 
 type recipientSetMemberQueryStore interface {
@@ -84,8 +93,7 @@ type cachedSubmissionStore struct {
 	domainPolicies *expirable.LRU[uuid.UUID, []db.ListSubmissionListenerDomainGrantsRow]
 	throttle       *expirable.LRU[uuid.UUID, tenantSubmissionThrottlePolicy]
 	recipientSets  *expirable.LRU[uuid.UUID, recipientsets.Snapshot]
-	suspended      *expirable.LRU[uuid.UUID, bool]
-	abusePaused    *expirable.LRU[uuid.UUID, bool]
+	holds          *expirable.LRU[uuid.UUID, db.GetTenantHoldsRow]
 	ipPools        *expirable.LRU[string, []db.IpPool]
 }
 
@@ -103,8 +111,7 @@ func newCachedSubmissionStore(queries submissionQueryStore) *cachedSubmissionSto
 		domainPolicies: expirable.NewLRU[uuid.UUID, []db.ListSubmissionListenerDomainGrantsRow](submissionDomainPolicyCacheSize, nil, submissionDomainPolicyTTL),
 		throttle:       expirable.NewLRU[uuid.UUID, tenantSubmissionThrottlePolicy](submissionThrottlePolicyCacheSize, nil, submissionThrottlePolicyTTL),
 		recipientSets:  expirable.NewLRU[uuid.UUID, recipientsets.Snapshot](submissionRecipientSetCacheSize, nil, submissionRecipientSetTTL),
-		suspended:      expirable.NewLRU[uuid.UUID, bool](submissionTenantStateCacheSize, nil, submissionTenantStateTTL),
-		abusePaused:    expirable.NewLRU[uuid.UUID, bool](submissionTenantStateCacheSize, nil, submissionTenantStateTTL),
+		holds:          expirable.NewLRU[uuid.UUID, db.GetTenantHoldsRow](submissionTenantStateCacheSize, nil, submissionTenantStateTTL),
 		ipPools:        expirable.NewLRU[string, []db.IpPool](submissionIPPoolCacheSize, nil, submissionIPPoolTTL),
 	}
 }
@@ -204,9 +211,9 @@ func (s *cachedSubmissionStore) ListIPPoolsByStreamType(ctx context.Context, str
 	return dbclone.IPPools(pools), nil
 }
 
-// GetIPPoolLifecycle returns the requested iP pool lifecycle after verifying tenant ownership.
-func (s *cachedSubmissionStore) GetIPPoolLifecycle(ctx context.Context, poolID uuid.UUID) (string, error) {
-	return s.queries.GetIPPoolLifecycle(ctx, poolID)
+// GetIPPool returns the requested iP pool after verifying tenant ownership.
+func (s *cachedSubmissionStore) GetIPPool(ctx context.Context, poolID uuid.UUID) (db.IpPool, error) {
+	return s.queries.GetIPPool(ctx, poolID)
 }
 
 // GetDedicatedIPLease returns the requested dedicated IP lease after verifying tenant ownership.
@@ -236,36 +243,45 @@ func (s *cachedSubmissionStore) GetTenantSubmissionThrottlePolicy(ctx context.Co
 
 // IsTenantOutboundAbusePaused implements the IsTenantOutboundAbusePaused control-plane operation for the calling tenant.
 func (s *cachedSubmissionStore) IsTenantOutboundAbusePaused(ctx context.Context, tenantID uuid.UUID) (bool, error) {
-	if cached, ok := s.abusePaused.Get(tenantID); ok {
-		return cached, nil
-	}
-	queries, ok := s.queries.(abuseControlStore)
+	holds, ok, err := s.tenantHolds(ctx, tenantID)
 	if !ok {
-		return false, fmt.Errorf("submission abuse-control query is unavailable")
+		return false, errors.New("submission abuse-control query is unavailable")
 	}
-	paused, err := queries.IsTenantOutboundAbusePaused(ctx, tenantID)
 	if err != nil {
 		return false, err
 	}
-	s.abusePaused.Add(tenantID, paused)
-	return paused, nil
+	return holds.Outbound, nil
 }
 
 // IsTenantSuspended implements the IsTenantSuspended control-plane operation for the calling tenant.
 func (s *cachedSubmissionStore) IsTenantSuspended(ctx context.Context, tenantID uuid.UUID) (bool, error) {
-	if cached, ok := s.suspended.Get(tenantID); ok {
-		return cached, nil
-	}
-	queries, ok := s.queries.(tenantSuspensionStore)
+	holds, ok, err := s.tenantHolds(ctx, tenantID)
 	if !ok {
-		return false, fmt.Errorf("submission tenant-state query is unavailable")
+		return false, errors.New("submission tenant-state query is unavailable")
 	}
-	suspended, err := queries.IsTenantSuspended(ctx, tenantID)
 	if err != nil {
 		return false, err
 	}
-	s.suspended.Add(tenantID, suspended)
-	return suspended, nil
+	return holds.Access, nil
+}
+
+// tenantHolds returns the tenant's holds from the cache or the store. The suspension check and the
+// outbound abuse pause are two scopes of one row, so they share one read. ok is false when the
+// store has no hold query, which the caller reports in its own words.
+func (s *cachedSubmissionStore) tenantHolds(ctx context.Context, tenantID uuid.UUID) (db.GetTenantHoldsRow, bool, error) {
+	if cached, ok := s.holds.Get(tenantID); ok {
+		return cached, true, nil
+	}
+	queries, ok := s.queries.(tenantHoldQueryStore)
+	if !ok {
+		return db.GetTenantHoldsRow{}, false, nil
+	}
+	holds, err := queries.GetTenantHolds(ctx, tenantID)
+	if err != nil {
+		return db.GetTenantHoldsRow{}, true, err
+	}
+	s.holds.Add(tenantID, holds)
+	return holds, true, nil
 }
 
 // RecipientSetSnapshot implements the RecipientSetSnapshot control-plane operation for the calling tenant.
