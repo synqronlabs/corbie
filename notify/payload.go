@@ -246,10 +246,43 @@ func (b *Builder) BuildAcceptancePayload(task *events.AcceptedMessage, attempt u
 	if err != nil {
 		return nil, err
 	}
+	spoolKey := ""
+	if includeRawEmail {
+		if spoolKey, err = b.spoolKey(task.GetPayload().GetSpoolKey()); err != nil {
+			return nil, err
+		}
+	}
+	return b.buildAcceptance(task, headers, storedMessage{hash: hash, spoolKey: spoolKey}, attempt, now, includeRawEmail)
+}
+
+// storedMessage is what a raw-message token grants access to: the message's digest, and its key
+// when access is included.
+type storedMessage struct {
+	hash     string
+	spoolKey string
+}
+
+// BuildStoredAcceptancePayload is BuildAcceptancePayload for a message stored in the spool: the
+// task's payload names the stored object by its key, size, and digest, and headers are the stored
+// message's headers, which the accepting service still has in scratch.
+func (b *Builder) BuildStoredAcceptancePayload(task *events.AcceptedMessage, headers mail.Header, attempt uint64, now time.Time, includeRawEmail bool) ([]byte, error) {
+	if task == nil || task.GetMetadata() == nil || task.GetPayload() == nil {
+		return nil, fmt.Errorf("accepted message metadata and payload are required")
+	}
+	payload := task.GetPayload()
+	if payload.GetSpoolKey() == "" || len(payload.GetSha256()) != sha256.Size {
+		return nil, fmt.Errorf("accepted message is not stored")
+	}
+	stored := storedMessage{hash: hex.EncodeToString(payload.GetSha256()), spoolKey: payload.GetSpoolKey()}
+	return b.buildAcceptance(task, headers, stored, attempt, now, includeRawEmail)
+}
+
+func (b *Builder) buildAcceptance(task *events.AcceptedMessage, headers mail.Header, stored storedMessage, attempt uint64, now time.Time, includeRawEmail bool) ([]byte, error) {
 	metadata := task.GetMetadata()
 	rawEmail := RawEmail{}
 	if includeRawEmail {
-		rawEmail, err = b.rawEmailAccess(task, headers, hash, attempt, now)
+		var err error
+		rawEmail, err = b.rawEmailAccess(task, headers, stored.hash, stored.spoolKey, attempt, now)
 		if err != nil {
 			return nil, err
 		}
@@ -272,11 +305,7 @@ func (b *Builder) BuildAcceptancePayload(task *events.AcceptedMessage, attempt u
 
 // rawEmailAccess mints the signed URL and token granting access to one spooled
 // message. The token is scoped to that message alone.
-func (b *Builder) rawEmailAccess(task *events.AcceptedMessage, headers mail.Header, hash string, attempt uint64, now time.Time) (RawEmail, error) {
-	spoolKey, err := b.spoolKey(task.GetPayload().GetSpoolKey())
-	if err != nil {
-		return RawEmail{}, err
-	}
+func (b *Builder) rawEmailAccess(task *events.AcceptedMessage, headers mail.Header, hash, spoolKey string, attempt uint64, now time.Time) (RawEmail, error) {
 	metadata := task.GetMetadata()
 	expires := now.UTC().Add(b.cfg.TokenTTL)
 	// Keep the token ID stable for identical task/attempt timestamps so a
