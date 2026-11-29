@@ -40,8 +40,8 @@ type mailEventRow struct {
 	RenderedEMLSHA256   string
 	BodySHA256          string
 	SizeBytes           uint64
-	BillableMetric      string
-	BillableUnits       uint64
+	UsageMetric         string
+	UsageUnits          uint64
 	SMTPStatusCode      uint16
 	EnhancedStatusCode  string
 	Attempt             uint64
@@ -175,8 +175,8 @@ func mapMailEvent(event *ledger.MailEvent) (mailEventRow, error) {
 		RenderedEMLSHA256:   renderedHash,
 		BodySHA256:          bodyHash,
 		SizeBytes:           event.GetSizeBytes(),
-		BillableMetric:      strings.TrimSpace(event.GetBillableMetric()),
-		BillableUnits:       event.GetBillableUnits(),
+		UsageMetric:         strings.TrimSpace(event.GetUsageMetric()),
+		UsageUnits:          event.GetUsageUnits(),
 		SMTPStatusCode:      uint16(smtpStatusCode),
 		EnhancedStatusCode:  strings.TrimSpace(event.GetEnhancedStatusCode()),
 		Attempt:             event.GetAttempt(),

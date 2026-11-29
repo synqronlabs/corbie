@@ -4,6 +4,7 @@ package ledgerwriter
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"io"
 	"log/slog"
@@ -22,7 +23,6 @@ import (
 	ledger "corbie.sh/api/proto/gen/corbie/v1"
 	messaging "corbie.sh/bus"
 	"corbie.sh/config"
-	etcdstore "corbie.sh/dns/etcd"
 	clickhousemigrations "corbie.sh/store/clickhouse/migrations"
 	"corbie.sh/testutil"
 )
@@ -227,8 +227,7 @@ func newClickHouseDSN(t testing.TB) string {
 		return conn.Exec(ctx, "CREATE DATABASE mxraven ENGINE = Replicated('/clickhouse/databases/mxraven', '01', 'test-1')") == nil
 	}, 30*time.Second, 500*time.Millisecond)
 	require.NoError(t, conn.Close())
-	etcdClient := newLedgerTestEtcdClient(t)
-	require.NoError(t, clickhousemigrations.Up(ctx, dsn, config.ClickHouse{Database: "mxraven"}, etcdClient))
+	require.NoError(t, clickhousemigrations.Up(ctx, dsn, config.ClickHouse{Database: "mxraven"}, newTestLocker()))
 	return dsn
 }
 
@@ -240,41 +239,32 @@ func openClickHouse(dsn string) (clickhouse.Conn, error) {
 	return clickhouse.Open(opts)
 }
 
-func newLedgerTestEtcdClient(t testing.TB) *etcdstore.Client {
-	t.Helper()
-	ctx := context.Background()
-	ctr, err := testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{
-		ContainerRequest: testcontainers.ContainerRequest{
-			Image:        "quay.io/coreos/etcd:v3.6.11",
-			ExposedPorts: []string{"2379/tcp"},
-			Cmd: []string{
-				"/usr/local/bin/etcd",
-				"--name=test",
-				"--data-dir=/tmp/etcd-data",
-				"--advertise-client-urls=http://127.0.0.1:2379",
-				"--listen-client-urls=http://0.0.0.0:2379",
-				"--initial-advertise-peer-urls=http://127.0.0.1:2380",
-				"--listen-peer-urls=http://0.0.0.0:2380",
-				"--initial-cluster=test=http://127.0.0.1:2380",
-				"--initial-cluster-state=new",
-			},
-			WaitingFor: wait.ForLog("ready to serve client requests").WithStartupTimeout(30 * time.Second),
-		},
-		Started: true,
-	})
-	require.NoError(t, err)
-	t.Cleanup(func() { require.NoError(t, ctr.Terminate(ctx)) })
-	host, err := ctr.Host(ctx)
-	require.NoError(t, err)
-	port, err := ctr.MappedPort(ctx, "2379/tcp")
-	require.NoError(t, err)
-	client, err := etcdstore.New(etcdstore.Config{
-		Endpoints:   []string{fmt.Sprintf("http://%s:%s", host, port.Port())},
-		DialTimeout: 10 * time.Second,
-	})
-	require.NoError(t, err)
-	t.Cleanup(func() { require.NoError(t, client.Close()) })
-	return client
+// testLocker is an in-process goose lock.Locker. It replaces the etcd mutex the migration runner
+// no longer uses: one token in a channel serializes the runs.
+type testLocker struct {
+	tokens chan struct{}
+}
+
+func newTestLocker() *testLocker {
+	locker := &testLocker{tokens: make(chan struct{}, 1)}
+	locker.tokens <- struct{}{}
+	return locker
+}
+
+// Lock takes the token, waiting until it is free.
+func (l *testLocker) Lock(ctx context.Context, _ *sql.DB) error {
+	select {
+	case <-l.tokens:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// Unlock returns the token.
+func (l *testLocker) Unlock(context.Context, *sql.DB) error {
+	l.tokens <- struct{}{}
+	return nil
 }
 
 const integrationClickHouseKeeperConfig = `

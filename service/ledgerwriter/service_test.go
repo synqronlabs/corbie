@@ -47,8 +47,8 @@ func TestMapMailEventValidatesAndNormalizes(t *testing.T) {
 		MailboxHmacKeyId:         " mailbox-key-1 ",
 		AcceptedEmlSha256:        hash,
 		SizeBytes:                42,
-		BillableMetric:           " egress_task ",
-		BillableUnits:            1,
+		UsageMetric:              " egress_task ",
+		UsageUnits:               1,
 		SmtpStatusCode:           250,
 		Attempt:                  2,
 		StatusCode:               202,
@@ -68,7 +68,7 @@ func TestMapMailEventValidatesAndNormalizes(t *testing.T) {
 	assert.Len(t, row.SenderHMACSHA256, hashBytes)
 	assert.Equal(t, "mailbox-key-1", row.MailboxHMACKeyID)
 	assert.Len(t, row.AcceptedEMLSHA256, hashBytes)
-	assert.Equal(t, "egress_task", row.BillableMetric)
+	assert.Equal(t, "egress_task", row.UsageMetric)
 	assert.Equal(t, ledger.MailDeliveryChannel_MAIL_DELIVERY_CHANNEL_SMTP.String(), row.DeliveryChannel)
 	assert.Equal(t, uint64(2), row.Attempt)
 	assert.Equal(t, uint32(202), row.StatusCode)
