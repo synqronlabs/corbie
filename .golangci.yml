@@ -106,11 +106,20 @@ linters:
       # when the body arrives as a reader instead (docs/porting/followups.md).
       # notify reads the message by its spool path the same way, until it reads it through
       # store/spool (docs/porting/followups.md, 27). So do the copied mail-path services, at the
-      # call sites mxRaven reviewed, until T11a, T12a, and T13a put them on store/spool.
-      - path: '^(mail/mailfacts/content|notify/payload|service/mta/(forwarding|header_edits|message_storage|reject_outcomes|service)|service/submission/(message_storage|service))\.go$'
+      # call sites mxRaven reviewed, until T11a, T12a, T13a, and rawmessage's spool read put them
+      # on store/spool.
+      - path: '^(mail/mailfacts/content|notify/payload|service/mta/(forwarding|header_edits|message_storage|reject_outcomes|service)|service/submission/(message_storage|service)|service/rawmessage/service)\.go$'
         linters:
           - gosec
         text: 'G304'
+      # G704/G705: one-click unsubscribe forwarding validates the target with
+      # httpguard.ValidateStatusCallbackURL and dials through the SSRF-safe httpguard client; the
+      # response body is only drained and discarded. The handler writes application/json, never
+      # HTML. Carried from mxRaven.
+      - path: '^service/feedback/service\.go$'
+        linters:
+          - gosec
+        text: 'G70[45]'
       # G302: the copied services create shared spool files 0o640 so the mail-path services that
       # mount the spool under GID 65534 can read a body another service wrote; the body stays
       # unreadable to every other principal. Only mxRaven's reviewed writers are listed. Carried
