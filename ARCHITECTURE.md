@@ -159,7 +159,9 @@ test files, because an external test package imports the package it tests.
    to the object store (`docs/porting/followups.md`).
 2. `routing/*` imports `mail/*`, its own packages, and `store`, `secrets`, and `config` where it
    reads live configuration, and `httpguard`, through which every call a script makes to a
-   registered endpoint dials, so that no caller can reach a private address.
+   registered endpoint dials, so that no caller can reach a private address. It also imports the
+   generated bus messages under `api/proto/gen`, because a routing decision travels with every task,
+   and `telemetry` for its logging and tracing.
 3. A `service/*` package never imports another `service/*` package or any `controlplane/*`
    package. Shared types live in the library that owns them, and shared mail-path work lives in
    `accept`, `outbox`, `ledger`, or `notify` rather than being duplicated between services.

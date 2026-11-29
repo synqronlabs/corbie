@@ -168,7 +168,7 @@ linters:
             - "**/routing/**"
           deny:
             - pkg: corbie.sh/
-              desc: routing imports only mail, routing, store, secrets, config, and httpguard (ARCHITECTURE.md rule 2)
+              desc: routing imports only mail, routing, store, secrets, config, httpguard, the generated bus messages, and telemetry (ARCHITECTURE.md rule 2)
           allow:
             - corbie.sh/mail/
             - corbie.sh/routing/
@@ -176,6 +176,8 @@ linters:
             - corbie.sh/secrets
             - corbie.sh/config
             - corbie.sh/httpguard
+            - corbie.sh/api/proto/gen/
+            - corbie.sh/telemetry
         rule3-service:
           list-mode: lax
           files:
