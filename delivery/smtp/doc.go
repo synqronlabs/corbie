@@ -1,7 +1,11 @@
 // Package smtp is the delivery core shared by the services that send a task to a remote SMTP
 // server: edge, from a bound IP straight to the recipient's MX, and relay, through a smarthost.
-// It validates a task and its deadline, maps it to a raven envelope, sends it over pooled
-// connections within per-destination throttles, and classifies the result into a status and a
-// DeliveryReason. Choosing which IP sends, warmup, and what happens after a result belong to the
-// service that calls it.
+//
+// Sender handles one fetched task: it checks the task's lifetime, its workspace's holds, and on a
+// retry its recipient's suppression; reads its message from SPOOL against the task's size and
+// digest; delivers the header block and the message with the raven transport, over pooled
+// connections within per-destination throttles; and publishes the attempt's DeliveryOutcome before
+// it acknowledges the task, or negatively acknowledges it with the Retrier's delay. Where holds and
+// suppression are read from, which source a task is sent from, and how tasks are fetched belong to
+// the service that runs it.
 package smtp

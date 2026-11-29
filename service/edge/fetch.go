@@ -10,6 +10,7 @@ import (
 	"github.com/nats-io/nats.go/jetstream"
 
 	messaging "corbie.sh/bus"
+	"corbie.sh/delivery/smtp"
 )
 
 // A fetch loop takes only as many tasks as its pool's IPs may send now and the machine has room
@@ -155,7 +156,7 @@ func (a *Agent) fetch(ctx context.Context, consumer jetstream.Consumer, poolID u
 			// A delivery outlives the agent's stop by up to its timeout, so that stopping drains it.
 			taskCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), a.cfg.TaskTimeout)
 			defer cancel()
-			a.deliverer.Handle(taskCtx, poolID, reservation, msg)
+			a.sender.Handle(taskCtx, poolID.String(), reservedSource{reservation: reservation, now: a.now}, msg)
 		})
 	}
 	if err := batch.Error(); err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, jetstream.ErrNoMessages) {
@@ -163,6 +164,18 @@ func (a *Agent) fetch(ctx context.Context, consumer jetstream.Consumer, poolID u
 	}
 	return nil
 }
+
+// reservedSource is a reserved IP as the delivery core's source.
+type reservedSource struct {
+	reservation *Reservation
+	now         func() time.Time
+}
+
+func (s reservedSource) DeliverySource() smtp.DeliverySource {
+	return smtp.DeliverySource{PublicAddress: s.reservation.Public.String(), BindAddress: s.reservation.Bind.String()}
+}
+
+func (s reservedSource) Release(refund bool) { s.reservation.Release(s.now(), refund) }
 
 func sleep(ctx context.Context, d time.Duration) {
 	timer := time.NewTimer(d)

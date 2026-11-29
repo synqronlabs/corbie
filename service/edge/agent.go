@@ -16,6 +16,7 @@ import (
 
 	events "corbie.sh/api/proto/gen/corbie/v1"
 	messaging "corbie.sh/bus"
+	"corbie.sh/delivery/smtp"
 )
 
 // ErrReconfigured is returned by Run when the agent's configuration generation changes. Its
@@ -49,16 +50,17 @@ type AgentConfig struct {
 
 // Agent runs one fetch loop per pool its IPs are in.
 type Agent struct {
-	cfg       AgentConfig
-	js        jetstream.JetStream
-	deliverer *Deliverer
-	holds     *Holds
-	counters  *Counters
-	slots     *slots
-	resolver  Resolver
-	fcrdns    fcrdnsCache
-	logger    *slog.Logger
-	now       func() time.Time
+	cfg      AgentConfig
+	js       jetstream.JetStream
+	sender   *smtp.Sender
+	reports  messaging.Publisher
+	holds    *Holds
+	counters *Counters
+	slots    *slots
+	resolver Resolver
+	fcrdns   fcrdnsCache
+	logger   *slog.Logger
+	now      func() time.Time
 	// generation is the configuration generation the agent runs.
 	generation atomic.Uint64
 
@@ -66,11 +68,12 @@ type Agent struct {
 	pools map[uuid.UUID]*Pool
 }
 
-// NewAgent returns an agent that fetches through js and delivers with deliverer. holds is the view
-// deliverer reads, which the agent keeps current; counters, when set, persists each IP's sends.
-func NewAgent(cfg AgentConfig, js jetstream.JetStream, deliverer *Deliverer, holds *Holds, counters *Counters) (*Agent, error) {
-	if cfg.AgentID == uuid.Nil || js == nil || deliverer == nil || holds == nil {
-		return nil, errors.New("edge: an agent needs its ID, a JetStream context, a deliverer, and its holds")
+// NewAgent returns an agent that fetches through js, delivers with sender, and publishes its
+// reports through reports. holds is the view sender reads, which the agent keeps current;
+// counters, when set, persists each IP's sends.
+func NewAgent(cfg AgentConfig, js jetstream.JetStream, sender *smtp.Sender, reports messaging.Publisher, holds *Holds, counters *Counters) (*Agent, error) {
+	if cfg.AgentID == uuid.Nil || js == nil || sender == nil || reports == nil || holds == nil {
+		return nil, errors.New("edge: an agent needs its ID, a JetStream context, a sender, a report publisher, and its holds")
 	}
 	if cfg.MaxConcurrent < 1 || cfg.MaxInFlightPerIP < 1 || cfg.FetchWait <= 0 || cfg.TaskTimeout <= 0 || cfg.ReportInterval <= 0 || cfg.CountersInterval <= 0 {
 		return nil, errors.New("edge: an agent needs positive concurrency limits, fetch wait, task timeout, and intervals")
@@ -84,7 +87,7 @@ func NewAgent(cfg AgentConfig, js jetstream.JetStream, deliverer *Deliverer, hol
 		logger = slog.Default()
 	}
 	return &Agent{
-		cfg: cfg, js: js, deliverer: deliverer, holds: holds, counters: counters, slots: newSlots(cfg.MaxConcurrent),
+		cfg: cfg, js: js, sender: sender, reports: reports, holds: holds, counters: counters, slots: newSlots(cfg.MaxConcurrent),
 		resolver: resolver, fcrdns: fcrdnsCache{results: make(map[netip.Addr]fcrdnsResult)},
 		logger: logger.With("agent_id", cfg.AgentID.String()), now: time.Now, pools: make(map[uuid.UUID]*Pool),
 	}, nil
@@ -134,7 +137,7 @@ func (a *Agent) Run(ctx context.Context) error {
 		return context.Cause(ctx)
 	}
 	watches.Go(func() { a.saveCounters(ctx.Done(), a.cfg.CountersInterval) })
-	watches.Go(func() { a.report(ctx, ctx.Done(), a.deliverer.outcomes, a.cfg.ReportInterval) })
+	watches.Go(func() { a.report(ctx, ctx.Done(), a.reports, a.cfg.ReportInterval) })
 	err = a.watchConfig(ctx, agentsKV, &deliveries)
 	cancel(err)
 	if cause := context.Cause(ctx); !errors.Is(cause, context.Canceled) {

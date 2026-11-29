@@ -18,6 +18,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/nats-io/nats.go/jetstream"
 	ravenclient "github.com/synqronlabs/raven/client"
 	"google.golang.org/protobuf/proto"
 
@@ -121,15 +122,15 @@ func runCharacterization(t *testing.T, tc charCase) {
 	acceptor := charAcceptor(t, stored, recorder, ledger.SourceSMTPSubmission)
 
 	task, subject := acceptCharTask(t, acceptor, recorder, tc)
-	msg := &taskMsg{data: mustMarshal(t, task), delivered: max(tc.delivered, 1)}
+	msg := &charMsg{data: mustMarshal(t, task), delivered: max(tc.delivered, 1)}
 	transport := charTransport(mx)
-	deliverer := charDeliverer(t, transport, stored, recorder)
+	sender := charSender(t, transport, stored, recorder)
 	pool := NewPool(charAcceptedAt, []PoolIP{{Public: charPublicIP, Bind: charBindIP, MaxInFlight: 10}})
 	reservation, _, err := pool.Reserve(charAcceptedAt)
 	if err != nil || reservation == nil {
 		t.Fatalf("reserve the sending IP: %v", err)
 	}
-	deliverer.Handle(t.Context(), charPoolID, reservation, msg)
+	sender.Handle(t.Context(), charPoolID.String(), reservedSource{reservation: reservation, now: func() time.Time { return charAcceptedAt }}, msg)
 	_ = transport.Close()
 	mx.Close()
 	handleOutcomes(t, charAcceptor(t, stored, recorder, ledger.SourceSMTPEgress), stored, recorder)
@@ -269,17 +270,26 @@ var charRetry = config.SMTPEgressRetry{
 	Attempt5MinSeconds: 14400, Attempt5MaxSeconds: 14400,
 }
 
-func charDeliverer(t *testing.T, transport smtp.Transport, stored *spooltest.Spool, recorder *characterize.Recorder) *Deliverer {
+func charSender(t *testing.T, transport smtp.Transport, stored *spooltest.Spool, recorder *characterize.Recorder) *smtp.Sender {
 	t.Helper()
-	deliverer, err := NewDeliverer(DelivererConfig{AgentID: charAgentID, ScratchDir: t.TempDir()}, DelivererDeps{
-		Transport: transport, Retrier: smtp.NewRetrier(delivery.NewRetryPolicy(charRetry)), Holds: fixedHolds{},
-		Suppression: &fixedSuppression{}, Messages: stored.Reader(), Outcomes: recorder,
+	sender, err := smtp.NewSender(smtp.SenderConfig{
+		AgentID: charAgentID.String(), OutcomeSubject: messaging.OutcomeSubject(charAgentID), ScratchDir: t.TempDir(),
+		Clock: func() time.Time { return charAcceptedAt.Add(time.Minute) },
+	}, smtp.SenderDeps{
+		Transport: transport, Retrier: smtp.NewRetrier(delivery.NewRetryPolicy(charRetry)), Holds: NewHolds(),
+		Suppression: noSuppression{}, Messages: stored.Reader(), Outcomes: recorder,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	deliverer.now = func() time.Time { return charAcceptedAt.Add(time.Minute) }
-	return deliverer
+	return sender
+}
+
+// noSuppression suppresses no recipient.
+type noSuppression struct{}
+
+func (noSuppression) Lookup(context.Context, uuid.UUID, string) (events.SuppressionCause, string, error) {
+	return events.SuppressionCause_SUPPRESSION_CAUSE_UNSPECIFIED, "", nil
 }
 
 // handleOutcomes hands every outcome the agent published to outcomes, which publishes to the same
@@ -313,6 +323,25 @@ func charSpoolRef(msg proto.Message) string {
 	}
 	return ""
 }
+
+// charMsg is the task's JetStream message; it records what the agent does with it.
+type charMsg struct {
+	jetstream.Msg
+	data      []byte
+	delivered uint64
+	actions   []string
+}
+
+func (m *charMsg) Data() []byte { return m.data }
+func (m *charMsg) Metadata() (*jetstream.MsgMetadata, error) {
+	return &jetstream.MsgMetadata{NumDelivered: m.delivered}, nil
+}
+func (m *charMsg) Ack() error { m.actions = append(m.actions, "ack"); return nil }
+func (m *charMsg) NakWithDelay(delay time.Duration) error {
+	m.actions = append(m.actions, "nak, redeliver in "+delay.String())
+	return nil
+}
+func (m *charMsg) InProgress() error { return nil }
 
 func mustMarshal(t *testing.T, msg proto.Message) []byte {
 	t.Helper()

@@ -81,7 +81,7 @@ func (b *edgeBus) publishTask(t *testing.T, tenantID uuid.UUID) *events.SmtpEgre
 	t.Helper()
 	messageID := uuid.New()
 	key := objectkey.SpoolKey(tenantID, time.Now(), messageID)
-	object, err := b.spool.Put(t.Context(), key, bytes.NewReader([]byte(testMessage)))
+	object, err := b.spool.Put(t.Context(), key, bytes.NewReader([]byte("Subject: hello\r\n\r\nbody\r\n")))
 	require.NoError(t, err)
 	task := &events.SmtpEgressTask{
 		Metadata: &events.EgressMetadata{
@@ -172,15 +172,18 @@ func (b *edgeBus) startAgent(t *testing.T, agentID uuid.UUID, ip string, transpo
 	suppressionKV, err := js.KeyValue(t.Context(), messaging.SuppressionBucket)
 	require.NoError(t, err)
 	holds := NewHolds()
-	deliverer, err := NewDeliverer(DelivererConfig{AgentID: agentID, ScratchDir: t.TempDir()}, DelivererDeps{
+	publisher := jsPublisher{js: js}
+	sender, err := smtp.NewSender(smtp.SenderConfig{
+		AgentID: agentID.String(), OutcomeSubject: messaging.OutcomeSubject(agentID), ScratchDir: t.TempDir(),
+	}, smtp.SenderDeps{
 		Transport: transport, Retrier: smtp.NewRetrier(delivery.NewRetryPolicy(config.SMTPEgressRetry{})),
-		Holds: holds, Suppression: NewSuppression(suppressionKV), Messages: store, Outcomes: jsPublisher{js: js},
+		Holds: holds, Suppression: NewSuppression(suppressionKV), Messages: store, Outcomes: publisher,
 	})
 	require.NoError(t, err)
 	agent, err := NewAgent(AgentConfig{
 		AgentID: agentID, MaxConcurrent: 4, MaxInFlightPerIP: 4, FetchWait: time.Second, TaskTimeout: 3 * time.Second,
 		ReportInterval: time.Minute, CountersInterval: time.Minute, Resolver: noDNS{},
-	}, js, deliverer, holds, nil)
+	}, js, sender, publisher, holds, nil)
 	require.NoError(t, err)
 	ctx, cancel := context.WithCancel(context.Background())
 	running := &runningAgent{conn: conn, cancel: cancel, done: make(chan error, 1)}
