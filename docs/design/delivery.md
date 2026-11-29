@@ -296,8 +296,8 @@ Schema (core):
 
 | Table | Columns |
 | --- | --- |
-| `edge_agents` | id, name, version, credential reference, status, last seen |
-| `ip_addresses` | public IP, bind IP, agent, PTR hostname, FCrDNS checked at, pool, status (`provisioning`, `active`, `paused`), pause reason, warmup schedule, warmup started at, last sent at, today's sent count (both reported) |
+| `edge_agents` | id, name, status (`enrolling`, `active`, `revoked`), enrollment token hash and expiry, credential reference, version, configuration generation, last seen |
+| `ip_addresses` | public IP, bind IP, agent, PTR hostname, FCrDNS checked at, pool, status (`provisioning`, `active`, `paused`), pause reason, warmup schedule, warmup started at, last sent at, today's sent count and its date (both reported) |
 | `ip_pools` | name, stream type, status (`provisioning`, `active`, `paused`, `draining`), weight |
 | `dedicated_ip_leases` | workspace, pool |
 | `warmup_schedules` | name, steps (day, daily cap) |
