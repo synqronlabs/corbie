@@ -63,7 +63,6 @@ type App struct {
 	Etcd            Etcd            `koanf:"etcd"`
 	SMTPSubmission  SMTPSubmission  `koanf:"smtp_submission"`
 	SMTPMTA         SMTPMTA         `koanf:"smtp_mta"`
-	SMTPEgress      SMTPEgress      `koanf:"smtp_egress"`
 	ScriptHTTP      ScriptHTTP      `koanf:"script_http"`
 	MailNotify      MailNotify      `koanf:"mail_notify"`
 	S3Egress        S3Egress        `koanf:"s3_egress"`
@@ -271,9 +270,6 @@ func rejectInlineSecrets(cfg App) error {
 	paths = appendInlineSecret(paths, "smtp_submission.reputation_throttle.valkey.password", cfg.SMTPSubmission.ReputationThrottle.Valkey.Password)
 	paths = appendInlineSecret(paths, "smtp_submission.source_abuse.valkey.password", cfg.SMTPSubmission.SourceAbuse.Valkey.Password)
 	paths = appendInlineSecret(paths, "smtp_mta.rate_limits.valkey.password", cfg.SMTPMTA.RateLimits.Valkey.Password)
-	paths = appendInlineSecret(paths, "smtp_egress.forwarding.arc.private_key", cfg.SMTPEgress.Forwarding.ARC.PrivateKey)
-	paths = appendInlineSecret(paths, "smtp_egress.forwarding.dsn.private_key", cfg.SMTPEgress.Forwarding.DSN.PrivateKey)
-	paths = appendInlineKeySecrets(paths, "smtp_egress.forwarding.srs", cfg.SMTPEgress.Forwarding.SRS.Keys)
 	paths = appendInlineSecret(paths, "accept.platform_signing.arc.private_key", cfg.Accept.PlatformSigning.ARC.PrivateKey)
 	paths = appendInlineSecret(paths, "accept.platform_signing.dsn.private_key", cfg.Accept.PlatformSigning.DSN.PrivateKey)
 	paths = appendInlineKeySecrets(paths, "accept.platform_signing.srs", cfg.Accept.PlatformSigning.SRS.Keys)

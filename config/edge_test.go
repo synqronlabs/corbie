@@ -90,12 +90,42 @@ func TestResolveOutcomes(t *testing.T) {
 	assert.Equal(t, ":9000", ResolveOutcomes(Outcomes{Probes: ProbeServer{Addr: " :9000 "}}).Probes.Addr)
 }
 
-func TestEgressDeliverySettings(t *testing.T) {
-	egress := SMTPEgress{EHLOHostname: "out.example", BDATChunkBytes: 4096, Retry: SMTPEgressRetry{JitterPercent: 5},
-		DestinationDefault: SMTPEgressThrottle{Burst: 3}}
-	delivery := egress.Delivery()
-	assert.Equal(t, "out.example", delivery.EHLOHostname)
-	assert.Equal(t, 4096, delivery.BDATChunkBytes)
-	assert.Equal(t, egress.Retry, delivery.Retry)
-	assert.Equal(t, egress.DestinationDefault, delivery.DestinationDefault)
+func validDelivery() Delivery {
+	return Delivery{
+		EHLOHostname: "edge.example.test", DirectMXPort: 25,
+		ConnectTimeoutSeconds: 30, ReadTimeoutSeconds: 300, WriteTimeoutSeconds: 300,
+		ConnectionPoolSize: 5, MaxMessagesPerConnection: 100, MaxConnectionIdleSeconds: 300, BDATChunkBytes: 65536,
+		Retry: SMTPEgressRetry{
+			Attempt1MinSeconds: 1, Attempt1MaxSeconds: 2, Attempt2MinSeconds: 2, Attempt2MaxSeconds: 3,
+			Attempt3MinSeconds: 3, Attempt3MaxSeconds: 4, Attempt4MinSeconds: 4, Attempt4MaxSeconds: 5,
+			Attempt5MinSeconds: 5, Attempt5MaxSeconds: 6,
+		},
+		DestinationDefault: SMTPEgressThrottle{
+			RatePerSecond: 1, Burst: 5, MaxConcurrency: 2,
+			Adaptive: SMTPEgressAdaptiveThrottle{
+				Enabled: true, WindowSeconds: DefaultSMTPEgressAdaptiveWindow, MinSamples: DefaultSMTPEgressAdaptiveMinSamples,
+				MinRateMultiplier: DefaultSMTPEgressAdaptiveMinRate, RecoverySeconds: DefaultSMTPEgressAdaptiveRecovery,
+			},
+		},
+	}
+}
+
+func TestResolveDeliveryAcceptsAdaptiveDestinationThrottle(t *testing.T) {
+	resolved, err := resolveDelivery("edge.delivery", validDelivery())
+	require.NoError(t, err)
+
+	assert.True(t, resolved.DestinationDefault.Adaptive.Enabled)
+	assert.Equal(t, DefaultSMTPEgressAdaptiveWindow, resolved.DestinationDefault.Adaptive.WindowSeconds)
+	assert.Equal(t, DefaultSMTPEgressAdaptiveMinSamples, resolved.DestinationDefault.Adaptive.MinSamples)
+	assert.Equal(t, DefaultSMTPEgressAdaptiveMinRate, resolved.DestinationDefault.Adaptive.MinRateMultiplier)
+	assert.Equal(t, DefaultSMTPEgressAdaptiveRecovery, resolved.DestinationDefault.Adaptive.RecoverySeconds)
+}
+
+func TestResolveDeliveryRejectsInvalidAdaptiveDestinationThrottle(t *testing.T) {
+	cfg := validDelivery()
+	cfg.DestinationDefault.Adaptive.MinRateMultiplier = 1.1
+
+	_, err := resolveDelivery("edge.delivery", cfg)
+
+	require.ErrorContains(t, err, "edge.delivery.destination_default.adaptive.min_rate_multiplier")
 }

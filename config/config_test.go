@@ -115,8 +115,8 @@ func TestLoad_Development_WithLocalFile(t *testing.T) {
 			"  tls:\n"+
 			"    secret_path: \"dev/services/smtp-mta/tls\"\n"+
 			"    refresh_interval_seconds: 60\n"+
-			"smtp_egress:\n"+
-			"  consume_smarthost: false\n"+
+			"edge:\n"+
+			"  max_concurrent: 32\n"+
 			"rspamd:\n"+
 			"  enabled: true\n"+
 			"  addr: \"http://localhost:21332\"\n"+
@@ -179,7 +179,7 @@ func TestLoad_Development_WithLocalFile(t *testing.T) {
 	assert.Equal(t, 120, cfg.SMTPSubmission.ReputationThrottle.ReservationTTLSeconds)
 	assert.Equal(t, "mx.example.test", cfg.SMTPMTA.Domain)
 	assert.Equal(t, ":2525", cfg.SMTPMTA.Addr)
-	assert.False(t, cfg.SMTPEgress.ConsumeSmarthost)
+	assert.Equal(t, 32, cfg.Edge.MaxConcurrent)
 	assert.Equal(t, "dev/services/smtp-mta/tls", cfg.SMTPMTA.TLS.SecretPath)
 	assert.Equal(t, 60, cfg.SMTPMTA.TLS.RefreshIntervalSeconds)
 	assert.True(t, cfg.Rspamd.Enabled)
@@ -253,8 +253,7 @@ func TestLoad_Development_MissingLocalFile(t *testing.T) {
 	assert.Equal(t, DefaultSMTPMTAAutoReplyTenantRatePerMinute, cfg.SMTPMTA.RateLimits.AutoReply.TenantRatePerMinute)
 	assert.Equal(t, DefaultSMTPMTAAutoReplyRecipientCooldownSeconds, cfg.SMTPMTA.RateLimits.AutoReply.RecipientCooldownSeconds)
 	assert.EqualValues(t, DefaultSMTPMTAMaxMessageBytes, cfg.SMTPMTA.RateLimits.MaxMessageBytes)
-	assert.Equal(t, DefaultSMTPEgressProbeAddr, cfg.SMTPEgress.Probes.Addr)
-	assert.True(t, cfg.SMTPEgress.ConsumeSmarthost)
+	assert.Equal(t, 256, cfg.Edge.MaxConcurrent)
 	assert.Equal(t, DefaultS3EgressStreamName, cfg.S3Egress.StreamName)
 	assert.Equal(t, DefaultS3EgressProbeAddr, cfg.S3Egress.Probes.Addr)
 	assert.Equal(t, DefaultS3EgressSubject, cfg.S3Egress.Subject)

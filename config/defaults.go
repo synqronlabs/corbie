@@ -89,13 +89,6 @@ const (
 	DefaultSMTPMTAMaxMessageBytes                   = 100 * 1024 * 1024
 	DefaultSMTPMTAReservationTTLSeconds             = 300
 	DefaultSMTPMTAPolicyCacheTTLSeconds             = 30
-	// DefaultSMTPEgressStreamName is the stream the service/egress staging copy consumes. Pools now
-	// have their own streams (bus.PoolStreamName) and relays RELAY; the copy and this setting go
-	// when T13a deletes service/egress.
-	DefaultSMTPEgressStreamName                     = "SMTP_EGRESS"
-	DefaultSMTPEgressProbeAddr                      = ":8087"
-	DefaultSMTPEgressSubjectPrefix                  = bus.SMTPEgressSubjectPrefix
-	DefaultSMTPEgressSmarthostSubject               = bus.RelaySubject
 	DefaultSMTPEgressEHLOHostname                   = "localhost"
 	DefaultSMTPEgressAdaptiveWindow                 = 600
 	DefaultSMTPEgressAdaptiveMinSamples             = 20
@@ -268,45 +261,6 @@ var appDefaults = withSectionDefaults(map[string]any{
 	"smtp_mta.rate_limits.max_message_bytes":                             int64(DefaultSMTPMTAMaxMessageBytes),
 	"smtp_mta.rate_limits.reservation_ttl_seconds":                       DefaultSMTPMTAReservationTTLSeconds,
 	"smtp_mta.rate_limits.policy_cache_ttl_seconds":                      DefaultSMTPMTAPolicyCacheTTLSeconds,
-	"smtp_egress.stream_name":                                            DefaultSMTPEgressStreamName,
-	"smtp_egress.probes.addr":                                            DefaultSMTPEgressProbeAddr,
-	"smtp_egress.subject_prefix":                                         DefaultSMTPEgressSubjectPrefix,
-	"smtp_egress.smarthost_subject":                                      DefaultSMTPEgressSmarthostSubject,
-	"smtp_egress.consume_smarthost":                                      true,
-	"smtp_egress.ehlo_hostname":                                          DefaultSMTPEgressEHLOHostname,
-	"smtp_egress.direct_mx_port":                                         25,
-	"smtp_egress.max_concurrent":                                         16,
-	"smtp_egress.ack_wait_seconds":                                       900,
-	"smtp_egress.connect_timeout_seconds":                                30,
-	"smtp_egress.read_timeout_seconds":                                   300,
-	"smtp_egress.write_timeout_seconds":                                  300,
-	"smtp_egress.connection_pool_size":                                   5,
-	"smtp_egress.max_messages_per_connection":                            100,
-	"smtp_egress.max_connection_idle_seconds":                            300,
-	"smtp_egress.bdat_chunk_bytes":                                       65536,
-	"smtp_egress.burst_window_seconds":                                   300,
-	"smtp_egress.max_burst":                                              100,
-	"smtp_egress.starttls_opportunistic":                                 true,
-	"smtp_egress.validate_host_owned_source_ips":                         true,
-	"smtp_egress.retry.attempt_1_min_seconds":                            30,
-	"smtp_egress.retry.attempt_1_max_seconds":                            120,
-	"smtp_egress.retry.attempt_2_min_seconds":                            120,
-	"smtp_egress.retry.attempt_2_max_seconds":                            300,
-	"smtp_egress.retry.attempt_3_min_seconds":                            300,
-	"smtp_egress.retry.attempt_3_max_seconds":                            900,
-	"smtp_egress.retry.attempt_4_min_seconds":                            900,
-	"smtp_egress.retry.attempt_4_max_seconds":                            2700,
-	"smtp_egress.retry.attempt_5_min_seconds":                            2700,
-	"smtp_egress.retry.attempt_5_max_seconds":                            7200,
-	"smtp_egress.retry.jitter_percent":                                   20,
-	"smtp_egress.destination_default.rate_per_second":                    1.0,
-	"smtp_egress.destination_default.burst":                              5,
-	"smtp_egress.destination_default.max_concurrency":                    2,
-	"smtp_egress.destination_default.adaptive.enabled":                   true,
-	"smtp_egress.destination_default.adaptive.window_seconds":            DefaultSMTPEgressAdaptiveWindow,
-	"smtp_egress.destination_default.adaptive.min_samples":               DefaultSMTPEgressAdaptiveMinSamples,
-	"smtp_egress.destination_default.adaptive.min_rate_multiplier":       DefaultSMTPEgressAdaptiveMinRate,
-	"smtp_egress.destination_default.adaptive.recovery_seconds":          DefaultSMTPEgressAdaptiveRecovery,
 	"mail_notify.token_issuer":                                           DefaultMailNotifyTokenIssuer,
 	"mail_notify.token_audience":                                         DefaultRawMessageTokenAudience,
 	"mail_notify.token_ttl_seconds":                                      DefaultMailNotifyTokenTTLSeconds,
