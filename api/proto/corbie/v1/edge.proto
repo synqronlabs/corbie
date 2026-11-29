@@ -80,6 +80,17 @@ message DeliveryOutcome {
   // stored object. It is the ledger's rendered_eml_sha256, which learning
   // submissions are matched against. Empty when nothing was sent.
   bytes rendered_sha256 = 19;
+
+  // The delivery core's reason for the result, such as smtp_transient or
+  // destination_throttled, for the ledger, metrics, and client status.
+  string reason = 20;
+  // Whether the sender tried the remote server: set once it started delivery,
+  // whatever the result, and unset for a task refused before then (invalid,
+  // expired, held, suppressed, or its stored message unreadable).
+  bool attempted = 21;
+  // The task's inbound failure context, which decides whether a terminal
+  // failure of relayed inbound mail earns a local DSN.
+  InboundFailureContext inbound_failure_context = 22;
 }
 
 // EdgeAgentReport is published by an agent to edge.reports.<agent_id> every
