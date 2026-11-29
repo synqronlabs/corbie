@@ -24,7 +24,7 @@ import (
 
 // HoldReader returns a workspace's holds, or nil when it has none.
 type HoldReader interface {
-	Holds(tenantID string) *events.TenantHolds
+	Holds(ctx context.Context, tenantID string) (*events.TenantHolds, error)
 }
 
 // SuppressionReader looks up a recipient on the global and the workspace's suppression lists. It
@@ -170,7 +170,7 @@ func (d *Sender) decide(ctx context.Context, r *run) verdict {
 	if v, done := d.checkTask(r, now); done {
 		return v
 	}
-	if v, done := d.checkHolds(r); done {
+	if v, done := d.checkHolds(ctx, r, now); done {
 		return v
 	}
 	if v, done := d.checkSuppression(ctx, r, now); done {
@@ -211,9 +211,14 @@ func expired() verdict {
 }
 
 // checkHolds acknowledges a held workspace's task as suppressed, with the hold as its cause. It is
-// not sent and not retried (core/docs/design/delivery.md, "Edge agents").
-func (d *Sender) checkHolds(r *run) (verdict, bool) {
-	holds := d.holds.Holds(r.task.GetMetadata().GetTenantId())
+// not sent and not retried (core/docs/design/delivery.md, "Edge agents"). Holds that cannot be
+// read defer the task.
+func (d *Sender) checkHolds(ctx context.Context, r *run, now time.Time) (verdict, bool) {
+	holds, err := d.holds.Holds(ctx, r.task.GetMetadata().GetTenantId())
+	if err != nil {
+		r.logger.WarnContext(ctx, "smtp sender holds lookup failed", "err", err)
+		return d.deferLocal(r, "holds lookup failed", now), true
+	}
 	switch {
 	case holds.GetAccess():
 		r.logger.Warn("smtp sender task suppressed by an access hold")

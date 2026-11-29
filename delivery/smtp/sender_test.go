@@ -76,7 +76,12 @@ func (r *outcomeRecorder) Publish(_ context.Context, subject string, msg proto.M
 
 type fixedHolds map[string]*events.TenantHolds
 
-func (h fixedHolds) Holds(tenantID string) *events.TenantHolds { return h[tenantID] }
+func (h fixedHolds) Holds(_ context.Context, tenantID string) (*events.TenantHolds, error) {
+	if holds, ok := h[tenantID]; ok && holds == nil {
+		return nil, errors.New("holds unavailable")
+	}
+	return h[tenantID], nil
+}
 
 type fixedSuppression struct {
 	cause  events.SuppressionCause
@@ -283,6 +288,18 @@ func TestHandleAcknowledgesAHeldWorkspaceAsSuppressed(t *testing.T) {
 			assert.True(t, source.refunded)
 		})
 	}
+}
+
+func TestHandleDefersWhenHoldsCannotBeRead(t *testing.T) {
+	f := newDeliverFixture(t)
+	task := f.task(t)
+	f.holds[task.GetMetadata().GetTenantId()] = nil
+
+	msg, _ := f.handle(t, task, 1)
+
+	assert.Empty(t, f.transport.sent)
+	assert.Equal(t, events.DeliveryResult_DELIVERY_RESULT_DEFERRED, f.onlyOutcome(t).GetResult())
+	assert.Equal(t, []string{"nak, redeliver in 1m0s"}, msg.actions)
 }
 
 func TestHandleChecksSuppressionOnlyOnARetry(t *testing.T) {

@@ -33,11 +33,12 @@ type Holds struct {
 // NewHolds returns an empty view.
 func NewHolds() *Holds { return &Holds{holds: make(map[string]*events.TenantHolds)} }
 
-// Holds returns the workspace's holds, or nil when it has none.
-func (h *Holds) Holds(tenantID string) *events.TenantHolds {
+// Holds returns the workspace's holds, or nil when it has none. The view is in memory, so it never
+// fails.
+func (h *Holds) Holds(_ context.Context, tenantID string) (*events.TenantHolds, error) {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
-	return h.holds[strings.ToLower(tenantID)]
+	return h.holds[strings.ToLower(tenantID)], nil
 }
 
 // apply records one entry of the bucket: a put sets a workspace's holds, a delete clears them.
