@@ -226,13 +226,13 @@ type serviceOptions struct {
 	scripts          scriptRouter
 	auth             authenticationVerifier
 	acceptor         messageAcceptor
-	capacity         *capacity
+	capacity         *accept.Capacity
 }
 
 // withCapacity caps the pod's sessions and scratch bytes.
 func withCapacity(maxSessions int, maxScratchBytes int64) serviceOption {
 	return func(opts *serviceOptions) {
-		opts.capacity = newCapacity(maxSessions, maxScratchBytes)
+		opts.capacity = accept.NewCapacity(maxSessions, maxScratchBytes)
 	}
 }
 
@@ -455,7 +455,7 @@ type backend struct {
 	forwardingSRS    *srs.Rewriter
 	forwardingDomain string
 	acceptor         messageAcceptor
-	capacity         *capacity
+	capacity         *accept.Capacity
 	notifications    mailnotify.ProducerOptions
 	faultReports     *faultReporter
 }
@@ -474,14 +474,14 @@ func (b *backend) NewSession(conn *ravenserver.Conn) (ravenserver.Session, error
 		attribute.String("corbie.smtp.local_addr", localAddr(conn)),
 		attribute.Bool("corbie.smtp.tls_active", conn.TLS() != nil),
 	))
-	if err := b.capacity.admit(); err != nil {
+	if err := admitSession(b.capacity); err != nil {
 		recordSpanError(span, err)
 		span.End()
 		return nil, err
 	}
 	sessionLimitReservation, err := b.reserveSession(ctx, telemetry.HostFromAddr(remoteAddr(conn)))
 	if err != nil {
-		b.capacity.leave()
+		b.capacity.Leave()
 		recordSpanError(span, err)
 		span.End()
 		return nil, smtpRateLimitSessionError(err)
@@ -583,7 +583,7 @@ type session struct {
 	forwardingSRS         *srs.Rewriter
 	forwardingDomain      string
 	acceptor              messageAcceptor
-	capacity              *capacity
+	capacity              *accept.Capacity
 	notifications         mailnotify.ProducerOptions
 	faultReports          *faultReporter
 	rateLimitReservations []rateLimitReservation
@@ -1057,8 +1057,8 @@ func (s *session) Data(headers ravenserver.MessageHeaders, body io.Reader) (resu
 	s.bodyType = mailbody.EffectiveBodyType(s.bodyType, bodyHas8Bit)
 	bodyBytesKnown = true
 	defer os.Remove(bodyPath) //nolint:errcheck
-	s.capacity.useScratch(bodyBytes)
-	defer s.capacity.freeScratch(bodyBytes)
+	s.capacity.UseScratch(bodyBytes)
+	defer s.capacity.FreeScratch(bodyBytes)
 	if s.rateLimitsEnabled() && s.limitCfg.MaxMessageBytes > 0 && bodyBytes > bodyLimit {
 		commandReason = "message_size_exceeded"
 		smtpErr := smtpMessageTooLargeError()
@@ -1115,8 +1115,8 @@ func (s *session) Data(headers ravenserver.MessageHeaders, body io.Reader) (resu
 		}
 	}
 	defer os.Remove(messagePath) //nolint:errcheck
-	s.capacity.useScratch(headerBytes + bodyBytes)
-	defer s.capacity.freeScratch(headerBytes + bodyBytes)
+	s.capacity.UseScratch(headerBytes + bodyBytes)
+	defer s.capacity.FreeScratch(headerBytes + bodyBytes)
 	rawMessage := fileMessageSource{path: messagePath}
 	copies := newScratchCopies(s.scratchRoot(), s.sessionID, acceptedAt)
 	copies.capacity = s.capacity
@@ -2283,7 +2283,7 @@ func queueFailureMessage(sideEffectTaskCount, relayTaskCount, autoReplyTaskCount
 func (s *session) Logout() error {
 	s.stopSPFPrefetch()
 	s.metrics.addActiveSession(s.ctx, -1)
-	s.capacity.leave()
+	s.capacity.Leave()
 	for _, reservation := range s.rateLimitReservations {
 		if reservation == nil {
 			continue

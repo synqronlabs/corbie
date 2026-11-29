@@ -113,8 +113,8 @@ notify/            client notification bodies and publisher
 rawtoken/          the signed token that authorizes a raw .eml download
 outbox/            durable protocol-generated SMTP tasks (local DSNs, SRS returns)
 accept/            the shared accept path: build, sign, spool, publish, then answer. Used by
-                     mta, submission, outcomes, and systemmail; owns the per-recipient header block
-                     and the spool content contract
+                     mta, submission, outcomes, and systemmail; owns the per-recipient header block,
+                     the spool content contract, and the pod's session and scratch caps
 egresspool/        choosing the pool for an outbound task at acceptance
 delivery/          the retry policy of the services that deliver to a remote server (edge, archive)
 jobs/              scheduler job types, subjects, and dedupe keys shared with the control plane

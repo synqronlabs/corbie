@@ -8,39 +8,21 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
+	ravenserver "github.com/synqronlabs/raven/server"
 
+	"corbie.sh/accept"
 	"corbie.sh/routing/runtime/routingtest"
 	db "corbie.sh/store/postgres/gen"
 	dbmocks "corbie.sh/store/postgres/gen/mocks"
 )
 
-func TestCapacityAnswers421WhenSessionsRunOut(t *testing.T) {
-	c := newCapacity(2, 1<<20)
+func TestBusyPodAnswers421(t *testing.T) {
+	c := accept.NewCapacity(1, 1<<20)
 
-	require.NoError(t, c.admit())
-	require.NoError(t, c.admit())
-	assert.Equal(t, errPodBusy, c.admit())
+	require.NoError(t, admitSession(c))
+	assert.Equal(t, errPodBusy, admitSession(c))
 	assert.Equal(t, 421, errPodBusy.Code)
-
-	c.leave()
-	assert.NoError(t, c.admit(), "a session that leaves frees its slot")
-}
-
-func TestCapacityAnswers421WhenScratchRunsOut(t *testing.T) {
-	c := newCapacity(10, 100)
-
-	c.useScratch(100)
-	assert.Equal(t, errPodBusy, c.admit())
-
-	c.freeScratch(1)
-	assert.NoError(t, c.admit())
-}
-
-func TestNilCapacityAdmitsEverything(t *testing.T) {
-	var c *capacity
-	require.NoError(t, c.admit())
-	c.useScratch(1 << 40)
-	c.leave()
+	assert.Equal(t, ravenserver.EnhancedCode{4, 3, 2}, errPodBusy.EnhancedCode)
 }
 
 // DATA counts what it writes to scratch while the transaction runs, and gives it all back.
@@ -59,9 +41,9 @@ function handle(mail, mx)
   return mx.relay:smtp{ ref = "relay-primary" }
 end`, nil)
 	sess.publisher = &recordingPublisher{}
-	sess.capacity = newCapacity(10, 1<<30)
+	sess.capacity = accept.NewCapacity(10, 1<<30)
 
 	require.NoError(t, sess.Data([]byte("From: sender@example.net\r\nSubject: scratch\r\n"), strings.NewReader("hello")))
 
-	assert.Zero(t, sess.capacity.scratchBytes.Load())
+	assert.Zero(t, sess.capacity.ScratchBytes())
 }

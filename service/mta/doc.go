@@ -102,5 +102,5 @@
 // Message content is written to a body file in the pod's scratch volume,
 // MIME-validated, written as a validated raw message, then copied once per
 // distinct copy (scratch_copies.go) before accept stores each copy. A pod past
-// its session or scratch cap answers new sessions 421 (capacity.go).
+// its session or scratch cap answers new sessions 421 (accept.Capacity).
 package mta
