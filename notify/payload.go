@@ -188,6 +188,8 @@ type RawEmail struct {
 
 // BuilderConfig contains the material required to build a signed raw_email link.
 type BuilderConfig struct {
+	// SpoolRoot is mxRaven's shared spool filesystem, which only BuildAcceptancePayload reads. A
+	// builder for messages in the spool leaves it empty.
 	SpoolRoot     string
 	RawMessageURL string
 	Issuer        string
@@ -228,7 +230,7 @@ func NewBuilder(cfg BuilderConfig) (*Builder, error) {
 	cfg.Issuer = strings.TrimSpace(cfg.Issuer)
 	cfg.Audience = strings.TrimSpace(cfg.Audience)
 	cfg.KeyID = strings.TrimSpace(cfg.KeyID)
-	if cfg.SpoolRoot == "" || cfg.RawMessageURL == "" || cfg.Issuer == "" || cfg.Audience == "" || cfg.KeyID == "" || len(cfg.SigningKey) == 0 || cfg.TokenTTL <= 0 {
+	if cfg.RawMessageURL == "" || cfg.Issuer == "" || cfg.Audience == "" || cfg.KeyID == "" || len(cfg.SigningKey) == 0 || cfg.TokenTTL <= 0 {
 		return nil, fmt.Errorf("mail notification payload signing configuration is incomplete")
 	}
 	cfg.SigningKey = append([]byte(nil), cfg.SigningKey...)
@@ -358,6 +360,9 @@ func messageHeadersAndHash(path string) (mail.Header, string, error) {
 }
 
 func (b *Builder) spoolKey(spoolPath string) (string, error) {
+	if b.cfg.SpoolRoot == "" {
+		return "", fmt.Errorf("mail notification builder has no shared spool root")
+	}
 	absPath, err := filepath.Abs(filepath.Clean(spoolPath))
 	if err != nil {
 		return "", fmt.Errorf("mail spool path: %w", err)
