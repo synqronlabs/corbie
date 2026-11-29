@@ -4,4 +4,8 @@
 // the routing-script validator (mx.archive:s3) and the s3-egress worker apply
 // the same rules, so a key accepted at routing time is a key the worker
 // writes.
+//
+// It also owns spool keys, which name accepted messages in the spool:
+// SpoolKey builds one from IDs Corbie generates, and ValidateSpoolKey accepts
+// only what SpoolKey returns.
 package objectkey
