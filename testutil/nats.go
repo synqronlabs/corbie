@@ -1,0 +1,57 @@
+package testutil
+
+import (
+	"context"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/testcontainers/testcontainers-go"
+	natsmod "github.com/testcontainers/testcontainers-go/modules/nats"
+	"github.com/testcontainers/testcontainers-go/wait"
+
+	"corbie.sh/bus"
+)
+
+// NewNATSClient spins up a nats:2.14.5-alpine container with JetStream enabled
+// and returns a connected messaging.Client. The container runs with the
+// production wire payload limit so stream bootstrap exercises the same
+// max_payload contract as staging and production. The container is torn down
+// automatically when the test finishes.
+func NewNATSClient(tb testing.TB) *bus.Client {
+	tb.Helper()
+	ctx := context.Background()
+
+	ctr, err := natsmod.Run(ctx, "nats:2.14.5-alpine",
+		natsmod.WithConfigFile(strings.NewReader("max_payload: 2097152\n")),
+		testcontainers.WithWaitStrategy(
+			wait.ForLog("Server is ready").
+				WithStartupTimeout(30*time.Second),
+		),
+	)
+	if err != nil {
+		tb.Fatalf("testutil: start nats container: %v", err)
+	}
+	tb.Cleanup(func() {
+		if err := ctr.Terminate(ctx); err != nil {
+			tb.Errorf("testutil: terminate nats container: %v", err)
+		}
+	})
+
+	url, err := ctr.ConnectionString(ctx)
+	if err != nil {
+		tb.Fatalf("testutil: nats connection string: %v", err)
+	}
+
+	client, err := bus.New(url, 10*time.Second)
+	if err != nil {
+		tb.Fatalf("testutil: connect to nats: %v", err)
+	}
+	if err := client.BootstrapStreams(ctx); err != nil {
+		client.Close()
+		tb.Fatalf("testutil: bootstrap nats streams: %v", err)
+	}
+	tb.Cleanup(client.Close)
+
+	return client
+}

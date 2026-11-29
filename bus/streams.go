@@ -1,6 +1,7 @@
 package bus
 
 import (
+	"context"
 	"fmt"
 	"slices"
 	"strings"
@@ -349,6 +350,128 @@ func ClientNotifyMirrorSpecification(profile StreamProfile, originDomain string)
 			},
 		},
 	}, nil
+}
+
+// BootstrapStreams creates or updates every centrally-owned stream for the
+// client's stream profile. It is for dedicated bootstrap tooling, not runtime
+// service startup.
+func (c *Client) BootstrapStreams(ctx context.Context) error {
+	if err := c.ValidateServerLimit(); err != nil {
+		return err
+	}
+	for _, spec := range StreamSpecifications(c.profile) {
+		if err := c.BootstrapStream(ctx, spec.Name); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// BootstrapStream creates or updates one centrally-owned stream.
+func (c *Client) BootstrapStream(ctx context.Context, name string) error {
+	if c == nil || c.js == nil {
+		return fmt.Errorf("messaging: client is nil")
+	}
+	if err := c.ValidateServerLimit(); err != nil {
+		return err
+	}
+	spec, ok := StreamSpecification(c.profile, name)
+	if !ok {
+		return fmt.Errorf("messaging: unknown stream %q", name)
+	}
+	if _, err := c.js.CreateOrUpdateStream(ctx, spec.jetStreamConfig()); err != nil {
+		return fmt.Errorf("messaging: bootstrap stream %q: %w", spec.Name, err)
+	}
+	return nil
+}
+
+// BootstrapMirror creates or updates a mirror specification and verifies the
+// result against it. It is separate from BootstrapStreams because a mirror belongs
+// to the client tier rather than to the hub: the client must be connected to that
+// tier, and a mirror carries no subjects to verify.
+func (c *Client) BootstrapMirror(ctx context.Context, spec StreamSpec) error {
+	if c == nil || c.js == nil {
+		return fmt.Errorf("messaging: client is nil")
+	}
+	if spec.Mirror == nil {
+		return fmt.Errorf("messaging: stream %q is not a mirror", spec.Name)
+	}
+	if spec.Mirror.External == nil || strings.TrimSpace(spec.Mirror.External.APIPrefix) == "" {
+		return fmt.Errorf("messaging: mirror %q has no origin api prefix", spec.Name)
+	}
+	// The tier has to accept the same message sizes as the hub, or a replicated
+	// event would be rejected by the copy that clients read from.
+	if err := c.ValidateServerLimit(); err != nil {
+		return err
+	}
+	stream, err := c.js.CreateOrUpdateStream(ctx, spec.jetStreamConfig())
+	if err != nil {
+		return fmt.Errorf("messaging: bootstrap mirror %q: %w", spec.Name, err)
+	}
+	info, err := stream.Info(ctx)
+	if err != nil {
+		return fmt.Errorf("messaging: read back mirror %q: %w", spec.Name, err)
+	}
+	if err := CheckStreamCompatibility(spec, info.Config); err != nil {
+		return fmt.Errorf("messaging: mirror %q does not match its specification: %w", spec.Name, err)
+	}
+	return nil
+}
+
+// StreamProfile returns the JetStream sizing contract this client verifies and
+// bootstraps against.
+func (c *Client) StreamProfile() StreamProfile {
+	if c == nil {
+		return StreamProfile{}
+	}
+	return c.profile
+}
+
+// ValidateServerLimit verifies that the connected server accepts every message
+// size in the client's stream profile. A stream MaxMsgSize above the server
+// max_payload would abort publishes at runtime, so it is rejected at connect.
+func (c *Client) ValidateServerLimit() error {
+	if c == nil || c.nc == nil {
+		return fmt.Errorf("messaging: client is nil")
+	}
+	maxPayload := c.nc.MaxPayload()
+	for _, spec := range StreamSpecifications(c.profile) {
+		if int64(spec.MaxMsgSize) > maxPayload {
+			return fmt.Errorf("messaging: stream %q requires %d byte messages but the server max_payload is %d bytes",
+				spec.Name, spec.MaxMsgSize, maxPayload)
+		}
+	}
+	return nil
+}
+
+// VerifyStream verifies that an existing stream matches its central
+// specification and owns any subjects required by the caller. It never creates
+// or updates server state.
+func (c *Client) VerifyStream(ctx context.Context, name string, requiredSubjects ...string) error {
+	if c == nil || c.js == nil {
+		return fmt.Errorf("messaging: client is nil")
+	}
+	spec, ok := StreamSpecification(c.profile, name)
+	if !ok {
+		return fmt.Errorf("messaging: unknown stream %q", name)
+	}
+	for _, subject := range requiredSubjects {
+		if !specOwnsSubject(spec, subject) {
+			return fmt.Errorf("messaging: stream %q specification does not own required subject %q", spec.Name, subject)
+		}
+	}
+	stream, err := c.js.Stream(ctx, spec.Name)
+	if err != nil {
+		return fmt.Errorf("messaging: load stream %q: %w", spec.Name, err)
+	}
+	info, err := stream.Info(ctx)
+	if err != nil {
+		return fmt.Errorf("messaging: inspect stream %q: %w", spec.Name, err)
+	}
+	if err := CheckStreamCompatibility(spec, info.Config); err != nil {
+		return fmt.Errorf("messaging: stream %q is incompatible: %w", spec.Name, err)
+	}
+	return nil
 }
 
 func specOwnsSubject(spec StreamSpec, subject string) bool {
