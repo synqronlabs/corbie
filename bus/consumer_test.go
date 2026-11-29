@@ -88,8 +88,7 @@ func TestStartAckKeepAliveDisabledWithoutAckWait(t *testing.T) {
 }
 
 func TestSupervisedConsumerDispatchBoundsConcurrency(t *testing.T) {
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx := t.Context()
 	const concurrency = 3
 	const total = 10
 	c := &supervisedConsumer{
@@ -144,8 +143,7 @@ func TestSupervisedConsumerDispatchBoundsConcurrency(t *testing.T) {
 }
 
 func TestSupervisedConsumerDispatchDeclinesAfterStopping(t *testing.T) {
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx := t.Context()
 	c := &supervisedConsumer{ctx: ctx, sem: make(chan struct{}, 1)}
 	c.stopping = true
 
