@@ -28,7 +28,7 @@ func (r transportTestResolver) LookupNetIP(context.Context, string, string) ([]n
 }
 
 func TestResolveMXAddressesAllowsPublicAddresses(t *testing.T) {
-	transport := NewRavenTransport(config.Delivery{}, nil, nil)
+	transport := NewRavenTransport(config.Delivery{}, nil)
 	transport.resolver = transportTestResolver{addresses: []netip.Addr{
 		netip.MustParseAddr("8.8.8.8"),
 		netip.MustParseAddr("2606:4700:4700::1111"),
@@ -44,7 +44,7 @@ func TestResolveMXAddressesAllowsPublicAddresses(t *testing.T) {
 }
 
 func TestResolveMXAddressesRejectsPrivateOnlyResolution(t *testing.T) {
-	transport := NewRavenTransport(config.Delivery{}, nil, nil)
+	transport := NewRavenTransport(config.Delivery{}, nil)
 	transport.resolver = transportTestResolver{addresses: []netip.Addr{
 		netip.MustParseAddr("127.0.0.1"),
 		netip.MustParseAddr("0.0.0.0"),
@@ -67,7 +67,7 @@ func TestResolveMXAddressesRejectsPrivateOnlyResolution(t *testing.T) {
 }
 
 func TestResolveMXAddressesUsesOnlyPublicAddressesFromMixedResolution(t *testing.T) {
-	transport := NewRavenTransport(config.Delivery{}, nil, nil)
+	transport := NewRavenTransport(config.Delivery{}, nil)
 	transport.resolver = transportTestResolver{addresses: []netip.Addr{
 		netip.MustParseAddr("10.20.30.40"),
 		netip.MustParseAddr("::ffff:8.8.4.4"),
@@ -89,7 +89,7 @@ func TestResolveMXAddressesUsesOnlyPublicAddressesFromMixedResolution(t *testing
 // before it sends a packet. Keeping such an address would surface an
 // address-family mismatch as a network connect failure.
 func TestResolveMXAddressesDropsAddressesTheSenderFamilyCannotDial(t *testing.T) {
-	transport := NewRavenTransport(config.Delivery{}, nil, nil)
+	transport := NewRavenTransport(config.Delivery{}, nil)
 	transport.resolver = transportTestResolver{addresses: []netip.Addr{
 		netip.MustParseAddr("8.8.8.8"),
 		netip.MustParseAddr("2606:4700:4700::1111"),
@@ -103,7 +103,7 @@ func TestResolveMXAddressesDropsAddressesTheSenderFamilyCannotDial(t *testing.T)
 }
 
 func TestResolveMXAddressesRejectsAHostWithNoSenderCompatibleAddress(t *testing.T) {
-	transport := NewRavenTransport(config.Delivery{}, nil, nil)
+	transport := NewRavenTransport(config.Delivery{}, nil)
 	transport.resolver = transportTestResolver{addresses: []netip.Addr{
 		netip.MustParseAddr("2606:4700:4700::1111"),
 	}}
@@ -117,7 +117,7 @@ func TestResolveMXAddressesRejectsAHostWithNoSenderCompatibleAddress(t *testing.
 }
 
 func TestResolveMXAddressesKeepsIPv6ForAnIPv6Sender(t *testing.T) {
-	transport := NewRavenTransport(config.Delivery{}, nil, nil)
+	transport := NewRavenTransport(config.Delivery{}, nil)
 	transport.resolver = transportTestResolver{addresses: []netip.Addr{
 		netip.MustParseAddr("8.8.8.8"),
 		netip.MustParseAddr("2606:4700:4700::1111"),
@@ -206,7 +206,7 @@ func TestDeliverDirectClassifiesResolutionFailures(t *testing.T) {
 
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			transport := NewRavenTransport(config.Delivery{}, nil, nil)
+			transport := NewRavenTransport(config.Delivery{}, nil)
 			transport.resolver = test.resolver
 			result := transport.Deliver(t.Context(), test.task, Message{}, test.source)
 			assert.Equal(t, test.want, result.Reason)
@@ -242,7 +242,7 @@ func TestDeliveryResultReachedRemote(t *testing.T) {
 }
 
 func TestDirectMXPoolPinsDialTargetsAndPreservesTLSServerName(t *testing.T) {
-	transport := NewRavenTransport(config.Delivery{}, nil, nil)
+	transport := NewRavenTransport(config.Delivery{}, nil)
 	var dialTargets []string
 	transport.newDialer = func(host string, port int) *ravenclient.Dialer {
 		dialTargets = append(dialTargets, net.JoinHostPort(host, "25"))
@@ -266,7 +266,7 @@ func TestDirectMXPoolPinsDialTargetsAndPreservesTLSServerName(t *testing.T) {
 }
 
 func TestDirectMXPoolChangesWhenResolvedAddressSetChanges(t *testing.T) {
-	transport := NewRavenTransport(config.Delivery{}, nil, nil)
+	transport := NewRavenTransport(config.Delivery{}, nil)
 	firstAddresses := []netip.Addr{
 		netip.MustParseAddr("8.8.8.8"),
 		netip.MustParseAddr("2606:4700:4700::1111"),

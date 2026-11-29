@@ -156,7 +156,7 @@ func (a *Agent) fetch(ctx context.Context, consumer jetstream.Consumer, poolID u
 			// A delivery outlives the agent's stop by up to its timeout, so that stopping drains it.
 			taskCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), a.cfg.TaskTimeout)
 			defer cancel()
-			a.sender.Handle(taskCtx, poolID.String(), reservedSource{reservation: reservation, now: a.now}, msg)
+			a.sender.Handle(taskCtx, poolID.String(), reservedSource{reservation: reservation, poolID: poolID.String(), now: a.now}, msg)
 		})
 	}
 	if err := batch.Error(); err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, jetstream.ErrNoMessages) {
@@ -168,11 +168,12 @@ func (a *Agent) fetch(ctx context.Context, consumer jetstream.Consumer, poolID u
 // reservedSource is a reserved IP as the delivery core's source.
 type reservedSource struct {
 	reservation *Reservation
+	poolID      string
 	now         func() time.Time
 }
 
 func (s reservedSource) DeliverySource() smtp.DeliverySource {
-	return smtp.DeliverySource{PublicAddress: s.reservation.Public.String(), BindAddress: s.reservation.Bind.String()}
+	return smtp.DeliverySource{PublicAddress: s.reservation.Public.String(), BindAddress: s.reservation.Bind.String(), PoolID: s.poolID}
 }
 
 func (s reservedSource) Release(refund bool) { s.reservation.Release(s.now(), refund) }

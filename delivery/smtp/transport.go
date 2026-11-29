@@ -15,7 +15,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/google/uuid"
 	ravenclient "github.com/synqronlabs/raven/client"
 	ravenmail "github.com/synqronlabs/raven/mail"
 
@@ -23,8 +22,6 @@ import (
 	"corbie.sh/config"
 	"corbie.sh/delivery"
 	"corbie.sh/httpguard"
-	controlplane "corbie.sh/secrets"
-	db "corbie.sh/store/postgres/gen"
 )
 
 // DeliveryResult reports one delivery attempt: terminal status, SMTP
@@ -112,31 +109,24 @@ type Message struct {
 type DeliverySource struct {
 	PublicAddress string
 	BindAddress   string
-}
-
-type relaySecretStore interface {
-	GetSMTPRelay(ctx context.Context, tenantID uuid.UUID, relayRef string) (controlplane.SMTPRelaySecret, error)
+	// PoolID is the pool the task was fetched from, which a smarthost fetch names.
+	PoolID string
 }
 
 // RavenTransport delivers via direct MX or smarthost relay with pooled
 // connections, per-destination limits, and TLS. Use NewRavenTransport to
 // construct; Close drains pooled connections.
 type RavenTransport struct {
-	cfg       config.Delivery
-	resolver  MXResolver
-	queries   relayQuerier
-	secrets   relaySecretStore
-	limits    *DestinationLimiter
-	tlsConfig *tls.Config
-	mu        sync.Mutex
-	rngMu     sync.Mutex
-	pools     map[string]*ConnectionPool
-	rng       *rand.Rand
-	newDialer func(string, int) *ravenclient.Dialer
-}
-
-type relayQuerier interface {
-	GetSMTPRelayByRef(ctx context.Context, arg db.GetSMTPRelayByRefParams) (db.SmtpRelay, error)
+	cfg        config.Delivery
+	resolver   MXResolver
+	smarthosts SmarthostResolver
+	limits     *DestinationLimiter
+	tlsConfig  *tls.Config
+	mu         sync.Mutex
+	rngMu      sync.Mutex
+	pools      map[string]*ConnectionPool
+	rng        *rand.Rand
+	newDialer  func(string, int) *ravenclient.Dialer
 }
 
 // MXResolver resolves the MX hosts of a domain and the addresses of a host.
@@ -159,16 +149,15 @@ func (netMXResolver) LookupNetIP(ctx context.Context, network, host string) ([]n
 
 // NewRavenTransport builds a transport with default DNS resolution,
 // per-destination limits, and lazy connection pools per dial target.
-func NewRavenTransport(cfg config.Delivery, queries relayQuerier, secrets relaySecretStore) *RavenTransport {
+func NewRavenTransport(cfg config.Delivery, smarthosts SmarthostResolver) *RavenTransport {
 	return &RavenTransport{
-		cfg:       cfg,
-		resolver:  netMXResolver{},
-		queries:   queries,
-		secrets:   secrets,
-		limits:    NewDestinationLimiter(cfg.DestinationDefault),
-		pools:     make(map[string]*ConnectionPool),
-		rng:       rand.New(rand.NewSource(time.Now().UnixNano())), // #nosec G404 -- MX shuffle only, not security-sensitive
-		newDialer: ravenclient.NewDialer,
+		cfg:        cfg,
+		resolver:   netMXResolver{},
+		smarthosts: smarthosts,
+		limits:     NewDestinationLimiter(cfg.DestinationDefault),
+		pools:      make(map[string]*ConnectionPool),
+		rng:        rand.New(rand.NewSource(time.Now().UnixNano())), // #nosec G404 -- MX shuffle only, not security-sensitive
+		newDialer:  ravenclient.NewDialer,
 	}
 }
 
@@ -265,21 +254,13 @@ func (t *RavenTransport) deliverDirect(ctx context.Context, task *events.SmtpEgr
 }
 
 func (t *RavenTransport) deliverSmarthost(ctx context.Context, task *events.SmtpEgressTask, relayRef string, msg Message, source DeliverySource) DeliveryResult {
-	if t.queries == nil || t.secrets == nil {
+	if t.smarthosts == nil {
 		return DeliveryResult{Status: DeliveryStatusFailed, Reason: ReasonLocalFailure, Message: "smarthost resolver is not configured"}
 	}
-	tenantID, err := uuid.Parse(task.GetMetadata().GetTenantId())
-	if err != nil {
-		return DeliveryResult{Status: DeliveryStatusFailed, Reason: ReasonLocalFailure, Message: err.Error()}
+	secret, err := t.smarthosts.Resolve(ctx, task, source)
+	if errors.Is(err, ErrSmarthostUnavailable) {
+		return DeliveryResult{Status: DeliveryStatusDeferred, Reason: ReasonLocalFailure, Message: err.Error()}
 	}
-	relay, err := t.queries.GetSMTPRelayByRef(ctx, db.GetSMTPRelayByRefParams{TenantID: tenantID, RelayRef: relayRef})
-	if err != nil {
-		return DeliveryResult{Status: DeliveryStatusFailed, Reason: ReasonLocalFailure, Message: err.Error()}
-	}
-	if relay.IsActive != nil && !*relay.IsActive {
-		return DeliveryResult{Status: DeliveryStatusFailed, Reason: ReasonLocalFailure, Message: "smarthost relay is inactive"}
-	}
-	secret, err := t.secrets.GetSMTPRelay(ctx, tenantID, relay.VaultPath)
 	if err != nil {
 		return DeliveryResult{Status: DeliveryStatusFailed, Reason: ReasonLocalFailure, Message: err.Error()}
 	}

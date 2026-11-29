@@ -130,7 +130,7 @@ func runCharacterization(t *testing.T, tc charCase) {
 	if err != nil || reservation == nil {
 		t.Fatalf("reserve the sending IP: %v", err)
 	}
-	sender.Handle(t.Context(), charPoolID.String(), reservedSource{reservation: reservation, now: func() time.Time { return charAcceptedAt }}, msg)
+	sender.Handle(t.Context(), charPoolID.String(), reservedSource{reservation: reservation, poolID: charPoolID.String(), now: func() time.Time { return charAcceptedAt }}, msg)
 	_ = transport.Close()
 	mx.Close()
 	handleOutcomes(t, charAcceptor(t, stored, recorder, ledger.SourceSMTPEgress), stored, recorder)
@@ -259,7 +259,7 @@ func charTransport(mx *characterize.MX) *smtp.RavenTransport {
 		ConnectionPoolSize: 1, MaxMessagesPerConnection: 10, MaxConnectionIdleSeconds: 60, BDATChunkBytes: 65536,
 		DestinationDefault: config.SMTPEgressThrottle{RatePerSecond: 1000, Burst: 1000, MaxConcurrency: 100},
 	}
-	return smtp.NewRavenTransport(cfg, nil, nil).WithResolver(charResolver{}).
+	return smtp.NewRavenTransport(cfg, nil).WithResolver(charResolver{}).
 		WithDialer(func(_ string, port int) *ravenclient.Dialer { return ravenclient.NewDialer(mx.Host(), port) })
 }
 

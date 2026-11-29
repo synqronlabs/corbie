@@ -501,7 +501,7 @@ func newFixtureTransport(server *smtpFixture) *RavenTransport {
 			MaxConcurrency: 100,
 		},
 	}
-	transport := NewRavenTransport(cfg, nil, nil)
+	transport := NewRavenTransport(cfg, nil)
 	transport.resolver = staticMXResolver{host: server.host()}
 	transport.newDialer = func(_ string, port int) *ravenclient.Dialer {
 		return ravenclient.NewDialer(server.host(), port)
@@ -512,8 +512,7 @@ func newFixtureTransport(server *smtpFixture) *RavenTransport {
 func newSmarthostFixtureTransport(t *testing.T, server *smtpFixture) *RavenTransport {
 	t.Helper()
 	transport := newFixtureTransport(server)
-	transport.queries = fixtureRelayQueries{}
-	transport.secrets = fixtureRelaySecrets{host: server.host(), port: server.port()}
+	transport.smarthosts = StoredSmarthosts{Queries: fixtureRelayQueries{}, Secrets: fixtureRelaySecrets{host: server.host(), port: server.port()}}
 	return transport
 }
 

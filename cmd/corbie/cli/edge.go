@@ -182,7 +182,7 @@ func runEdgeAgent(ctx context.Context, logger *slog.Logger, cfg config.Edge, cli
 	if err != nil {
 		return err
 	}
-	transport := smtp.NewRavenTransport(cfg.Delivery, nil, nil)
+	transport := smtp.NewRavenTransport(cfg.Delivery, nil)
 	defer func() { _ = transport.Close() }()
 	holds := edge.NewHolds()
 	sender, err := smtp.NewSender(smtp.SenderConfig{
