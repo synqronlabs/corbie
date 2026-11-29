@@ -97,7 +97,11 @@ accepted event, `outcomes` publishes delivery status, and the client tier fans t
    coverage). Forwarded mail gets ARC headers and an SRS envelope sender. The feedback and SRS
    references are written to Postgres here.
 5. **Store the message** once in the spool: the scratch file with the headers shared by all
-   recipients.
+   recipients. A routing script's header edits and `mta`'s Authentication-Results line are part of
+   the stored copy, not the header block, because an edit can remove or rewrite a header. Tasks
+   whose copies are byte-identical share one object; a transaction whose recipient contexts edit
+   differently, or that reaches several workspaces, stores one object per distinct copy, each under
+   its own message ID.
 6. **Publish the tasks** to the chosen pools' streams, asynchronously, and wait for all
    acknowledgements together.
 7. **Reply `250`**, then delete the scratch file.
@@ -376,6 +380,9 @@ its own, because no IP lives in compute.
 
 ## Changed from mxRaven
 
+- **Signing happens once per task, at acceptance.** mxRaven signed on every delivery attempt, minting
+  a new feedback token each time, and prepended the `Feedback-ID` and one-click unsubscribe headers
+  after the DKIM signature, which therefore did not cover them. The signature now covers both.
 - **A pause is retryable, not permanent.** `submission` answers `451 4.7.1` for an `outbound` hold
   instead of the old `554`, so a short pause does not force the customer's queue to bounce mail.
 - **Holds are suppressed at acceptance.** mxRaven published the task and dropped it at egress; nothing
