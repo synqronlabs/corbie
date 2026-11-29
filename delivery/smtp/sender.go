@@ -48,7 +48,7 @@ const lookupRetry = time.Minute
 
 // SenderConfig configures a Sender.
 type SenderConfig struct {
-	// AgentID names the sender in its outcomes: an edge agent's ID, or RelayAgentID.
+	// AgentID names the sender in its outcomes: an edge agent's ID.
 	AgentID string
 	// OutcomeSubject is the subject its outcomes are published to.
 	OutcomeSubject string

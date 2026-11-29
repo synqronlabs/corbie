@@ -9,21 +9,19 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// loadedDefaults returns the edge and relay sections as their defaults set them.
-func loadedDefaults(t *testing.T) (Edge, Relay) {
+// loadedDefaults returns the edge section as its defaults set it.
+func loadedDefaults(t *testing.T) Edge {
 	t.Helper()
 	k, _, err := loadLayers("", appDefaults)
 	require.NoError(t, err)
 	var edge Edge
 	require.NoError(t, k.Unmarshal("edge", &edge))
-	var relay Relay
-	require.NoError(t, k.Unmarshal("relay", &relay))
-	return edge, relay
+	return edge
 }
 
 func validEdge(t *testing.T) Edge {
 	t.Helper()
-	edge, _ := loadedDefaults(t)
+	edge := loadedDefaults(t)
 	edge.AgentID = uuid.NewString()
 	edge.DataDir = "/var/lib/corbie-edge/"
 	edge.NATS = EdgeNATS{URL: "tls://bus.example:4222", SeedFile: "/var/lib/corbie-edge/agent.nk"}
@@ -70,19 +68,6 @@ func TestResolveEdgeRefusesAnIncompleteSection(t *testing.T) {
 			require.ErrorContains(t, err, test.want)
 		})
 	}
-}
-
-func TestResolveRelay(t *testing.T) {
-	_, relay := loadedDefaults(t)
-	_, err := ResolveRelay(relay)
-	require.ErrorContains(t, err, "relay.scratch_dir")
-
-	relay.ScratchDir = "/var/lib/corbie/relay"
-	resolved, err := ResolveRelay(relay)
-	require.NoError(t, err)
-	assert.Equal(t, 64, resolved.MaxConcurrent)
-	assert.Equal(t, DefaultRelayProbeAddr, resolved.Probes.Addr)
-	assert.Equal(t, 300, resolved.Delivery.ReadTimeoutSeconds)
 }
 
 func TestResolveOutcomes(t *testing.T) {

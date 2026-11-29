@@ -52,7 +52,6 @@ func TestBootstrapCreatesEdgeStreamsAndBuckets(t *testing.T) {
 
 	require.NoError(t, client.VerifyStream(ctx, bus.OutcomesStreamName, bus.OutcomeSubject(uuid.New())))
 	require.NoError(t, client.VerifyStream(ctx, bus.EdgeReportsStreamName, bus.EdgeReportSubject(uuid.New())))
-	require.NoError(t, client.VerifyStream(ctx, bus.RelayStreamName, bus.RelaySubject))
 	for _, spec := range bus.BucketSpecifications(client.StreamProfile()) {
 		kv, err := client.JetStream().KeyValue(ctx, spec.Bucket)
 		require.NoError(t, err, spec.Bucket)

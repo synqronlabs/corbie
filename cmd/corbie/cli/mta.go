@@ -149,11 +149,8 @@ func resolveMTASecrets(ctx context.Context, provider config.SecretProvider, cfg 
 // verifyMTAStreams checks that the streams mta publishes to exist: tasks, archive tasks, the
 // ledger, and raw feedback reports. corbie nats bootstrap creates them.
 func verifyMTAStreams(ctx context.Context, client *bus.Client, cfg *config.App) error {
-	// Pool streams are created by reconciliation as pools appear, so only the relay stream is
+	// Pool streams, relays' included, are created by reconciliation as pools appear, so none is
 	// verified here; a task for a pool without a stream fails at publication, and the client retries.
-	if err := client.VerifyStream(ctx, bus.RelayStreamName, bus.RelaySubject); err != nil {
-		return fmt.Errorf("verify relay stream: %w", err)
-	}
 	if err := client.VerifyStream(ctx, bus.S3EgressStreamName, bus.S3EgressSubject); err != nil {
 		return fmt.Errorf("verify s3 egress stream: %w", err)
 	}

@@ -75,7 +75,6 @@ type App struct {
 	NATSAuthCallout NATSAuthCallout `koanf:"nats_auth_callout"`
 	Edge            Edge            `koanf:"edge"`
 	Outcomes        Outcomes        `koanf:"outcomes"`
-	Relay           Relay           `koanf:"relay"`
 }
 
 // ProbeServer controls an internal HTTP liveness/readiness endpoint.

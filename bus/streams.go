@@ -16,11 +16,7 @@ import (
 // consumers.
 const (
 	// SMTPEgressSubjectPrefix starts each pool's subject; each pool has its own stream (pools.go).
-	SMTPEgressSubjectPrefix = "smtp.egress.pool."
-	// RelayStreamName holds smarthost relay tasks for the relay service, which delivers them with
-	// workspace credentials that edge agents never hold.
-	RelayStreamName             = "RELAY"
-	RelaySubject                = "relay.smarthost"
+	SMTPEgressSubjectPrefix     = "smtp.egress.pool."
 	S3EgressStreamName          = "S3_EGRESS"
 	S3EgressSubject             = "s3.egress"
 	MailLedgerStreamName        = "MAIL_LEDGER"
@@ -117,10 +113,6 @@ var streamDefinitions = append(baseStreamDefinitions, edgeStreamDefinitions...)
 
 var baseStreamDefinitions = []streamDefinition{
 	{
-		name: RelayStreamName, subjects: []string{RelaySubject},
-		retention: jetstream.WorkQueuePolicy, maxAge: 48 * time.Hour, maxMsgSize: int32(miB), duplicateWindow: DefaultDuplicateWindow, discard: jetstream.DiscardNew,
-	},
-	{
 		name: S3EgressStreamName, subjects: []string{S3EgressSubject},
 		retention: jetstream.WorkQueuePolicy, maxAge: 7 * 24 * time.Hour, maxMsgSize: int32(miB), duplicateWindow: DefaultDuplicateWindow, discard: jetstream.DiscardNew,
 	},
@@ -207,10 +199,9 @@ var streamProfiles = map[string]streamProfileValues{
 	"development": {
 		replicas:        1,
 		fileStoreBudget: 9 * giB,
-		egressReserve:   3 * giB,
+		egressReserve:   4 * giB,
 		maxPools:        defaultMaxPools,
 		maxBytes: map[string]int64{
-			RelayStreamName:          giB,
 			S3EgressStreamName:       giB,
 			MailLedgerStreamName:     giB,
 			OutboundScanStreamName:   giB,
@@ -225,10 +216,9 @@ var streamProfiles = map[string]streamProfileValues{
 	"production": {
 		replicas:        3,
 		fileStoreBudget: 24 * giB,
-		egressReserve:   8 * giB,
+		egressReserve:   9 * giB,
 		maxPools:        defaultMaxPools,
 		maxBytes: map[string]int64{
-			RelayStreamName:          giB,
 			S3EgressStreamName:       giB,
 			MailLedgerStreamName:     2 * giB,
 			OutboundScanStreamName:   giB,

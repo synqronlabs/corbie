@@ -50,9 +50,9 @@ import (
 // does with the task, and everything published on the way: the task, its ledger events, the
 // outcome, and any DSN. The database and the bus are fakes.
 //
-// They continue the egress copy's goldens (service/egress/testdata) for its direct-MX cases, and
-// change only where the split changes behavior, each in a commit that says why. Its smarthost cases
-// continue here too, since agents deliver relays: the agent fetches the relay's credentials from the
+// They continued the goldens of T13's egress copy, since deleted, for every case, and change only
+// where the split changes behavior, each in a commit that says why. Its smarthost cases continue
+// here too, since agents deliver relays: the agent fetches the relay's credentials from the
 // control plane's broker, which the test runs in process.
 
 var (

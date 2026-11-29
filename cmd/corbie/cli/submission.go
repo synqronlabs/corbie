@@ -112,11 +112,8 @@ func (a *submissionApp) connect(ctx context.Context, cfg *config.App, boot *conf
 	if a.bus, err = bus.Connect(cfg.NATS.ConnectionConfig(cfg.Env)); err != nil {
 		return fmt.Errorf("connect to nats: %w", err)
 	}
-	// Pool streams are created by reconciliation as pools appear, so only the relay stream is
+	// Pool streams, relays' included, are created by reconciliation as pools appear, so none is
 	// verified here; a task for a pool without a stream fails at publication, and the client retries.
-	if err := a.bus.VerifyStream(ctx, bus.RelayStreamName, bus.RelaySubject); err != nil {
-		return fmt.Errorf("verify relay stream: %w", err)
-	}
 	if err := ledger.VerifyStream(ctx, a.bus); err != nil {
 		return fmt.Errorf("verify mail ledger stream: %w", err)
 	}

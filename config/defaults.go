@@ -162,7 +162,6 @@ const (
 	DefaultSchedulerWorkflowLease                   = 900
 	DefaultEdgeProbeAddr                            = ":8091"
 	DefaultOutcomesProbeAddr                        = ":8092"
-	DefaultRelayProbeAddr                           = ":8093"
 	DefaultSchedulerProbeAddr                       = ":8082"
 )
 
@@ -172,8 +171,7 @@ var bootstrapDefaults = map[string]any{
 	"vault.mount_path": "secret",
 }
 
-// appDefaults are every section's defaults; the edge and relay sections add their delivery
-// settings'.
+// appDefaults are every section's defaults; the edge section adds its delivery settings'.
 var appDefaults = withSectionDefaults(map[string]any{
 	"db.max_open_conns":                                                  25,
 	"db.max_idle_conns":                                                  5,
@@ -342,7 +340,7 @@ var appDefaults = withSectionDefaults(map[string]any{
 
 // withSectionDefaults adds the defaults of the sections that build theirs to defaults.
 func withSectionDefaults(defaults map[string]any) map[string]any {
-	for _, section := range []map[string]any{edgeDefaults(), relayDefaults()} {
+	for _, section := range []map[string]any{edgeDefaults()} {
 		for key, value := range section {
 			defaults[key] = value
 		}

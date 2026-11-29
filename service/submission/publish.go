@@ -13,10 +13,7 @@ import (
 	db "corbie.sh/store/postgres/gen"
 )
 
-const (
-	smtpEgressPoolSubjectPrefix = messaging.SMTPEgressSubjectPrefix
-	smtpEgressSmarthostSubject  = messaging.RelaySubject
-)
+const smtpEgressPoolSubjectPrefix = messaging.SMTPEgressSubjectPrefix
 
 // publisher abstracts the NATS publishing dependency so that tests can
 // substitute a fake without a real broker.

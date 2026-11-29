@@ -14,9 +14,6 @@ import (
 // DeliveryOutcome per attempt of a task before it acknowledges the task, and outcomes acts only on
 // what the outcome carries.
 
-// RelayAgentID is the agent ID the relay service publishes its outcomes under.
-const RelayAgentID = "relay"
-
 // maxDiagnosticBytes bounds the remote server's reply text an outcome carries.
 const maxDiagnosticBytes = 512
 

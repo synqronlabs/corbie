@@ -2,8 +2,8 @@
 // tenant-owned listener, validates submitted mail, evaluates its rules, and
 // accepts the result through the accept package: the message is signed per
 // recipient, stored once in the spool, and published as per-recipient tasks to
-// the pool's own stream, EGRESS_<pool_id> on smtp.egress.pool.<pool_id>, or to
-// RELAY on relay.smarthost, plus facts to the MAIL_LEDGER stream. JetStream owns downstream task retry; publication is
+// the pool's own stream, EGRESS_<pool_id> on smtp.egress.pool.<pool_id>, plus
+// facts to the MAIL_LEDGER stream. JetStream owns downstream task retry; publication is
 // completed before SMTP success is returned. A scoped
 // client Message-ID may derive the Nats-Msg-Id from tenant, listener, and
 // recipient to suppress duplicate publication within JetStream's window, but
@@ -90,8 +90,8 @@
 // (core/docs/design/delivery.md). Dedicated-pool tasks publish to
 // smtp.egress.pool.<pool_id>; for the shared deliver action, accept chooses
 // each recipient's pool among the workspace's leased pools, or the shared pools
-// when it leases none; smarthost relay publishes to relay.smarthost or a
-// pool-bound subject. Before a message's
+// when it leases none; a smarthost relay publishes to its pool-bound subject,
+// or accept chooses a relay pool for it. Before a message's
 // dedicated-pool tasks are published, the pool must still be active and leased
 // to each task tenant (checked once per message), so deleted or reassigned
 // leases fail closed even with a cached script revision. Every subject is

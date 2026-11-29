@@ -74,7 +74,6 @@ func TestStreamSpecificationsAreImmutable(t *testing.T) {
 
 func TestStreamMaximumMessageSizesMatchWireContract(t *testing.T) {
 	want := map[string]int32{
-		RelayStreamName:          int32(miB),
 		S3EgressStreamName:       int32(miB),
 		MailLedgerStreamName:     int32(miB),
 		OutboundScanStreamName:   int32(miB),
@@ -98,7 +97,6 @@ func TestStreamRetentionPolicies(t *testing.T) {
 	require.NoError(t, err)
 
 	workQueues := map[string]bool{
-		RelayStreamName:    true,
 		S3EgressStreamName: true,
 	}
 	for _, spec := range StreamSpecifications(profile) {
@@ -113,7 +111,7 @@ func TestStreamRetentionPolicies(t *testing.T) {
 func TestCheckStreamCompatibilityRejectsRetentionDrift(t *testing.T) {
 	profile, err := StreamProfileForEnvironment("staging")
 	require.NoError(t, err)
-	spec, ok := StreamSpecification(profile, RelayStreamName)
+	spec, ok := StreamSpecification(profile, S3EgressStreamName)
 	require.True(t, ok)
 
 	limits := spec.jetStreamConfig()
@@ -156,9 +154,9 @@ func TestCheckStreamCompatibilityRejectsReplicationDrift(t *testing.T) {
 	production, err := StreamProfileForEnvironment("production")
 	require.NoError(t, err)
 
-	stagingSpec, ok := StreamSpecification(staging, RelayStreamName)
+	stagingSpec, ok := StreamSpecification(staging, S3EgressStreamName)
 	require.True(t, ok)
-	productionSpec, ok := StreamSpecification(production, RelayStreamName)
+	productionSpec, ok := StreamSpecification(production, S3EgressStreamName)
 	require.True(t, ok)
 
 	err = CheckStreamCompatibility(stagingSpec, productionSpec.jetStreamConfig())
@@ -169,9 +167,9 @@ func TestCheckStreamCompatibilityRejectsReplicationDrift(t *testing.T) {
 func TestStreamSpecificationSubjectOwnership(t *testing.T) {
 	profile, err := StreamProfileForEnvironment("staging")
 	require.NoError(t, err)
-	spec, ok := StreamSpecification(profile, RelayStreamName)
+	spec, ok := StreamSpecification(profile, S3EgressStreamName)
 	require.True(t, ok)
-	assert.True(t, specOwnsSubject(spec, RelaySubject))
+	assert.True(t, specOwnsSubject(spec, S3EgressSubject))
 	assert.False(t, specOwnsSubject(spec, SMTPEgressSubjectPrefix+"pool"))
 
 	poolID := uuid.New()
@@ -187,7 +185,7 @@ func TestStreamProfileBudgetValidationRejectsIncompleteProfiles(t *testing.T) {
 		fileStoreBudget: 8 * giB,
 		egressReserve:   giB,
 		maxPools:        defaultMaxPools,
-		maxBytes:        map[string]int64{RelayStreamName: giB},
+		maxBytes:        map[string]int64{S3EgressStreamName: giB},
 	}
 	require.ErrorContains(t, incomplete.validate(), "no byte budget for stream")
 
@@ -198,8 +196,7 @@ func TestStreamProfileBudgetValidationRejectsIncompleteProfiles(t *testing.T) {
 		egressReserve:   giB,
 		maxPools:        defaultMaxPools,
 		maxBytes: map[string]int64{
-			RelayStreamName:          2 * giB,
-			S3EgressStreamName:       giB,
+			S3EgressStreamName:       2 * giB,
 			MailLedgerStreamName:     giB,
 			OutboundScanStreamName:   giB,
 			SMTPFeedbackStreamName:   giB,
@@ -219,7 +216,6 @@ func TestStreamProfileBudgetValidationRejectsIncompleteProfiles(t *testing.T) {
 		egressReserve:   giB,
 		maxPools:        defaultMaxPools,
 		maxBytes: map[string]int64{
-			RelayStreamName:          giB,
 			S3EgressStreamName:       giB,
 			MailLedgerStreamName:     giB,
 			OutboundScanStreamName:   giB,
@@ -248,7 +244,8 @@ func TestStreamProfileBudgetValidationRejectsIncompleteProfiles(t *testing.T) {
 }
 
 func TestPoolStreamsShareTheEgressReserve(t *testing.T) {
-	for name, share := range map[string]int64{"development": 384 * miB, "production": giB} {
+	// Relays share the pools, which took the bytes the RELAY stream had.
+	for name, share := range map[string]int64{"development": 512 * miB, "production": 9 * giB / 8} {
 		profile, err := StreamProfileForEnvironment(name)
 		require.NoError(t, err, name)
 		spec := PoolStreamSpecification(profile, uuid.New())
@@ -451,7 +448,6 @@ func TestEdgeKeysMatchTheAgentPermissionFilters(t *testing.T) {
 	assert.False(t, subjectMatches("agents."+uuid.NewString()+".>", AgentConfigKey(agentID)), "an agent's filter excludes another agent's entry")
 	assert.True(t, subjectMatches("holds.>", HoldKey(tenantID)))
 	assert.True(t, subjectMatches(OutcomesSubjectWildcard, OutcomeSubject(agentID)))
-	assert.True(t, subjectMatches(OutcomesSubjectWildcard, RelayOutcomeSubject))
 	assert.True(t, subjectMatches(EdgeReportsSubjectPrefix+">", EdgeReportSubject(agentID)))
 	assert.Equal(t, "suppress.t."+tenantID.String()+".abc", TenantSuppressionKey(tenantID, "abc"))
 	assert.Equal(t, "suppress.g.abc", GlobalSuppressionKey("abc"))

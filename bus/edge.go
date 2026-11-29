@@ -36,10 +36,6 @@ const (
 	SuppressionBucket = "SUPPRESSION"
 )
 
-// RelayOutcomeSubject is the subject relay publishes its outcomes to. Agent IDs are UUIDs, so it
-// never names an agent's.
-const RelayOutcomeSubject = outcomesSubjectPrefix + "relay"
-
 // OutcomeSubject returns the subject an agent publishes its outcomes to.
 func OutcomeSubject(agentID uuid.UUID) string { return outcomesSubjectPrefix + agentID.String() }
 
