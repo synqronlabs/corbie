@@ -87,7 +87,7 @@ func TestVerifyRejectsNewerInstalledVersion(t *testing.T) {
 			return nil
 		})
 	}
-	err := verifyWithQuery(context.Background(), "mxraven", queryRow)
+	err := verifyWithQuery(context.Background(), "ledger", queryRow)
 	require.Error(t, err)
 	assert.ErrorContains(t, err, fmt.Sprintf("schema version is %d, require %d", LatestVersion+1, LatestVersion))
 }
@@ -114,7 +114,7 @@ func TestValidateVersionTableChecksFullShape(t *testing.T) {
 		}
 	}
 
-	require.NoError(t, validateVersionTable(context.Background(), "mxraven", queryRow))
+	require.NoError(t, validateVersionTable(context.Background(), "ledger", queryRow))
 	assert.Equal(t, 2, call)
 }
 

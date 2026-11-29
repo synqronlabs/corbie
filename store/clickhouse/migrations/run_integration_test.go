@@ -24,7 +24,7 @@ func TestIntegrationConcurrentMigrationsCreateReplicatedSchema(t *testing.T) {
 	ctx := context.Background()
 	dsn := newReplicatedClickHouseDSN(t)
 	locker := newFakeLocker()
-	cfg := config.ClickHouse{Database: "mxraven"}
+	cfg := config.ClickHouse{Database: "ledger"}
 
 	var wg sync.WaitGroup
 	errs := make(chan error, 2)
@@ -61,7 +61,7 @@ func TestIntegrationConcurrentMigrationsCreateReplicatedSchema(t *testing.T) {
 
 	var applied uint64
 	require.NoError(t, conn.QueryRow(ctx,
-		"SELECT count() FROM mxraven.goose_db_version WHERE version_id = ? AND is_applied = 1",
+		"SELECT count() FROM ledger.goose_db_version WHERE version_id = ? AND is_applied = 1",
 		LatestVersion,
 	).Scan(&applied))
 	assert.Equal(t, uint64(1), applied)
@@ -69,7 +69,7 @@ func TestIntegrationConcurrentMigrationsCreateReplicatedSchema(t *testing.T) {
 	require.NoError(t, Up(ctx, dsn, cfg, locker))
 	var appliedAfterRetry uint64
 	require.NoError(t, conn.QueryRow(ctx,
-		"SELECT count() FROM mxraven.goose_db_version WHERE version_id = ? AND is_applied = 1",
+		"SELECT count() FROM ledger.goose_db_version WHERE version_id = ? AND is_applied = 1",
 		LatestVersion,
 	).Scan(&appliedAfterRetry))
 	assert.Equal(t, applied, appliedAfterRetry)
@@ -120,7 +120,7 @@ ORDER BY (date, tstamp, version_id)`))
 	require.Error(t, err)
 	assert.ErrorContains(t, err, "schema objects do not match version 1")
 
-	require.NoError(t, conn.Exec(ctx, "DROP VIEW mxraven.mail_event_hashes_body_mv"))
+	require.NoError(t, conn.Exec(ctx, "DROP VIEW ledger.mail_event_hashes_body_mv"))
 	err = Verify(ctx, conn, cfg.Database)
 	require.Error(t, err)
 	assert.ErrorContains(t, err, "schema objects do not match")
@@ -192,7 +192,7 @@ func newReplicatedClickHouseDSN(t testing.TB) string {
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, conn.Close()) })
 	require.Eventually(t, func() bool {
-		return conn.Exec(ctx, "CREATE DATABASE mxraven ENGINE = Replicated('/clickhouse/databases/mxraven', '01', 'test-1')") == nil
+		return conn.Exec(ctx, "CREATE DATABASE ledger ENGINE = Replicated('/clickhouse/databases/ledger', '01', 'test-1')") == nil
 	}, 30*time.Second, 500*time.Millisecond)
 	return dsn
 }
