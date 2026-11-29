@@ -36,7 +36,7 @@ func TestMapMailEventValidatesAndNormalizes(t *testing.T) {
 		Direction:                ledger.MailDirection_MAIL_DIRECTION_OUTBOUND,
 		StreamType:               ledger.MailStreamType_MAIL_STREAM_TYPE_MARKETING,
 		DeliveryChannel:          ledger.MailDeliveryChannel_MAIL_DELIVERY_CHANNEL_SMTP,
-		TaskOriginatedAtUnixMs:   int64Pointer(time.Unix(99, 0).UnixMilli()),
+		TaskOriginatedAtUnixMs:   new(time.Unix(99, 0).UnixMilli()),
 		TaskClass:                ledger.MailTaskClass_MAIL_TASK_CLASS_CUSTOMER_ACTION,
 		MessageRef:               " msg-1 ",
 		TaskId:                   taskID.String(),
@@ -234,8 +234,9 @@ func bytesOf(value byte) []byte {
 	return out
 }
 
+//go:fix inline
 func int64Pointer(value int64) *int64 {
-	return &value
+	return new(value)
 }
 
 type recordingWriter struct {
