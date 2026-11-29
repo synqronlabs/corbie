@@ -1,0 +1,94 @@
+package notify
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/golang-jwt/jwt/v5"
+	"github.com/stretchr/testify/require"
+
+	events "corbie.sh/api/proto/gen/corbie/v1"
+	"corbie.sh/config"
+	rawmessage "corbie.sh/rawtoken"
+)
+
+func TestAcceptancePayloadRawAccessAndWebhookParity(t *testing.T) {
+	root := t.TempDir()
+	spoolPath := filepath.Join(root, "tenant", "listener", "message.eml")
+	require.NoError(t, os.MkdirAll(filepath.Dir(spoolPath), 0o700))
+	const rawMessage = "From: sender@example.test\r\nTo: recipient@example.test\r\nSubject: hello\r\nContent-Type: text/plain\r\n\r\nbody\r\n"
+	require.NoError(t, os.WriteFile(spoolPath, []byte(rawMessage), 0o600))
+	const signingKey = "a-valid-test-signing-key-that-is-at-least-thirty-two-bytes"
+	builder, err := BuilderFromConfig(config.MailNotify{
+		RawMessageBaseURL: "https://raw.example.test",
+		TokenIssuer:       "mxraven-test",
+		TokenAudience:     "raw-message-test",
+		TokenTTLSeconds:   int((25 * time.Hour).Seconds()),
+		Signing: config.HMACKeyRing{
+			ActiveKID: "test-key",
+			Keys:      []config.HMACKey{{KID: "test-key", Secret: signingKey}},
+		},
+	}, root)
+	require.NoError(t, err)
+
+	revisionID := "0190b5b4-0000-7000-8000-0000000000aa"
+	task := &events.AcceptedMessage{
+		Metadata: &events.EgressMetadata{
+			TaskId: "task-1", TenantId: "tenant-1", ListenerId: "listener-1", AcceptedAtUtc: 1_800_000_000,
+			RoutingDecision: &events.RoutingDecision{
+				TerminalAction:   events.TerminalActionType_TERMINAL_ACTION_TYPE_DELIVER,
+				ScriptRevisionId: &revisionID,
+				ScriptRevision:   3,
+				Intents:          []*events.RoutingIntent{{Kind: "header.set", Header: "X-Seen", Value: "1"}},
+				Skipped:          []*events.RoutingSkippedIntent{{Intent: &events.RoutingIntent{Kind: "header.set", Header: "Subject"}, Reason: "header is covered by a passing DKIM signature"}},
+				Log:              []string{"hello from the script"},
+			},
+			MessageRef: "message-ref-1",
+		},
+		Payload: &events.Payload{
+			SpoolPath: spoolPath, SizeBytes: int64(len(rawMessage)),
+			Envelope: &events.Envelope{MailFrom: "sender@example.test", RcptTo: []*events.Recipient{{Address: "recipient@example.test"}}},
+		},
+	}
+	now := time.Date(2026, 10, 13, 12, 0, 0, 0, time.UTC)
+	acceptedBody, err := builder.BuildAcceptancePayload(task, 1, now, true)
+	require.NoError(t, err)
+
+	var payload RequestPayload
+	require.NoError(t, json.Unmarshal(acceptedBody, &payload))
+	require.Equal(t, "message-ref-1", payload.MessageRef)
+	require.Equal(t, revisionID, payload.RoutingDecision.ScriptRevisionID)
+	require.Equal(t, int32(3), payload.RoutingDecision.ScriptRevision)
+	require.Equal(t, []string{"hello from the script"}, payload.RoutingDecision.Log)
+	require.Equal(t, "header.set", payload.RoutingDecision.Intents[0].Kind)
+	require.Equal(t, "header is covered by a passing DKIM signature", payload.RoutingDecision.Skipped[0].Reason)
+	require.Equal(t, "https://raw.example.test/messages/task-1.eml", payload.RawEmail.URL)
+	require.Equal(t, "Bearer", payload.RawEmail.TokenType)
+	require.Equal(t, now.Add(25*time.Hour).Unix(), payload.RawEmail.ExpiresAtUTC)
+
+	claims := &rawmessage.Claims{}
+	parsed, err := jwt.ParseWithClaims(payload.RawEmail.AccessToken, claims, func(token *jwt.Token) (any, error) {
+		require.Equal(t, jwt.SigningMethodHS256, token.Method)
+		require.Equal(t, "test-key", token.Header["kid"])
+		return []byte(signingKey), nil
+	}, jwt.WithIssuer("mxraven-test"), jwt.WithAudience("raw-message-test"), jwt.WithTimeFunc(func() time.Time { return now }))
+	require.NoError(t, err)
+	require.True(t, parsed.Valid)
+	require.Equal(t, "task-1", claims.TaskID)
+	require.Equal(t, "tenant-1", claims.TenantID)
+	require.Equal(t, "listener-1", claims.ListenerID)
+	require.Equal(t, "tenant/listener/message.eml", claims.SpoolKey)
+
+	submissionBody, err := builder.BuildAcceptancePayload(task, 1, now, false)
+	require.NoError(t, err)
+	var submissionPayload RequestPayload
+	require.NoError(t, json.Unmarshal(submissionBody, &submissionPayload))
+	require.Empty(t, submissionPayload.RawEmail)
+	payload.RawEmail = RawEmail{}
+	expected, err := json.Marshal(payload)
+	require.NoError(t, err)
+	require.Equal(t, expected, submissionBody)
+}

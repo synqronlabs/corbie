@@ -47,3 +47,4 @@ mail/feedbackreport/parser.go | Parse | gocognit
 mail/feedbackreport/parser.go | Parse | gocyclo
 bus/messaging.go | Subscribe | revive:argument-limit
 ledger/publisher.go | ForwardingDSNReceivedEvent | revive:argument-limit
+notify/publisher.go | Publisher.PublishAttempt | revive:argument-limit
