@@ -43,7 +43,7 @@ func TestMTAAcceptanceNotificationCarriesRawAccess(t *testing.T) {
 	tenantID, listenerID := uuid.New(), uuid.New()
 	acceptedAt := time.Date(2026, 10, 13, 12, 0, 0, 0, time.UTC)
 	input := mtaTaskInput{
-		acceptedAt: acceptedAt, spoolRoot: root, sessionID: "session-1", transactionRef: "message-1",
+		acceptedAt: acceptedAt, scratchDir: root, sessionID: "session-1", transactionRef: "message-1",
 		messagePath: messagePath, mailFrom: "sender@example.test",
 		authenticationResultsHeader: "Authentication-Results: mx.example.test; spf=pass smtp.mailfrom=example.test\r\n",
 		recipient:                   acceptedRecipient{address: "recipient@example.test", route: db.InboundRoute{TenantID: tenantID}},
@@ -123,7 +123,7 @@ func TestMTAAcceptanceNotificationRespectsDisabledListenerSetting(t *testing.T) 
 	}, root)
 	require.NoError(t, err)
 	input := mtaTaskInput{
-		acceptedAt: acceptedAt, spoolRoot: root, sessionID: "session-1", transactionRef: "message-2", messagePath: messagePath,
+		acceptedAt: acceptedAt, scratchDir: root, sessionID: "session-1", transactionRef: "message-2", messagePath: messagePath,
 		mailFrom: "sender@example.test", recipient: acceptedRecipient{address: "recipient@example.test", route: db.InboundRoute{TenantID: tenantID}},
 		listener: db.Listener{ID: listenerID}, bodyType: ravenserver.Body7Bit, terminalAction: events.TerminalActionType_TERMINAL_ACTION_TYPE_RELAY,
 		routingDecision: routingDecision{TerminalAction: actionRelay},

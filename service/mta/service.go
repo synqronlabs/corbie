@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"corbie.sh/accept"
 	routingruntime "corbie.sh/routing/runtime"
 
 	"github.com/google/uuid"
@@ -97,11 +98,16 @@ type Service struct {
 	outbox           *generatedoutbox.Dispatcher
 }
 
-// New constructs the STARTTLS-enabled inbound MTA listener. listenerCfg must
-// already be resolved with config.ResolveSMTPMTA.
-// New constructs the inbound MTA service. scripts evaluates listener routing
+// Acceptance is what mta accepts messages with: the accept path's resolved settings, secrets
+// included, and the Acceptor built from them.
+type Acceptance struct {
+	Config   config.Accept
+	Acceptor *accept.Acceptor
+}
+
+// New constructs the STARTTLS-enabled inbound MTA service. scripts evaluates listener routing
 // scripts; without it every normal recipient defers with 451.
-func New(ctx context.Context, logger *slog.Logger, boot *config.Bootstrap, secretProvider config.SecretProvider, queries db.Querier, pub messaging.Publisher, listenerCfg config.SMTPMTA, spoolCfg config.MessageSpool, rspamdCfg config.Rspamd, feedbackCfg config.SMTPFeedback, scripts *routingruntime.Runtime, notificationOptions ...mailnotify.ProducerOptions) (*Service, error) {
+func New(ctx context.Context, logger *slog.Logger, boot *config.Bootstrap, secretProvider config.SecretProvider, queries db.Querier, pub messaging.Publisher, listenerCfg config.SMTPMTA, acceptance Acceptance, rspamdCfg config.Rspamd, feedbackCfg config.SMTPFeedback, scripts *routingruntime.Runtime, notificationOptions ...mailnotify.ProducerOptions) (*Service, error) {
 	if boot == nil {
 		return nil, fmt.Errorf("smtp mta: bootstrap config is nil")
 	}
@@ -113,6 +119,9 @@ func New(ctx context.Context, logger *slog.Logger, boot *config.Bootstrap, secre
 	}
 	if pub == nil {
 		return nil, fmt.Errorf("smtp mta: egress publisher is nil")
+	}
+	if acceptance.Acceptor == nil {
+		return nil, fmt.Errorf("smtp mta: acceptor is nil")
 	}
 	if logger == nil {
 		logger = slog.Default()
@@ -140,9 +149,9 @@ func New(ctx context.Context, logger *slog.Logger, boot *config.Bootstrap, secre
 	if err != nil {
 		return nil, fmt.Errorf("smtp mta: tls config: %w", err)
 	}
-	resolvedSpool, err := config.ResolveMessageSpool(spoolCfg)
+	acceptCfg, err := config.ResolveAccept(acceptance.Config)
 	if err != nil {
-		return nil, fmt.Errorf("smtp mta: message spool config: %w", err)
+		return nil, fmt.Errorf("smtp mta: accept config: %w", err)
 	}
 	rspamdCfg, err = config.ResolveRspamd(rspamdCfg)
 	if err != nil {
@@ -173,7 +182,7 @@ func New(ctx context.Context, logger *slog.Logger, boot *config.Bootstrap, secre
 		resolvedListenerCfg.RateLimits.DefaultPolicy,
 		time.Duration(resolvedListenerCfg.RateLimits.PolicyCacheTTLSeconds)*time.Second,
 	)
-	forwardingSRS, err := newForwardingSRSValidator(resolvedListenerCfg.Forwarding)
+	forwardingSRS, err := newForwardingSRSValidator(acceptCfg.PlatformSigning)
 	if err != nil {
 		return nil, fmt.Errorf("smtp mta: forwarding SRS: %w", err)
 	}
@@ -184,15 +193,16 @@ func New(ctx context.Context, logger *slog.Logger, boot *config.Bootstrap, secre
 		logger,
 		resolvedListenerCfg,
 		tlsReloader.TLSConfig(),
-		resolvedSpool.RootPath,
-		resolvedSpool.WorkRootPath,
+		acceptCfg.Scratch.Dir,
 		cachedQueries,
 		pub,
 		tracer,
 		scanner,
 		config.ResolveSMTPFeedbackIngress(feedbackCfg),
 		withRateLimits(rateLimiter, policyResolver, resolvedListenerCfg.RateLimits),
-		withForwardingSRS(forwardingSRS, resolvedListenerCfg.Forwarding.Domain),
+		withForwardingSRS(forwardingSRS, acceptCfg.PlatformSigning.Domain),
+		withAcceptor(acceptance.Acceptor),
+		withCapacity(acceptCfg.MaxSessions, acceptCfg.Scratch.MaxBytes),
 		withNotifications(firstNotificationOptions(notificationOptions)),
 		withScripts(scripts),
 	)
@@ -216,6 +226,14 @@ type serviceOptions struct {
 	scripts          scriptRouter
 	auth             authenticationVerifier
 	acceptor         messageAcceptor
+	capacity         *capacity
+}
+
+// withCapacity caps the pod's sessions and scratch bytes.
+func withCapacity(maxSessions int, maxScratchBytes int64) serviceOption {
+	return func(opts *serviceOptions) {
+		opts.capacity = newCapacity(maxSessions, maxScratchBytes)
+	}
 }
 
 // withAcceptor sets the accept path every accepted message goes through.
@@ -278,8 +296,7 @@ func newService(
 	logger *slog.Logger,
 	listenerCfg config.SMTPMTA,
 	tlsConfig *tls.Config,
-	spoolRoot string,
-	workRoot string,
+	scratchDir string,
 	routes inboundRouteResolver,
 	pub messaging.Publisher,
 	tracer trace.Tracer,
@@ -303,13 +320,9 @@ func newService(
 		tracer = otel.Tracer(instrumentationName)
 	}
 
-	resolvedSpoolRoot, err := ensureMessageSpoolRoot(spoolRoot)
+	resolvedScratchDir, err := ensureMessageSpoolRoot(scratchDir)
 	if err != nil {
-		return nil, fmt.Errorf("smtp mta: message spool: %w", err)
-	}
-	resolvedWorkRoot, err := ensureMessageSpoolRoot(workRoot)
-	if err != nil {
-		return nil, fmt.Errorf("smtp mta: message work spool: %w", err)
+		return nil, fmt.Errorf("smtp mta: scratch directory: %w", err)
 	}
 
 	resolvedCfg, err := config.ResolveSMTPMTA(listenerCfg)
@@ -338,8 +351,7 @@ func newService(
 		tracer:           tracer,
 		metrics:          metrics,
 		domain:           resolvedCfg.Domain,
-		spoolRoot:        resolvedSpoolRoot,
-		workRoot:         resolvedWorkRoot,
+		scratchDir:       resolvedScratchDir,
 		routes:           routes,
 		publisher:        pub,
 		evaluator:        serviceOpts.scripts,
@@ -353,6 +365,7 @@ func newService(
 		forwardingSRS:    serviceOpts.forwardingSRS,
 		forwardingDomain: serviceOpts.forwardingDomain,
 		acceptor:         serviceOpts.acceptor,
+		capacity:         serviceOpts.capacity,
 		notifications:    serviceOpts.notifications,
 		faultReports:     newFaultReporter(),
 	}, smtpServerConfig(resolvedCfg, tlsConfig, logger))
@@ -428,8 +441,7 @@ type backend struct {
 	tracer           trace.Tracer
 	metrics          metrics
 	domain           string
-	spoolRoot        string
-	workRoot         string
+	scratchDir       string
 	routes           inboundRouteResolver
 	publisher        messaging.Publisher
 	evaluator        scriptRouter
@@ -443,6 +455,7 @@ type backend struct {
 	forwardingSRS    *srs.Rewriter
 	forwardingDomain string
 	acceptor         messageAcceptor
+	capacity         *capacity
 	notifications    mailnotify.ProducerOptions
 	faultReports     *faultReporter
 }
@@ -461,8 +474,14 @@ func (b *backend) NewSession(conn *ravenserver.Conn) (ravenserver.Session, error
 		attribute.String("corbie.smtp.local_addr", localAddr(conn)),
 		attribute.Bool("corbie.smtp.tls_active", conn.TLS() != nil),
 	))
+	if err := b.capacity.admit(); err != nil {
+		recordSpanError(span, err)
+		span.End()
+		return nil, err
+	}
 	sessionLimitReservation, err := b.reserveSession(ctx, telemetry.HostFromAddr(remoteAddr(conn)))
 	if err != nil {
+		b.capacity.leave()
 		recordSpanError(span, err)
 		span.End()
 		return nil, smtpRateLimitSessionError(err)
@@ -478,8 +497,7 @@ func (b *backend) NewSession(conn *ravenserver.Conn) (ravenserver.Session, error
 		sessionID:        sessionID,
 		metrics:          b.metrics,
 		domain:           b.domain,
-		spoolRoot:        b.spoolRoot,
-		workRoot:         b.workRoot,
+		scratchDir:       b.scratchDir,
 		conn:             conn,
 		routes:           b.routes,
 		publisher:        b.publisher,
@@ -494,6 +512,7 @@ func (b *backend) NewSession(conn *ravenserver.Conn) (ravenserver.Session, error
 		forwardingSRS:    b.forwardingSRS,
 		forwardingDomain: b.forwardingDomain,
 		acceptor:         b.acceptor,
+		capacity:         b.capacity,
 		notifications:    b.notifications,
 		faultReports:     b.faultReports,
 		bodyType:         ravenserver.Body7Bit,
@@ -530,18 +549,17 @@ type session struct {
 	logger *slog.Logger
 	tracer trace.Tracer
 	//nolint:containedctx // Session-scoped context spanning the SMTP connection.
-	ctx       context.Context
-	span      trace.Span
-	sessionID string
-	metrics   metrics
-	domain    string
-	spoolRoot string
-	workRoot  string
-	conn      *ravenserver.Conn
-	routes    inboundRouteResolver
-	publisher messaging.Publisher
-	evaluator scriptRouter
-	auth      authenticationVerifier
+	ctx        context.Context
+	span       trace.Span
+	sessionID  string
+	metrics    metrics
+	domain     string
+	scratchDir string
+	conn       *ravenserver.Conn
+	routes     inboundRouteResolver
+	publisher  messaging.Publisher
+	evaluator  scriptRouter
+	auth       authenticationVerifier
 	// spf is the transaction's SPF check, started at its first routed
 	// recipient so the DNS lookups overlap the rest of RCPT and the body.
 	spf                   *spfPrefetch
@@ -565,6 +583,7 @@ type session struct {
 	forwardingSRS         *srs.Rewriter
 	forwardingDomain      string
 	acceptor              messageAcceptor
+	capacity              *capacity
 	notifications         mailnotify.ProducerOptions
 	faultReports          *faultReporter
 	rateLimitReservations []rateLimitReservation
@@ -572,11 +591,8 @@ type session struct {
 
 var _ ravenserver.DataSuccessResponseProvider = (*session)(nil)
 
-func (s *session) workSpoolRoot() string {
-	if strings.TrimSpace(s.workRoot) != "" {
-		return s.workRoot
-	}
-	return s.spoolRoot
+func (s *session) scratchRoot() string {
+	return s.scratchDir
 }
 
 func (s *session) hasFeedbackRecipients() bool {
@@ -1025,7 +1041,7 @@ func (s *session) Data(headers ravenserver.MessageHeaders, body io.Reader) (resu
 		bodyReader = &io.LimitedReader{R: body, N: bodyLimit + 1}
 	}
 	acceptedAt := time.Now().UTC()
-	bodyPath, bodyBytes, bodyHas8Bit, err := streamBodyToSpool(s.workSpoolRoot(), mtaBodySpoolRelativePath(s.sessionID, acceptedAt), bodyReader)
+	bodyPath, bodyBytes, bodyHas8Bit, err := streamBodyToSpool(s.scratchRoot(), mtaBodySpoolRelativePath(s.sessionID, acceptedAt), bodyReader)
 	if err != nil {
 		commandReason = "body_spool_failed"
 		failureCause = err
@@ -1041,6 +1057,8 @@ func (s *session) Data(headers ravenserver.MessageHeaders, body io.Reader) (resu
 	s.bodyType = mailbody.EffectiveBodyType(s.bodyType, bodyHas8Bit)
 	bodyBytesKnown = true
 	defer os.Remove(bodyPath) //nolint:errcheck
+	s.capacity.useScratch(bodyBytes)
+	defer s.capacity.freeScratch(bodyBytes)
 	if s.rateLimitsEnabled() && s.limitCfg.MaxMessageBytes > 0 && bodyBytes > bodyLimit {
 		commandReason = "message_size_exceeded"
 		smtpErr := smtpMessageTooLargeError()
@@ -1085,7 +1103,7 @@ func (s *session) Data(headers ravenserver.MessageHeaders, body io.Reader) (resu
 			}
 		}
 	}
-	messagePath, messageDigest, err := writeRawMessageToSpool(s.workSpoolRoot(), mtaMessageSpoolRelativePath(s.sessionID, acceptedAt), headers, bodyPath)
+	messagePath, messageDigest, err := writeRawMessageToSpool(s.scratchRoot(), mtaMessageSpoolRelativePath(s.sessionID, acceptedAt), headers, bodyPath)
 	if err != nil {
 		commandReason = "message_spool_failed"
 		failureCause = err
@@ -1097,8 +1115,11 @@ func (s *session) Data(headers ravenserver.MessageHeaders, body io.Reader) (resu
 		}
 	}
 	defer os.Remove(messagePath) //nolint:errcheck
+	s.capacity.useScratch(headerBytes + bodyBytes)
+	defer s.capacity.freeScratch(headerBytes + bodyBytes)
 	rawMessage := fileMessageSource{path: messagePath}
-	copies := newScratchCopies(s.workSpoolRoot(), s.sessionID, acceptedAt)
+	copies := newScratchCopies(s.scratchRoot(), s.sessionID, acceptedAt)
+	copies.capacity = s.capacity
 	defer copies.remove()
 	if s.hasFeedbackRecipients() {
 		messageLimitReservation, err := s.reserveMessageAndTasks(ctx, nil)
@@ -1338,7 +1359,7 @@ func (s *session) Data(headers ravenserver.MessageHeaders, body io.Reader) (resu
 		acceptedTaskID := ""
 		if terminalActionErr == nil {
 			notificationInput := mtaTaskInput{
-				acceptedAt: acceptedAt, spoolRoot: s.spoolRoot, workRoot: s.workSpoolRoot(),
+				acceptedAt: acceptedAt, scratchDir: s.scratchRoot(),
 				sessionID: s.sessionID, sourceMessageID: sourceMessageID, transactionRef: transactionRef,
 				messagePath: messagePath, originalHeaders: parsedHeaders, arcSealContext: forwardArcSealContext,
 				authenticationResultsHeader: authenticationResultsHeader,
@@ -1385,8 +1406,7 @@ func (s *session) Data(headers ravenserver.MessageHeaders, body io.Reader) (resu
 
 			sideEffectTasks, buildErr := buildMTASideEffectTasks(mtaTaskInput{
 				acceptedAt:                  acceptedAt,
-				spoolRoot:                   s.spoolRoot,
-				workRoot:                    s.workSpoolRoot(),
+				scratchDir:                  s.scratchRoot(),
 				sessionID:                   s.sessionID,
 				sourceMessageID:             sourceMessageID,
 				transactionRef:              transactionRef,
@@ -1439,8 +1459,7 @@ func (s *session) Data(headers ravenserver.MessageHeaders, body io.Reader) (resu
 		if outcome.autoReply {
 			taskResult, buildErr := buildAutoReplyPublishTask(ctx, s.routes, mtaTaskInput{
 				acceptedAt:      acceptedAt,
-				spoolRoot:       s.spoolRoot,
-				workRoot:        s.workSpoolRoot(),
+				scratchDir:      s.scratchRoot(),
 				sessionID:       s.sessionID,
 				sourceMessageID: sourceMessageID,
 				transactionRef:  transactionRef,
@@ -1511,8 +1530,7 @@ func (s *session) Data(headers ravenserver.MessageHeaders, body io.Reader) (resu
 		if outcome.smtpDelivery != nil {
 			task, buildErr := buildSMTPRelayTask(mtaSMTPRelayTaskInput{
 				acceptedAt:                  acceptedAt,
-				spoolRoot:                   s.spoolRoot,
-				workRoot:                    s.workSpoolRoot(),
+				scratchDir:                  s.scratchRoot(),
 				sessionID:                   s.sessionID,
 				sourceMessageID:             sourceMessageID,
 				transactionRef:              transactionRef,
@@ -2265,6 +2283,7 @@ func queueFailureMessage(sideEffectTaskCount, relayTaskCount, autoReplyTaskCount
 func (s *session) Logout() error {
 	s.stopSPFPrefetch()
 	s.metrics.addActiveSession(s.ctx, -1)
+	s.capacity.leave()
 	for _, reservation := range s.rateLimitReservations {
 		if reservation == nil {
 			continue

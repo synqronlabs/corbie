@@ -23,7 +23,7 @@ import (
 	"corbie.sh/telemetry"
 )
 
-func newForwardingSRSValidator(cfg config.SMTPMTAForwarding) (*srs.Rewriter, error) {
+func newForwardingSRSValidator(cfg config.SMTPForwarding) (*srs.Rewriter, error) {
 	if strings.TrimSpace(cfg.Domain) == "" {
 		return nil, nil
 	}
@@ -120,8 +120,7 @@ func (s *session) publishSRSReturns(ctx context.Context, copies *scratchCopies, 
 			correlationTaskID := ref.TaskID.String()
 			input := mtaTaskInput{
 				acceptedAt:      acceptedAt,
-				spoolRoot:       s.spoolRoot,
-				workRoot:        s.workSpoolRoot(),
+				scratchDir:      s.scratchRoot(),
 				sessionID:       fmt.Sprintf("%s-%d", s.sessionID, recipientIndex),
 				sourceMessageID: returnTaskID.String(),
 				messagePath:     messagePath,

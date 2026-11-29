@@ -59,6 +59,7 @@ type App struct {
 	NATSTier        NATSTier        `koanf:"nats_client_tier"`
 	ClickHouse      ClickHouse      `koanf:"clickhouse"`
 	MessageSpool    MessageSpool    `koanf:"message_spool"`
+	Accept          Accept          `koanf:"accept"`
 	Etcd            Etcd            `koanf:"etcd"`
 	SMTPSubmission  SMTPSubmission  `koanf:"smtp_submission"`
 	SMTPMTA         SMTPMTA         `koanf:"smtp_mta"`
@@ -264,10 +265,12 @@ func rejectInlineSecrets(cfg App) error {
 	paths = appendInlineSecret(paths, "smtp_submission.reputation_throttle.valkey.password", cfg.SMTPSubmission.ReputationThrottle.Valkey.Password)
 	paths = appendInlineSecret(paths, "smtp_submission.source_abuse.valkey.password", cfg.SMTPSubmission.SourceAbuse.Valkey.Password)
 	paths = appendInlineSecret(paths, "smtp_mta.rate_limits.valkey.password", cfg.SMTPMTA.RateLimits.Valkey.Password)
-	paths = appendInlineKeySecrets(paths, "smtp_mta.forwarding.srs", cfg.SMTPMTA.Forwarding.SRS.Keys)
 	paths = appendInlineSecret(paths, "smtp_egress.forwarding.arc.private_key", cfg.SMTPEgress.Forwarding.ARC.PrivateKey)
 	paths = appendInlineSecret(paths, "smtp_egress.forwarding.dsn.private_key", cfg.SMTPEgress.Forwarding.DSN.PrivateKey)
 	paths = appendInlineKeySecrets(paths, "smtp_egress.forwarding.srs", cfg.SMTPEgress.Forwarding.SRS.Keys)
+	paths = appendInlineSecret(paths, "accept.platform_signing.arc.private_key", cfg.Accept.PlatformSigning.ARC.PrivateKey)
+	paths = appendInlineSecret(paths, "accept.platform_signing.dsn.private_key", cfg.Accept.PlatformSigning.DSN.PrivateKey)
+	paths = appendInlineKeySecrets(paths, "accept.platform_signing.srs", cfg.Accept.PlatformSigning.SRS.Keys)
 	paths = appendInlineSecret(paths, "control_plane.rate_limits.valkey.password", cfg.ControlPlane.RateLimits.Valkey.Password)
 	paths = appendInlineSecret(paths, "control_plane.platform_mail.smtp.username", cfg.ControlPlane.PlatformMail.SMTP.Username)
 	paths = appendInlineSecret(paths, "control_plane.platform_mail.smtp.password", cfg.ControlPlane.PlatformMail.SMTP.Password)

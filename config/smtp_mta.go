@@ -14,13 +14,6 @@ type SMTPMTA struct {
 	Probes     ProbeServer       `koanf:"probes"`
 	TLS        SMTPMTATLS        `koanf:"tls"`
 	RateLimits SMTPMTARateLimits `koanf:"rate_limits"`
-	Forwarding SMTPMTAForwarding `koanf:"forwarding"`
-}
-
-// SMTPMTAForwarding configures validation of platform SRS return recipients.
-type SMTPMTAForwarding struct {
-	Domain string      `koanf:"domain"`
-	SRS    HMACKeyRing `koanf:"srs"`
 }
 
 // SMTPMTATLS identifies the Vault secret that stores the STARTTLS
@@ -103,7 +96,6 @@ func ResolveSMTPMTA(cfg SMTPMTA) (SMTPMTA, error) {
 	cfg.Addr = strings.TrimSpace(cfg.Addr)
 	cfg.Probes.Addr = strings.TrimSpace(cfg.Probes.Addr)
 	cfg.TLS.SecretPath = strings.TrimSpace(cfg.TLS.SecretPath)
-	cfg.Forwarding.Domain = strings.ToLower(strings.Trim(strings.TrimSpace(cfg.Forwarding.Domain), "."))
 
 	if cfg.Domain == "" {
 		return cfg, fmt.Errorf("smtp_mta.domain must not be empty")
@@ -116,18 +108,6 @@ func ResolveSMTPMTA(cfg SMTPMTA) (SMTPMTA, error) {
 	}
 	if cfg.TLS.SecretPath == "" {
 		cfg.TLS.SecretPath = DefaultSMTPMTATLSSecretPath
-	}
-	if cfg.Forwarding.Domain != "" || cfg.Forwarding.SRS.ActiveKID != "" || len(cfg.Forwarding.SRS.Keys) > 0 {
-		if cfg.Forwarding.Domain == "" {
-			return cfg, fmt.Errorf("smtp_mta.forwarding.domain must not be empty")
-		}
-		cfg.Forwarding.SRS.ActiveKID = strings.TrimSpace(cfg.Forwarding.SRS.ActiveKID)
-		for i := range cfg.Forwarding.SRS.Keys {
-			cfg.Forwarding.SRS.Keys[i].KID = strings.TrimSpace(cfg.Forwarding.SRS.Keys[i].KID)
-		}
-		if err := validateHMACSigning("", "smtp_mta.forwarding.srs", cfg.Forwarding.SRS); err != nil {
-			return cfg, err
-		}
 	}
 	if cfg.TLS.RefreshIntervalSeconds < 0 {
 		return cfg, fmt.Errorf("smtp_mta.tls.refresh_interval_seconds must be non-negative")
@@ -381,13 +361,6 @@ func ResolveSMTPMTASecrets(ctx context.Context, provider SecretProvider, service
 			return cfg, fmt.Errorf("smtp_mta.rate_limits.valkey.password_ref: %w", err)
 		}
 		cfg.RateLimits.Valkey.Password = password
-	}
-	if cfg.Forwarding.Domain != "" || cfg.Forwarding.SRS.ActiveKID != "" || len(cfg.Forwarding.SRS.Keys) > 0 {
-		var err error
-		cfg.Forwarding.SRS, err = ResolveHMACKeyRingSecrets(ctx, provider, serviceName, "smtp_mta.forwarding.srs", cfg.Forwarding.SRS)
-		if err != nil {
-			return cfg, err
-		}
 	}
 	return cfg, nil
 }

@@ -148,6 +148,9 @@ const (
 	DefaultLedgerWriterInsertTimeout                = 30
 	DefaultMessageSpoolRoot                         = "temp/mxraven-spool"
 	DefaultMessageSpoolWorkRoot                     = "temp/mxraven-work"
+	DefaultAcceptScratchDir                         = "temp/corbie-scratch"
+	DefaultAcceptScratchMaxBytes                    = int64(4 << 30)
+	DefaultAcceptMaxSessions                        = 500
 	DefaultRspamdAddr                               = "http://localhost:11333"
 	DefaultRspamdControllerAddr                     = "http://localhost:11334"
 	DefaultRspamdTimeoutSeconds                     = 30
@@ -177,6 +180,9 @@ var appDefaults = map[string]any{
 	"nats.connect_timeout_seconds":                                       10,
 	"message_spool.root_path":                                            DefaultMessageSpoolRoot,
 	"message_spool.work_root_path":                                       DefaultMessageSpoolWorkRoot,
+	"accept.scratch.dir":                                                 DefaultAcceptScratchDir,
+	"accept.scratch.max_bytes":                                           DefaultAcceptScratchMaxBytes,
+	"accept.max_sessions":                                                DefaultAcceptMaxSessions,
 	"smtp_submission.domain":                                             "localhost",
 	"smtp_submission.addr":                                               DefaultSMTPSubmissionAddr,
 	"smtp_submission.probes.addr":                                        DefaultSMTPSubmissionProbeAddr,

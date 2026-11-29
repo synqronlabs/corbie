@@ -135,7 +135,7 @@ func buildAutoReplyPublishTask(
 	taskID := input.taskID("smtp", events.TerminalActionType_TERMINAL_ACTION_TYPE_AUTO_REPLY.String(), replyRecipient)
 
 	tempMessagePath, _, _, err := streamBodyToSpool(
-		input.workSpoolRoot(),
+		input.scratchRoot(),
 		mtaMessageSpoolRelativePath(input.sessionID, input.acceptedAt),
 		bytes.NewReader(buildRawMessage(headerBlock, body)),
 	)

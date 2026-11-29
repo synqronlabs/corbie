@@ -112,7 +112,7 @@ end`},
 
 func runMTACharacterization(t *testing.T, tc charCase) {
 	t.Helper()
-	spoolRoot, workRoot := t.TempDir(), t.TempDir()
+	scratchDir := t.TempDir()
 	recorder := &characterize.Recorder{}
 	store := &charStore{holds: tc.holds}
 	stored := &memSpool{}
@@ -127,7 +127,7 @@ func runMTACharacterization(t *testing.T, tc charCase) {
 		opts = append(opts, func(o *serviceOptions) { o.scripts = routingtest.Default{} })
 	}
 	svc, err := newService(slog.New(slog.DiscardHandler), config.SMTPMTA{Domain: "mx.corbie.test", Addr: "127.0.0.1:2525"},
-		charTLSConfig(t), spoolRoot, workRoot, store, recorder, nil, nil, config.SMTPFeedback{}, opts...)
+		charTLSConfig(t), scratchDir, store, recorder, nil, nil, config.SMTPFeedback{}, opts...)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -143,8 +143,7 @@ func runMTACharacterization(t *testing.T, tc charCase) {
 		}
 		return nil, os.ErrNotExist
 	})
-	report.Redact(spoolRoot, "<spool>")
-	report.Redact(workRoot, "<work>")
+	report.Redact(scratchDir, "<work>")
 	report.Normalize(`with ESMTP id ([0-9a-f]+)`, "<received-id>")
 	report.Normalize(`"accepted_eml_sha256": "([^"]+)"`, "<sha256 of the accepted message, which includes the Received header>")
 	report.Normalize(`"sha256": "([^"]+)"`, "<sha256 of the stored copy, which includes the Received header>")

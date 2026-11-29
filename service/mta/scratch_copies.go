@@ -25,6 +25,8 @@ type scratchCopies struct {
 	sessionID  string
 	acceptedAt time.Time
 	byKey      map[[sha256.Size]byte]*scratchCopy
+	// capacity counts the copies' bytes against the pod's scratch volume.
+	capacity *capacity
 	// order is the order the copies were prepared in, which is the order they are accepted in.
 	order []*scratchCopy
 }
@@ -67,6 +69,7 @@ func (c *scratchCopies) prepare(tenantID uuid.UUID, sourcePath, prepend string, 
 		return nil, err
 	}
 	prepared := &scratchCopy{tenantID: tenantID, messageID: messageID, path: path, size: size}
+	c.capacity.useScratch(size)
 	c.byKey[key] = prepared
 	c.order = append(c.order, prepared)
 	return prepared, nil
@@ -105,6 +108,7 @@ func (c *scratchCopies) discard(path string) {
 func (c *scratchCopies) remove() {
 	for _, prepared := range c.order {
 		removeSpoolFiles([]string{prepared.path})
+		c.capacity.freeScratch(prepared.size)
 	}
 }
 

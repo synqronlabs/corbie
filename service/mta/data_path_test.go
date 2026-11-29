@@ -417,7 +417,7 @@ func TestSessionDataStoresSRSReturnBeforeItsReceipt(t *testing.T) {
 	assert.Equal(t, int64(len(stored)), task.GetPayload().GetSizeBytes())
 	assert.Contains(t, string(stored), "Final-Recipient: rfc822;owner@example.org")
 	assert.Regexp(t, `^`+tenantID.String()+`/`, task.GetPayload().GetSpoolKey())
-	assertNoFiles(t, sess.workSpoolRoot())
+	assertNoFiles(t, sess.scratchRoot())
 }
 
 func TestSessionRejectsSRSReturnWithNonNullSender(t *testing.T) {
@@ -740,8 +740,7 @@ end`, map[string]string{"pool-a": poolID.String()})
 	assert.Equal(t, "relay-primary", publishedTask.GetDeliveryTarget().GetSmarthostRelay().GetRelayRef())
 }
 
-// Scratch is the only file mta writes: the shared root stays empty, the task names the stored
-// object, and nothing is left in scratch once DATA has answered.
+// The task names the stored object, and nothing is left in scratch once DATA has answered.
 func TestSessionDataWritesOnlyScratchAndStoresTheMessage(t *testing.T) {
 	queries := dbmocks.NewMockQuerier(t)
 	publisher := newMTADataPathPublisher(t)
@@ -764,7 +763,6 @@ func TestSessionDataWritesOnlyScratchAndStoresTheMessage(t *testing.T) {
 		return nil
 	}).Once()
 
-	sharedRoot := t.TempDir()
 	workRoot := t.TempDir()
 	sess := newDataTestSession(t, queries, acceptedRecipient{
 		address: "user@example.test",
@@ -775,15 +773,13 @@ function handle(mail, mx)
   return mx.relay:smtp{ ref = "relay-primary" }
 end`, nil)
 	sess.publisher = publisher
-	sess.spoolRoot = sharedRoot
-	sess.workRoot = workRoot
+	sess.scratchDir = workRoot
 
 	err := sess.Data(rawHeaders, strings.NewReader(rawBody))
 	require.NoError(t, err)
 	require.NotNil(t, publishedTask)
 
 	assert.Regexp(t, `^`+tenantID.String()+`/\d{4}-\d{2}-\d{2}/[0-9a-f-]{36}$`, publishedTask.GetPayload().GetSpoolKey())
-	assertNoFiles(t, sharedRoot)
 	assertNoFiles(t, workRoot)
 
 	rendered, readErr := storedMessage(t, sess, publishedTask.GetPayload())
@@ -1911,7 +1907,7 @@ func newDataTestSession(tb testing.TB, routes inboundRouteResolver, recipients .
 		tracer:             otel.Tracer("smtp-mta-test"),
 		ctx:                context.Background(),
 		sessionID:          uuid.NewString(),
-		spoolRoot:          tb.TempDir(),
+		scratchDir:         tb.TempDir(),
 		routes:             routes,
 		publisher:          newMTADataPathPublisher(tb),
 		evaluator:          routingtest.Default{},

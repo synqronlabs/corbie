@@ -26,9 +26,9 @@ type smtpDelivery struct {
 }
 
 type mtaTaskInput struct {
-	acceptedAt      time.Time
-	spoolRoot       string
-	workRoot        string
+	acceptedAt time.Time
+	// scratchDir is the pod's scratch volume, where the transaction's files live.
+	scratchDir      string
 	sessionID       string
 	sourceMessageID string
 	transactionRef  string
@@ -456,8 +456,8 @@ func (input mtaTaskInput) validate() error {
 	if input.acceptedAt.IsZero() {
 		return fmt.Errorf("smtp mta accepted time is not set")
 	}
-	if strings.TrimSpace(input.spoolRoot) == "" {
-		return fmt.Errorf("smtp mta spool root is empty")
+	if strings.TrimSpace(input.scratchDir) == "" {
+		return fmt.Errorf("smtp mta scratch directory is empty")
 	}
 	if strings.TrimSpace(input.messagePath) == "" {
 		return fmt.Errorf("smtp mta message path is empty")
@@ -468,11 +468,8 @@ func (input mtaTaskInput) validate() error {
 	return nil
 }
 
-func (input mtaTaskInput) workSpoolRoot() string {
-	if strings.TrimSpace(input.workRoot) != "" {
-		return input.workRoot
-	}
-	return input.spoolRoot
+func (input mtaTaskInput) scratchRoot() string {
+	return input.scratchDir
 }
 
 func (input mtaTaskInput) envelope() (*events.Envelope, error) {
