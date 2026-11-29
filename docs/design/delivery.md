@@ -193,8 +193,10 @@ Rules:
 binary. It depends on NATS only.
 
 - **Enrollment.** `corbie edge enroll <token>` exchanges a single-use token for the agent's own
-  credentials. Credentials rotate and revoke through the API. Revoking one disconnects the agent and
-  leaves its IPs in their pools, so an operator drains the host first.
+  credentials: an nkey seed, kept in a file on the agent's data directory (`edge.nats.seed_file`)
+  that the agent refuses to start with when others can read it. Credentials rotate and revoke
+  through the API. Revoking one disconnects the agent and leaves its IPs in their pools, so an
+  operator drains the host first.
 - **Connection.** One TLS connection to NATS as a user in the bus account. The auth callout computes
   the agent's permissions at connect time: pull from the consumers of the pools its IPs belong to,
   read `SPOOL`, read its own configuration, and publish outcomes and reports under its own agent ID.
@@ -335,9 +337,13 @@ Rules:
 
 ## Outcomes
 
-Edge agents publish to the `OUTCOMES` stream and know nothing about what happens next. An outcome
+Edge agents, and `relay` on `outcomes.relay`, publish one outcome per attempt to the `OUTCOMES`
+stream before they acknowledge the task, and know nothing about what happens next. An outcome
 carries the spool key, size and digest, the envelope, and the task's per-recipient header block, so
 a consumer that runs after the task was acknowledged still sees the message as it was delivered.
+It also carries the delivery core's reason for the result, whether the sender started delivery,
+and the task's inbound failure context, which decides whether a failure earns a local DSN; its ID
+derives from the task and the attempt, so a republished attempt is stored once.
 The agent hashes the bytes it sends, the header block followed by the object, and the outcome
 carries that hash; it is the ledger's `rendered_eml_sha256`, which learning submissions are matched
 against. Acceptance records no rendered hash, because no single stored object is the message as
