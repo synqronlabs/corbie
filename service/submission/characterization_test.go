@@ -21,6 +21,7 @@ import (
 	events "corbie.sh/api/proto/gen/corbie/v1"
 	"corbie.sh/apikeys"
 	"corbie.sh/config"
+	"corbie.sh/delivery/relaygrant"
 	mailledger "corbie.sh/ledger"
 	"corbie.sh/mail/srs"
 	"corbie.sh/routing/runtime/routingtest"
@@ -136,6 +137,9 @@ func runSubmissionCharacterization(t *testing.T, tc charCase) {
 	report.Normalize(`"sha256": "([^"]+)"`, "<sha256 of the stored copy, which includes the Received header>")
 	report.Normalize(`\bb=((?:[A-Za-z0-9+/=]|\n[ \t]+)+)`, "<signature>")
 	report.Normalize(`\bt=(\d+)`, "<signed-at>")
+	// A relay task's grant expires at the task's deadline, which follows the time it was accepted.
+	report.Normalize(`"grant": "([^"]+)"`, "<grant, which names its expiry>")
+	report.Normalize(`"mac": "([^"]+)"`, "<mac over the grant>")
 	report.Section("smtp")
 	client := characterize.Connect(ctx, t, listener, report)
 	client.Cmd("EHLO laptop.sender.example")
@@ -229,8 +233,13 @@ func charAcceptor(t *testing.T, store *charStore, pub *characterize.Recorder, st
 	if err != nil {
 		t.Fatal(err)
 	}
+	grants, err := relaygrant.NewSigner(relaygrant.Keys{ActiveKID: "g1", Keys: map[string][]byte{"g1": []byte("characterization-grant-secret-01")}})
+	if err != nil {
+		t.Fatal(err)
+	}
 	signer, err := accept.NewMailSigner(accept.SignerConfig{
-		Store: store, Keys: charKeys{"mxr1_private_key": keyPEM}, SRS: rewriter,
+		RelayGrants: grants,
+		Store:       store, Keys: charKeys{"mxr1_private_key": keyPEM}, SRS: rewriter,
 		Forwarding: config.SMTPForwarding{
 			Domain: "forward.corbie.test",
 			ARC:    config.SMTPForwardingARC{Selector: "arc1", AuthServID: "mx.corbie.test", PrivateKey: keyPEM},

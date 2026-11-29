@@ -19,6 +19,8 @@ import (
 
 	corbiev1 "corbie.sh/api/proto/gen/corbie/v1"
 	"corbie.sh/config"
+	"corbie.sh/delivery/relaygrant"
+	"corbie.sh/delivery/smtp"
 	"corbie.sh/mail/feedbacktoken"
 	db "corbie.sh/store/postgres/gen"
 )
@@ -43,13 +45,15 @@ type SenderRewriter interface {
 }
 
 // SignerConfig configures a MailSigner. Feedback is optional: without it, tasks carry no feedback
-// token and no one-click unsubscribe headers.
+// token and no one-click unsubscribe headers. RelayGrants is required to sign a smarthost relay
+// task, which is refused without it.
 type SignerConfig struct {
-	Store      SignerStore
-	Keys       DKIMKeys
-	Forwarding config.SMTPForwarding
-	SRS        SenderRewriter
-	Feedback   *feedbacktoken.Signer
+	Store       SignerStore
+	Keys        DKIMKeys
+	Forwarding  config.SMTPForwarding
+	SRS         SenderRewriter
+	Feedback    *feedbacktoken.Signer
+	RelayGrants *relaygrant.Signer
 }
 
 // MailSigner is the Signer of the SMTP services. For an SMTP task it builds the header block its
@@ -62,6 +66,7 @@ type MailSigner struct {
 	keys     DKIMKeys
 	srs      SenderRewriter
 	feedback *feedbacktoken.Signer
+	grants   *relaygrant.Signer
 	platform platformIdentity
 }
 
@@ -85,7 +90,7 @@ func NewMailSigner(cfg SignerConfig) (*MailSigner, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &MailSigner{store: cfg.Store, keys: cfg.Keys, srs: cfg.SRS, feedback: cfg.Feedback, platform: platform}, nil
+	return &MailSigner{store: cfg.Store, keys: cfg.Keys, srs: cfg.SRS, feedback: cfg.Feedback, grants: cfg.RelayGrants, platform: platform}, nil
 }
 
 func newPlatformIdentity(forwarding config.SMTPForwarding) (platformIdentity, error) {
@@ -148,7 +153,37 @@ func (s *MailSigner) Sign(ctx context.Context, msg Message, task *Task) error {
 	}
 	smtp.HeaderBlock = []byte(block + preset)
 	ref.apply(smtp)
-	return s.rewriteForwardedSender(ctx, smtp, msg.AcceptedAt)
+	if err := s.rewriteForwardedSender(ctx, smtp, msg.AcceptedAt); err != nil {
+		return err
+	}
+	return s.grantRelay(smtp)
+}
+
+// grantRelay signs the grant a smarthost relay task carries, valid until the task's deadline.
+func (s *MailSigner) grantRelay(task *corbiev1.SmtpEgressTask) error {
+	relay := task.GetDeliveryTarget().GetSmarthostRelay()
+	if relay == nil {
+		return nil
+	}
+	if s.grants == nil {
+		return errors.New("accept: relay grants are not configured, so a smarthost relay cannot be accepted")
+	}
+	tenantID, err := uuid.Parse(task.GetMetadata().GetTenantId())
+	if err != nil {
+		return fmt.Errorf("parse relay task tenant id: %w", err)
+	}
+	deadline, err := smtp.EffectiveDeadline(task)
+	if err != nil {
+		return fmt.Errorf("relay task deadline: %w", err)
+	}
+	grant, err := s.grants.Sign(relaygrant.Grant{
+		TenantID: tenantID, RelayRef: relay.GetRelayRef(), TaskID: task.GetMetadata().GetTaskId(), Expires: deadline,
+	})
+	if err != nil {
+		return fmt.Errorf("sign relay grant: %w", err)
+	}
+	relay.Grant = grant
+	return nil
 }
 
 // headerBlock returns the headers the signer adds to the task, with the signature its policy asks

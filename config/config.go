@@ -277,6 +277,7 @@ func rejectInlineSecrets(cfg App) error {
 	paths = appendInlineSecret(paths, "accept.platform_signing.arc.private_key", cfg.Accept.PlatformSigning.ARC.PrivateKey)
 	paths = appendInlineSecret(paths, "accept.platform_signing.dsn.private_key", cfg.Accept.PlatformSigning.DSN.PrivateKey)
 	paths = appendInlineKeySecrets(paths, "accept.platform_signing.srs", cfg.Accept.PlatformSigning.SRS.Keys)
+	paths = appendInlineKeySecrets(paths, "accept.relay_grants", cfg.Accept.RelayGrants.Keys)
 	paths = appendInlineSecret(paths, "control_plane.rate_limits.valkey.password", cfg.ControlPlane.RateLimits.Valkey.Password)
 	paths = appendInlineSecret(paths, "control_plane.platform_mail.smtp.username", cfg.ControlPlane.PlatformMail.SMTP.Username)
 	paths = appendInlineSecret(paths, "control_plane.platform_mail.smtp.password", cfg.ControlPlane.PlatformMail.SMTP.Password)

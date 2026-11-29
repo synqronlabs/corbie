@@ -9,6 +9,7 @@ import (
 	"corbie.sh/accept"
 	"corbie.sh/bus"
 	"corbie.sh/config"
+	"corbie.sh/delivery/relaygrant"
 	"corbie.sh/mail/feedbacktoken"
 	"corbie.sh/mail/srs"
 	"corbie.sh/notify"
@@ -47,8 +48,13 @@ func (d acceptorDeps) newAcceptor(ctx context.Context, source string, cfg *confi
 	if err != nil {
 		return nil, err
 	}
+	grants, err := newRelayGrantSigner(acceptCfg.RelayGrants)
+	if err != nil {
+		return nil, err
+	}
 	signer, err := accept.NewMailSigner(accept.SignerConfig{
 		Store: d.queries, Keys: keys, Forwarding: acceptCfg.PlatformSigning, SRS: rewriter, Feedback: oneClick,
+		RelayGrants: grants,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("configure signer: %w", err)
@@ -58,6 +64,19 @@ func (d acceptorDeps) newAcceptor(ctx context.Context, source string, cfg *confi
 		return nil, fmt.Errorf("configure accept path: %w", err)
 	}
 	return acceptor, nil
+}
+
+// newRelayGrantSigner builds the signer of relay grants from its key ring.
+func newRelayGrantSigner(ring config.HMACKeyRing) (*relaygrant.Signer, error) {
+	keys := relaygrant.Keys{ActiveKID: ring.ActiveKID, Keys: make(map[string][]byte, len(ring.Keys))}
+	for _, key := range ring.Keys {
+		keys.Keys[key.KID] = []byte(key.Secret)
+	}
+	signer, err := relaygrant.NewSigner(keys)
+	if err != nil {
+		return nil, fmt.Errorf("accept.relay_grants: %w", err)
+	}
+	return signer, nil
 }
 
 // newPlatformSRSRewriter builds the SRS rewriter of forwarded mail from the platform's key ring:

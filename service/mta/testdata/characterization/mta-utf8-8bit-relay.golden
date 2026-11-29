@@ -60,7 +60,12 @@ type: corbie.v1.SmtpEgressTask
   },
   "delivery_target": {
     "smarthost_relay": {
-      "relay_ref": "relay-primary"
+      "relay_ref": "relay-primary",
+      "grant": {
+        "grant": "<grant, which names its expiry>",
+        "kid": "g1",
+        "mac": "<mac over the grant>"
+      }
     }
   },
   "signing_policy": "SMTP_SIGNING_POLICY_FORWARD",

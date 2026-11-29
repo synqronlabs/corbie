@@ -20,6 +20,9 @@ func validAccept() Accept {
 				{KID: " k1 ", Secret: "0123456789abcdef0123456789abcdef"},
 			}},
 		},
+		RelayGrants: HMACKeyRing{ActiveKID: "g1", Keys: []HMACKey{
+			{KID: " g1 ", Secret: "fedcba9876543210fedcba9876543210"},
+		}},
 	}
 }
 
@@ -31,6 +34,7 @@ func TestResolveAcceptNormalizesAndDefaultsTheAuthServID(t *testing.T) {
 	assert.Equal(t, "forward.example.test", resolved.PlatformSigning.Domain)
 	assert.Equal(t, "forward.example.test", resolved.PlatformSigning.ARC.AuthServID)
 	assert.Equal(t, "k1", resolved.PlatformSigning.SRS.Keys[0].KID)
+	assert.Equal(t, "g1", resolved.RelayGrants.Keys[0].KID)
 }
 
 func TestResolveAcceptRejectsMissingSettings(t *testing.T) {
@@ -45,6 +49,7 @@ func TestResolveAcceptRejectsMissingSettings(t *testing.T) {
 		"arc key":      {func(a *Accept) { a.PlatformSigning.ARC.PrivateKey = "" }, "accept.platform_signing.arc.private_key"},
 		"dsn selector": {func(a *Accept) { a.PlatformSigning.DSN.Selector = "" }, "accept.platform_signing.dsn.selector"},
 		"srs ring":     {func(a *Accept) { a.PlatformSigning.SRS = HMACKeyRing{} }, "accept.platform_signing.srs"},
+		"grant ring":   {func(a *Accept) { a.RelayGrants = HMACKeyRing{} }, "accept.relay_grants"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			cfg := validAccept()
@@ -76,6 +81,29 @@ func TestResolveAcceptSecretsReadsThePlatformKeys(t *testing.T) {
 	assert.Equal(t, "arc-private-key", resolved.PlatformSigning.ARC.PrivateKey)
 	assert.Equal(t, "dsn-private-key", resolved.PlatformSigning.DSN.PrivateKey)
 	assert.Equal(t, "0123456789abcdef0123456789abcdef", resolved.PlatformSigning.SRS.Keys[0].Secret)
+}
+
+func TestResolveAcceptSecretsReadsTheRelayGrantKeys(t *testing.T) {
+	provider := &LocalSecretProvider{data: map[string]any{
+		"services": map[string]any{
+			"forwarding": map[string]any{"arc": "arc-private-key", "dsn": "dsn-private-key"},
+			"grants":     map[string]any{"g1": "fedcba9876543210fedcba9876543210"},
+		},
+	}}
+	resolved, err := ResolveAcceptSecrets(context.Background(), provider, "smtp-mta", Accept{
+		PlatformSigning: SMTPForwarding{
+			ARC: SMTPForwardingARC{PrivateKeyRef: SecretRef{Path: "services/forwarding", Field: "arc"}},
+			DSN: SMTPForwardingDSN{PrivateKeyRef: SecretRef{Path: "services/forwarding", Field: "dsn"}},
+		},
+		RelayGrants: HMACKeyRing{ActiveKID: "g1", Keys: []HMACKey{{KID: "g1", SecretRef: SecretRef{Path: "services/grants", Field: "g1"}}}},
+	})
+	require.NoError(t, err)
+	assert.Equal(t, "fedcba9876543210fedcba9876543210", resolved.RelayGrants.Keys[0].Secret)
+}
+
+func TestInlineRelayGrantKeysAreRejected(t *testing.T) {
+	err := rejectInlineSecrets(App{Accept: Accept{RelayGrants: HMACKeyRing{Keys: []HMACKey{{KID: "g1", Secret: "inline"}}}}})
+	assert.ErrorContains(t, err, "accept.relay_grants")
 }
 
 func TestInlinePlatformSigningKeysAreRejected(t *testing.T) {

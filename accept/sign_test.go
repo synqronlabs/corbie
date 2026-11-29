@@ -24,6 +24,7 @@ import (
 	"corbie.sh/accept"
 	corbiev1 "corbie.sh/api/proto/gen/corbie/v1"
 	"corbie.sh/config"
+	"corbie.sh/delivery/relaygrant"
 	"corbie.sh/mail/feedbacktoken"
 	"corbie.sh/mail/srs"
 	db "corbie.sh/store/postgres/gen"
@@ -77,6 +78,7 @@ type signFixture struct {
 	keys     *signKeys
 	key      *rsa.PrivateKey
 	signer   *accept.MailSigner
+	grants   *relaygrant.Signer
 	msg      accept.Message
 }
 
@@ -110,6 +112,9 @@ func newSignFixture(t *testing.T, withFeedback bool) *signFixture {
 		})
 		require.NoError(t, err)
 	}
+	f.grants, err = relaygrant.NewSigner(relaygrant.Keys{ActiveKID: "g1", Keys: map[string][]byte{"g1": []byte("relay-grant-secret-relay-grant-s")}})
+	require.NoError(t, err)
+	cfg.RelayGrants = f.grants
 	f.signer, err = accept.NewMailSigner(cfg)
 	require.NoError(t, err)
 	path := filepath.Join(t.TempDir(), "message.eml")
@@ -277,6 +282,52 @@ func TestMailSignerLeavesOtherTasksAlone(t *testing.T) {
 
 	assert.Empty(t, task.GetHeaderBlock())
 	assert.Empty(t, f.store.feedback)
+}
+
+func TestMailSignerGrantsARelayTaskItsCredentialsUntilItsDeadline(t *testing.T) {
+	f := newSignFixture(t, false)
+	task := f.task(corbiev1.SmtpSigningPolicy_SMTP_SIGNING_POLICY_PASSTHROUGH, corbiev1.MailStreamType_MAIL_STREAM_TYPE_TRANSACTIONAL)
+	task.Metadata.AcceptedAtUtc = f.msg.AcceptedAt.Unix()
+	task.DeliveryTarget = &corbiev1.SmtpDeliveryTarget{Target: &corbiev1.SmtpDeliveryTarget_SmarthostRelay{
+		SmarthostRelay: &corbiev1.SmarthostRelayDelivery{RelayRef: "relay-primary"}}}
+
+	f.sign(t, task)
+
+	grant, err := f.grants.Verify(task.GetDeliveryTarget().GetSmarthostRelay().GetGrant(), f.msg.AcceptedAt)
+	require.NoError(t, err)
+	assert.Equal(t, relaygrant.Grant{
+		TenantID: f.tenantID, RelayRef: "relay-primary", TaskID: task.GetMetadata().GetTaskId(),
+		Expires: time.Unix(task.GetMetadata().GetAcceptedAtUtc(), 0).Add(24 * time.Hour).UTC(),
+	}, grant)
+}
+
+func TestMailSignerGrantsNothingToADirectTask(t *testing.T) {
+	f := newSignFixture(t, false)
+	task := f.task(corbiev1.SmtpSigningPolicy_SMTP_SIGNING_POLICY_PASSTHROUGH, corbiev1.MailStreamType_MAIL_STREAM_TYPE_TRANSACTIONAL)
+	task.DeliveryTarget = &corbiev1.SmtpDeliveryTarget{Target: &corbiev1.SmtpDeliveryTarget_DirectMx{DirectMx: &corbiev1.DirectMxDelivery{}}}
+
+	f.sign(t, task)
+
+	assert.Nil(t, task.GetDeliveryTarget().GetSmarthostRelay())
+}
+
+func TestMailSignerRefusesARelayWithoutGrants(t *testing.T) {
+	f := newSignFixture(t, false)
+	rewriter, err := srs.New("forward.example.test", []byte("0123456789abcdef0123456789abcdef"))
+	require.NoError(t, err)
+	signer, err := accept.NewMailSigner(accept.SignerConfig{Store: f.store, Keys: f.keys, SRS: rewriter,
+		Forwarding: config.SMTPForwarding{
+			Domain: "forward.example.test",
+			ARC:    config.SMTPForwardingARC{Selector: "arc1", AuthServID: "mx.example.test", PrivateKey: f.keys.pem},
+			DSN:    config.SMTPForwardingDSN{Selector: "dsn1", PrivateKey: f.keys.pem},
+		}})
+	require.NoError(t, err)
+	task := f.task(corbiev1.SmtpSigningPolicy_SMTP_SIGNING_POLICY_PASSTHROUGH, corbiev1.MailStreamType_MAIL_STREAM_TYPE_TRANSACTIONAL)
+	task.Metadata.AcceptedAtUtc = f.msg.AcceptedAt.Unix()
+	task.DeliveryTarget = &corbiev1.SmtpDeliveryTarget{Target: &corbiev1.SmtpDeliveryTarget_SmarthostRelay{
+		SmarthostRelay: &corbiev1.SmarthostRelayDelivery{RelayRef: "relay-primary"}}}
+
+	require.ErrorContains(t, signer.Sign(t.Context(), f.msg, &accept.Task{Message: task}), "relay grants")
 }
 
 func TestMailSignerRefusesAMessageWithoutAHeaderSection(t *testing.T) {

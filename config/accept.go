@@ -17,6 +17,10 @@ type Accept struct {
 	// PlatformSigning is the identity the platform signs as: ARC on forwarded mail, the DSNs it
 	// generates, and the SRS reverse paths of forwarded mail and the SRS returns it validates.
 	PlatformSigning SMTPForwarding `koanf:"platform_signing"`
+	// RelayGrants signs the grant accept puts in each smarthost relay task, without which an edge
+	// agent cannot fetch the relay's credentials (core/docs/design/delivery.md, "Smarthost
+	// relays"). The control plane verifies grants with the same ring.
+	RelayGrants HMACKeyRing `koanf:"relay_grants"`
 }
 
 // AcceptScratch is the pod's own volume (an emptyDir) that a message is received into before it is
@@ -43,13 +47,25 @@ func ResolveAccept(cfg Accept) (Accept, error) {
 	}
 	signing, err := resolvePlatformSigning("accept.platform_signing", cfg.PlatformSigning)
 	cfg.PlatformSigning = signing
-	return cfg, err
+	if err != nil {
+		return cfg, err
+	}
+	cfg.RelayGrants.ActiveKID = strings.TrimSpace(cfg.RelayGrants.ActiveKID)
+	for i := range cfg.RelayGrants.Keys {
+		cfg.RelayGrants.Keys[i].KID = strings.TrimSpace(cfg.RelayGrants.Keys[i].KID)
+	}
+	return cfg, validateHMACSigning("", "accept.relay_grants", cfg.RelayGrants)
 }
 
-// ResolveAcceptSecrets reads the platform ARC and DSN keys and the SRS key ring.
+// ResolveAcceptSecrets reads the platform ARC and DSN keys, the SRS key ring, and the relay grant
+// key ring.
 func ResolveAcceptSecrets(ctx context.Context, provider SecretProvider, serviceName string, cfg Accept) (Accept, error) {
 	signing, err := resolvePlatformSigningSecrets(ctx, provider, serviceName, "accept.platform_signing", cfg.PlatformSigning)
 	cfg.PlatformSigning = signing
+	if err != nil {
+		return cfg, err
+	}
+	cfg.RelayGrants, err = ResolveHMACKeyRingSecrets(ctx, provider, serviceName, "accept.relay_grants", cfg.RelayGrants)
 	return cfg, err
 }
 
