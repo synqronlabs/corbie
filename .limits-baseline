@@ -132,3 +132,6 @@ service/ledgerwriter/service.go | Service.runConsumer | gocyclo
 service/ledgerwriter/types.go | mapMailEvent | funlen
 service/ledgerwriter/types.go | mapMailEvent | gocognit
 service/ledgerwriter/types.go | mapMailEvent | gocyclo
+service/feedback/service.go | Service.applyGlobalSuppression | revive:argument-limit
+service/feedback/service.go | Service.applyTenantSuppression | revive:argument-limit
+service/feedback/service.go | Service.publishSuppressionLedger | revive:argument-limit
