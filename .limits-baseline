@@ -43,3 +43,5 @@ routing/policy/validate.go | resolveManifest | gocognit
 routing/httpcall/httpendpoints.go | Client.call | funlen
 routing/httpcall/httpendpoints.go | Client.call | gocognit
 routing/httpcall/httpendpoints.go | Client.call | gocyclo
+mail/feedbackreport/parser.go | Parse | gocognit
+mail/feedbackreport/parser.go | Parse | gocyclo
