@@ -48,44 +48,11 @@ const KindWorkspaceSuspended Kind = "workspace_suspended"
 // KindWorkspaceSuspensionLifted reports that an operator suspension ended.
 const KindWorkspaceSuspensionLifted Kind = "workspace_suspension_lifted"
 
-// KindAccountClosed confirms that a customer account was closed.
-const KindAccountClosed Kind = "account_closed"
-
-// KindBillingSuspended reports that billing suspended the account's workspaces.
-const KindBillingSuspended Kind = "billing_suspended"
-
-// KindBillingRestored reports that billing recovered and the workspace is active.
-const KindBillingRestored Kind = "billing_restored"
-
-// KindTrialEnding warns that a trial converts to a paid subscription.
-const KindTrialEnding Kind = "trial_ending"
-
-// KindPlanChangeApplied reports a deferred plan change that Paddle confirmed.
-const KindPlanChangeApplied Kind = "plan_change_applied"
-
-// KindPlanChangeFailed reports a plan change that Paddle rejected.
-const KindPlanChangeFailed Kind = "plan_change_failed"
-
-// KindAllowanceThreshold reports metered usage against a period allowance.
-const KindAllowanceThreshold Kind = "allowance_threshold"
-
-// KindUsageAllowancePaused reports that a directly settled subscription reached
-// its hard task allowance and its workspaces paused.
-const KindUsageAllowancePaused Kind = "usage_allowance_paused"
-
-// KindUsageAllowanceRestored reports that a paused direct subscription resumed
-// with a new billing period.
-const KindUsageAllowanceRestored Kind = "usage_allowance_restored"
-
 // KindOutboundPaused reports an automatic abuse-control pause.
 const KindOutboundPaused Kind = "outbound_paused"
 
 // KindOutboundPauseReleased reports that an operator released the pause.
 const KindOutboundPauseReleased Kind = "outbound_pause_released"
-
-// KindAbuseFindingDigest reports high or critical findings that have not paused
-// sending yet.
-const KindAbuseFindingDigest Kind = "abuse_finding_digest"
 
 // KindDomainVerified reports that a domain passed every DNS check.
 const KindDomainVerified Kind = "domain_verified"

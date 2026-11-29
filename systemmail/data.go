@@ -95,16 +95,6 @@ type Callout struct {
 	Body  string `json:"body"`
 }
 
-// Finding is one signal in the deliverability digest.
-type Finding struct {
-	// Label names the signal in customer language, for example "Hard bounce rate".
-	Label string `json:"label"`
-	// Severity is one of "critical", "high", "medium", "low", or "info".
-	Severity string `json:"severity"`
-	// Detail is one sentence of measured evidence.
-	Detail string `json:"detail"`
-}
-
 // WorkspaceWelcomeMessage announces a workspace that finished setup.
 type WorkspaceWelcomeMessage struct {
 	Base
@@ -131,10 +121,8 @@ type WorkspaceProvisioningFailedMessage struct {
 // WorkspaceDeletionRequestedMessage confirms that a workspace deletion was
 // accepted.
 //
-// Only a tenant with no customer_workspaces row may be deleted through the
-// platform API; a customer workspace is removed through the customer-account
-// lifecycle instead. RequestTenantDeletion is immediate and irreversible: it
-// moves tenant_identity_states to 'deleting' and has no scheduled date, no grace
+// RequestTenantDeletion is immediate and irreversible: it moves
+// tenant_identity_states to 'deleting' and has no scheduled date, no grace
 // period, and no cancel operation, so this kind must not promise any of the
 // three until that changes.
 type WorkspaceDeletionRequestedMessage struct {
@@ -174,105 +162,6 @@ type WorkspaceSuspensionLiftedMessage struct {
 	WorkspaceName string `json:"workspace_name"`
 }
 
-// AccountClosedMessage confirms that a customer account was closed.
-//
-// Nothing sets customer_accounts.status to 'closed' yet, so this kind is
-// unreachable until account closure ships. That change owes the message a
-// closed_at column: the row carries only created_at and updated_at, and
-// updated_at would report the wrong instant.
-type AccountClosedMessage struct {
-	Base
-	AccountName string `json:"account_name"`
-	ClosedOn    string `json:"closed_on"`
-}
-
-// BillingSuspendedMessage reports that a subscription left a state that grants
-// service, which suspended the account's workspaces.
-type BillingSuspendedMessage struct {
-	Base
-	WorkspaceName      string `json:"workspace_name"`
-	SubscriptionStatus string `json:"subscription_status"`
-	PortalURL          string `json:"portal_url"`
-}
-
-// BillingRestoredMessage reports that billing recovered and the workspace is
-// active again.
-type BillingRestoredMessage struct {
-	Base
-	WorkspaceName string `json:"workspace_name"`
-}
-
-// TrialEndingMessage warns that a trial converts to a paid subscription.
-//
-// TrialEndsOn is customer_subscriptions.current_period_end while the status is
-// trialing. Amount is billing_plans.base_fee_minor_units formatted in the plan
-// currency: it is the plan fee, excluding tax and metered usage, which Paddle
-// adds to the charge it collects. The template says so, and the wording must
-// keep saying so.
-type TrialEndingMessage struct {
-	Base
-	PlanName    string `json:"plan_name"`
-	Amount      string `json:"amount"`
-	TrialEndsOn string `json:"trial_ends_on"`
-}
-
-// PlanChangeAppliedMessage reports a plan change Corbie deferred and has now
-// confirmed with Paddle.
-type PlanChangeAppliedMessage struct {
-	Base
-	PlanName    string `json:"plan_name"`
-	EffectiveOn string `json:"effective_on"`
-}
-
-// PlanChangeFailedMessage reports a plan change that Paddle rejected, which left
-// the subscription on its previous plan.
-//
-// Reason must be customer-safe wording the caller maps from
-// provider_error on the operation: that column holds the raw provider or
-// transport error and must not be rendered.
-type PlanChangeFailedMessage struct {
-	Base
-	PlanName string `json:"plan_name"`
-	Reason   string `json:"reason"`
-}
-
-// AllowanceThresholdMessage reports metered usage against a period allowance.
-//
-// Values come from usage_period_estimates, which the billing worker maintains
-// for the open period: quantity, included_units, unit_price_minor_units and
-// period_end. MetricLabel has no source in the database or in Go: the labels
-// live only in packages/catalog/catalog.json and the seed SQL, so a caller must
-// supply one from a fixed mapping rather than echoing the raw metric_key.
-type AllowanceThresholdMessage struct {
-	Base
-	WorkspaceName string `json:"workspace_name"`
-	MetricLabel   string `json:"metric_label"`
-	Percent       string `json:"percent"`
-	Used          string `json:"used"`
-	Allowance     string `json:"allowance"`
-	OverageRate   string `json:"overage_rate"`
-	PeriodEndsOn  string `json:"period_ends_on"`
-	// Overage is true once usage is billable beyond the included allowance.
-	Overage bool `json:"overage"`
-	// Blocked is true when the subscription pauses instead of charging overage.
-	Blocked bool `json:"blocked"`
-}
-
-// UsageAllowancePausedMessage reports that a directly settled plan reached its
-// hard task allowance and paused the account's workspaces.
-type UsageAllowancePausedMessage struct {
-	Base
-	PlanName     string `json:"plan_name"`
-	Metrics      string `json:"metrics"`
-	PeriodEndsOn string `json:"period_ends_on"`
-}
-
-// UsageAllowanceRestoredMessage reports that a new period restored service.
-type UsageAllowanceRestoredMessage struct {
-	Base
-	PlanName string `json:"plan_name"`
-}
-
 // OutboundPausedMessage reports an automatic abuse-control pause. It is the
 // highest-priority message in this package: the recipient's mail is being
 // refused, and nothing else tells them.
@@ -293,14 +182,6 @@ type OutboundPauseReleasedMessage struct {
 	Base
 	WorkspaceName string `json:"workspace_name"`
 	ReleasedOn    string `json:"released_on"`
-}
-
-// AbuseFindingDigestMessage reports high or critical findings that have not
-// caused a pause yet, at most once a day.
-type AbuseFindingDigestMessage struct {
-	Base
-	WorkspaceName string    `json:"workspace_name"`
-	Findings      []Finding `json:"findings"`
 }
 
 // DomainVerifiedMessage reports that a domain passed every DNS check.
@@ -363,18 +244,8 @@ func coreKinds() map[Kind]Registration {
 		KindWorkspaceDeleted:                        {Message: reflect.TypeFor[WorkspaceDeletedMessage](), WithoutDashboard: true},
 		KindWorkspaceSuspended:                      {Message: reflect.TypeFor[WorkspaceSuspendedMessage]()},
 		KindWorkspaceSuspensionLifted:               {Message: reflect.TypeFor[WorkspaceSuspensionLiftedMessage]()},
-		KindAccountClosed:                           {Message: reflect.TypeFor[AccountClosedMessage](), WithoutDashboard: true},
-		KindBillingSuspended:                        {Message: reflect.TypeFor[BillingSuspendedMessage]()},
-		KindBillingRestored:                         {Message: reflect.TypeFor[BillingRestoredMessage]()},
-		KindTrialEnding:                             {Message: reflect.TypeFor[TrialEndingMessage]()},
-		KindPlanChangeApplied:                       {Message: reflect.TypeFor[PlanChangeAppliedMessage]()},
-		KindPlanChangeFailed:                        {Message: reflect.TypeFor[PlanChangeFailedMessage]()},
-		KindAllowanceThreshold:                      {Message: reflect.TypeFor[AllowanceThresholdMessage]()},
-		KindUsageAllowancePaused:                    {Message: reflect.TypeFor[UsageAllowancePausedMessage]()},
-		KindUsageAllowanceRestored:                  {Message: reflect.TypeFor[UsageAllowanceRestoredMessage]()},
 		KindOutboundPaused:                          {Message: reflect.TypeFor[OutboundPausedMessage]()},
 		KindOutboundPauseReleased:                   {Message: reflect.TypeFor[OutboundPauseReleasedMessage]()},
-		KindAbuseFindingDigest:                      {Message: reflect.TypeFor[AbuseFindingDigestMessage]()},
 		KindDomainVerified:                          {Message: reflect.TypeFor[DomainVerifiedMessage]()},
 		KindDomainSuspended:                         {Message: reflect.TypeFor[DomainSuspendedMessage]()},
 		KindDomainReverified:                        {Message: reflect.TypeFor[DomainReverifiedMessage]()},

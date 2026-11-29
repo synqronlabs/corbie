@@ -59,26 +59,11 @@ func TestWritePreviewDirectory(t *testing.T) {
 }
 
 // previewVariants renders a second sample where one branch of a template needs
-// its own review: the billable side of an allowance and a name long enough to
-// break a narrow layout.
+// its own review: a name long enough to break a narrow layout.
 func previewVariants(samples map[Kind]any) []previewVariant {
-	overage, ok := samples[KindAllowanceThreshold].(AllowanceThresholdMessage)
-	if !ok {
-		return nil
-	}
-	overage.Overage = true
-	overage.Percent = "118%"
-	overage.Used = "590,000"
-	overage.Status = Status{Label: "Overage", Tone: "critical"}
-	overage.Facts = []Fact{
-		{Label: "Metric", Value: "Outbound egress tasks"},
-		{Label: "Allowance", Value: "500,000"},
-		{Label: "Period ends", Value: "31 August 2026"},
-	}
-
 	long, ok := samples[KindWorkspaceSuspended].(WorkspaceSuspendedMessage)
 	if !ok {
-		return []previewVariant{{name: "allowance_threshold_overage", kind: KindAllowanceThreshold, data: overage}}
+		return nil
 	}
 	long.WorkspaceName = "northwind-logistics-transactional-mail-production"
 	long.Reason = "Sustained hard-bounce rate of 18% over six hours on a list your system imported, which also included addresses that had already complained."
@@ -89,7 +74,6 @@ func previewVariants(samples map[Kind]any) []previewVariant {
 	}
 
 	return []previewVariant{
-		{name: "allowance_threshold_overage", kind: KindAllowanceThreshold, data: overage},
 		{name: "workspace_suspended_long_name", kind: KindWorkspaceSuspended, data: long},
 	}
 }
