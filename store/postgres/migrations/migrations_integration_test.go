@@ -92,6 +92,44 @@ func TestIntegrationAnIPIsActiveOnlyOnceItsAgentHasCheckedIt(t *testing.T) {
 	require.ErrorContains(t, err, "ip_addresses_active_check")
 }
 
+func TestIntegrationAPoolPausesUnlessAPublishedScriptNamesIt(t *testing.T) {
+	ctx := context.Background()
+	db := newDatabase(t)
+	require.NoError(t, migrations.Up(ctx, db))
+
+	var agentID, tenantID, listenerID string
+	require.NoError(t, db.QueryRowContext(ctx,
+		"INSERT INTO edge_agents (name, status, credential_ref) VALUES ('edge-1', 'active', 'ref') RETURNING id").Scan(&agentID))
+	require.NoError(t, db.QueryRowContext(ctx,
+		"INSERT INTO tenants (slug) VALUES ('acme') RETURNING id").Scan(&tenantID))
+	require.NoError(t, db.QueryRowContext(ctx,
+		`INSERT INTO listeners (tenant_id, listener_type, stream_type, display_name)
+		VALUES ($1, 'mta', 'transactional', 'Inbound') RETURNING id`, tenantID).Scan(&listenerID))
+	activePool := func(name string) string {
+		var poolID string
+		require.NoError(t, db.QueryRowContext(ctx,
+			"INSERT INTO ip_pools (name, stream_type, status) VALUES ($1, 'transactional', 'active') RETURNING id", name).Scan(&poolID))
+		_, err := db.ExecContext(ctx, `INSERT INTO ip_addresses (ip_address, pool_id, agent_id, ptr_hostname, fcrdns_checked_at, status)
+			VALUES (('192.0.2.' || (floor(random() * 250) + 1)::int)::inet, $1, $2, $3, now(), 'active')`,
+			poolID, agentID, name+".mail.example.test")
+		require.NoError(t, err)
+		return poolID
+	}
+
+	shared := activePool("shared")
+	_, err := db.ExecContext(ctx, "UPDATE ip_pools SET status = 'paused' WHERE id = $1", shared)
+	require.NoError(t, err, "an active pool no script names can pause")
+
+	named := activePool("named")
+	_, err = db.ExecContext(ctx, "INSERT INTO dedicated_ip_leases (tenant_id, pool_id, ref) VALUES ($1, $2, 'dedicated')", tenantID, named)
+	require.NoError(t, err)
+	_, err = db.ExecContext(ctx, `INSERT INTO listener_script_dependencies (listener_id, tenant_id, kind, ref)
+		VALUES ($1, $2, 'pool', 'dedicated')`, listenerID, tenantID)
+	require.NoError(t, err)
+	_, err = db.ExecContext(ctx, "UPDATE ip_pools SET status = 'paused' WHERE id = $1", named)
+	require.ErrorContains(t, err, "referenced by a published routing script")
+}
+
 func TestIntegrationEachHoldOwnerReleasesOnlyItsOwnHold(t *testing.T) {
 	ctx := context.Background()
 	db := newDatabase(t)
