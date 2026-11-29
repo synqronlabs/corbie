@@ -178,3 +178,20 @@ message WarmupStep {
   uint32 day = 1;
   uint64 daily_cap = 2;
 }
+
+// RelayCredentialRequest is an agent's request, on relay.credentials.<agent_id>, for the
+// smarthost credentials of one task it holds, fetched from pool_id.
+message RelayCredentialRequest {
+  SignedRelayGrant grant = 1;
+  string pool_id = 2;
+}
+
+// RelayCredentialResponse answers a RelayCredentialRequest: the smarthost and its credentials, or
+// a refusal saying why there are none. The agent uses them for one delivery and keeps them nowhere.
+message RelayCredentialResponse {
+  string host = 1;
+  uint32 port = 2;
+  string username = 3;
+  string password = 4;
+  string refusal = 5;
+}

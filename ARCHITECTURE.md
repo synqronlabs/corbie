@@ -118,6 +118,7 @@ egresspool/        choosing the pool for an outbound task at acceptance
 delivery/          the retry policy of the services that deliver to a remote server (edge, archive)
   smtp/            the SMTP delivery core of edge: task envelope and deadline, pooled
                      raven transport, destination throttles, result classification
+  relaygrant/      the signed grant that lets an edge agent fetch one task's smarthost credentials
 jobs/              scheduler job types, subjects, and dedupe keys shared with the control plane
 systemmail/        mail Corbie sends to its own users: invites, security notices
 store/

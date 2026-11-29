@@ -280,8 +280,28 @@ message DirectMxDelivery {}
 // SmarthostRelayDelivery means smtp-egress should use a tenant-configured
 // outbound relay instead of resolving MX records itself.
 message SmarthostRelayDelivery {
-  // Opaque tenant-scoped relay reference resolved by smtp-egress.
+  // Opaque tenant-scoped relay reference, resolved to the smarthost when it is delivered.
   string relay_ref = 1;
+  // Accept's grant to fetch this relay's credentials for this task, the only way an edge agent
+  // gets them (core/docs/design/delivery.md, "Smarthost relays").
+  SignedRelayGrant grant = 2;
+}
+
+// RelayGrant names the one task whose relay credentials its holder may fetch, until it expires.
+message RelayGrant {
+  string tenant_id = 1;
+  string relay_ref = 2;
+  string task_id = 3;
+  int64 expires_at_unix_ms = 4;
+}
+
+// SignedRelayGrant is a RelayGrant and accept's HMAC-SHA256 over its encoded bytes, with the ID
+// of the key that made it.
+message SignedRelayGrant {
+  // The encoded RelayGrant the MAC covers.
+  bytes grant = 1;
+  string kid = 2;
+  bytes mac = 3;
 }
 
 // S3EgressTask is delivered to the s3-egress worker.
