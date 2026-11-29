@@ -11,3 +11,4 @@ bus/natskeys/keys.go | checkout | A comment about a git checkout of the reposito
 routing/luabox/engine.go | checkout | Takes a sandbox instance from the pool; not a purchase.
 routing/luabox/guest.go | checkout | A comment about a git checkout of the repository.
 routing/policy/policy_test.go | invoice | Sample customer mail a routing script classifies and an attachment name in it; not billing.
+jobs/types.go | zitadel | Copied with mxRaven's ZITADEL job types, which the next commit removes.
