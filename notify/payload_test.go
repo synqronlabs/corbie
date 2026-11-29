@@ -49,7 +49,7 @@ func TestAcceptancePayloadRawAccessAndWebhookParity(t *testing.T) {
 			MessageRef: "message-ref-1",
 		},
 		Payload: &events.Payload{
-			SpoolPath: spoolPath, SizeBytes: int64(len(rawMessage)),
+			SpoolKey: spoolPath, SizeBytes: int64(len(rawMessage)),
 			Envelope: &events.Envelope{MailFrom: "sender@example.test", RcptTo: []*events.Recipient{{Address: "recipient@example.test"}}},
 		},
 	}

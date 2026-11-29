@@ -242,7 +242,7 @@ func (b *Builder) BuildAcceptancePayload(task *events.AcceptedMessage, attempt u
 	if task == nil || task.GetMetadata() == nil || task.GetPayload() == nil {
 		return nil, fmt.Errorf("accepted message metadata and payload are required")
 	}
-	headers, hash, err := messageHeadersAndHash(task.GetPayload().GetSpoolPath())
+	headers, hash, err := messageHeadersAndHash(task.GetPayload().GetSpoolKey())
 	if err != nil {
 		return nil, err
 	}
@@ -273,7 +273,7 @@ func (b *Builder) BuildAcceptancePayload(task *events.AcceptedMessage, attempt u
 // rawEmailAccess mints the signed URL and token granting access to one spooled
 // message. The token is scoped to that message alone.
 func (b *Builder) rawEmailAccess(task *events.AcceptedMessage, headers mail.Header, hash string, attempt uint64, now time.Time) (RawEmail, error) {
-	spoolKey, err := b.spoolKey(task.GetPayload().GetSpoolPath())
+	spoolKey, err := b.spoolKey(task.GetPayload().GetSpoolKey())
 	if err != nil {
 		return RawEmail{}, err
 	}
