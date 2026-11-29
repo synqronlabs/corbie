@@ -451,6 +451,7 @@ func TestEdgeKeysMatchTheAgentPermissionFilters(t *testing.T) {
 	assert.False(t, subjectMatches("agents."+uuid.NewString()+".>", AgentConfigKey(agentID)), "an agent's filter excludes another agent's entry")
 	assert.True(t, subjectMatches("holds.>", HoldKey(tenantID)))
 	assert.True(t, subjectMatches(OutcomesSubjectWildcard, OutcomeSubject(agentID)))
+	assert.True(t, subjectMatches(OutcomesSubjectWildcard, RelayOutcomeSubject))
 	assert.True(t, subjectMatches(EdgeReportsSubjectPrefix+">", EdgeReportSubject(agentID)))
 	assert.Equal(t, "suppress.t."+tenantID.String()+".abc", TenantSuppressionKey(tenantID, "abc"))
 	assert.Equal(t, "suppress.g.abc", GlobalSuppressionKey("abc"))
