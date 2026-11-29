@@ -62,7 +62,6 @@ SELECT
     limits.max_storage_integrations,
     limits.max_http_endpoints,
     limits.max_auto_reply_templates,
-    limits.max_identity_providers,
     limits.max_manual_tenant_suppressions,
     limits.max_recipient_sets,
     limits.max_recipient_set_members,
@@ -78,7 +77,6 @@ SELECT
     limits.mta_task_rate_per_minute,
     limits.mta_burst,
     limits.mta_max_concurrency,
-    limits.mta_rspamd_scanning_enabled,
     limits.reputation_recovery_target_score,
     limits.reputation_spam_complaint_weight,
     limits.reputation_policy_violation_weight,
@@ -88,18 +86,7 @@ SELECT
     limits.reputation_unsubscribe_window_seconds,
     limits.reputation_unsubscribe_threshold,
     limits.reputation_recovery_quiet_period_seconds,
-    limits.reputation_recovery_successes_per_point,
-    limits.abuse_control_enabled,
-    limits.abuse_auto_pause_enabled,
-    limits.abuse_evaluation_window_seconds,
-    limits.abuse_min_egress_tasks,
-    limits.abuse_suppressed_send_rate_threshold,
-    limits.abuse_suppression_applied_rate_threshold,
-    limits.abuse_spam_complaint_rate_threshold,
-    limits.abuse_hard_bounce_rate_threshold,
-    limits.abuse_policy_violation_rate_threshold,
-    limits.abuse_unsubscribe_rate_threshold,
-    limits.abuse_low_reputation_score_threshold
+    limits.reputation_recovery_successes_per_point
 FROM limit_profiles AS profiles
 JOIN limit_profile_limits AS limits ON limits.profile_id = profiles.id
 WHERE NOT sqlc.arg('has_cursor')::boolean
@@ -122,7 +109,6 @@ INSERT INTO limit_profile_limits (
     max_storage_integrations,
     max_http_endpoints,
     max_auto_reply_templates,
-    max_identity_providers,
     max_manual_tenant_suppressions,
     max_recipient_sets,
     max_recipient_set_members,
@@ -138,7 +124,6 @@ INSERT INTO limit_profile_limits (
     mta_task_rate_per_minute,
     mta_burst,
     mta_max_concurrency,
-    mta_rspamd_scanning_enabled,
     reputation_recovery_target_score,
     reputation_spam_complaint_weight,
     reputation_policy_violation_weight,
@@ -148,18 +133,7 @@ INSERT INTO limit_profile_limits (
     reputation_unsubscribe_window_seconds,
     reputation_unsubscribe_threshold,
     reputation_recovery_quiet_period_seconds,
-    reputation_recovery_successes_per_point,
-    abuse_control_enabled,
-    abuse_auto_pause_enabled,
-    abuse_evaluation_window_seconds,
-    abuse_min_egress_tasks,
-    abuse_suppressed_send_rate_threshold,
-    abuse_suppression_applied_rate_threshold,
-    abuse_spam_complaint_rate_threshold,
-    abuse_hard_bounce_rate_threshold,
-    abuse_policy_violation_rate_threshold,
-    abuse_unsubscribe_rate_threshold,
-    abuse_low_reputation_score_threshold
+    reputation_recovery_successes_per_point
 ) VALUES (
     sqlc.arg('profile_id'),
     sqlc.arg('max_submission_listeners'),
@@ -174,7 +148,6 @@ INSERT INTO limit_profile_limits (
     sqlc.arg('max_storage_integrations'),
     sqlc.arg('max_http_endpoints'),
     sqlc.arg('max_auto_reply_templates'),
-    sqlc.arg('max_identity_providers'),
     sqlc.arg('max_manual_tenant_suppressions'),
     sqlc.arg('max_recipient_sets'),
     sqlc.arg('max_recipient_set_members'),
@@ -190,7 +163,6 @@ INSERT INTO limit_profile_limits (
     sqlc.arg('mta_task_rate_per_minute'),
     sqlc.arg('mta_burst'),
     sqlc.arg('mta_max_concurrency'),
-    sqlc.arg('mta_rspamd_scanning_enabled'),
     sqlc.arg('reputation_recovery_target_score'),
     sqlc.arg('reputation_spam_complaint_weight'),
     sqlc.arg('reputation_policy_violation_weight'),
@@ -200,18 +172,7 @@ INSERT INTO limit_profile_limits (
     sqlc.arg('reputation_unsubscribe_window_seconds'),
     sqlc.arg('reputation_unsubscribe_threshold'),
     sqlc.arg('reputation_recovery_quiet_period_seconds'),
-    sqlc.arg('reputation_recovery_successes_per_point'),
-    sqlc.arg('abuse_control_enabled'),
-    sqlc.arg('abuse_auto_pause_enabled'),
-    sqlc.arg('abuse_evaluation_window_seconds'),
-    sqlc.arg('abuse_min_egress_tasks'),
-    sqlc.arg('abuse_suppressed_send_rate_threshold'),
-    sqlc.arg('abuse_suppression_applied_rate_threshold'),
-    sqlc.arg('abuse_spam_complaint_rate_threshold'),
-    sqlc.arg('abuse_hard_bounce_rate_threshold'),
-    sqlc.arg('abuse_policy_violation_rate_threshold'),
-    sqlc.arg('abuse_unsubscribe_rate_threshold'),
-    sqlc.arg('abuse_low_reputation_score_threshold')
+    sqlc.arg('reputation_recovery_successes_per_point')
 )
 ON CONFLICT (profile_id) DO UPDATE SET
     max_submission_listeners = EXCLUDED.max_submission_listeners,
@@ -226,7 +187,6 @@ ON CONFLICT (profile_id) DO UPDATE SET
     max_storage_integrations = EXCLUDED.max_storage_integrations,
     max_http_endpoints = EXCLUDED.max_http_endpoints,
     max_auto_reply_templates = EXCLUDED.max_auto_reply_templates,
-    max_identity_providers = EXCLUDED.max_identity_providers,
     max_manual_tenant_suppressions = EXCLUDED.max_manual_tenant_suppressions,
     max_recipient_sets = EXCLUDED.max_recipient_sets,
     max_recipient_set_members = EXCLUDED.max_recipient_set_members,
@@ -242,7 +202,6 @@ ON CONFLICT (profile_id) DO UPDATE SET
     mta_task_rate_per_minute = EXCLUDED.mta_task_rate_per_minute,
     mta_burst = EXCLUDED.mta_burst,
     mta_max_concurrency = EXCLUDED.mta_max_concurrency,
-    mta_rspamd_scanning_enabled = EXCLUDED.mta_rspamd_scanning_enabled,
     reputation_recovery_target_score = EXCLUDED.reputation_recovery_target_score,
     reputation_spam_complaint_weight = EXCLUDED.reputation_spam_complaint_weight,
     reputation_policy_violation_weight = EXCLUDED.reputation_policy_violation_weight,
@@ -253,17 +212,6 @@ ON CONFLICT (profile_id) DO UPDATE SET
     reputation_unsubscribe_threshold = EXCLUDED.reputation_unsubscribe_threshold,
     reputation_recovery_quiet_period_seconds = EXCLUDED.reputation_recovery_quiet_period_seconds,
     reputation_recovery_successes_per_point = EXCLUDED.reputation_recovery_successes_per_point,
-    abuse_control_enabled = EXCLUDED.abuse_control_enabled,
-    abuse_auto_pause_enabled = EXCLUDED.abuse_auto_pause_enabled,
-    abuse_evaluation_window_seconds = EXCLUDED.abuse_evaluation_window_seconds,
-    abuse_min_egress_tasks = EXCLUDED.abuse_min_egress_tasks,
-    abuse_suppressed_send_rate_threshold = EXCLUDED.abuse_suppressed_send_rate_threshold,
-    abuse_suppression_applied_rate_threshold = EXCLUDED.abuse_suppression_applied_rate_threshold,
-    abuse_spam_complaint_rate_threshold = EXCLUDED.abuse_spam_complaint_rate_threshold,
-    abuse_hard_bounce_rate_threshold = EXCLUDED.abuse_hard_bounce_rate_threshold,
-    abuse_policy_violation_rate_threshold = EXCLUDED.abuse_policy_violation_rate_threshold,
-    abuse_unsubscribe_rate_threshold = EXCLUDED.abuse_unsubscribe_rate_threshold,
-    abuse_low_reputation_score_threshold = EXCLUDED.abuse_low_reputation_score_threshold,
     updated_at = CURRENT_TIMESTAMP
 RETURNING *;
 
@@ -294,7 +242,6 @@ SELECT
     q.max_storage_integrations,
     q.max_http_endpoints,
     q.max_auto_reply_templates,
-    q.max_identity_providers,
     q.max_manual_tenant_suppressions,
     q.max_recipient_sets,
     q.max_recipient_set_members,
@@ -310,7 +257,6 @@ SELECT
     q.mta_task_rate_per_minute,
     q.mta_burst,
     q.mta_max_concurrency,
-    q.mta_rspamd_scanning_enabled,
     q.reputation_recovery_target_score,
     q.reputation_spam_complaint_weight,
     q.reputation_policy_violation_weight,
@@ -320,18 +266,7 @@ SELECT
     q.reputation_unsubscribe_window_seconds,
     q.reputation_unsubscribe_threshold,
     q.reputation_recovery_quiet_period_seconds,
-    q.reputation_recovery_successes_per_point,
-    q.abuse_control_enabled,
-    q.abuse_auto_pause_enabled,
-    q.abuse_evaluation_window_seconds,
-    q.abuse_min_egress_tasks,
-    q.abuse_suppressed_send_rate_threshold,
-    q.abuse_suppression_applied_rate_threshold,
-    q.abuse_spam_complaint_rate_threshold,
-    q.abuse_hard_bounce_rate_threshold,
-    q.abuse_policy_violation_rate_threshold,
-    q.abuse_unsubscribe_rate_threshold,
-    q.abuse_low_reputation_score_threshold
+    q.reputation_recovery_successes_per_point
 FROM limit_profiles sp
 JOIN limit_profile_limits q ON q.profile_id = sp.id
 ORDER BY sp.is_default DESC, sp.profile_ref ASC
@@ -360,7 +295,6 @@ SELECT
     q.max_storage_integrations,
     q.max_http_endpoints,
     q.max_auto_reply_templates,
-    q.max_identity_providers,
     q.max_manual_tenant_suppressions,
     q.max_recipient_sets,
     q.max_recipient_set_members,
@@ -376,7 +310,6 @@ SELECT
     q.mta_task_rate_per_minute,
     q.mta_burst,
     q.mta_max_concurrency,
-    q.mta_rspamd_scanning_enabled,
     q.reputation_recovery_target_score,
     q.reputation_spam_complaint_weight,
     q.reputation_policy_violation_weight,
@@ -386,18 +319,7 @@ SELECT
     q.reputation_unsubscribe_window_seconds,
     q.reputation_unsubscribe_threshold,
     q.reputation_recovery_quiet_period_seconds,
-    q.reputation_recovery_successes_per_point,
-    q.abuse_control_enabled,
-    q.abuse_auto_pause_enabled,
-    q.abuse_evaluation_window_seconds,
-    q.abuse_min_egress_tasks,
-    q.abuse_suppressed_send_rate_threshold,
-    q.abuse_suppression_applied_rate_threshold,
-    q.abuse_spam_complaint_rate_threshold,
-    q.abuse_hard_bounce_rate_threshold,
-    q.abuse_policy_violation_rate_threshold,
-    q.abuse_unsubscribe_rate_threshold,
-    q.abuse_low_reputation_score_threshold
+    q.reputation_recovery_successes_per_point
 FROM limit_profiles sp
 JOIN limit_profile_limits q ON q.profile_id = sp.id
 WHERE sp.profile_ref = $1
@@ -447,7 +369,6 @@ INSERT INTO tenant_limit_overrides (
     max_storage_integrations,
     max_http_endpoints,
     max_auto_reply_templates,
-    max_identity_providers,
     max_manual_tenant_suppressions,
     max_recipient_sets,
     max_recipient_set_members,
@@ -463,7 +384,6 @@ INSERT INTO tenant_limit_overrides (
     mta_task_rate_per_minute,
     mta_burst,
     mta_max_concurrency,
-    mta_rspamd_scanning_enabled,
     reputation_recovery_target_score,
     reputation_spam_complaint_weight,
     reputation_policy_violation_weight,
@@ -473,18 +393,7 @@ INSERT INTO tenant_limit_overrides (
     reputation_unsubscribe_window_seconds,
     reputation_unsubscribe_threshold,
     reputation_recovery_quiet_period_seconds,
-    reputation_recovery_successes_per_point,
-    abuse_control_enabled,
-    abuse_auto_pause_enabled,
-    abuse_evaluation_window_seconds,
-    abuse_min_egress_tasks,
-    abuse_suppressed_send_rate_threshold,
-    abuse_suppression_applied_rate_threshold,
-    abuse_spam_complaint_rate_threshold,
-    abuse_hard_bounce_rate_threshold,
-    abuse_policy_violation_rate_threshold,
-    abuse_unsubscribe_rate_threshold,
-    abuse_low_reputation_score_threshold
+    reputation_recovery_successes_per_point
 ) VALUES (
     sqlc.arg('tenant_id'),
     sqlc.narg('max_submission_listeners'),
@@ -499,7 +408,6 @@ INSERT INTO tenant_limit_overrides (
     sqlc.narg('max_storage_integrations'),
     sqlc.narg('max_http_endpoints'),
     sqlc.narg('max_auto_reply_templates'),
-    sqlc.narg('max_identity_providers'),
     sqlc.narg('max_manual_tenant_suppressions'),
     sqlc.narg('max_recipient_sets'),
     sqlc.narg('max_recipient_set_members'),
@@ -515,7 +423,6 @@ INSERT INTO tenant_limit_overrides (
     sqlc.narg('mta_task_rate_per_minute'),
     sqlc.narg('mta_burst'),
     sqlc.narg('mta_max_concurrency'),
-    sqlc.narg('mta_rspamd_scanning_enabled'),
     sqlc.narg('reputation_recovery_target_score'),
     sqlc.narg('reputation_spam_complaint_weight'),
     sqlc.narg('reputation_policy_violation_weight'),
@@ -525,18 +432,7 @@ INSERT INTO tenant_limit_overrides (
     sqlc.narg('reputation_unsubscribe_window_seconds'),
     sqlc.narg('reputation_unsubscribe_threshold'),
     sqlc.narg('reputation_recovery_quiet_period_seconds'),
-    sqlc.narg('reputation_recovery_successes_per_point'),
-    sqlc.narg('abuse_control_enabled'),
-    sqlc.narg('abuse_auto_pause_enabled'),
-    sqlc.narg('abuse_evaluation_window_seconds'),
-    sqlc.narg('abuse_min_egress_tasks'),
-    sqlc.narg('abuse_suppressed_send_rate_threshold'),
-    sqlc.narg('abuse_suppression_applied_rate_threshold'),
-    sqlc.narg('abuse_spam_complaint_rate_threshold'),
-    sqlc.narg('abuse_hard_bounce_rate_threshold'),
-    sqlc.narg('abuse_policy_violation_rate_threshold'),
-    sqlc.narg('abuse_unsubscribe_rate_threshold'),
-    sqlc.narg('abuse_low_reputation_score_threshold')
+    sqlc.narg('reputation_recovery_successes_per_point')
 )
 ON CONFLICT (tenant_id) DO UPDATE SET
     max_submission_listeners = EXCLUDED.max_submission_listeners,
@@ -551,7 +447,6 @@ ON CONFLICT (tenant_id) DO UPDATE SET
     max_storage_integrations = EXCLUDED.max_storage_integrations,
     max_http_endpoints = EXCLUDED.max_http_endpoints,
     max_auto_reply_templates = EXCLUDED.max_auto_reply_templates,
-    max_identity_providers = EXCLUDED.max_identity_providers,
     max_manual_tenant_suppressions = EXCLUDED.max_manual_tenant_suppressions,
     max_recipient_sets = EXCLUDED.max_recipient_sets,
     max_recipient_set_members = EXCLUDED.max_recipient_set_members,
@@ -567,7 +462,6 @@ ON CONFLICT (tenant_id) DO UPDATE SET
     mta_task_rate_per_minute = EXCLUDED.mta_task_rate_per_minute,
     mta_burst = EXCLUDED.mta_burst,
     mta_max_concurrency = EXCLUDED.mta_max_concurrency,
-    mta_rspamd_scanning_enabled = EXCLUDED.mta_rspamd_scanning_enabled,
     reputation_recovery_target_score = EXCLUDED.reputation_recovery_target_score,
     reputation_spam_complaint_weight = EXCLUDED.reputation_spam_complaint_weight,
     reputation_policy_violation_weight = EXCLUDED.reputation_policy_violation_weight,
@@ -578,17 +472,6 @@ ON CONFLICT (tenant_id) DO UPDATE SET
     reputation_unsubscribe_threshold = EXCLUDED.reputation_unsubscribe_threshold,
     reputation_recovery_quiet_period_seconds = EXCLUDED.reputation_recovery_quiet_period_seconds,
     reputation_recovery_successes_per_point = EXCLUDED.reputation_recovery_successes_per_point,
-    abuse_control_enabled = EXCLUDED.abuse_control_enabled,
-    abuse_auto_pause_enabled = EXCLUDED.abuse_auto_pause_enabled,
-    abuse_evaluation_window_seconds = EXCLUDED.abuse_evaluation_window_seconds,
-    abuse_min_egress_tasks = EXCLUDED.abuse_min_egress_tasks,
-    abuse_suppressed_send_rate_threshold = EXCLUDED.abuse_suppressed_send_rate_threshold,
-    abuse_suppression_applied_rate_threshold = EXCLUDED.abuse_suppression_applied_rate_threshold,
-    abuse_spam_complaint_rate_threshold = EXCLUDED.abuse_spam_complaint_rate_threshold,
-    abuse_hard_bounce_rate_threshold = EXCLUDED.abuse_hard_bounce_rate_threshold,
-    abuse_policy_violation_rate_threshold = EXCLUDED.abuse_policy_violation_rate_threshold,
-    abuse_unsubscribe_rate_threshold = EXCLUDED.abuse_unsubscribe_rate_threshold,
-    abuse_low_reputation_score_threshold = EXCLUDED.abuse_low_reputation_score_threshold,
     updated_at = CURRENT_TIMESTAMP
 RETURNING *;
 
@@ -602,7 +485,7 @@ DELETE FROM tenant_limit_overrides
 WHERE tenant_id = $1;
 
 -- name: GetEffectiveTenantQuotas :one
-WITH selected_plan AS (
+WITH selected_profile AS (
     SELECT sp.*, 0 AS preference
     FROM tenant_limit_profiles a
     JOIN limit_profiles sp ON sp.id = a.profile_id
@@ -636,7 +519,6 @@ SELECT
     COALESCE(o.max_storage_integrations, q.max_storage_integrations)::int AS max_storage_integrations,
     COALESCE(o.max_http_endpoints, q.max_http_endpoints)::int AS max_http_endpoints,
     COALESCE(o.max_auto_reply_templates, q.max_auto_reply_templates)::int AS max_auto_reply_templates,
-    COALESCE(o.max_identity_providers, q.max_identity_providers)::int AS max_identity_providers,
     COALESCE(o.max_manual_tenant_suppressions, q.max_manual_tenant_suppressions)::int AS max_manual_tenant_suppressions,
     COALESCE(o.max_recipient_sets, q.max_recipient_sets)::int AS max_recipient_sets,
     COALESCE(o.max_recipient_set_members, q.max_recipient_set_members)::int AS max_recipient_set_members,
@@ -652,7 +534,6 @@ SELECT
     COALESCE(o.mta_task_rate_per_minute, q.mta_task_rate_per_minute)::float8 AS mta_task_rate_per_minute,
     COALESCE(o.mta_burst, q.mta_burst)::int AS mta_burst,
     COALESCE(o.mta_max_concurrency, q.mta_max_concurrency)::int AS mta_max_concurrency,
-    COALESCE(o.mta_rspamd_scanning_enabled, q.mta_rspamd_scanning_enabled)::boolean AS mta_rspamd_scanning_enabled,
     COALESCE(o.reputation_recovery_target_score, q.reputation_recovery_target_score)::int AS reputation_recovery_target_score,
     COALESCE(o.reputation_spam_complaint_weight, q.reputation_spam_complaint_weight)::int AS reputation_spam_complaint_weight,
     COALESCE(o.reputation_policy_violation_weight, q.reputation_policy_violation_weight)::int AS reputation_policy_violation_weight,
@@ -662,42 +543,8 @@ SELECT
     COALESCE(o.reputation_unsubscribe_window_seconds, q.reputation_unsubscribe_window_seconds)::bigint AS reputation_unsubscribe_window_seconds,
     COALESCE(o.reputation_unsubscribe_threshold, q.reputation_unsubscribe_threshold)::bigint AS reputation_unsubscribe_threshold,
     COALESCE(o.reputation_recovery_quiet_period_seconds, q.reputation_recovery_quiet_period_seconds)::bigint AS reputation_recovery_quiet_period_seconds,
-    COALESCE(o.reputation_recovery_successes_per_point, q.reputation_recovery_successes_per_point)::bigint AS reputation_recovery_successes_per_point,
-    COALESCE(o.abuse_control_enabled, q.abuse_control_enabled)::boolean AS abuse_control_enabled,
-    COALESCE(o.abuse_auto_pause_enabled, q.abuse_auto_pause_enabled)::boolean AS abuse_auto_pause_enabled,
-    COALESCE(o.abuse_evaluation_window_seconds, q.abuse_evaluation_window_seconds)::bigint AS abuse_evaluation_window_seconds,
-    COALESCE(o.abuse_min_egress_tasks, q.abuse_min_egress_tasks)::bigint AS abuse_min_egress_tasks,
-    COALESCE(o.abuse_suppressed_send_rate_threshold, q.abuse_suppressed_send_rate_threshold)::float8 AS abuse_suppressed_send_rate_threshold,
-    COALESCE(o.abuse_suppression_applied_rate_threshold, q.abuse_suppression_applied_rate_threshold)::float8 AS abuse_suppression_applied_rate_threshold,
-    COALESCE(o.abuse_spam_complaint_rate_threshold, q.abuse_spam_complaint_rate_threshold)::float8 AS abuse_spam_complaint_rate_threshold,
-    COALESCE(o.abuse_hard_bounce_rate_threshold, q.abuse_hard_bounce_rate_threshold)::float8 AS abuse_hard_bounce_rate_threshold,
-    COALESCE(o.abuse_policy_violation_rate_threshold, q.abuse_policy_violation_rate_threshold)::float8 AS abuse_policy_violation_rate_threshold,
-    COALESCE(o.abuse_unsubscribe_rate_threshold, q.abuse_unsubscribe_rate_threshold)::float8 AS abuse_unsubscribe_rate_threshold,
-    COALESCE(o.abuse_low_reputation_score_threshold, q.abuse_low_reputation_score_threshold)::int AS abuse_low_reputation_score_threshold
-FROM selected_plan sp
-JOIN limit_profile_limits q ON q.profile_id = sp.id
-LEFT JOIN tenant_limit_overrides o ON o.tenant_id = sqlc.arg('tenant_id');
-
--- name: GetTenantMTARspamdEntitlement :one
-WITH selected_plan AS (
-    SELECT sp.*, 0 AS preference
-    FROM tenant_limit_profiles a
-    JOIN limit_profiles sp ON sp.id = a.profile_id
-    WHERE a.tenant_id = sqlc.arg('tenant_id')
-    UNION ALL
-    SELECT sp.*, 1 AS preference
-    FROM limit_profiles sp
-    WHERE sp.is_default = TRUE
-      AND NOT EXISTS (
-          SELECT 1
-          FROM tenant_limit_profiles a
-          WHERE a.tenant_id = sqlc.arg('tenant_id')
-      )
-    ORDER BY preference
-    LIMIT 1
-)
-SELECT COALESCE(o.mta_rspamd_scanning_enabled, q.mta_rspamd_scanning_enabled)::boolean
-FROM selected_plan sp
+    COALESCE(o.reputation_recovery_successes_per_point, q.reputation_recovery_successes_per_point)::bigint AS reputation_recovery_successes_per_point
+FROM selected_profile sp
 JOIN limit_profile_limits q ON q.profile_id = sp.id
 LEFT JOIN tenant_limit_overrides o ON o.tenant_id = sqlc.arg('tenant_id');
 
@@ -718,7 +565,6 @@ SELECT
     (SELECT COUNT(*) FROM storage_integrations si WHERE si.tenant_id = sqlc.arg('tenant_id'))::bigint AS storage_integrations,
     (SELECT COUNT(*) FROM webhook_endpoints we WHERE we.tenant_id = sqlc.arg('tenant_id'))::bigint AS http_endpoints,
     (SELECT COUNT(*) FROM auto_reply_templates art WHERE art.tenant_id = sqlc.arg('tenant_id'))::bigint AS auto_reply_templates,
-    (SELECT COUNT(*) FROM tenant_identity_providers tip WHERE tip.tenant_id = sqlc.arg('tenant_id'))::bigint AS identity_providers,
     (
         SELECT COUNT(*)
         FROM tenant_suppression_list tsl
@@ -791,7 +637,7 @@ FROM listener_scripts
 WHERE listener_id = $1;
 
 -- name: GetTenantSubmissionThrottlePolicy :one
-WITH selected_plan AS (
+WITH selected_profile AS (
     SELECT sp.*, 0 AS preference
     FROM tenant_limit_profiles a
     JOIN limit_profiles sp ON sp.id = a.profile_id
@@ -814,13 +660,13 @@ SELECT
     COALESCE(o.submission_max_concurrency, q.submission_max_concurrency)::int AS submission_max_concurrency,
     COALESCE(o.submission_min_rate_multiplier, q.submission_min_rate_multiplier)::float8 AS submission_min_rate_multiplier,
     COALESCE(s.score, 100)::int AS reputation_score
-FROM selected_plan sp
+FROM selected_profile sp
 JOIN limit_profile_limits q ON q.profile_id = sp.id
 LEFT JOIN tenant_limit_overrides o ON o.tenant_id = sqlc.arg('tenant_id')
 LEFT JOIN tenant_reputation_states s ON s.tenant_id = sqlc.arg('tenant_id');
 
 -- name: GetTenantReputationPolicy :one
-WITH selected_plan AS (
+WITH selected_profile AS (
     SELECT sp.*, 0 AS preference
     FROM tenant_limit_profiles a
     JOIN limit_profiles sp ON sp.id = a.profile_id
@@ -848,6 +694,6 @@ SELECT
     COALESCE(o.reputation_unsubscribe_threshold, q.reputation_unsubscribe_threshold)::bigint AS reputation_unsubscribe_threshold,
     COALESCE(o.reputation_recovery_quiet_period_seconds, q.reputation_recovery_quiet_period_seconds)::bigint AS reputation_recovery_quiet_period_seconds,
     COALESCE(o.reputation_recovery_successes_per_point, q.reputation_recovery_successes_per_point)::bigint AS reputation_recovery_successes_per_point
-FROM selected_plan sp
+FROM selected_profile sp
 JOIN limit_profile_limits q ON q.profile_id = sp.id
 LEFT JOIN tenant_limit_overrides o ON o.tenant_id = sqlc.arg('tenant_id');
