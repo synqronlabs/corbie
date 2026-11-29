@@ -461,3 +461,15 @@ func TestSuppressionRecipientHash(t *testing.T) {
 	// The hex SHA-256 of "bob@example.com".
 	assert.Equal(t, "5ff860bf1190596c7188ab851db691f0f3169c453936e9e1eba2f9a47f7a0018", SuppressionRecipientHash("bob@example.com"))
 }
+
+func TestRelayCredentialsSubjectNamesItsAgent(t *testing.T) {
+	agentID := uuid.New()
+	got, err := RelayCredentialsAgent(RelayCredentialsSubject(agentID))
+	require.NoError(t, err)
+	assert.Equal(t, agentID, got)
+
+	for _, subject := range []string{"relay.credentials.", "relay.credentials.edge-1", "outcomes." + agentID.String(), "relay.credentials." + uuid.Nil.String()} {
+		_, err := RelayCredentialsAgent(subject)
+		assert.Error(t, err, subject)
+	}
+}

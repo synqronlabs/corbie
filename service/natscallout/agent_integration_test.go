@@ -41,6 +41,7 @@ func TestAgentPermissionTable(t *testing.T) {
 	hub.seed(t, mine, theirs, agent, other)
 
 	js := agent.connect(t, hub.url)
+	hub.answerRelayCredentials(t)
 
 	t.Run("allowed", func(t *testing.T) {
 		pool, err := js.Consumer(ctx, messaging.PoolStreamName(mine), messaging.PoolConsumerName)
@@ -83,6 +84,10 @@ func TestAgentPermissionTable(t *testing.T) {
 		require.NoError(t, err, "publish an outcome")
 		_, err = js.Publish(ctx, messaging.EdgeReportSubject(agent.id), []byte("report"))
 		require.NoError(t, err, "publish a report")
+
+		reply, err := js.Conn().Request(messaging.RelayCredentialsSubject(agent.id), []byte("grant"), 5*time.Second)
+		require.NoError(t, err, "request relay credentials, and receive the answer in its inbox")
+		assert.Equal(t, messaging.RelayCredentialsSubject(agent.id), string(reply.Data))
 	})
 
 	denied := []struct {
@@ -138,6 +143,10 @@ func TestAgentPermissionTable(t *testing.T) {
 		}},
 		{"publish another agent's outcome", func(ctx context.Context) error {
 			_, err := js.Publish(ctx, messaging.OutcomeSubject(other.id), []byte("outcome"))
+			return err
+		}},
+		{"request relay credentials as another agent", func(ctx context.Context) error {
+			_, err := js.Conn().RequestWithContext(ctx, messaging.RelayCredentialsSubject(other.id), []byte("grant"))
 			return err
 		}},
 		{"publish a task", func(ctx context.Context) error {
@@ -251,6 +260,20 @@ func (h *hub) serveCallout(t *testing.T, agents ...*testAgent) {
 
 // seed creates what a running platform would have: the streams, buckets, and spool, both pools'
 // streams with a task in each, a stored message, and each agent's configuration.
+// answerRelayCredentials answers every relay credential request with the subject it came on, as
+// the control plane would from its queue group.
+func (h *hub) answerRelayCredentials(t *testing.T) {
+	t.Helper()
+	nc, err := nats.Connect(h.url, nats.UserInfo("svc", "svc"))
+	require.NoError(t, err)
+	t.Cleanup(nc.Close)
+	_, err = nc.QueueSubscribe(messaging.RelayCredentialsSubjectWildcard, messaging.RelayCredentialsQueue, func(msg *nats.Msg) {
+		_ = msg.Respond([]byte(msg.Subject))
+	})
+	require.NoError(t, err)
+	require.NoError(t, nc.Flush())
+}
+
 func (h *hub) seed(t *testing.T, mine, theirs uuid.UUID, agents ...*testAgent) {
 	t.Helper()
 	ctx := context.Background()

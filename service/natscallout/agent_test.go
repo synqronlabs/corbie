@@ -113,6 +113,7 @@ func TestAgentUserJWTCarriesTheTableAndExpires(t *testing.T) {
 	assert.Equal(t, now.Add(time.Minute).Unix(), claims.Expires)
 	assert.Contains(t, claims.Pub.Allow, "$JS.API.CONSUMER.MSG.NEXT."+messaging.PoolStreamName(grant.Pools[0])+".edge")
 	assert.Contains(t, claims.Pub.Allow, messaging.OutcomeSubject(grant.AgentID))
+	assert.Contains(t, claims.Pub.Allow, messaging.RelayCredentialsSubject(grant.AgentID), "an agent asks for relay credentials on its own subject")
 	assert.Equal(t, jwt.StringList{AgentInboxPrefix(grant.AgentID) + ".>"}, claims.Sub.Allow)
 	assert.Empty(t, claims.Pub.Deny, "the grant is an allow list; everything else is refused")
 	for _, subject := range claims.Pub.Allow {

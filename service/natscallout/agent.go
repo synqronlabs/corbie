@@ -90,6 +90,7 @@ func agentPermissions(grant AgentGrant) jwt.Permissions {
 		"$JS.API.INFO",
 		messaging.OutcomeSubject(grant.AgentID),
 		messaging.EdgeReportSubject(grant.AgentID),
+		messaging.RelayCredentialsSubject(grant.AgentID),
 	}
 	for _, pool := range grant.Pools {
 		stream := messaging.PoolStreamName(pool)

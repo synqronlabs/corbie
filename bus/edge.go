@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -41,6 +42,34 @@ const RelayOutcomeSubject = outcomesSubjectPrefix + "relay"
 
 // OutcomeSubject returns the subject an agent publishes its outcomes to.
 func OutcomeSubject(agentID uuid.UUID) string { return outcomesSubjectPrefix + agentID.String() }
+
+// An agent requests a smarthost's credentials for one relay task on relay.credentials.<agent_id>,
+// a core request the control plane answers in one queue group (core/docs/design/delivery.md,
+// "Smarthost relays"). No stream captures it. The agent may publish only on its own subject, so the
+// subject names the agent that asked.
+const (
+	RelayCredentialsSubjectPrefix   = "relay.credentials." //nolint:gosec // G101: a subject name, not a credential.
+	RelayCredentialsSubjectWildcard = RelayCredentialsSubjectPrefix + "*"
+	RelayCredentialsQueue           = "relaycreds"
+)
+
+// RelayCredentialsSubject returns the subject an agent requests relay credentials on.
+func RelayCredentialsSubject(agentID uuid.UUID) string {
+	return RelayCredentialsSubjectPrefix + agentID.String()
+}
+
+// RelayCredentialsAgent returns the agent a credential request's subject names.
+func RelayCredentialsAgent(subject string) (uuid.UUID, error) {
+	id, ok := strings.CutPrefix(subject, RelayCredentialsSubjectPrefix)
+	if !ok {
+		return uuid.Nil, fmt.Errorf("bus: %q is not a relay credential subject", subject)
+	}
+	agentID, err := uuid.Parse(id)
+	if err != nil || agentID == uuid.Nil {
+		return uuid.Nil, fmt.Errorf("bus: %q does not name an agent", subject)
+	}
+	return agentID, nil
+}
 
 // EdgeReportSubject returns the subject an agent publishes its reports to.
 func EdgeReportSubject(agentID uuid.UUID) string {
