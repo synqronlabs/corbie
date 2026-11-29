@@ -1,9 +1,12 @@
 package smtp
 
 import (
+	"math/rand"
 	"strings"
+	"sync"
 	"time"
 
+	events "corbie.sh/api/proto/gen/corbie/v1"
 	"corbie.sh/delivery"
 )
 
@@ -21,4 +24,34 @@ func FailureBackoff(result DeliveryResult) time.Duration {
 		backoff = delivery.MaxDuration(backoff, 5*time.Minute)
 	}
 	return backoff
+}
+
+// Retrier computes how long a deferred task waits before its next attempt. It is safe for
+// concurrent use.
+type Retrier struct {
+	policy delivery.RetryPolicy
+	mu     sync.Mutex
+	rng    *rand.Rand
+}
+
+// NewRetrier returns a Retrier that schedules attempts by policy.
+func NewRetrier(policy delivery.RetryPolicy) *Retrier {
+	return &Retrier{policy: policy, rng: rand.New(rand.NewSource(time.Now().UnixNano()))} // #nosec G404 -- retry jitter, not security-sensitive
+}
+
+// Delay returns the wait before attempt deliveryCount+1 of task: the policy's backoff for the
+// attempt, at least minimum, and never past the task's deadline. It is at least a second.
+func (r *Retrier) Delay(task *events.SmtpEgressTask, deliveryCount uint64, minimum time.Duration, now time.Time) time.Duration {
+	r.mu.Lock()
+	delay := r.policy.AttemptBackoff(deliveryCount, r.rng)
+	r.mu.Unlock()
+	delay = delivery.MaxDuration(delay, minimum)
+	if deadline, err := EffectiveDeadline(task); err == nil {
+		remaining := deadline.Sub(now)
+		if remaining <= 0 {
+			return time.Second
+		}
+		delay = min(delay, remaining)
+	}
+	return max(delay, time.Second)
 }

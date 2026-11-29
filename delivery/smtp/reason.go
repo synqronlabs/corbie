@@ -71,6 +71,8 @@ const (
 	ReasonTenantSuspended     DeliveryReason = "tenant_suspended"
 	ReasonAbusePaused         DeliveryReason = "abuse_paused"
 	ReasonRecipientSuppressed DeliveryReason = "recipient_suppressed"
+	ReasonAccessHold          DeliveryReason = "access_hold"
+	ReasonOutboundHold        DeliveryReason = "outbound_hold"
 	ReasonLocalFailure        DeliveryReason = "local_failure"
 	ReasonPoolDenied          DeliveryReason = "pool_denied"
 )
