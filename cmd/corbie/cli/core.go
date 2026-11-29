@@ -7,6 +7,7 @@ func Core() []Command {
 		feedbackCommand(),
 		ledgerWriterCommand(),
 		migrateCommand(),
+		natscalloutCommand(),
 		versionCommand(),
 	}
 }
