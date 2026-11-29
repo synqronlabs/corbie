@@ -15,8 +15,7 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
 
-	events "corbie.sh/api/proto/gen/corbie/v1"
-	ledger "corbie.sh/api/proto/gen/corbie/v1"
+	corbiev1 "corbie.sh/api/proto/gen/corbie/v1"
 	messaging "corbie.sh/bus"
 	db "corbie.sh/store/postgres/gen"
 )
@@ -74,9 +73,9 @@ func TestDispatcherPublishesTaskAndLedger(t *testing.T) {
 	taskID := uuid.New()
 	originatedAt := time.Now().UTC()
 	originatedAtUnixMS := originatedAt.UnixMilli()
-	task := &events.SmtpEgressTask{
-		Metadata: &events.EgressMetadata{TaskId: taskID.String(), TenantId: uuid.NewString(), ListenerId: uuid.NewString(), AcceptedAtUtc: originatedAt.Unix(), TaskOriginatedAtUnixMs: &originatedAtUnixMS, MailDirection: events.MailDirection_MAIL_DIRECTION_INBOUND, MailStreamType: events.MailStreamType_MAIL_STREAM_TYPE_SYSTEM, RoutingDecision: &events.RoutingDecision{TerminalAction: events.TerminalActionType_TERMINAL_ACTION_TYPE_LOCAL_DSN}},
-		Payload:  &events.Payload{SpoolPath: path, SizeBytes: 48, Envelope: &events.Envelope{MailFrom: "<>", RcptTo: []*events.Recipient{{Address: "sender@example.net"}}}},
+	task := &corbiev1.SmtpEgressTask{
+		Metadata: &corbiev1.EgressMetadata{TaskId: taskID.String(), TenantId: uuid.NewString(), ListenerId: uuid.NewString(), AcceptedAtUtc: originatedAt.Unix(), TaskOriginatedAtUnixMs: &originatedAtUnixMS, MailDirection: corbiev1.MailDirection_MAIL_DIRECTION_INBOUND, MailStreamType: corbiev1.MailStreamType_MAIL_STREAM_TYPE_SYSTEM, RoutingDecision: &corbiev1.RoutingDecision{TerminalAction: corbiev1.TerminalActionType_TERMINAL_ACTION_TYPE_LOCAL_DSN}},
+		Payload:  &corbiev1.Payload{SpoolKey: path, SizeBytes: 48, Envelope: &corbiev1.Envelope{MailFrom: "<>", RcptTo: []*corbiev1.Recipient{{Address: "sender@example.net"}}}},
 	}
 	data, err := proto.Marshal(task)
 	require.NoError(t, err)
@@ -93,7 +92,7 @@ func TestDispatcherPublishesTaskAndLedger(t *testing.T) {
 }
 
 func TestDispatcherRetriesPublishFailure(t *testing.T) {
-	task := &events.SmtpEgressTask{Metadata: &events.EgressMetadata{TaskId: uuid.NewString()}}
+	task := &corbiev1.SmtpEgressTask{Metadata: &corbiev1.EgressMetadata{TaskId: uuid.NewString()}}
 	data, err := proto.Marshal(task)
 	require.NoError(t, err)
 	store := &testStore{row: db.SmtpGeneratedTaskOutbox{ID: uuid.New(), TaskID: uuid.New(), Subject: "smtp.egress.pool.test", TaskPayload: data, AttemptCount: 99}}
@@ -108,7 +107,7 @@ func TestDispatcherRetriesPublishFailure(t *testing.T) {
 }
 
 func TestDispatcherPublishesEventOnlyRow(t *testing.T) {
-	event := &ledger.MailEvent{EventId: uuid.NewString()}
+	event := &corbiev1.MailEvent{EventId: uuid.NewString()}
 	eventData, err := proto.Marshal(event)
 	require.NoError(t, err)
 	store := &testStore{row: db.SmtpGeneratedTaskOutbox{
@@ -124,16 +123,16 @@ func TestDispatcherPublishesEventOnlyRow(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, processed)
 	require.Len(t, publisher.messages, 1)
-	assert.IsType(t, &ledger.MailEvent{}, publisher.messages[0])
+	assert.IsType(t, &corbiev1.MailEvent{}, publisher.messages[0])
 }
 
 func TestDispatcherPublishesLedgerBeforeSMTPTask(t *testing.T) {
 	taskID := uuid.New()
-	taskData, err := proto.Marshal(&events.SmtpEgressTask{
-		Metadata: &events.EgressMetadata{TaskId: taskID.String()},
+	taskData, err := proto.Marshal(&corbiev1.SmtpEgressTask{
+		Metadata: &corbiev1.EgressMetadata{TaskId: taskID.String()},
 	})
 	require.NoError(t, err)
-	eventData, err := proto.Marshal(&ledger.MailEvent{EventId: uuid.NewString()})
+	eventData, err := proto.Marshal(&corbiev1.MailEvent{EventId: uuid.NewString()})
 	require.NoError(t, err)
 	store := &testStore{row: db.SmtpGeneratedTaskOutbox{
 		ID:                 taskID,
@@ -151,7 +150,7 @@ func TestDispatcherPublishesLedgerBeforeSMTPTask(t *testing.T) {
 	assert.True(t, processed)
 	assert.EqualValues(t, 1, store.retried)
 	require.Len(t, publisher.messages, 1)
-	assert.IsType(t, &ledger.MailEvent{}, publisher.messages[0])
+	assert.IsType(t, &corbiev1.MailEvent{}, publisher.messages[0])
 }
 
 func TestDispatcherReturnsIdle(t *testing.T) {

@@ -13,8 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"google.golang.org/protobuf/proto"
 
-	events "corbie.sh/api/proto/gen/corbie/v1"
-	ledger "corbie.sh/api/proto/gen/corbie/v1"
+	corbiev1 "corbie.sh/api/proto/gen/corbie/v1"
 	messaging "corbie.sh/bus"
 	"corbie.sh/config"
 	mailledger "corbie.sh/ledger"
@@ -142,7 +141,7 @@ func (d *Dispatcher) publish(ctx context.Context, row db.SmtpGeneratedTaskOutbox
 	// Publish audit events before the SMTP task so an observability failure never
 	// causes a successfully accepted DSN task to be resent on the next attempt.
 	if len(row.LedgerEventPayload) > 0 {
-		var event ledger.MailEvent
+		var event corbiev1.MailEvent
 		if err := proto.Unmarshal(row.LedgerEventPayload, &event); err != nil {
 			return fmt.Errorf("decode generated ledger event: %w", err)
 		}
@@ -151,7 +150,7 @@ func (d *Dispatcher) publish(ctx context.Context, row db.SmtpGeneratedTaskOutbox
 		}
 	}
 	if len(row.TaskPayload) > 0 {
-		var task events.SmtpEgressTask
+		var task corbiev1.SmtpEgressTask
 		if err := proto.Unmarshal(row.TaskPayload, &task); err != nil {
 			return fmt.Errorf("decode generated SMTP task: %w", err)
 		}
@@ -159,7 +158,7 @@ func (d *Dispatcher) publish(ctx context.Context, row db.SmtpGeneratedTaskOutbox
 		if d.Owner == "smtp-mta" {
 			sourceService = mailledger.SourceSMTPMTA
 		}
-		if err := mailledger.PublishTaskCreated(ctx, d.Publisher, ledger.MailDeliveryChannel_MAIL_DELIVERY_CHANNEL_SMTP, sourceService, &task, task.GetMetadata().GetMessageRef()); err != nil {
+		if err := mailledger.PublishTaskCreated(ctx, d.Publisher, corbiev1.MailDeliveryChannel_MAIL_DELIVERY_CHANNEL_SMTP, sourceService, &task, task.GetMetadata().GetMessageRef()); err != nil {
 			return fmt.Errorf("publish generated SMTP task ledger event: %w", err)
 		}
 		if err := d.Publisher.Publish(ctx, row.Subject, &task, messaging.WithMessageID(task.GetMetadata().GetTaskId())); err != nil {
