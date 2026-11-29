@@ -1,0 +1,1091 @@
+package archive
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"math/rand"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/credentials"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
+	smithy "github.com/aws/smithy-go"
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/nats-io/nats.go/jetstream"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
+	otelmetric "go.opentelemetry.io/otel/metric"
+	"go.opentelemetry.io/otel/trace"
+	"golang.org/x/time/rate"
+	"google.golang.org/protobuf/proto"
+
+	events "corbie.sh/api/proto/gen/corbie/v1"
+	ledger "corbie.sh/api/proto/gen/corbie/v1"
+	messaging "corbie.sh/bus"
+	"corbie.sh/config"
+	"corbie.sh/httpguard"
+	mailledger "corbie.sh/ledger"
+	mailnotify "corbie.sh/notify"
+	controlplane "corbie.sh/secrets"
+	smtp_egress "corbie.sh/service/edge"
+	"corbie.sh/store/objectkey"
+	db "corbie.sh/store/postgres/gen"
+	"corbie.sh/telemetry"
+)
+
+const (
+	maxTaskAge                   = 24 * time.Hour
+	statusPublishTimeout         = 2 * time.Second
+	maxBucketLimiterEntries      = 10_000
+	concurrencyRetryDelay        = time.Second
+	bucketRateLimitedMessage     = "s3 egress destination is rate limited"
+	instrumentationName          = "github.com/synqronlabs/mxraven/internal/services/s3-egress"
+	defaultS3ObjectContentType   = "message/rfc822"
+	defaultS3ObjectUserAgentApp  = "mxraven-s3-egress"
+	defaultS3StatusMessageLength = 512
+)
+
+// Options configures the s3-egress worker: resolved config, logger,
+// JetStream client, ledger publisher, storage and webhook dependencies, and
+// spool root. Zero optionals take safe defaults at construction.
+type Options struct {
+	Config          config.S3Egress
+	Logger          *slog.Logger
+	Messaging       *messaging.Client
+	LedgerPublisher mailledger.Publisher
+	Queries         storageIntegrationQuerier
+	Secrets         storageSecretStore
+	Writer          ObjectWriter
+	HTTPClient      HTTPDoer
+	SpoolRoot       string
+	// Notifications publishes client notification attempt events. Nil disables
+	// that side channel without disabling mail handling.
+	Notifications *mailnotify.Publisher
+}
+
+// HTTPDoer sends S3 API requests for the default object writer.
+type HTTPDoer interface {
+	Do(*http.Request) (*http.Response, error)
+}
+
+type storageIntegrationQuerier interface {
+	GetStorageIntegrationByRef(context.Context, db.GetStorageIntegrationByRefParams) (db.StorageIntegration, error)
+	IsTenantSuspended(context.Context, uuid.UUID) (bool, error)
+}
+
+type storageSecretStore interface {
+	GetStorageIntegration(context.Context, uuid.UUID, string) (controlplane.StorageIntegrationSecret, error)
+}
+
+// ObjectWriter uploads one task's spool file to its storage destination,
+// returning a WriteResult that decides retry or completion.
+type ObjectWriter interface {
+	WriteObject(context.Context, *events.S3EgressTask, StorageDestination) WriteResult
+}
+
+// Service uploads inbound mail to tenant S3-compatible storage with retry
+// and status reporting. Use New to construct; Start begins the JetStream
+// consumer.
+type Service struct {
+	cfg             config.S3Egress
+	logger          *slog.Logger
+	messaging       *messaging.Client
+	ledgerPublisher mailledger.Publisher
+	queries         storageIntegrationQuerier
+	secrets         storageSecretStore
+	writer          ObjectWriter
+	httpClient      HTTPDoer
+	spoolRoot       string
+	notifications   *mailnotify.Publisher
+	metrics         s3Metrics
+	tracer          trace.Tracer
+	retry           smtp_egress.RetryPolicy
+	limiterMu       sync.Mutex
+	limiters        map[string]*bucketLimiter
+	rngMu           sync.Mutex
+	rng             *rand.Rand
+}
+
+// New builds the s3-egress worker, resolving config and wiring the default
+// writer, retry, metrics, and limits. Missing dependencies return an error.
+func New(opts Options) (*Service, error) {
+	if opts.Logger == nil {
+		opts.Logger = slog.Default()
+	}
+	if opts.Messaging == nil {
+		return nil, fmt.Errorf("s3 egress messaging client is nil")
+	}
+	if opts.Queries == nil {
+		return nil, fmt.Errorf("s3 egress queries are nil")
+	}
+	if opts.Secrets == nil {
+		return nil, fmt.Errorf("s3 egress secret store is nil")
+	}
+	spoolRoot := strings.TrimSpace(opts.SpoolRoot)
+	if spoolRoot == "" {
+		return nil, fmt.Errorf("s3 egress spool root is empty")
+	}
+	cleanSpoolRoot, err := filepath.Abs(filepath.Clean(spoolRoot))
+	if err != nil {
+		return nil, fmt.Errorf("s3 egress spool root: %w", err)
+	}
+	cfg, err := config.ResolveS3Egress(opts.Config)
+	if err != nil {
+		return nil, err
+	}
+	httpClient := httpguard.NewStatusCallbackClient(time.Duration(cfg.RequestTimeoutSeconds) * time.Second)
+	writer := opts.Writer
+	if writer == nil {
+		var awsHTTPClient aws.HTTPClient
+		if opts.HTTPClient != nil {
+			awsHTTPClient = opts.HTTPClient
+		}
+		writer = AWSObjectWriter{HTTPClient: awsHTTPClient}
+	}
+	metrics, err := newS3Metrics(otel.Meter(instrumentationName))
+	if err != nil {
+		return nil, fmt.Errorf("s3 egress metrics: %w", err)
+	}
+	service := &Service{
+		cfg:             cfg,
+		logger:          opts.Logger,
+		messaging:       opts.Messaging,
+		ledgerPublisher: opts.LedgerPublisher,
+		queries:         opts.Queries,
+		secrets:         opts.Secrets,
+		writer:          writer,
+		httpClient:      httpClient,
+		spoolRoot:       cleanSpoolRoot,
+		notifications:   opts.Notifications,
+		metrics:         metrics,
+		tracer:          otel.Tracer(instrumentationName),
+		retry:           smtp_egress.NewRetryPolicy(cfg.Retry),
+		limiters:        make(map[string]*bucketLimiter),
+		rng:             rand.New(rand.NewSource(time.Now().UnixNano())), // #nosec G404 -- retry jitter only, not security-sensitive
+	}
+	if service.ledgerPublisher == nil {
+		service.ledgerPublisher = opts.Messaging
+	}
+	return service, nil
+}
+
+// Start verifies streams and begins consuming S3 tasks, returning the
+// consumer context owned by the caller.
+func (s *Service) Start(ctx context.Context) (jetstream.ConsumeContext, error) {
+	if err := s.messaging.VerifyStream(ctx, s.cfg.StreamName, s.cfg.Subject); err != nil {
+		return nil, err
+	}
+	if err := mailledger.VerifyStream(ctx, s.messaging); err != nil {
+		return nil, err
+	}
+	consumerName := sanitizeConsumerName("s3-egress-" + s.cfg.NodeID)
+	consumer, err := s.messaging.StartConsumer(ctx, s.cfg.StreamName, jetstream.ConsumerConfig{
+		Name:          consumerName,
+		Durable:       consumerName,
+		FilterSubject: s.cfg.Subject,
+		DeliverPolicy: jetstream.DeliverAllPolicy,
+		AckPolicy:     jetstream.AckExplicitPolicy,
+		AckWait:       time.Duration(s.cfg.AckWaitSeconds) * time.Second,
+		MaxAckPending: messaging.AckPendingForConcurrency(s.cfg.MaxConcurrent),
+		MaxDeliver:    -1,
+	}, s.cfg.MaxConcurrent, s.logger, func(messageCtx context.Context, msg jetstream.Msg) {
+		s.handleMessage(messageCtx, msg)
+	})
+	if err != nil {
+		return nil, fmt.Errorf("start s3 egress consumer: %w", err)
+	}
+	return consumer, nil
+}
+
+func (s *Service) handleMessage(ctx context.Context, msg jetstream.Msg) {
+	processingStartedAt := time.Now()
+	processingOutcome := "invalid"
+	defer func() {
+		s.metrics.recordProcessing(ctx, processingOutcome, time.Since(processingStartedAt))
+	}()
+	if s.tracer != nil {
+		var span trace.Span
+		ctx, span = s.tracer.Start(ctx, "s3.egress.handle_message")
+		defer span.End()
+	}
+	logger := telemetry.LoggerWithTrace(s.logger, ctx)
+	var task events.S3EgressTask
+	if err := proto.Unmarshal(msg.Data(), &task); err != nil {
+		logger.ErrorContext(ctx, "s3 egress decode failed", "err", err)
+		s.metrics.recordOutcome(ctx, "invalid", 0)
+		_ = messaging.Term(ctx, logger, msg)
+		return
+	}
+	s.metrics.recordQueueAge(ctx, time.Unix(task.GetMetadata().GetAcceptedAtUtc(), 0))
+
+	attempt := uint64(1)
+	if metadata, err := msg.Metadata(); err == nil && metadata != nil {
+		attempt = metadata.NumDelivered
+	} else if err != nil {
+		logger.WarnContext(ctx, "s3 egress message metadata unavailable", "task_id", task.GetMetadata().GetTaskId(), "err", err)
+	}
+
+	now := time.Now().UTC()
+	if err := ValidateTask(&task, now, s.cfg.MaxPayloadBytes); err != nil {
+		if errors.Is(err, errTaskExpired) {
+			if !s.ensureTaskCreatedLedger(ctx, logger, msg, &task) {
+				return
+			}
+			processingOutcome = "expired"
+			logger.WarnContext(ctx, "s3 egress task expired", "task_id", task.GetMetadata().GetTaskId())
+			s.emitStatus(ctx, &task, StorageDestination{}, StatusOutcomeExpired, attempt, WriteResult{Message: err.Error()}, time.Time{})
+			if !s.publishLedgerStatus(ctx, logger, msg, &task, StatusOutcomeExpired, attempt, 0, now) {
+				return
+			}
+			s.metrics.recordOutcome(ctx, "expired", 0)
+		} else {
+			processingOutcome = "invalid"
+			logger.ErrorContext(ctx, "s3 egress task invalid", "task_id", task.GetMetadata().GetTaskId(), "err", err)
+			s.emitStatus(ctx, &task, StorageDestination{}, StatusOutcomeFailed, attempt, WriteResult{Message: err.Error()}, time.Time{})
+			if !s.publishLedgerStatus(ctx, logger, msg, &task, StatusOutcomeFailed, attempt, 0, now) {
+				return
+			}
+			s.metrics.recordOutcome(ctx, "invalid", 0)
+		}
+		_ = messaging.Ack(ctx, logger, msg)
+		return
+	}
+	if !s.ensureTaskCreatedLedger(ctx, logger, msg, &task) {
+		return
+	}
+	suspended, err := s.isTenantSuspended(ctx, &task)
+	if err != nil {
+		processingOutcome = "tenant_state_check_failed"
+		logger.WarnContext(ctx, "s3 egress tenant suspension check failed", "task_id", task.GetMetadata().GetTaskId(), "err", err)
+		delay := s.delayWithinDeadline(&task, attempt, time.Minute, now)
+		result := WriteResult{Status: WriteStatusDeferred, Message: "tenant suspension check failed", RetryAfter: delay}
+		s.emitStatus(ctx, &task, StorageDestination{}, StatusOutcomeDeferred, attempt, result, now.Add(delay))
+		if !s.publishLedgerStatus(ctx, logger, msg, &task, StatusOutcomeDeferred, attempt, 0, now) {
+			return
+		}
+		s.metrics.recordOutcome(ctx, "tenant_state_check_failed", 0)
+		s.metrics.recordRetryDelay(ctx, delay)
+		_ = messaging.NakWithDelay(ctx, logger, msg, delay)
+		return
+	} else if suspended {
+		processingOutcome = "tenant_suspended"
+		logger.WarnContext(ctx, "s3 egress suppressed because tenant is suspended", "task_id", task.GetMetadata().GetTaskId(), "tenant_id", task.GetMetadata().GetTenantId())
+		result := WriteResult{Status: WriteStatusFailed, Message: "tenant suspended"}
+		s.emitStatus(ctx, &task, StorageDestination{}, StatusOutcomeFailed, attempt, result, time.Time{})
+		if !s.publishLedgerStatus(ctx, logger, msg, &task, StatusOutcomeFailed, attempt, 0, now) {
+			return
+		}
+		s.metrics.recordOutcome(ctx, "tenant_suspended", 0)
+		_ = messaging.Ack(ctx, logger, msg)
+		return
+	}
+	if err := ValidateSpoolFile(&task, s.spoolRoot); err != nil {
+		processingOutcome = "failed"
+		logger.ErrorContext(ctx, "s3 egress spool invalid", "task_id", task.GetMetadata().GetTaskId(), "err", err)
+		s.emitStatus(ctx, &task, StorageDestination{}, StatusOutcomeFailed, attempt, WriteResult{Message: err.Error()}, time.Time{})
+		if !s.publishLedgerStatus(ctx, logger, msg, &task, StatusOutcomeFailed, attempt, 0, now) {
+			return
+		}
+		s.metrics.recordOutcome(ctx, "failed", 0)
+		_ = messaging.Ack(ctx, logger, msg)
+		return
+	}
+
+	destination, err := s.resolveDestination(ctx, &task)
+	if err != nil {
+		processingOutcome = "failed"
+		logger.ErrorContext(ctx, "s3 egress destination resolution failed", "task_id", task.GetMetadata().GetTaskId(), "storage_ref", task.GetDestination().GetStorageRef(), "err", err)
+		s.emitStatus(ctx, &task, StorageDestination{StorageRef: task.GetDestination().GetStorageRef()}, StatusOutcomeFailed, attempt, WriteResult{Message: err.Error()}, time.Time{})
+		if !s.publishLedgerStatus(ctx, logger, msg, &task, StatusOutcomeFailed, attempt, 0, now) {
+			return
+		}
+		s.metrics.recordOutcome(ctx, "failed", 0)
+		_ = messaging.Ack(ctx, logger, msg)
+		return
+	}
+
+	release, retryAfter, err := s.reserveDestination(ctx, destination)
+	if err != nil {
+		processingOutcome = "deferred"
+		delay := s.delayWithinDeadline(&task, attempt, retryAfter, now)
+		result := WriteResult{
+			Status:     WriteStatusDeferred,
+			Message:    err.Error(),
+			RetryAfter: retryAfter,
+			BucketName: destination.BucketName,
+			ObjectKey:  task.GetDestination().GetObjectKey(),
+		}
+		logger.InfoContext(ctx, "s3 egress delayed for destination capacity", "task_id", task.GetMetadata().GetTaskId(), "delay", delay, "bucket_hash", telemetry.HashLogValue(destination.BucketName), "message_hash", telemetry.HashLogValue(err.Error()))
+		s.emitStatus(ctx, &task, destination, StatusOutcomeDeferred, attempt, result, now.Add(delay))
+		if !s.publishLedgerStatus(ctx, logger, msg, &task, StatusOutcomeDeferred, attempt, result.StatusCode, now) {
+			return
+		}
+		s.metrics.recordOutcome(ctx, "deferred", 0)
+		s.metrics.recordRetryDelay(ctx, delay)
+		_ = messaging.NakWithDelay(ctx, logger, msg, delay)
+		return
+	}
+	defer release()
+
+	s.emitStatus(ctx, &task, destination, StatusOutcomeAttempted, attempt, WriteResult{}, time.Time{})
+	if !s.publishLedgerStatus(ctx, logger, msg, &task, StatusOutcomeAttempted, attempt, 0, now) {
+		return
+	}
+	requestCtx, cancel := context.WithTimeout(ctx, time.Duration(s.cfg.RequestTimeoutSeconds)*time.Second)
+	defer cancel()
+	startedAt := time.Now()
+	result := s.writer.WriteObject(requestCtx, &task, destination)
+	s.metrics.recordUploadDuration(ctx, time.Since(startedAt))
+	result = withDestinationDefaults(result, &task, destination)
+
+	switch result.Status {
+	case WriteStatusDelivered:
+		processingOutcome = "delivered"
+		logger.InfoContext(ctx, "s3 egress delivered", "task_id", task.GetMetadata().GetTaskId(), "bucket_hash", telemetry.HashLogValue(destination.BucketName), "object_key_hash", telemetry.HashLogValue(task.GetDestination().GetObjectKey()), "status_code", result.StatusCode)
+		s.emitStatus(ctx, &task, destination, StatusOutcomeDelivered, attempt, result, time.Time{})
+		if !s.publishLedgerStatus(ctx, logger, msg, &task, StatusOutcomeDelivered, attempt, result.StatusCode, time.Now().UTC()) {
+			return
+		}
+		s.metrics.recordOutcome(ctx, "delivered", result.StatusCode)
+		_ = messaging.Ack(ctx, logger, msg)
+	case WriteStatusFailed:
+		processingOutcome = "failed"
+		logger.WarnContext(ctx, "s3 egress terminal failure", "task_id", task.GetMetadata().GetTaskId(), "bucket_hash", telemetry.HashLogValue(destination.BucketName), "object_key_hash", telemetry.HashLogValue(task.GetDestination().GetObjectKey()), "status_code", result.StatusCode, "error_code", result.ErrorCode, "message_hash", telemetry.HashLogValue(result.Message))
+		s.emitStatus(ctx, &task, destination, StatusOutcomeFailed, attempt, result, time.Time{})
+		if !s.publishLedgerStatus(ctx, logger, msg, &task, StatusOutcomeFailed, attempt, result.StatusCode, time.Now().UTC()) {
+			return
+		}
+		s.metrics.recordOutcome(ctx, "failed", result.StatusCode)
+		_ = messaging.Ack(ctx, logger, msg)
+	default:
+		processingOutcome = "deferred"
+		delay := s.delayWithinDeadline(&task, attempt, result.RetryAfter, now)
+		logger.InfoContext(ctx, "s3 egress deferred", "task_id", task.GetMetadata().GetTaskId(), "delay", delay, "bucket_hash", telemetry.HashLogValue(destination.BucketName), "object_key_hash", telemetry.HashLogValue(task.GetDestination().GetObjectKey()), "status_code", result.StatusCode, "error_code", result.ErrorCode, "message_hash", telemetry.HashLogValue(result.Message))
+		s.emitStatus(ctx, &task, destination, StatusOutcomeDeferred, attempt, result, now.Add(delay))
+		if !s.publishLedgerStatus(ctx, logger, msg, &task, StatusOutcomeDeferred, attempt, result.StatusCode, time.Now().UTC()) {
+			return
+		}
+		s.metrics.recordOutcome(ctx, "deferred", result.StatusCode)
+		s.metrics.recordRetryDelay(ctx, delay)
+		_ = messaging.NakWithDelay(ctx, logger, msg, delay)
+	}
+}
+
+func (s *Service) ensureTaskCreatedLedger(ctx context.Context, logger *slog.Logger, msg jetstream.Msg, task *events.S3EgressTask) bool {
+	if s == nil || s.ledgerPublisher == nil {
+		return true
+	}
+	sourceService, err := mailledger.TaskCreatedSource(task)
+	if err != nil {
+		logger.ErrorContext(ctx, "s3 egress cannot build task-created ledger fact", "task_id", task.GetMetadata().GetTaskId(), "err", err)
+		return true
+	}
+	originatedAt, err := mailledger.TaskOriginatedAt(task)
+	if err != nil {
+		logger.ErrorContext(ctx, "s3 egress cannot determine task-created ledger time", "task_id", task.GetMetadata().GetTaskId(), "err", err)
+		return true
+	}
+	event, err := mailledger.TaskCreatedEvent(ledger.MailDeliveryChannel_MAIL_DELIVERY_CHANNEL_S3, sourceService, task, task.GetMetadata().GetMessageRef(), originatedAt)
+	if err != nil {
+		logger.ErrorContext(ctx, "s3 egress cannot build task-created ledger fact", "task_id", task.GetMetadata().GetTaskId(), "err", err)
+		return true
+	}
+	return s.publishRequiredLedgerEvent(ctx, logger, msg, event, "task-created")
+}
+
+func (s *Service) publishLedgerStatus(ctx context.Context, logger *slog.Logger, msg jetstream.Msg, task *events.S3EgressTask, status StatusOutcome, attempt uint64, statusCode int, occurredAt time.Time) bool {
+	if s == nil || s.ledgerPublisher == nil || task == nil {
+		return true
+	}
+	event, err := mailledger.ExecutionEvent(mailledger.ExecutionInput{
+		Channel:       ledger.MailDeliveryChannel_MAIL_DELIVERY_CHANNEL_S3,
+		EventType:     mailledger.EventTypeForOutcome(string(status)),
+		SourceService: mailledger.SourceS3Egress,
+		Task:          task,
+		Attempt:       attempt,
+		StatusCode:    uint32(statusCode), // #nosec G115 -- HTTP status codes are 100-599
+		OccurredAt:    occurredAt,
+	})
+	if err != nil {
+		logger.ErrorContext(ctx, "s3 egress cannot build mail ledger fact", "task_id", task.GetMetadata().GetTaskId(), "status", status, "err", err)
+		return true
+	}
+	return s.publishRequiredLedgerEvent(ctx, logger, msg, event, string(status))
+}
+
+func (s *Service) publishRequiredLedgerEvent(ctx context.Context, logger *slog.Logger, msg jetstream.Msg, event *ledger.MailEvent, status string) bool {
+	if err := mailledger.PublishRequired(ctx, s.ledgerPublisher, event, msg.InProgress); err != nil {
+		logger.WarnContext(ctx, "s3 egress required mail ledger publish stopped", "task_id", event.GetTaskId(), "status", status, "err", err)
+		return false
+	}
+	return true
+}
+
+// ValidateTask rejects malformed tasks, invalid object keys, oversized
+// payloads, or expired deadlines before any storage work.
+func ValidateTask(task *events.S3EgressTask, now time.Time, maxPayloadBytes int64) error {
+	if task == nil {
+		return fmt.Errorf("s3 egress task is nil")
+	}
+	if task.GetMetadata() == nil {
+		return fmt.Errorf("s3 egress task metadata is nil")
+	}
+	if strings.TrimSpace(task.GetMetadata().GetTaskId()) == "" {
+		return fmt.Errorf("s3 egress task_id is empty")
+	}
+	if _, err := uuid.Parse(task.GetMetadata().GetTenantId()); err != nil {
+		return fmt.Errorf("s3 egress tenant_id is invalid: %w", err)
+	}
+	if _, err := uuid.Parse(task.GetMetadata().GetListenerId()); err != nil {
+		return fmt.Errorf("s3 egress listener_id is invalid: %w", err)
+	}
+	if task.GetPayload() == nil {
+		return fmt.Errorf("s3 egress payload is nil")
+	}
+	if task.GetPayload().GetEnvelope() == nil {
+		return fmt.Errorf("s3 egress payload envelope is nil")
+	}
+	if strings.TrimSpace(task.GetPayload().GetSpoolPath()) == "" {
+		return fmt.Errorf("s3 egress payload spool_path is empty")
+	}
+	if task.GetPayload().GetSizeBytes() <= 0 {
+		return fmt.Errorf("s3 egress payload size_bytes must be positive")
+	}
+	if maxPayloadBytes > 0 && task.GetPayload().GetSizeBytes() > maxPayloadBytes {
+		return fmt.Errorf("s3 egress payload size %d exceeds max_payload_bytes %d", task.GetPayload().GetSizeBytes(), maxPayloadBytes)
+	}
+	if task.GetDestination() == nil {
+		return fmt.Errorf("s3 egress destination is nil")
+	}
+	if strings.TrimSpace(task.GetDestination().GetStorageRef()) == "" {
+		return fmt.Errorf("s3 egress destination storage_ref is empty")
+	}
+	if err := objectkey.Validate(task.GetDestination().GetObjectKey()); err != nil {
+		return fmt.Errorf("s3 egress destination object_key: %w", err)
+	}
+	deadline, err := EffectiveDeadline(task)
+	if err != nil {
+		return err
+	}
+	if !now.Before(deadline) {
+		return errTaskExpired
+	}
+	return nil
+}
+
+func (s *Service) isTenantSuspended(ctx context.Context, task *events.S3EgressTask) (bool, error) {
+	if s == nil || s.queries == nil || task == nil {
+		return false, nil
+	}
+	tenantID, err := uuid.Parse(task.GetMetadata().GetTenantId())
+	if err != nil {
+		return false, fmt.Errorf("parse s3 egress suspension tenant_id: %w", err)
+	}
+	return s.queries.IsTenantSuspended(ctx, tenantID)
+}
+
+var errTaskExpired = fmt.Errorf("s3 egress task expired")
+
+// EffectiveDeadline derives the upload deadline from task acceptance plus
+// the maximum task age. Missing metadata returns an error.
+func EffectiveDeadline(task *events.S3EgressTask) (time.Time, error) {
+	if task == nil || task.GetMetadata() == nil {
+		return time.Time{}, fmt.Errorf("s3 egress task metadata is required")
+	}
+	acceptedAtUTC := task.GetMetadata().GetAcceptedAtUtc()
+	if acceptedAtUTC <= 0 {
+		return time.Time{}, fmt.Errorf("s3 egress accepted_at_utc must be positive")
+	}
+	return time.Unix(acceptedAtUTC, 0).UTC().Add(maxTaskAge), nil
+}
+
+// ValidateSpoolFile checks that the task's spool file lives under the
+// configured root, is regular, and matches the declared size, rejecting
+// path escapes.
+func ValidateSpoolFile(task *events.S3EgressTask, spoolRoot string) error {
+	if task == nil || task.GetPayload() == nil {
+		return fmt.Errorf("s3 egress payload is required")
+	}
+	trimmedRoot := strings.TrimSpace(spoolRoot)
+	if trimmedRoot == "" {
+		return fmt.Errorf("s3 egress spool root is empty")
+	}
+	cleanRoot, err := filepath.Abs(filepath.Clean(trimmedRoot))
+	if err != nil {
+		return fmt.Errorf("s3 egress spool root: %w", err)
+	}
+	cleanPath, err := filepath.Abs(filepath.Clean(task.GetPayload().GetSpoolPath()))
+	if err != nil {
+		return fmt.Errorf("s3 egress spool path: %w", err)
+	}
+	rel, err := filepath.Rel(cleanRoot, cleanPath)
+	if err != nil {
+		return fmt.Errorf("s3 egress spool path relative to root: %w", err)
+	}
+	if rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
+		return fmt.Errorf("s3 egress spool path is outside configured spool root")
+	}
+	info, err := os.Stat(cleanPath)
+	if err != nil {
+		return fmt.Errorf("stat s3 egress spool file %q: %w", cleanPath, err)
+	}
+	if !info.Mode().IsRegular() {
+		return fmt.Errorf("s3 egress spool path %q is not a regular file", cleanPath)
+	}
+	if info.Size() != task.GetPayload().GetSizeBytes() {
+		return fmt.Errorf("s3 egress spool size mismatch for %q: got %d want %d", cleanPath, info.Size(), task.GetPayload().GetSizeBytes())
+	}
+	return nil
+}
+
+// StorageDestination carries the resolved bucket, credentials, and key for
+// one upload. Secrets stay server-side and never leave the worker.
+type StorageDestination struct {
+	TenantID       uuid.UUID
+	StorageRef     string
+	BucketName     string
+	Region         string
+	EndpointURL    string
+	AccessKey      string
+	SecretKey      string
+	ForcePathStyle bool
+}
+
+func (s *Service) resolveDestination(ctx context.Context, task *events.S3EgressTask) (StorageDestination, error) {
+	if s.queries == nil {
+		return StorageDestination{}, fmt.Errorf("s3 egress queries are nil")
+	}
+	if s.secrets == nil {
+		return StorageDestination{}, fmt.Errorf("s3 egress secret store is nil")
+	}
+	tenantID, err := uuid.Parse(task.GetMetadata().GetTenantId())
+	if err != nil {
+		return StorageDestination{}, err
+	}
+	storageRef := strings.TrimSpace(task.GetDestination().GetStorageRef())
+	integration, err := s.queries.GetStorageIntegrationByRef(ctx, db.GetStorageIntegrationByRefParams{
+		TenantID:   tenantID,
+		StorageRef: storageRef,
+	})
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return StorageDestination{}, fmt.Errorf("s3 storage integration %q not found", storageRef)
+		}
+		return StorageDestination{}, fmt.Errorf("get s3 storage integration %q: %w", storageRef, err)
+	}
+	if !storageIntegrationActive(integration) {
+		return StorageDestination{}, fmt.Errorf("s3 storage integration %q is inactive", storageRef)
+	}
+	secret, err := s.secrets.GetStorageIntegration(ctx, tenantID, integration.VaultPath)
+	if err != nil {
+		return StorageDestination{}, fmt.Errorf("read s3 storage integration secret %q: %w", storageRef, err)
+	}
+	destination := StorageDestination{
+		TenantID:       tenantID,
+		StorageRef:     storageRef,
+		BucketName:     strings.TrimSpace(secret.BucketName),
+		Region:         strings.TrimSpace(secret.Region),
+		EndpointURL:    strings.TrimRight(strings.TrimSpace(secret.EndpointURL), "/"),
+		AccessKey:      strings.TrimSpace(secret.AccessKey),
+		SecretKey:      strings.TrimSpace(secret.SecretKey),
+		ForcePathStyle: secret.ForcePathStyle,
+	}
+	if err := validateDestination(destination); err != nil {
+		return StorageDestination{}, err
+	}
+	return destination, nil
+}
+
+func storageIntegrationActive(integration db.StorageIntegration) bool {
+	return integration.IsActive != nil && *integration.IsActive
+}
+
+func validateDestination(destination StorageDestination) error {
+	if destination.BucketName == "" {
+		return fmt.Errorf("s3 storage integration bucket_name is empty")
+	}
+	if destination.Region == "" {
+		return fmt.Errorf("s3 storage integration region is empty")
+	}
+	if destination.AccessKey == "" {
+		return fmt.Errorf("s3 storage integration access_key is empty")
+	}
+	if destination.SecretKey == "" {
+		return fmt.Errorf("s3 storage integration secret_key is empty")
+	}
+	if destination.EndpointURL == "" {
+		return nil
+	}
+	parsed, err := url.Parse(destination.EndpointURL)
+	if err != nil || parsed.Host == "" || (parsed.Scheme != "https" && parsed.Scheme != "http") {
+		return fmt.Errorf("s3 storage integration endpoint_url is invalid")
+	}
+	if parsed.RawQuery != "" || parsed.Fragment != "" {
+		return fmt.Errorf("s3 storage integration endpoint_url must not include query or fragment")
+	}
+	return nil
+}
+
+func (s *Service) reserveDestination(ctx context.Context, destination StorageDestination) (func(), time.Duration, error) {
+	select {
+	case <-ctx.Done():
+		return nil, 0, fmt.Errorf("s3 egress destination admission: %w", ctx.Err())
+	default:
+	}
+	limiter, err := s.destinationLimiter(destination)
+	if err != nil {
+		return nil, concurrencyRetryDelay, err
+	}
+	select {
+	case limiter.concurrent <- struct{}{}:
+	default:
+		return nil, concurrencyRetryDelay, fmt.Errorf("s3 egress destination concurrency limit reached")
+	}
+	reservation := limiter.rate.Reserve()
+	if !reservation.OK() {
+		<-limiter.concurrent
+		return nil, concurrencyRetryDelay, errors.New(bucketRateLimitedMessage)
+	}
+	if delay := reservation.Delay(); delay > 0 {
+		reservation.Cancel()
+		<-limiter.concurrent
+		return nil, delay, errors.New(bucketRateLimitedMessage)
+	}
+	return func() { <-limiter.concurrent }, 0, nil
+}
+
+func (s *Service) destinationLimiter(destination StorageDestination) (*bucketLimiter, error) {
+	key, err := destinationBucketKey(destination)
+	if err != nil {
+		return nil, err
+	}
+	s.limiterMu.Lock()
+	defer s.limiterMu.Unlock()
+	if s.limiters == nil {
+		s.limiters = make(map[string]*bucketLimiter)
+	}
+	limiter := s.limiters[key]
+	if limiter == nil {
+		if len(s.limiters) >= maxBucketLimiterEntries && !evictOldestIdleBucketLimiter(s.limiters) {
+			return nil, fmt.Errorf("s3 egress destination limiter capacity reached")
+		}
+		limiter = &bucketLimiter{
+			rate:       rate.NewLimiter(rate.Limit(s.cfg.PerBucketRatePerSecond), s.cfg.PerBucketBurst),
+			concurrent: make(chan struct{}, s.cfg.PerBucketMaxConcurrency),
+			lastUsed:   time.Now(),
+		}
+		s.limiters[key] = limiter
+	}
+	limiter.lastUsed = time.Now()
+	return limiter, nil
+}
+
+type bucketLimiter struct {
+	rate       *rate.Limiter
+	concurrent chan struct{}
+	lastUsed   time.Time
+}
+
+func evictOldestIdleBucketLimiter(limiters map[string]*bucketLimiter) bool {
+	var oldestKey string
+	var oldestTime time.Time
+	for key, limiter := range limiters {
+		if len(limiter.concurrent) > 0 {
+			continue
+		}
+		if oldestKey == "" || limiter.lastUsed.Before(oldestTime) {
+			oldestKey = key
+			oldestTime = limiter.lastUsed
+		}
+	}
+	if oldestKey == "" {
+		return false
+	}
+	delete(limiters, oldestKey)
+	return true
+}
+
+func destinationBucketKey(destination StorageDestination) (string, error) {
+	bucket := strings.ToLower(strings.TrimSpace(destination.BucketName))
+	if bucket == "" {
+		return "", fmt.Errorf("s3 egress destination bucket is empty")
+	}
+	return endpointHost(destination) + "/" + bucket, nil
+}
+
+func endpointHost(destination StorageDestination) string {
+	if destination.EndpointURL != "" {
+		if parsed, err := url.Parse(destination.EndpointURL); err == nil && parsed.Hostname() != "" {
+			return strings.ToLower(parsed.Hostname())
+		}
+	}
+	region := strings.ToLower(strings.TrimSpace(destination.Region))
+	if region == "" {
+		return "aws"
+	}
+	return "s3." + region + ".amazonaws.com"
+}
+
+func (s *Service) delayWithinDeadline(task *events.S3EgressTask, deliveryCount uint64, minimum time.Duration, now time.Time) time.Duration {
+	s.rngMu.Lock()
+	delay := s.retry.AttemptBackoff(deliveryCount, s.rng)
+	s.rngMu.Unlock()
+	delay = smtp_egress.MaxDuration(delay, minimum)
+	if deadline, err := EffectiveDeadline(task); err == nil {
+		remaining := deadline.Sub(now)
+		if remaining <= 0 {
+			return time.Second
+		}
+		if delay > remaining {
+			delay = remaining
+		}
+	}
+	if delay < time.Second {
+		return time.Second
+	}
+	return delay
+}
+
+// WriteStatus is the upload outcome driving retry: delivered ends the task,
+// deferred retries, failed ends it as failed.
+type WriteStatus string
+
+// Object-write outcomes reported in WriteResult.
+const (
+	WriteStatusDelivered WriteStatus = "delivered"
+	WriteStatusDeferred  WriteStatus = "deferred"
+	WriteStatusFailed    WriteStatus = "failed"
+)
+
+// WriteResult reports one upload attempt: status, HTTP outcome, error
+// detail, retry hint, and the bucket/key written.
+type WriteResult struct {
+	Status     WriteStatus
+	StatusCode int
+	ErrorCode  string
+	Message    string
+	RetryAfter time.Duration
+	BucketName string
+	ObjectKey  string
+}
+
+func withDestinationDefaults(result WriteResult, task *events.S3EgressTask, destination StorageDestination) WriteResult {
+	if result.Status == "" {
+		result.Status = WriteStatusDeferred
+	}
+	if result.BucketName == "" {
+		result.BucketName = destination.BucketName
+	}
+	if result.ObjectKey == "" && task != nil && task.GetDestination() != nil {
+		result.ObjectKey = task.GetDestination().GetObjectKey()
+	}
+	return result
+}
+
+// AWSObjectWriter uploads spool files via the S3 API with conditional
+// create semantics. A nil HTTPClient uses the default transport.
+type AWSObjectWriter struct {
+	HTTPClient aws.HTTPClient
+}
+
+// WriteObject streams the task's spool file to its destination key,
+// classifying API errors into delivered, deferred, or failed results.
+// A pre-existing key counts as delivered for idempotent retry.
+func (w AWSObjectWriter) WriteObject(ctx context.Context, task *events.S3EgressTask, destination StorageDestination) WriteResult {
+	file, err := os.Open(task.GetPayload().GetSpoolPath())
+	if err != nil {
+		return WriteResult{Status: WriteStatusFailed, Message: err.Error(), BucketName: destination.BucketName, ObjectKey: task.GetDestination().GetObjectKey()}
+	}
+	defer func() {
+		_ = file.Close()
+	}()
+
+	client := w.client(destination)
+	_, err = client.PutObject(ctx, &s3.PutObjectInput{
+		Bucket:        aws.String(destination.BucketName),
+		Key:           aws.String(task.GetDestination().GetObjectKey()),
+		Body:          file,
+		ContentLength: aws.Int64(task.GetPayload().GetSizeBytes()),
+		ContentType:   aws.String(defaultS3ObjectContentType),
+		IfNoneMatch:   aws.String("*"),
+		Metadata: map[string]string{
+			"task-id":         task.GetMetadata().GetTaskId(),
+			"tenant-id":       task.GetMetadata().GetTenantId(),
+			"listener-id":     task.GetMetadata().GetListenerId(),
+			"accepted-at-utc": fmt.Sprintf("%d", task.GetMetadata().GetAcceptedAtUtc()),
+		},
+	})
+	if err != nil {
+		result := classifyS3WriteError(err)
+		result.BucketName = destination.BucketName
+		result.ObjectKey = task.GetDestination().GetObjectKey()
+		return result
+	}
+	return WriteResult{Status: WriteStatusDelivered, StatusCode: http.StatusOK, BucketName: destination.BucketName, ObjectKey: task.GetDestination().GetObjectKey()}
+}
+
+func (w AWSObjectWriter) client(destination StorageDestination) *s3.Client {
+	awsCfg := aws.Config{
+		Region:      destination.Region,
+		Credentials: aws.NewCredentialsCache(credentials.NewStaticCredentialsProvider(destination.AccessKey, destination.SecretKey, "")),
+		HTTPClient:  w.HTTPClient,
+		Retryer: func() aws.Retryer {
+			return aws.NopRetryer{}
+		},
+	}
+	return s3.NewFromConfig(awsCfg, func(options *s3.Options) {
+		options.AppID = defaultS3ObjectUserAgentApp
+		options.UsePathStyle = destination.ForcePathStyle
+		options.Retryer = aws.NopRetryer{}
+		if destination.EndpointURL != "" {
+			options.BaseEndpoint = aws.String(destination.EndpointURL)
+		}
+	})
+}
+
+func classifyS3WriteError(err error) WriteResult {
+	result := WriteResult{
+		Status:  WriteStatusDeferred,
+		Message: truncateStatusText(err.Error(), defaultS3StatusMessageLength),
+	}
+	var statusCoder interface{ HTTPStatusCode() int }
+	if errors.As(err, &statusCoder) {
+		result.StatusCode = statusCoder.HTTPStatusCode()
+	}
+	var apiErr smithy.APIError
+	if errors.As(err, &apiErr) {
+		result.ErrorCode = apiErr.ErrorCode()
+		if apiErr.ErrorMessage() != "" {
+			result.Message = truncateStatusText(apiErr.ErrorMessage(), defaultS3StatusMessageLength)
+		}
+	}
+	switch {
+	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
+		result.Status = WriteStatusDeferred
+	case result.StatusCode == http.StatusPreconditionFailed || result.ErrorCode == "PreconditionFailed" || result.ErrorCode == "ConditionalRequestConflict":
+		result.Status = WriteStatusDelivered
+		if result.Message == "" {
+			result.Message = "object already exists"
+		}
+	case result.StatusCode == http.StatusTooManyRequests || result.StatusCode >= 500 || isRetryableS3ErrorCode(result.ErrorCode):
+		result.Status = WriteStatusDeferred
+	case result.StatusCode == 0 && result.ErrorCode == "":
+		result.Status = WriteStatusDeferred
+	default:
+		result.Status = WriteStatusFailed
+	}
+	return result
+}
+
+func isRetryableS3ErrorCode(code string) bool {
+	switch code {
+	case "SlowDown", "Throttling", "ThrottlingException", "RequestTimeout", "RequestTimeoutException", "InternalError", "ServiceUnavailable":
+		return true
+	default:
+		return false
+	}
+}
+
+// StatusOutcome is the delivery status reported in StatusEvent.
+type StatusOutcome string
+
+// Delivery status outcomes reported for observability.
+const (
+	StatusOutcomeAttempted StatusOutcome = "attempted"
+	StatusOutcomeDelivered StatusOutcome = "delivered"
+	StatusOutcomeDeferred  StatusOutcome = "deferred"
+	StatusOutcomeFailed    StatusOutcome = "failed"
+	StatusOutcomeExpired   StatusOutcome = "expired"
+)
+
+// StatusEvent is the observability record for one S3 delivery attempt:
+// status, attempt count, storage identity, and error detail. Channel and
+// CorrelationID join it to its worker and to the message's accepted event, and
+// MessageRef identifies the message itself.
+type StatusEvent struct {
+	Channel        string        `json:"channel"`
+	TaskID         string        `json:"task_id,omitempty"`
+	TenantID       string        `json:"tenant_id,omitempty"`
+	ListenerID     string        `json:"listener_id,omitempty"`
+	MessageRef     string        `json:"message_ref,omitempty"`
+	CorrelationID  string        `json:"correlation_id,omitempty"`
+	Status         StatusOutcome `json:"status"`
+	Attempt        uint64        `json:"attempt"`
+	AcceptedAtUTC  int64         `json:"accepted_at_utc,omitempty"`
+	OccurredAtUTC  int64         `json:"occurred_at_utc"`
+	StorageRef     string        `json:"storage_ref,omitempty"`
+	BucketName     string        `json:"bucket_name,omitempty"`
+	ObjectKey      string        `json:"object_key,omitempty"`
+	EndpointHost   string        `json:"endpoint_host,omitempty"`
+	StatusCode     int           `json:"status_code,omitempty"`
+	ErrorCode      string        `json:"error_code,omitempty"`
+	Message        string        `json:"message,omitempty"`
+	NextRetryAtUTC int64         `json:"next_retry_at_utc,omitempty"`
+}
+
+func (s *Service) emitStatus(ctx context.Context, task *events.S3EgressTask, destination StorageDestination, status StatusOutcome, attempt uint64, result WriteResult, nextRetryAt time.Time) {
+	if s == nil || task == nil || task.GetMetadata() == nil {
+		return
+	}
+	metadata := task.GetMetadata()
+	event := StatusEvent{
+		Channel:       mailnotify.ChannelS3,
+		TaskID:        metadata.GetTaskId(),
+		TenantID:      metadata.GetTenantId(),
+		ListenerID:    metadata.GetListenerId(),
+		MessageRef:    metadata.GetMessageRef(),
+		CorrelationID: metadata.GetAcceptedTaskId(),
+		Status:        status,
+		Attempt:       attempt,
+		AcceptedAtUTC: metadata.GetAcceptedAtUtc(),
+		OccurredAtUTC: time.Now().UTC().Unix(),
+		StorageRef:    firstNonEmpty(destination.StorageRef, task.GetDestination().GetStorageRef()),
+		BucketName:    firstNonEmpty(result.BucketName, destination.BucketName),
+		ObjectKey:     firstNonEmpty(result.ObjectKey, task.GetDestination().GetObjectKey()),
+		EndpointHost:  endpointHost(destination),
+		StatusCode:    result.StatusCode,
+		ErrorCode:     result.ErrorCode,
+		Message:       truncateStatusText(result.Message, defaultS3StatusMessageLength),
+	}
+	if !nextRetryAt.IsZero() {
+		event.NextRetryAtUTC = nextRetryAt.UTC().Unix()
+	}
+	payload, err := json.Marshal(event)
+	if err != nil {
+		telemetry.LoggerWithTrace(s.logger, ctx).DebugContext(ctx, "s3 egress status payload marshal failed", "task_id", metadata.GetTaskId(), "status", status, "err", err)
+		return
+	}
+	if s.notifications != nil {
+		if err := s.notifications.PublishAttempt(ctx, metadata.GetTenantId(), metadata.GetListenerId(), metadata.GetTaskId(), attempt, string(status), payload); err != nil {
+			telemetry.LoggerWithTrace(s.logger, ctx).WarnContext(ctx, "s3 egress client notification publish failed", "task_id", metadata.GetTaskId(), "status", status, "err", err)
+		}
+	}
+}
+
+func firstNonEmpty(values ...string) string {
+	for _, value := range values {
+		if strings.TrimSpace(value) != "" {
+			return value
+		}
+	}
+	return ""
+}
+
+func truncateStatusText(value string, limit int) string {
+	value = strings.TrimSpace(value)
+	if limit <= 0 || len(value) <= limit {
+		return value
+	}
+	return value[:limit]
+}
+
+type s3Metrics struct {
+	outcomes           otelmetric.Int64Counter
+	uploadLatency      otelmetric.Int64Histogram
+	retryDelay         otelmetric.Int64Histogram
+	processingDuration otelmetric.Int64Histogram
+	queueAge           otelmetric.Int64Histogram
+}
+
+func newS3Metrics(meter otelmetric.Meter) (s3Metrics, error) {
+	outcomes, err := meter.Int64Counter(
+		"corbie.s3_egress.outcomes_total",
+		otelmetric.WithDescription("Count of s3 egress delivery outcomes."),
+	)
+	if err != nil {
+		return s3Metrics{}, fmt.Errorf("create s3 outcome counter: %w", err)
+	}
+	uploadLatency, err := meter.Int64Histogram(
+		"corbie.s3_egress.upload_duration",
+		otelmetric.WithDescription("S3 egress upload durations in milliseconds."),
+		otelmetric.WithUnit("ms"),
+	)
+	if err != nil {
+		return s3Metrics{}, fmt.Errorf("create s3 upload duration histogram: %w", err)
+	}
+	retryDelay, err := meter.Int64Histogram(
+		"corbie.s3_egress.retry_delay",
+		otelmetric.WithDescription("S3 egress retry delays in milliseconds."),
+		otelmetric.WithUnit("ms"),
+	)
+	if err != nil {
+		return s3Metrics{}, fmt.Errorf("create s3 retry delay histogram: %w", err)
+	}
+	processingDuration, err := meter.Int64Histogram(
+		"corbie.s3_egress.processing_duration",
+		otelmetric.WithDescription("S3 egress message processing duration in milliseconds."),
+		otelmetric.WithUnit("ms"),
+	)
+	if err != nil {
+		return s3Metrics{}, fmt.Errorf("create s3 processing duration histogram: %w", err)
+	}
+	queueAge, err := meter.Int64Histogram(
+		"corbie.s3_egress.queue_age",
+		otelmetric.WithDescription("S3 egress task age when processing starts."),
+		otelmetric.WithUnit("ms"),
+	)
+	if err != nil {
+		return s3Metrics{}, fmt.Errorf("create s3 queue age histogram: %w", err)
+	}
+	return s3Metrics{outcomes: outcomes, uploadLatency: uploadLatency, retryDelay: retryDelay, processingDuration: processingDuration, queueAge: queueAge}, nil
+}
+
+func (m s3Metrics) recordOutcome(ctx context.Context, outcome string, statusCode int) {
+	if m.outcomes == nil {
+		return
+	}
+	m.outcomes.Add(ctx, 1, otelmetric.WithAttributes(
+		attribute.String("outcome", outcome),
+		attribute.Int("status_code", statusCode),
+	))
+}
+
+func (m s3Metrics) recordUploadDuration(ctx context.Context, duration time.Duration) {
+	if m.uploadLatency == nil {
+		return
+	}
+	m.uploadLatency.Record(ctx, duration.Milliseconds())
+}
+
+func (m s3Metrics) recordRetryDelay(ctx context.Context, delay time.Duration) {
+	if m.retryDelay == nil {
+		return
+	}
+	m.retryDelay.Record(ctx, delay.Milliseconds())
+}
+
+func (m s3Metrics) recordProcessing(ctx context.Context, outcome string, duration time.Duration) {
+	if m.processingDuration != nil {
+		m.processingDuration.Record(ctx, duration.Milliseconds(), otelmetric.WithAttributes(attribute.String("outcome", outcome)))
+	}
+}
+
+func (m s3Metrics) recordQueueAge(ctx context.Context, acceptedAt time.Time) {
+	if m.queueAge == nil || acceptedAt.IsZero() || acceptedAt.Unix() <= 0 {
+		return
+	}
+	age := max(time.Since(acceptedAt), 0)
+	m.queueAge.Record(ctx, age.Milliseconds())
+}
+
+func sanitizeConsumerName(value string) string {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return "s3-egress"
+	}
+	replacer := strings.NewReplacer(" ", "-", ".", "-", ":", "-", "/", "-", "\\", "-")
+	return replacer.Replace(value)
+}
+
+var _ ObjectWriter = AWSObjectWriter{}
+var _ HTTPDoer = (*http.Client)(nil)

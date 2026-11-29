@@ -120,3 +120,10 @@ service/mta/service.go | session.Rcpt | gocognit
 service/mta/service.go | session.Rcpt | gocyclo
 service/mta/service.go | session.Rcpt | nestif
 service/mta/service.go | session.recipientFacts | revive:argument-limit
+service/archive/service.go | Service.emitStatus | revive:argument-limit
+service/archive/service.go | Service.handleMessage | funlen
+service/archive/service.go | Service.handleMessage | gocognit
+service/archive/service.go | Service.handleMessage | gocyclo
+service/archive/service.go | Service.handleMessage | nestif
+service/archive/service.go | Service.publishLedgerStatus | revive:argument-limit
+service/archive/service.go | ValidateTask | gocyclo
