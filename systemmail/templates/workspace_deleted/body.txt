@@ -9,10 +9,9 @@ integrations, and stored secrets have been removed.
 Your mxRaven account and any other workspaces on it are unaffected. Nothing
 else needs to be done.
 
-Billing records stay with Paddle, our merchant of record, because they are
-legal invoices. mxRaven has removed the records it published in its own zone
-for these domains; the MX and DKIM CNAME records you added at your DNS provider
-are yours to remove.
+mxRaven has removed the records it published in its own zone for these
+domains; the MX and DKIM CNAME records you added at your DNS provider are yours
+to remove.
 
 If you expected this workspace to keep existing, reply to this message or email
 {{.SupportEmail}} straight away and we will tell you what, if anything, is

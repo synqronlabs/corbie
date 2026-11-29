@@ -117,10 +117,9 @@ type WorkspaceDeletionRequestedMessage struct {
 
 // WorkspaceDeletedMessage reports a completed workspace deletion.
 //
-// Nothing calls MarkCustomerWorkspaceDeleted yet, so this kind is unreachable
-// until workspace deletion ships. Read DeletedOn from that query's
-// customer_workspaces.deleted_at: it is the only real deletion timestamp,
-// because tenants carries no deleted_at and the tenant row is never removed.
+// Closing a workspace removes its tenants row once its resources are gone, so
+// the caller records DeletedOn at that point; nothing sends this kind until
+// workspace closure is ported.
 type WorkspaceDeletedMessage struct {
 	Base
 	WorkspaceName string `json:"workspace_name"`
@@ -130,10 +129,10 @@ type WorkspaceDeletedMessage struct {
 // WorkspaceSuspendedMessage reports an operator suspension and the reason given
 // for it.
 //
-// SuspendedOn is tenants.suspended_at and Reason is tenants.suspension_reason,
-// which SetTenantSuspension requires when suspending. tenants.suspended_by holds
-// the acting principal identifier, so any "suspended by" fact must be a static
-// label the caller chooses rather than that value.
+// A suspension is an access hold (tenant_holds): SuspendedOn is the hold's set_at
+// and Reason its reason. The hold's set_by holds the acting principal
+// identifier, so any "suspended by" fact must be a static label the caller
+// chooses rather than that value.
 type WorkspaceSuspendedMessage struct {
 	Base
 	WorkspaceName string `json:"workspace_name"`

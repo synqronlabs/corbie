@@ -13,10 +13,8 @@ What this removes
 - Inbound mail for the workspace's domains stops being accepted.
 - Listeners, routing rules, API keys, integrations, and stored secrets are
   removed.
-- Stored messages and spooled copies are removed on the retention schedule of
-  your plan.
-- Billing records stay with Paddle, our merchant of record, because they are
-  legal invoices.
+- Stored messages and spooled copies are removed on your workspace's retention
+  schedule.
 
 You can create a new workspace with the same domains afterwards, but the
 deleted configuration will not come back.
