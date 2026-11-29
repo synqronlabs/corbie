@@ -1,8 +1,10 @@
 // Package mta accepts public inbound SMTP, resolves each recipient to a
 // verified tenant-owned route, evaluates MTA policy independently per
 // recipient by running the listener's published routing script (see
-// internal/mailpolicy and docs/concepts/routing-scripts.md), and publishes
-// tasks to SMTP_EGRESS (smtp.egress.pool.<pool_id>, smtp.egress.smarthost) and
+// internal/mailpolicy and docs/concepts/routing-scripts.md), and accepts the
+// result through the accept package: each distinct copy of the message is
+// signed, stored once in the spool, and published with its tasks to
+// SMTP_EGRESS (smtp.egress.pool.<pool_id>, smtp.egress.smarthost) and
 // S3_EGRESS (s3.egress) as appropriate, plus facts to the MAIL_LEDGER stream.
 // The shared actionvalidation registry defines the task action names and
 // payload types the script's intents map to. JetStream is the downstream retry
@@ -97,6 +99,8 @@
 // Script revisions and compiled programs are cached by internal/routingruntime
 // and internal/mailpolicy. DB structs are cloned on read/write boundaries, and
 // edits are visible once their TTL expires.
-// Message content is spooled to a temporary body file, MIME-validated, written
-// as a validated raw message, then copied to per-task spool paths.
+// Message content is written to a body file in the pod's scratch volume,
+// MIME-validated, written as a validated raw message, then copied once per
+// distinct copy (scratch_copies.go) before accept stores each copy. A pod past
+// its session or scratch cap answers new sessions 421 (capacity.go).
 package mta
