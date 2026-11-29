@@ -6,11 +6,9 @@ SELECT sqlc.arg('tenant_id')::uuid,
        sqlc.narg('dmarc_report_address')::text
 WHERE EXISTS (
     SELECT 1
-    FROM tenant_identity_states
-    JOIN tenants ON tenants.id = tenant_identity_states.tenant_id
-    WHERE tenant_id = sqlc.arg('tenant_id')::uuid
-      AND provisioning_state NOT IN ('deleting', 'deleted')
-      AND tenants.status = 'active'
+    FROM tenants
+    WHERE id = sqlc.arg('tenant_id')::uuid
+      AND status = 'active'
 )
 RETURNING *;
 
@@ -22,11 +20,9 @@ SELECT sqlc.arg('tenant_id')::uuid,
        FALSE
 WHERE EXISTS (
     SELECT 1
-    FROM tenant_identity_states
-    JOIN tenants ON tenants.id = tenant_identity_states.tenant_id
-    WHERE tenant_id = sqlc.arg('tenant_id')::uuid
-      AND provisioning_state NOT IN ('deleting', 'deleted')
-      AND tenants.status = 'active'
+    FROM tenants
+    WHERE id = sqlc.arg('tenant_id')::uuid
+      AND status = 'active'
 )
 RETURNING *;
 

@@ -47,7 +47,7 @@ SELECT
 FROM smtp_forward_destinations AS destination
 LEFT JOIN LATERAL (
     SELECT id, status, sent_at, created_at
-    FROM platform_mail_jobs
+    FROM system_mail_jobs
     WHERE resource_type = 'smtp_forward_destination'
       AND resource_id = destination.id::text
     ORDER BY created_at DESC, id DESC
@@ -73,7 +73,7 @@ SELECT
 FROM smtp_forward_destinations AS destination
 LEFT JOIN LATERAL (
     SELECT id, status, sent_at, created_at
-    FROM platform_mail_jobs
+    FROM system_mail_jobs
     WHERE resource_type = 'smtp_forward_destination'
       AND resource_id = destination.id::text
     ORDER BY created_at DESC, id DESC

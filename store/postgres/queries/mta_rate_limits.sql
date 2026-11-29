@@ -93,11 +93,11 @@ SELECT
     go.task_rate_per_minute AS global_task_rate_per_minute,
     go.burst AS global_burst,
     go.max_concurrency AS global_max_concurrency,
-    COALESCE(tqo.mta_message_rate_per_minute, spq.mta_message_rate_per_minute) AS guardrail_message_rate_per_minute,
-    COALESCE(tqo.mta_recipient_rate_per_minute, spq.mta_recipient_rate_per_minute) AS guardrail_recipient_rate_per_minute,
-    COALESCE(tqo.mta_task_rate_per_minute, spq.mta_task_rate_per_minute) AS guardrail_task_rate_per_minute,
-    COALESCE(tqo.mta_burst, spq.mta_burst) AS guardrail_burst,
-    COALESCE(tqo.mta_max_concurrency, spq.mta_max_concurrency) AS guardrail_max_concurrency,
+    COALESCE(tqo.mta_message_rate_per_minute, spq.mta_message_rate_per_minute) AS limit_message_rate_per_minute,
+    COALESCE(tqo.mta_recipient_rate_per_minute, spq.mta_recipient_rate_per_minute) AS limit_recipient_rate_per_minute,
+    COALESCE(tqo.mta_task_rate_per_minute, spq.mta_task_rate_per_minute) AS limit_task_rate_per_minute,
+    COALESCE(tqo.mta_burst, spq.mta_burst) AS limit_burst,
+    COALESCE(tqo.mta_max_concurrency, spq.mta_max_concurrency) AS limit_max_concurrency,
     tovr.message_rate_per_minute AS tenant_message_rate_per_minute,
     tovr.recipient_rate_per_minute AS tenant_recipient_rate_per_minute,
     tovr.task_rate_per_minute AS tenant_task_rate_per_minute,
@@ -112,22 +112,22 @@ FROM listeners l
 LEFT JOIN global_mta_rate_limit_overrides go ON go.singleton = TRUE
 LEFT JOIN LATERAL (
     SELECT sp.id
-    FROM tenant_guardrail_assignments tspa
-    JOIN tenant_guardrail_profiles sp ON sp.id = tspa.profile_id
+    FROM tenant_limit_profiles tspa
+    JOIN limit_profiles sp ON sp.id = tspa.profile_id
     WHERE tspa.tenant_id = l.tenant_id
     UNION ALL
     SELECT sp.id
-    FROM tenant_guardrail_profiles sp
+    FROM limit_profiles sp
     WHERE sp.is_default = TRUE
       AND NOT EXISTS (
           SELECT 1
-          FROM tenant_guardrail_assignments tspa
+          FROM tenant_limit_profiles tspa
           WHERE tspa.tenant_id = l.tenant_id
       )
     LIMIT 1
 ) selected_plan ON TRUE
-LEFT JOIN tenant_guardrail_limits spq ON spq.profile_id = selected_plan.id
-LEFT JOIN tenant_guardrail_overrides tqo ON tqo.tenant_id = l.tenant_id
+LEFT JOIN limit_profile_limits spq ON spq.profile_id = selected_plan.id
+LEFT JOIN tenant_limit_overrides tqo ON tqo.tenant_id = l.tenant_id
 LEFT JOIN tenant_mta_rate_limit_overrides tovr ON tovr.tenant_id = l.tenant_id
 LEFT JOIN listener_mta_rate_limit_overrides lovr ON lovr.listener_id = l.id
 WHERE l.id = $1;

@@ -123,23 +123,6 @@ WITH candidates AS (
     UNION ALL
 
     SELECT
-        'identity_provider'::text,
-        idp.id::text,
-        NULL::text,
-        idp.display_name::text,
-        idp.idp_ref::text,
-        concat(upper(idp.provider_type), ' · ', idp.issuer)::text
-    FROM tenant_identity_providers idp
-    WHERE idp.tenant_id = sqlc.arg('tenant_id')
-      AND 'identity_provider' = ANY(sqlc.arg('resource_types')::text[])
-      AND lower(
-          idp.id::text || ' ' || idp.display_name || ' ' || idp.idp_ref || ' ' ||
-          upper(idp.provider_type) || ' · ' || idp.issuer
-      ) LIKE '%' || sqlc.arg('query')::text || '%'
-
-    UNION ALL
-
-    SELECT
         'auto_reply_template'::text,
         art.id::text,
         NULL::text,
@@ -324,23 +307,6 @@ WITH candidates AS (
       AND lower(
           we.id::text || ' ' || we.display_name || ' ' || we.webhook_ref || ' ' ||
           CASE WHEN we.is_active THEN 'Active webhook endpoint' ELSE 'Inactive webhook endpoint' END
-      ) LIKE '%' || sqlc.arg('query')::text || '%'
-
-    UNION ALL
-
-    SELECT
-        'identity_provider'::text,
-        idp.id::text,
-        NULL::text,
-        idp.display_name::text,
-        idp.idp_ref::text,
-        concat(upper(idp.provider_type), ' · ', idp.issuer)::text
-    FROM tenant_identity_providers idp
-    WHERE idp.tenant_id = sqlc.arg('tenant_id')
-      AND 'identity_provider' = ANY(sqlc.arg('resource_types')::text[])
-      AND lower(
-          idp.id::text || ' ' || idp.display_name || ' ' || idp.idp_ref || ' ' ||
-          upper(idp.provider_type) || ' · ' || idp.issuer
       ) LIKE '%' || sqlc.arg('query')::text || '%'
 
     UNION ALL

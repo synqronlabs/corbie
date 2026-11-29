@@ -1,5 +1,5 @@
--- name: CreateTenantGuardrailProfile :one
-INSERT INTO tenant_guardrail_profiles (
+-- name: CreateLimitProfile :one
+INSERT INTO limit_profiles (
     profile_ref,
     display_name,
     description,
@@ -14,8 +14,8 @@ INSERT INTO tenant_guardrail_profiles (
 )
 RETURNING *;
 
--- name: UpdateTenantGuardrailProfile :one
-UPDATE tenant_guardrail_profiles
+-- name: UpdateLimitProfile :one
+UPDATE limit_profiles
 SET
     display_name = sqlc.arg('display_name'),
     description = sqlc.narg('description'),
@@ -25,24 +25,24 @@ SET
 WHERE profile_ref = sqlc.arg('profile_ref')
 RETURNING *;
 
--- name: DeleteTenantGuardrailProfile :exec
-DELETE FROM tenant_guardrail_profiles
+-- name: DeleteLimitProfile :exec
+DELETE FROM limit_profiles
 WHERE profile_ref = $1
   AND is_default = FALSE;
 
--- name: GetTenantGuardrailProfileByRef :one
+-- name: GetLimitProfileByRef :one
 SELECT *
-FROM tenant_guardrail_profiles
+FROM limit_profiles
 WHERE profile_ref = $1;
 
--- name: ListTenantGuardrailProfiles :many
+-- name: ListLimitProfiles :many
 SELECT *
-FROM tenant_guardrail_profiles
+FROM limit_profiles
 ORDER BY is_default DESC, profile_ref ASC
 LIMIT sqlc.arg('limit')
 OFFSET sqlc.arg('offset');
 
--- name: ListTenantGuardrailProfilesV2 :many
+-- name: ListLimitProfilesV2 :many
 SELECT
     profiles.id AS profile_id,
     profiles.profile_ref,
@@ -100,15 +100,15 @@ SELECT
     limits.abuse_policy_violation_rate_threshold,
     limits.abuse_unsubscribe_rate_threshold,
     limits.abuse_low_reputation_score_threshold
-FROM tenant_guardrail_profiles AS profiles
-JOIN tenant_guardrail_limits AS limits ON limits.profile_id = profiles.id
+FROM limit_profiles AS profiles
+JOIN limit_profile_limits AS limits ON limits.profile_id = profiles.id
 WHERE NOT sqlc.arg('has_cursor')::boolean
    OR profiles.profile_ref > sqlc.arg('after_profile_ref')::text
 ORDER BY profiles.profile_ref
 LIMIT sqlc.arg('limit');
 
--- name: UpsertTenantGuardrailLimits :one
-INSERT INTO tenant_guardrail_limits (
+-- name: UpsertLimitProfileLimits :one
+INSERT INTO limit_profile_limits (
     profile_id,
     max_submission_listeners,
     max_mta_listeners,
@@ -267,12 +267,12 @@ ON CONFLICT (profile_id) DO UPDATE SET
     updated_at = CURRENT_TIMESTAMP
 RETURNING *;
 
--- name: GetTenantGuardrailLimits :one
+-- name: GetLimitProfileLimits :one
 SELECT *
-FROM tenant_guardrail_limits
+FROM limit_profile_limits
 WHERE profile_id = $1;
 
--- name: ListTenantGuardrailProfilesWithLimits :many
+-- name: ListLimitProfilesWithLimits :many
 SELECT
     sp.id AS profile_id,
     sp.profile_ref,
@@ -332,13 +332,13 @@ SELECT
     q.abuse_policy_violation_rate_threshold,
     q.abuse_unsubscribe_rate_threshold,
     q.abuse_low_reputation_score_threshold
-FROM tenant_guardrail_profiles sp
-JOIN tenant_guardrail_limits q ON q.profile_id = sp.id
+FROM limit_profiles sp
+JOIN limit_profile_limits q ON q.profile_id = sp.id
 ORDER BY sp.is_default DESC, sp.profile_ref ASC
 LIMIT sqlc.arg('limit')
 OFFSET sqlc.arg('offset');
 
--- name: GetTenantGuardrailProfileWithLimitsByRef :one
+-- name: GetLimitProfileWithLimitsByRef :one
 SELECT
     sp.id AS profile_id,
     sp.profile_ref,
@@ -398,31 +398,31 @@ SELECT
     q.abuse_policy_violation_rate_threshold,
     q.abuse_unsubscribe_rate_threshold,
     q.abuse_low_reputation_score_threshold
-FROM tenant_guardrail_profiles sp
-JOIN tenant_guardrail_limits q ON q.profile_id = sp.id
+FROM limit_profiles sp
+JOIN limit_profile_limits q ON q.profile_id = sp.id
 WHERE sp.profile_ref = $1
 FOR UPDATE OF sp, q;
 
--- name: SetTenantGuardrailAssignment :one
+-- name: SetTenantLimitProfile :one
 WITH locked_tenant AS MATERIALIZED (
     SELECT tenant.id FROM tenants tenant WHERE tenant.id = sqlc.arg('tenant_id') FOR UPDATE
 ), locked_profile AS MATERIALIZED (
     SELECT profile.id
-    FROM tenant_guardrail_profiles profile
+    FROM limit_profiles profile
     WHERE profile.profile_ref = sqlc.arg('profile_ref')
       AND profile.is_active = TRUE
     FOR UPDATE
 )
-INSERT INTO tenant_guardrail_assignments (tenant_id, profile_id)
+INSERT INTO tenant_limit_profiles (tenant_id, profile_id)
 SELECT locked_tenant.id, locked_profile.id
 FROM locked_tenant CROSS JOIN locked_profile
 ON CONFLICT (tenant_id) DO UPDATE SET
     profile_id = EXCLUDED.profile_id,
     updated_at = CURRENT_TIMESTAMP
-RETURNING tenant_guardrail_assignments.*;
+RETURNING tenant_limit_profiles.*;
 
--- name: SetTenantGuardrailAssignmentByProfileID :one
-INSERT INTO tenant_guardrail_assignments (tenant_id, profile_id)
+-- name: SetTenantLimitProfileByProfileID :one
+INSERT INTO tenant_limit_profiles (tenant_id, profile_id)
 VALUES (
     sqlc.arg('tenant_id'),
     sqlc.arg('profile_id')
@@ -432,8 +432,8 @@ ON CONFLICT (tenant_id) DO UPDATE SET
     updated_at = CURRENT_TIMESTAMP
 RETURNING *;
 
--- name: UpsertTenantGuardrailOverrides :one
-INSERT INTO tenant_guardrail_overrides (
+-- name: UpsertTenantLimitOverrides :one
+INSERT INTO tenant_limit_overrides (
     tenant_id,
     max_submission_listeners,
     max_mta_listeners,
@@ -592,28 +592,28 @@ ON CONFLICT (tenant_id) DO UPDATE SET
     updated_at = CURRENT_TIMESTAMP
 RETURNING *;
 
--- name: GetTenantGuardrailOverrides :one
+-- name: GetTenantLimitOverrides :one
 SELECT *
-FROM tenant_guardrail_overrides
+FROM tenant_limit_overrides
 WHERE tenant_id = $1;
 
--- name: DeleteTenantGuardrailOverrides :exec
-DELETE FROM tenant_guardrail_overrides
+-- name: DeleteTenantLimitOverrides :exec
+DELETE FROM tenant_limit_overrides
 WHERE tenant_id = $1;
 
 -- name: GetEffectiveTenantQuotas :one
 WITH selected_plan AS (
     SELECT sp.*, 0 AS preference
-    FROM tenant_guardrail_assignments a
-    JOIN tenant_guardrail_profiles sp ON sp.id = a.profile_id
+    FROM tenant_limit_profiles a
+    JOIN limit_profiles sp ON sp.id = a.profile_id
     WHERE a.tenant_id = sqlc.arg('tenant_id')
     UNION ALL
     SELECT sp.*, 1 AS preference
-    FROM tenant_guardrail_profiles sp
+    FROM limit_profiles sp
     WHERE sp.is_default = TRUE
       AND NOT EXISTS (
           SELECT 1
-          FROM tenant_guardrail_assignments a
+          FROM tenant_limit_profiles a
           WHERE a.tenant_id = sqlc.arg('tenant_id')
       )
     ORDER BY preference
@@ -675,22 +675,22 @@ SELECT
     COALESCE(o.abuse_unsubscribe_rate_threshold, q.abuse_unsubscribe_rate_threshold)::float8 AS abuse_unsubscribe_rate_threshold,
     COALESCE(o.abuse_low_reputation_score_threshold, q.abuse_low_reputation_score_threshold)::int AS abuse_low_reputation_score_threshold
 FROM selected_plan sp
-JOIN tenant_guardrail_limits q ON q.profile_id = sp.id
-LEFT JOIN tenant_guardrail_overrides o ON o.tenant_id = sqlc.arg('tenant_id');
+JOIN limit_profile_limits q ON q.profile_id = sp.id
+LEFT JOIN tenant_limit_overrides o ON o.tenant_id = sqlc.arg('tenant_id');
 
 -- name: GetTenantMTARspamdEntitlement :one
 WITH selected_plan AS (
     SELECT sp.*, 0 AS preference
-    FROM tenant_guardrail_assignments a
-    JOIN tenant_guardrail_profiles sp ON sp.id = a.profile_id
+    FROM tenant_limit_profiles a
+    JOIN limit_profiles sp ON sp.id = a.profile_id
     WHERE a.tenant_id = sqlc.arg('tenant_id')
     UNION ALL
     SELECT sp.*, 1 AS preference
-    FROM tenant_guardrail_profiles sp
+    FROM limit_profiles sp
     WHERE sp.is_default = TRUE
       AND NOT EXISTS (
           SELECT 1
-          FROM tenant_guardrail_assignments a
+          FROM tenant_limit_profiles a
           WHERE a.tenant_id = sqlc.arg('tenant_id')
       )
     ORDER BY preference
@@ -698,8 +698,8 @@ WITH selected_plan AS (
 )
 SELECT COALESCE(o.mta_rspamd_scanning_enabled, q.mta_rspamd_scanning_enabled)::boolean
 FROM selected_plan sp
-JOIN tenant_guardrail_limits q ON q.profile_id = sp.id
-LEFT JOIN tenant_guardrail_overrides o ON o.tenant_id = sqlc.arg('tenant_id');
+JOIN limit_profile_limits q ON q.profile_id = sp.id
+LEFT JOIN tenant_limit_overrides o ON o.tenant_id = sqlc.arg('tenant_id');
 
 -- name: GetTenantQuotaUsage :one
 SELECT
@@ -793,16 +793,16 @@ WHERE listener_id = $1;
 -- name: GetTenantSubmissionThrottlePolicy :one
 WITH selected_plan AS (
     SELECT sp.*, 0 AS preference
-    FROM tenant_guardrail_assignments a
-    JOIN tenant_guardrail_profiles sp ON sp.id = a.profile_id
+    FROM tenant_limit_profiles a
+    JOIN limit_profiles sp ON sp.id = a.profile_id
     WHERE a.tenant_id = sqlc.arg('tenant_id')
     UNION ALL
     SELECT sp.*, 1 AS preference
-    FROM tenant_guardrail_profiles sp
+    FROM limit_profiles sp
     WHERE sp.is_default = TRUE
       AND NOT EXISTS (
           SELECT 1
-          FROM tenant_guardrail_assignments a
+          FROM tenant_limit_profiles a
           WHERE a.tenant_id = sqlc.arg('tenant_id')
       )
     ORDER BY preference
@@ -815,23 +815,23 @@ SELECT
     COALESCE(o.submission_min_rate_multiplier, q.submission_min_rate_multiplier)::float8 AS submission_min_rate_multiplier,
     COALESCE(s.score, 100)::int AS reputation_score
 FROM selected_plan sp
-JOIN tenant_guardrail_limits q ON q.profile_id = sp.id
-LEFT JOIN tenant_guardrail_overrides o ON o.tenant_id = sqlc.arg('tenant_id')
+JOIN limit_profile_limits q ON q.profile_id = sp.id
+LEFT JOIN tenant_limit_overrides o ON o.tenant_id = sqlc.arg('tenant_id')
 LEFT JOIN tenant_reputation_states s ON s.tenant_id = sqlc.arg('tenant_id');
 
 -- name: GetTenantReputationPolicy :one
 WITH selected_plan AS (
     SELECT sp.*, 0 AS preference
-    FROM tenant_guardrail_assignments a
-    JOIN tenant_guardrail_profiles sp ON sp.id = a.profile_id
+    FROM tenant_limit_profiles a
+    JOIN limit_profiles sp ON sp.id = a.profile_id
     WHERE a.tenant_id = sqlc.arg('tenant_id')
     UNION ALL
     SELECT sp.*, 1 AS preference
-    FROM tenant_guardrail_profiles sp
+    FROM limit_profiles sp
     WHERE sp.is_default = TRUE
       AND NOT EXISTS (
           SELECT 1
-          FROM tenant_guardrail_assignments a
+          FROM tenant_limit_profiles a
           WHERE a.tenant_id = sqlc.arg('tenant_id')
       )
     ORDER BY preference
@@ -849,5 +849,5 @@ SELECT
     COALESCE(o.reputation_recovery_quiet_period_seconds, q.reputation_recovery_quiet_period_seconds)::bigint AS reputation_recovery_quiet_period_seconds,
     COALESCE(o.reputation_recovery_successes_per_point, q.reputation_recovery_successes_per_point)::bigint AS reputation_recovery_successes_per_point
 FROM selected_plan sp
-JOIN tenant_guardrail_limits q ON q.profile_id = sp.id
-LEFT JOIN tenant_guardrail_overrides o ON o.tenant_id = sqlc.arg('tenant_id');
+JOIN limit_profile_limits q ON q.profile_id = sp.id
+LEFT JOIN tenant_limit_overrides o ON o.tenant_id = sqlc.arg('tenant_id');
