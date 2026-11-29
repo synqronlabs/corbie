@@ -23,6 +23,7 @@ linters:
       - store/postgres/gen
       - controlplane/api/gen
       - api/proto/gen
+      - bus/mocks
     rules:
       # Test functions are tables of cases and step-by-step scenarios; the limits
       # target production control flow.

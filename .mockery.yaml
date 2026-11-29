@@ -1,0 +1,20 @@
+# mockery configuration for `make mocks`. The mocks are generated, never committed (AGENTS.md),
+# and are used only by tests. The Querier mock lives under the sqlc output it mocks.
+with-expecter: true
+# Settle the v2 deprecations the way v3 decides them, so moving to v3 keeps the output.
+resolve-type-alias: false
+disable-version-string: true
+issue-845-fix: true
+packages:
+  corbie.sh/store/postgres/gen:
+    interfaces:
+      Querier:
+        config:
+          dir: store/postgres/gen/mocks
+          outpkg: mocks
+  corbie.sh/bus:
+    interfaces:
+      Publisher:
+        config:
+          dir: bus/mocks
+          outpkg: mocks

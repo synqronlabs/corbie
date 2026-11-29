@@ -25,6 +25,7 @@ formatters:
       - store/postgres/gen
       - controlplane/api/gen
       - api/proto/gen
+      - bus/mocks
 
 linters:
   enable:
@@ -79,12 +80,13 @@ linters:
     - wastedassign
     - whitespace
   exclusions:
-    # Generated sources (sqlc, ogen, protobuf) are build artifacts; lint the
+    # Generated sources (sqlc, ogen, protobuf, mockery) are build artifacts; lint the
     # sources that produce them, not the generated output.
     paths:
       - store/postgres/gen
       - controlplane/api/gen
       - api/proto/gen
+      - bus/mocks
     rules:
       # Tests intentionally contain dummy credentials, local DSNs, insecure
       # TLS settings, and world-readable fixtures. Security scanning them
