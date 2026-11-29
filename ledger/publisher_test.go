@@ -20,7 +20,7 @@ import (
 	"corbie.sh/config"
 )
 
-func TestTaskCreatedEventBuildsBillableChannelFact(t *testing.T) {
+func TestTaskCreatedEventBuildsUsageChannelFact(t *testing.T) {
 	spoolPath := writeLedgerSpool(t, "Subject: test\r\n\r\nhello")
 	task := ledgerTestTask(spoolPath)
 
@@ -49,7 +49,7 @@ func TestTaskCreatedEventBuildsBillableChannelFact(t *testing.T) {
 	assert.Equal(t, expectedHash[:], event.GetRenderedEmlSha256())
 }
 
-func TestExecutionEventBuildsAttemptFactWithoutBilling(t *testing.T) {
+func TestExecutionEventBuildsAttemptFactWithoutUsage(t *testing.T) {
 	task := ledgerTestTask(writeLedgerSpool(t, "Subject: test\r\n\r\nhello"))
 
 	event, err := ExecutionEvent(ExecutionInput{
@@ -89,7 +89,7 @@ func TestExecutionEventRejectsNegativeSize(t *testing.T) {
 	assert.ErrorContains(t, err, "size_bytes")
 }
 
-func TestTaskCreatedEventDoesNotBillProtocolGeneratedDSN(t *testing.T) {
+func TestTaskCreatedEventDoesNotCountUsageForProtocolGeneratedDSN(t *testing.T) {
 	task := ledgerTestTask(writeLedgerSpool(t, "Subject: failure\r\n\r\nfailed"))
 	task.Metadata.RoutingDecision.TerminalAction = corbiev1.TerminalActionType_TERMINAL_ACTION_TYPE_LOCAL_DSN
 
@@ -319,7 +319,7 @@ func TestMTAAcceptanceEventCarriesRspamdScanUnit(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, MetricRspamdScanUnit, scanned.GetUsageMetric())
 	assert.Equal(t, uint64(1), scanned.GetUsageUnits())
-	assert.Equal(t, unscanned.GetEventId(), scanned.GetEventId(), "billing must not change the event identity")
+	assert.Equal(t, unscanned.GetEventId(), scanned.GetEventId(), "usage must not change the event identity")
 }
 
 func TestTaskCreatedEventIsStableAcrossRepublish(t *testing.T) {

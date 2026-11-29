@@ -91,7 +91,7 @@ type AcceptanceInput struct {
 	OccurredAt        time.Time
 	AcceptedEMLSHA256 []byte
 	// RspamdScanUnits is 1 when the listener's message was scanned under the
-	// tenant's entitlement; the billing worker sums it as rspamd.scan_unit.
+	// tenant's entitlement; usage history sums it as rspamd.scan_unit.
 	RspamdScanUnits uint64
 }
 
@@ -326,7 +326,7 @@ func TaskCreatedEvent(channel corbiev1.MailDeliveryChannel, sourceService string
 	event.RenderedEmlSha256 = hash
 	action := task.GetMetadata().GetRoutingDecision().GetTerminalAction()
 	if action != corbiev1.TerminalActionType_TERMINAL_ACTION_TYPE_LOCAL_DSN && action != corbiev1.TerminalActionType_TERMINAL_ACTION_TYPE_SRS_RETURN {
-		event.UsageMetric = BillableMetric(channel)
+		event.UsageMetric = UsageMetric(channel)
 		event.UsageUnits = 1
 	}
 	event.MessageRef = strings.TrimSpace(messageRef)
@@ -394,9 +394,9 @@ func ExecutionEvent(input ExecutionInput) (*corbiev1.MailEvent, error) {
 	return event, nil
 }
 
-// BillableMetric maps a delivery channel to its billable metric name for
+// UsageMetric maps a delivery channel to its usage metric name for
 // usage aggregation. Unknown channels map to a generic metric.
-func BillableMetric(channel corbiev1.MailDeliveryChannel) string {
+func UsageMetric(channel corbiev1.MailDeliveryChannel) string {
 	switch channel {
 	case corbiev1.MailDeliveryChannel_MAIL_DELIVERY_CHANNEL_SMTP:
 		return "egress_task.smtp"
