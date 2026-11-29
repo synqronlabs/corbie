@@ -190,11 +190,11 @@ func policiesFromOverrideRow(defaultPolicy config.SMTPMTARateLimitPolicy, row db
 
 func policyFromGuardrailFields(row db.GetMTARateLimitOverridesForListenerRow) config.SMTPMTARateLimitPolicy {
 	return config.SMTPMTARateLimitPolicy{
-		MessageRatePerMinute:   row.GuardrailMessageRatePerMinute,
-		RecipientRatePerMinute: row.GuardrailRecipientRatePerMinute,
-		TaskRatePerMinute:      row.GuardrailTaskRatePerMinute,
-		Burst:                  int(row.GuardrailBurst),
-		MaxConcurrency:         int(row.GuardrailMaxConcurrency),
+		MessageRatePerMinute:   row.LimitMessageRatePerMinute,
+		RecipientRatePerMinute: row.LimitRecipientRatePerMinute,
+		TaskRatePerMinute:      row.LimitTaskRatePerMinute,
+		Burst:                  int(row.LimitBurst),
+		MaxConcurrency:         int(row.LimitMaxConcurrency),
 	}
 }
 

@@ -168,7 +168,7 @@ func buildAutoReplyPublishTask(
 	delivery := &smtpDelivery{terminalActionType: events.TerminalActionType_TERMINAL_ACTION_TYPE_AUTO_REPLY}
 	deliveryTarget, err := delivery.deliveryTarget()
 	if err != nil {
-		removeSpoolFiles([]string{payloadMessage.GetSpoolPath()})
+		removeSpoolFiles([]string{payloadMessage.GetSpoolKey()})
 		return autoReplyBuildResult{}, fmt.Errorf("resolve auto reply delivery target: %w", err)
 	}
 

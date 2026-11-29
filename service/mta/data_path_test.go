@@ -36,8 +36,6 @@ import (
 	"google.golang.org/protobuf/reflect/protoreflect"
 
 	events "corbie.sh/api/proto/gen/corbie/v1"
-	feedback "corbie.sh/api/proto/gen/corbie/v1"
-	ledger "corbie.sh/api/proto/gen/corbie/v1"
 	messaging "corbie.sh/bus"
 	messagingmocks "corbie.sh/bus/mocks"
 	"corbie.sh/config"
@@ -76,13 +74,13 @@ func TestSessionDataAcceptsSingleDropContext(t *testing.T) {
 			DomainName:    "example.test",
 		},
 	})
-	var acceptanceBatch *ledger.MailEventBatch
+	var acceptanceBatch *events.MailEventBatch
 	publisher := messagingmocks.NewMockPublisher(t)
 	publisher.EXPECT().Publish(mock.Anything, config.DefaultLedgerWriterBatchSubject, mock.Anything, mock.Anything).
 		RunAndReturn(func(_ context.Context, _ string, message protoreflect.ProtoMessage, _ ...messaging.PublishOption) error {
-			batch, ok := message.(*ledger.MailEventBatch)
+			batch, ok := message.(*events.MailEventBatch)
 			require.True(t, ok)
-			acceptanceBatch = proto.Clone(batch).(*ledger.MailEventBatch)
+			acceptanceBatch = proto.Clone(batch).(*events.MailEventBatch)
 			return nil
 		}).Once()
 	sess.publisher = publisher
@@ -92,7 +90,7 @@ func TestSessionDataAcceptsSingleDropContext(t *testing.T) {
 	assert.Equal(t, 1, sess.acceptedMessages)
 	require.NotNil(t, acceptanceBatch)
 	require.Len(t, acceptanceBatch.GetEvents(), 1)
-	assert.Equal(t, ledger.MailEventType_MAIL_EVENT_TYPE_MESSAGE_MTA_ACCEPTED, acceptanceBatch.GetEvents()[0].GetEventType())
+	assert.Equal(t, events.MailEventType_MAIL_EVENT_TYPE_MESSAGE_MTA_ACCEPTED, acceptanceBatch.GetEvents()[0].GetEventType())
 	assert.Equal(t, acceptanceBatch.GetBatchId(), acceptanceBatch.GetEvents()[0].GetMessageRef())
 	assert.Equal(t, "message_ref="+acceptanceBatch.GetBatchId(), sess.DataSuccessResponse())
 	sess.Reset()
@@ -239,7 +237,7 @@ func TestSessionDataPublishesRawFeedbackReport(t *testing.T) {
 	var reportID string
 	publisher.EXPECT().Publish(mock.Anything, config.DefaultSMTPFeedbackRawSubject, mock.Anything, mock.Anything).
 		RunAndReturn(func(_ context.Context, subject string, msg protoreflect.ProtoMessage, _ ...messaging.PublishOption) error {
-			report, ok := msg.(*feedback.RawFeedbackReport)
+			report, ok := msg.(*events.RawFeedbackReport)
 			require.True(t, ok)
 			assert.Equal(t, config.DefaultSMTPFeedbackRawSubject, subject)
 			assert.Equal(t, []string{"b+" + token + "@bounces.example.test"}, report.GetRcptTo())
@@ -284,7 +282,7 @@ func TestSessionDataReturnsAuthenticatedSRSBounce(t *testing.T) {
 	poolID := uuid.New()
 	queries.EXPECT().ListIPPoolsByStreamType(mock.Anything, "system").Return([]db.IpPool{{
 		ID:         poolID,
-		PoolType:   "shared",
+		Weight:     1,
 		StreamType: "system",
 	}}, nil).Once()
 
@@ -332,10 +330,10 @@ func TestSessionDataReturnsAuthenticatedSRSBounce(t *testing.T) {
 	assert.Equal(t, "<>", publishedTask.GetPayload().GetEnvelope().GetMailFrom())
 	require.Len(t, publishedTask.GetPayload().GetEnvelope().GetRcptTo(), 1)
 	assert.Equal(t, "sender@example.net", publishedTask.GetPayload().GetEnvelope().GetRcptTo()[0].GetAddress())
-	var receiptEvent ledger.MailEvent
+	var receiptEvent events.MailEvent
 	require.NoError(t, proto.Unmarshal(outboxParams.LedgerEventPayload, &receiptEvent))
 	assert.Equal(t, taskID.String(), receiptEvent.GetTaskId())
-	assert.Equal(t, ledger.MailEventType_MAIL_EVENT_TYPE_FEEDBACK_DSN_RECEIVED, receiptEvent.GetEventType())
+	assert.Equal(t, events.MailEventType_MAIL_EVENT_TYPE_FEEDBACK_DSN_RECEIVED, receiptEvent.GetEventType())
 }
 
 func TestSessionDataAcceptsAndAuditsMalformedSRSReturn(t *testing.T) {
@@ -393,7 +391,7 @@ func TestSessionDataRemovesDuplicateSRSReturnSpool(t *testing.T) {
 		MessageRef: "message-ref", ExpiresAt: now.Add(srs.Validity),
 	}, nil).Once()
 	queries.EXPECT().ListIPPoolsByStreamType(mock.Anything, "system").Return([]db.IpPool{{
-		ID: uuid.New(), PoolType: "shared", StreamType: "system",
+		ID: uuid.New(), Weight: 1, StreamType: "system",
 	}}, nil).Once()
 	var receipt db.InsertSRSReturnReceiptAndOutboxParams
 	queries.EXPECT().InsertSRSReturnReceiptAndOutbox(mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, params db.InsertSRSReturnReceiptAndOutboxParams) (bool, error) {
@@ -412,7 +410,7 @@ func TestSessionDataRemovesDuplicateSRSReturnSpool(t *testing.T) {
 
 	var task events.SmtpEgressTask
 	require.NoError(t, proto.Unmarshal(receipt.OutboxTaskPayload, &task))
-	_, err = os.Stat(task.GetPayload().GetSpoolPath())
+	_, err = os.Stat(task.GetPayload().GetSpoolKey())
 	assert.True(t, os.IsNotExist(err))
 }
 
@@ -522,8 +520,8 @@ func TestSessionDataSuppressesRejectedSiblingContext(t *testing.T) {
 	}).Once()
 	publisher := messagingmocks.NewMockPublisher(t)
 	publisher.EXPECT().Publish(mock.Anything, config.DefaultLedgerWriterSubject, mock.MatchedBy(func(message protoreflect.ProtoMessage) bool {
-		event, ok := message.(*ledger.MailEvent)
-		return ok && event.GetEventType() == ledger.MailEventType_MAIL_EVENT_TYPE_MESSAGE_RECIPIENT_REJECTED
+		event, ok := message.(*events.MailEvent)
+		return ok && event.GetEventType() == events.MailEventType_MAIL_EVENT_TYPE_MESSAGE_RECIPIENT_REJECTED
 	}), mock.Anything).Return(nil).Once()
 	publisher.EXPECT().Publish(mock.Anything, config.DefaultLedgerWriterBatchSubject, mock.Anything, mock.Anything).Return(nil).Once()
 
@@ -690,7 +688,7 @@ end`, nil)
 	require.NotNil(t, publishedTask.GetDeliveryTarget().GetSmarthostRelay())
 	assert.Equal(t, "relay-primary", publishedTask.GetDeliveryTarget().GetSmarthostRelay().GetRelayRef())
 
-	rendered, readErr := os.ReadFile(publishedTask.GetPayload().GetSpoolPath())
+	rendered, readErr := os.ReadFile(publishedTask.GetPayload().GetSpoolKey())
 	require.NoError(t, readErr)
 	assert.True(t, bytes.Equal(buildRawMessage(rawHeaders, []byte(rawBody)), rendered))
 }
@@ -776,14 +774,14 @@ end`, nil)
 	require.NoError(t, err)
 	require.NotNil(t, publishedTask)
 
-	publishedPath := filepath.Clean(publishedTask.GetPayload().GetSpoolPath())
+	publishedPath := filepath.Clean(publishedTask.GetPayload().GetSpoolKey())
 	assert.True(t, strings.HasPrefix(publishedPath, filepath.Clean(sharedRoot)+string(os.PathSeparator)))
 
 	workEntries, readErr := os.ReadDir(workRoot)
 	require.NoError(t, readErr)
 	assert.NotEmpty(t, workEntries)
 
-	rendered, readErr := os.ReadFile(publishedTask.GetPayload().GetSpoolPath())
+	rendered, readErr := os.ReadFile(publishedTask.GetPayload().GetSpoolKey())
 	require.NoError(t, readErr)
 	assert.True(t, bytes.Equal(buildRawMessage(rawHeaders, []byte(rawBody)), rendered))
 }
@@ -832,7 +830,7 @@ func TestSessionDataPublishesAutoReplyTask(t *testing.T) {
 	}, nil).Once()
 	queries.EXPECT().ListIPPoolsByStreamType(mock.Anything, "system").Return([]db.IpPool{{
 		ID:         poolID,
-		PoolType:   ipPoolTypeShared,
+		Weight:     1,
 		StreamType: "system",
 	}}, nil).Once()
 
@@ -879,7 +877,7 @@ end`, nil)
 	require.Len(t, publishedTask.GetPayload().GetEnvelope().GetRcptTo(), 1)
 	assert.Equal(t, "sender@example.net", publishedTask.GetPayload().GetEnvelope().GetRcptTo()[0].GetAddress())
 
-	_, renderedHeaders, renderedBody := renderedMTAMessageParts(t, publishedTask.GetPayload().GetSpoolPath())
+	_, renderedHeaders, renderedBody := renderedMTAMessageParts(t, publishedTask.GetPayload().GetSpoolKey())
 	assert.Equal(t, "no-reply@example.test", renderedHeaders.Get("From"))
 	assert.Equal(t, "sender@example.net", renderedHeaders.Get("To"))
 	assert.Equal(t, "Auto: Need help", renderedHeaders.Get("Subject"))
@@ -1003,7 +1001,7 @@ end`, nil)
 	assert.Equal(t, "unable to queue message for relay; support_ref="+sess.transactionRef, smtpErr.Message)
 	assert.Equal(t, 0, sess.acceptedMessages)
 	require.NotNil(t, publishedTask)
-	_, statErr := os.Stat(publishedTask.GetPayload().GetSpoolPath())
+	_, statErr := os.Stat(publishedTask.GetPayload().GetSpoolKey())
 	require.NoError(t, statErr)
 }
 
@@ -1060,9 +1058,9 @@ end`, nil)
 	require.NotNil(t, firstTask)
 	require.NotNil(t, secondTask)
 
-	_, statErr := os.Stat(firstTask.GetPayload().GetSpoolPath())
+	_, statErr := os.Stat(firstTask.GetPayload().GetSpoolKey())
 	require.NoError(t, statErr)
-	_, statErr = os.Stat(secondTask.GetPayload().GetSpoolPath())
+	_, statErr = os.Stat(secondTask.GetPayload().GetSpoolKey())
 	require.NoError(t, statErr)
 }
 
@@ -1121,7 +1119,7 @@ end`, nil)
 	require.Len(t, publishedTask.GetPayload().GetEnvelope().GetRcptTo(), 1)
 	assert.Equal(t, "user@example.test", publishedTask.GetPayload().GetEnvelope().GetRcptTo()[0].GetAddress())
 
-	rendered, readErr := os.ReadFile(publishedTask.GetPayload().GetSpoolPath())
+	rendered, readErr := os.ReadFile(publishedTask.GetPayload().GetSpoolKey())
 	require.NoError(t, readErr)
 	assert.True(t, bytes.Equal(buildRawMessage(rawHeaders, []byte(rawBody)), rendered))
 }
@@ -1150,11 +1148,11 @@ func TestSessionDataPrependsAuthenticationResultsToEmittedCopy(t *testing.T) {
 		publishedTask = task
 		return nil
 	}).Once()
-	var acceptanceBatch *ledger.MailEventBatch
+	var acceptanceBatch *events.MailEventBatch
 	publisher.EXPECT().Publish(mock.Anything, config.DefaultLedgerWriterBatchSubject, mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, _ string, msg protoreflect.ProtoMessage, _ ...messaging.PublishOption) error {
-		batch, ok := msg.(*ledger.MailEventBatch)
+		batch, ok := msg.(*events.MailEventBatch)
 		require.True(t, ok)
-		acceptanceBatch = proto.Clone(batch).(*ledger.MailEventBatch)
+		acceptanceBatch = proto.Clone(batch).(*events.MailEventBatch)
 		return nil
 	}).Once()
 
@@ -1190,7 +1188,7 @@ end`, nil)
 	require.NotNil(t, acceptanceBatch)
 	require.Len(t, acceptanceBatch.GetEvents(), 1)
 
-	rendered, err := os.ReadFile(publishedTask.GetPayload().GetSpoolPath())
+	rendered, err := os.ReadFile(publishedTask.GetPayload().GetSpoolKey())
 	require.NoError(t, err)
 	require.True(t, bytes.HasSuffix(rendered, rawMessage))
 	prefix := rendered[:len(rendered)-len(rawMessage)]
@@ -1258,7 +1256,7 @@ end`, nil)
 	)
 	assert.Equal(t, expectedObjectKey, publishedTask.GetDestination().GetObjectKey())
 
-	rendered, readErr := os.ReadFile(publishedTask.GetPayload().GetSpoolPath())
+	rendered, readErr := os.ReadFile(publishedTask.GetPayload().GetSpoolKey())
 	require.NoError(t, readErr)
 	assert.True(t, bytes.Equal(buildRawMessage(rawHeaders, []byte(rawBody)), rendered))
 }
@@ -1282,7 +1280,7 @@ func TestSessionDataPublishesSMTPForwardSideEffectTask(t *testing.T) {
 	}).Return(db.SmtpForwardDestination{TenantID: tenantID, DestinationRef: "owner", EmailAddress: "owner@example.net", VerificationStatus: "verified"}, nil).Once()
 	queries.EXPECT().ListIPPoolsByStreamType(mock.Anything, "system").Return([]db.IpPool{{
 		ID:         poolID,
-		PoolType:   "shared",
+		Weight:     1,
 		StreamType: "system",
 	}}, nil).Once()
 
@@ -1345,7 +1343,7 @@ end`, nil)
 	require.Len(t, publishedTask.GetPayload().GetEnvelope().GetRcptTo(), 1)
 	assert.Equal(t, "owner@example.net", publishedTask.GetPayload().GetEnvelope().GetRcptTo()[0].GetAddress())
 
-	rendered, readErr := os.ReadFile(publishedTask.GetPayload().GetSpoolPath())
+	rendered, readErr := os.ReadFile(publishedTask.GetPayload().GetSpoolKey())
 	require.NoError(t, readErr)
 	assert.True(t, bytes.Equal(buildRawMessage(rawHeaders, []byte(rawBody)), rendered))
 }
@@ -1369,7 +1367,7 @@ func TestSessionDataPublishesSMTPRelayAfterSMTPForwardToOriginalRecipient(t *tes
 	}).Return(db.SmtpForwardDestination{TenantID: tenantID, DestinationRef: "owner", EmailAddress: "owner@example.net", VerificationStatus: "verified"}, nil).Once()
 	queries.EXPECT().ListIPPoolsByStreamType(mock.Anything, "system").Return([]db.IpPool{{
 		ID:         poolID,
-		PoolType:   "shared",
+		Weight:     1,
 		StreamType: "system",
 	}}, nil).Once()
 
@@ -1425,12 +1423,12 @@ end`, nil)
 	assert.Equal(t, "relay-primary", publishedRelayTask.GetDeliveryTarget().GetSmarthostRelay().GetRelayRef())
 	assert.Equal(t, 1, sess.acceptedMessages)
 
-	forwardRendered, readErr := os.ReadFile(publishedForwardTask.GetPayload().GetSpoolPath())
+	forwardRendered, readErr := os.ReadFile(publishedForwardTask.GetPayload().GetSpoolKey())
 	require.NoError(t, readErr)
 	assert.True(t, bytes.HasSuffix(forwardRendered, buildRawMessage(rawHeaders, []byte(rawBody))))
 	assert.True(t, strings.HasPrefix(string(forwardRendered), "Authentication-Results: mx.example.test;"))
 
-	rendered, readErr := os.ReadFile(publishedRelayTask.GetPayload().GetSpoolPath())
+	rendered, readErr := os.ReadFile(publishedRelayTask.GetPayload().GetSpoolKey())
 	require.NoError(t, readErr)
 	assert.True(t, bytes.HasSuffix(rendered, buildRawMessage(rawHeaders, []byte(rawBody))))
 	assert.True(t, strings.HasPrefix(string(rendered), "Authentication-Results: mx.example.test;"))
@@ -1507,7 +1505,7 @@ func TestSessionDataEvaluatesVerdictContext(t *testing.T) {
 		ListenerType:          "mta",
 		RspamdScanningEnabled: true,
 	}, nil).Once()
-	queries.EXPECT().GetTenantMTARspamdEntitlement(mock.Anything, tenantID).Return(true, nil).Once()
+	queries.EXPECT().GetTenantFeature(mock.Anything, db.GetTenantFeatureParams{TenantID: tenantID, Feature: "inbound_spam_scan"}).Return(true, nil).Once()
 
 	sess := newDataTestSession(t, queries, acceptedRecipient{
 		address: "user@example.test",
@@ -1547,7 +1545,7 @@ func TestSessionDataIntegratesRspamdVerdictScan(t *testing.T) {
 		ListenerType:          "mta",
 		RspamdScanningEnabled: true,
 	}, nil).Once()
-	queries.EXPECT().GetTenantMTARspamdEntitlement(mock.Anything, tenantID).Return(true, nil).Once()
+	queries.EXPECT().GetTenantFeature(mock.Anything, db.GetTenantFeatureParams{TenantID: tenantID, Feature: "inbound_spam_scan"}).Return(true, nil).Once()
 
 	var capturedBody []byte
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -1617,7 +1615,7 @@ func TestSessionDataExposesRspamdScanErrorInVerdicts(t *testing.T) {
 		ListenerType:          "mta",
 		RspamdScanningEnabled: true,
 	}, nil).Once()
-	queries.EXPECT().GetTenantMTARspamdEntitlement(mock.Anything, tenantID).Return(true, nil).Once()
+	queries.EXPECT().GetTenantFeature(mock.Anything, db.GetTenantFeatureParams{TenantID: tenantID, Feature: "inbound_spam_scan"}).Return(true, nil).Once()
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "backend unavailable", http.StatusBadGateway)
@@ -1666,8 +1664,8 @@ func TestSessionDataIntegratesRspamdVerdictScanPerRecipientContext(t *testing.T)
 		StreamType:            "transactional",
 		RspamdScanningEnabled: true,
 	}, nil).Once()
-	queries.EXPECT().GetTenantMTARspamdEntitlement(mock.Anything, allowedTenantID).Return(true, nil).Once()
-	queries.EXPECT().GetTenantMTARspamdEntitlement(mock.Anything, blockedTenantID).Return(true, nil).Once()
+	queries.EXPECT().GetTenantFeature(mock.Anything, db.GetTenantFeatureParams{TenantID: allowedTenantID, Feature: "inbound_spam_scan"}).Return(true, nil).Once()
+	queries.EXPECT().GetTenantFeature(mock.Anything, db.GetTenantFeatureParams{TenantID: blockedTenantID, Feature: "inbound_spam_scan"}).Return(true, nil).Once()
 
 	type capturedScanRequest struct {
 		user        string
@@ -1803,7 +1801,7 @@ func TestSessionDataSkipsRspamdWithoutEntitlement(t *testing.T) {
 		ListenerType:          "mta",
 		RspamdScanningEnabled: true,
 	}, nil).Once()
-	queries.EXPECT().GetTenantMTARspamdEntitlement(mock.Anything, tenantID).Return(false, nil).Once()
+	queries.EXPECT().GetTenantFeature(mock.Anything, db.GetTenantFeatureParams{TenantID: tenantID, Feature: "inbound_spam_scan"}).Return(false, nil).Once()
 
 	scanner := &countingVerdictScanner{}
 	sess := newDataTestSession(t, queries, acceptedRecipient{
@@ -1866,7 +1864,7 @@ func TestSessionDataTemporarilyRejectsRspamdEntitlementLookupFailure(t *testing.
 		ListenerType:          "mta",
 		RspamdScanningEnabled: true,
 	}, nil).Once()
-	queries.EXPECT().GetTenantMTARspamdEntitlement(mock.Anything, tenantID).Return(false, errors.New("database unavailable")).Once()
+	queries.EXPECT().GetTenantFeature(mock.Anything, db.GetTenantFeatureParams{TenantID: tenantID, Feature: "inbound_spam_scan"}).Return(false, errors.New("database unavailable")).Once()
 
 	scanner := &countingVerdictScanner{}
 	sess := newDataTestSession(t, queries, acceptedRecipient{
@@ -1966,7 +1964,7 @@ func TestSessionDataScansOncePerListenerAndBillsTheAcceptanceEvent(t *testing.T)
 	queries.EXPECT().GetListener(mock.Anything, unscannedListenerID).Return(db.Listener{
 		ID: unscannedListenerID, ListenerType: "mta", StreamType: "transactional",
 	}, nil).Once()
-	queries.EXPECT().GetTenantMTARspamdEntitlement(mock.Anything, tenantID).Return(true, nil).Once()
+	queries.EXPECT().GetTenantFeature(mock.Anything, db.GetTenantFeatureParams{TenantID: tenantID, Feature: "inbound_spam_scan"}).Return(true, nil).Once()
 
 	route := func(listenerID uuid.UUID) db.InboundRoute {
 		return db.InboundRoute{TenantID: tenantID, MtaListenerID: listenerID, DomainName: "example.test"}
@@ -1978,11 +1976,11 @@ func TestSessionDataScansOncePerListenerAndBillsTheAcceptanceEvent(t *testing.T)
 	)
 	scanner := &recordingVerdictScanner{}
 	sess.verdicts = scanner
-	var acceptanceBatch *ledger.MailEventBatch
+	var acceptanceBatch *events.MailEventBatch
 	publisher := messagingmocks.NewMockPublisher(t)
 	publisher.EXPECT().Publish(mock.Anything, config.DefaultLedgerWriterBatchSubject, mock.Anything, mock.Anything).
 		RunAndReturn(func(_ context.Context, _ string, message protoreflect.ProtoMessage, _ ...messaging.PublishOption) error {
-			acceptanceBatch = proto.Clone(message.(*ledger.MailEventBatch)).(*ledger.MailEventBatch)
+			acceptanceBatch = proto.Clone(message.(*events.MailEventBatch)).(*events.MailEventBatch)
 			return nil
 		}).Once()
 	sess.publisher = publisher
@@ -1995,16 +1993,16 @@ func TestSessionDataScansOncePerListenerAndBillsTheAcceptanceEvent(t *testing.T)
 	assert.Equal(t, tenantID.String()+":"+scannedListenerID.String(), scanner.requests[0].User)
 
 	require.NotNil(t, acceptanceBatch)
-	billed := map[string]uint64{}
+	usage := map[string]uint64{}
 	for _, event := range acceptanceBatch.GetEvents() {
-		billed[event.GetListenerId()] = event.GetBillableUnits()
+		usage[event.GetListenerId()] = event.GetUsageUnits()
 		if event.GetListenerId() == scannedListenerID.String() {
-			assert.Equal(t, "rspamd.scan_unit", event.GetBillableMetric())
+			assert.Equal(t, "rspamd.scan_unit", event.GetUsageMetric())
 		} else {
-			assert.Empty(t, event.GetBillableMetric())
+			assert.Empty(t, event.GetUsageMetric())
 		}
 	}
-	assert.Equal(t, map[string]uint64{scannedListenerID.String(): 1, unscannedListenerID.String(): 0}, billed)
+	assert.Equal(t, map[string]uint64{scannedListenerID.String(): 1, unscannedListenerID.String(): 0}, usage)
 }
 
 // barrierVerdictScanner reports each scan's start and then holds it until
@@ -2048,7 +2046,7 @@ func TestSessionDataRunsAuthenticationAlongsideVerdictScans(t *testing.T) {
 	queries.EXPECT().GetListener(mock.Anything, listenerID).Return(db.Listener{
 		ID: listenerID, ListenerType: "mta", StreamType: "transactional", RspamdScanningEnabled: true,
 	}, nil).Once()
-	queries.EXPECT().GetTenantMTARspamdEntitlement(mock.Anything, tenantID).Return(true, nil).Once()
+	queries.EXPECT().GetTenantFeature(mock.Anything, db.GetTenantFeatureParams{TenantID: tenantID, Feature: "inbound_spam_scan"}).Return(true, nil).Once()
 
 	sess := newDataTestSession(t, queries, acceptedRecipient{
 		address: "user@example.test",
@@ -2073,7 +2071,7 @@ func TestStartRecipientScansScansListenersConcurrently(t *testing.T) {
 			ID: id, ListenerType: "mta", StreamType: "transactional", RspamdScanningEnabled: true,
 		}, nil).Once()
 	}
-	queries.EXPECT().GetTenantMTARspamdEntitlement(mock.Anything, tenantID).Return(true, nil).Times(2)
+	queries.EXPECT().GetTenantFeature(mock.Anything, db.GetTenantFeatureParams{TenantID: tenantID, Feature: "inbound_spam_scan"}).Return(true, nil).Times(2)
 
 	sess := newDataTestSession(t, queries,
 		acceptedRecipient{address: "a@example.test", route: db.InboundRoute{TenantID: tenantID, MtaListenerID: first, DomainName: "example.test"}},
@@ -2095,7 +2093,7 @@ func TestStartRecipientScansScansListenersConcurrently(t *testing.T) {
 	close(scanner.release)
 	require.NoError(t, scans.wait())
 	for _, p := range scans.pending {
-		assert.True(t, p.scan.billable)
+		assert.True(t, p.scan.countsUsage)
 	}
 }
 

@@ -160,21 +160,21 @@ func TestPoliciesFromOverrideRowAppliesHierarchy(t *testing.T) {
 	listenerConcurrency := int32(1)
 
 	policies := policiesFromOverrideRow(defaultPolicy, db.GetMTARateLimitOverridesForListenerRow{
-		GlobalMessageRatePerMinute:      &globalMessageRate,
-		GlobalRecipientRatePerMinute:    &globalRecipientRate,
-		GlobalTaskRatePerMinute:         &globalTaskRate,
-		GlobalBurst:                     &globalBurst,
-		GlobalMaxConcurrency:            &globalConcurrency,
-		GuardrailMessageRatePerMinute:   globalMessageRate,
-		GuardrailRecipientRatePerMinute: globalRecipientRate,
-		GuardrailTaskRatePerMinute:      globalTaskRate,
-		GuardrailBurst:                  globalBurst,
-		GuardrailMaxConcurrency:         globalConcurrency,
-		ListenerMessageRatePerMinute:    &listenerMessageRate,
-		ListenerRecipientRatePerMinute:  &listenerRecipientRate,
-		ListenerTaskRatePerMinute:       &listenerTaskRate,
-		ListenerBurst:                   &listenerBurst,
-		ListenerMaxConcurrency:          &listenerConcurrency,
+		GlobalMessageRatePerMinute:     &globalMessageRate,
+		GlobalRecipientRatePerMinute:   &globalRecipientRate,
+		GlobalTaskRatePerMinute:        &globalTaskRate,
+		GlobalBurst:                    &globalBurst,
+		GlobalMaxConcurrency:           &globalConcurrency,
+		LimitMessageRatePerMinute:      globalMessageRate,
+		LimitRecipientRatePerMinute:    globalRecipientRate,
+		LimitTaskRatePerMinute:         globalTaskRate,
+		LimitBurst:                     globalBurst,
+		LimitMaxConcurrency:            globalConcurrency,
+		ListenerMessageRatePerMinute:   &listenerMessageRate,
+		ListenerRecipientRatePerMinute: &listenerRecipientRate,
+		ListenerTaskRatePerMinute:      &listenerTaskRate,
+		ListenerBurst:                  &listenerBurst,
+		ListenerMaxConcurrency:         &listenerConcurrency,
 	})
 
 	assert.Equal(t, 1000.0, policies.Global.MessageRatePerMinute)
@@ -203,21 +203,21 @@ func TestPoliciesFromOverrideRowClampsLooserOverrides(t *testing.T) {
 	listenerConcurrency := int32(7)
 
 	policies := policiesFromOverrideRow(defaultPolicy, db.GetMTARateLimitOverridesForListenerRow{
-		GuardrailMessageRatePerMinute:   defaultPolicy.MessageRatePerMinute,
-		GuardrailRecipientRatePerMinute: defaultPolicy.RecipientRatePerMinute,
-		GuardrailTaskRatePerMinute:      defaultPolicy.TaskRatePerMinute,
-		GuardrailBurst:                  int32(defaultPolicy.Burst),
-		GuardrailMaxConcurrency:         int32(defaultPolicy.MaxConcurrency),
-		TenantMessageRatePerMinute:      &tenantMessageRate,
-		TenantRecipientRatePerMinute:    &tenantRecipientRate,
-		TenantTaskRatePerMinute:         &tenantTaskRate,
-		TenantBurst:                     &tenantBurst,
-		TenantMaxConcurrency:            &tenantConcurrency,
-		ListenerMessageRatePerMinute:    &listenerMessageRate,
-		ListenerRecipientRatePerMinute:  &listenerRecipientRate,
-		ListenerTaskRatePerMinute:       &listenerTaskRate,
-		ListenerBurst:                   &listenerBurst,
-		ListenerMaxConcurrency:          &listenerConcurrency,
+		LimitMessageRatePerMinute:      defaultPolicy.MessageRatePerMinute,
+		LimitRecipientRatePerMinute:    defaultPolicy.RecipientRatePerMinute,
+		LimitTaskRatePerMinute:         defaultPolicy.TaskRatePerMinute,
+		LimitBurst:                     int32(defaultPolicy.Burst),
+		LimitMaxConcurrency:            int32(defaultPolicy.MaxConcurrency),
+		TenantMessageRatePerMinute:     &tenantMessageRate,
+		TenantRecipientRatePerMinute:   &tenantRecipientRate,
+		TenantTaskRatePerMinute:        &tenantTaskRate,
+		TenantBurst:                    &tenantBurst,
+		TenantMaxConcurrency:           &tenantConcurrency,
+		ListenerMessageRatePerMinute:   &listenerMessageRate,
+		ListenerRecipientRatePerMinute: &listenerRecipientRate,
+		ListenerTaskRatePerMinute:      &listenerTaskRate,
+		ListenerBurst:                  &listenerBurst,
+		ListenerMaxConcurrency:         &listenerConcurrency,
 	})
 
 	assert.Equal(t, 100.0, policies.Tenant.MessageRatePerMinute)
@@ -243,11 +243,11 @@ func TestPoliciesFromOverrideRowAppliesGuardrailCeiling(t *testing.T) {
 	}
 
 	policies := policiesFromOverrideRow(defaultPolicy, db.GetMTARateLimitOverridesForListenerRow{
-		GuardrailMessageRatePerMinute:   75,
-		GuardrailRecipientRatePerMinute: 150,
-		GuardrailTaskRatePerMinute:      250,
-		GuardrailBurst:                  6,
-		GuardrailMaxConcurrency:         3,
+		LimitMessageRatePerMinute:   75,
+		LimitRecipientRatePerMinute: 150,
+		LimitTaskRatePerMinute:      250,
+		LimitBurst:                  6,
+		LimitMaxConcurrency:         3,
 	})
 
 	assert.Equal(t, 75.0, policies.Tenant.MessageRatePerMinute)

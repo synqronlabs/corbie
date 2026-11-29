@@ -105,7 +105,6 @@ service/mta/forwarding.go | session.publishSRSReturns | gocyclo
 service/mta/header_edits.go | copyEditedMessageToSpool | gocyclo
 service/mta/message_storage.go | copyRawMessageFileToSpool | gocyclo
 service/mta/message_storage.go | writeRawMessageToSpool | gocyclo
-service/mta/publish.go | publishSubjectForTask | gocognit
 service/mta/service.go | New | funlen
 service/mta/service.go | New | gocyclo
 service/mta/service.go | New | revive:argument-limit

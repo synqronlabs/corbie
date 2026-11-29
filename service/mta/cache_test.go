@@ -57,7 +57,7 @@ func TestCachedInboundRouteResolverCachesNonAuthorizationLookups(t *testing.T) {
 			},
 		},
 		ipPoolsByStream: map[string][]db.IpPool{
-			"transactional": {{ID: uuid.New(), Name: "shared-a", PoolType: ipPoolTypeShared, StreamType: "transactional"}},
+			"transactional": {{ID: uuid.New(), Name: "shared-a", StreamType: "transactional"}},
 		},
 		rspamdEntitlements: map[uuid.UUID]bool{tenantID: true},
 		recipientSetRows: map[uuid.UUID][]db.ListRecipientSetMembersByTenantRow{
@@ -109,11 +109,11 @@ func TestCachedInboundRouteResolverCachesNonAuthorizationLookups(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "shared-a", pools[0].Name)
 
-	enabled, err := cached.GetTenantMTARspamdEntitlement(ctx, tenantID)
+	enabled, err := cached.GetTenantFeature(ctx, db.GetTenantFeatureParams{TenantID: tenantID, Feature: featureInboundSpamScan})
 	require.NoError(t, err)
 	assert.True(t, enabled)
 
-	enabled, err = cached.GetTenantMTARspamdEntitlement(ctx, tenantID)
+	enabled, err = cached.GetTenantFeature(ctx, db.GetTenantFeatureParams{TenantID: tenantID, Feature: featureInboundSpamScan})
 	require.NoError(t, err)
 	assert.True(t, enabled)
 
@@ -272,9 +272,9 @@ func (c *countingInboundRouteResolver) DeleteFinishedGeneratedTaskOutbox(_ conte
 	return 0, nil
 }
 
-func (c *countingInboundRouteResolver) GetTenantMTARspamdEntitlement(_ context.Context, tenantID uuid.UUID) (bool, error) {
+func (c *countingInboundRouteResolver) GetTenantFeature(_ context.Context, arg db.GetTenantFeatureParams) (bool, error) {
 	c.rspamdEntitlementLookups++
-	return c.rspamdEntitlements[tenantID], nil
+	return c.rspamdEntitlements[arg.TenantID], nil
 }
 
 func (c *countingInboundRouteResolver) ListRecipientSetMembersByTenant(_ context.Context, tenantID uuid.UUID) ([]db.ListRecipientSetMembersByTenantRow, error) {

@@ -27,8 +27,6 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	events "corbie.sh/api/proto/gen/corbie/v1"
-	feedback "corbie.sh/api/proto/gen/corbie/v1"
-	ledger "corbie.sh/api/proto/gen/corbie/v1"
 	messaging "corbie.sh/bus"
 	"corbie.sh/config"
 	mailledger "corbie.sh/ledger"
@@ -80,7 +78,7 @@ type inboundRouteResolver interface {
 	CompleteGeneratedTaskOutbox(ctx context.Context, arg db.CompleteGeneratedTaskOutboxParams) (int64, error)
 	RetryGeneratedTaskOutbox(ctx context.Context, arg db.RetryGeneratedTaskOutboxParams) (int64, error)
 	DeleteFinishedGeneratedTaskOutbox(ctx context.Context, arg db.DeleteFinishedGeneratedTaskOutboxParams) (int64, error)
-	GetTenantMTARspamdEntitlement(ctx context.Context, tenantID uuid.UUID) (bool, error)
+	GetTenantFeature(ctx context.Context, arg db.GetTenantFeatureParams) (bool, error)
 }
 
 type smtpForwardDestinationResolver interface {
@@ -1583,7 +1581,7 @@ func (s *session) Data(headers ravenserver.MessageHeaders, body io.Reader) (resu
 			scanUnits = 1
 		}
 		acceptanceInputs = append(acceptanceInputs, mailledger.AcceptanceInput{
-			EventType:         ledger.MailEventType_MAIL_EVENT_TYPE_MESSAGE_MTA_ACCEPTED,
+			EventType:         events.MailEventType_MAIL_EVENT_TYPE_MESSAGE_MTA_ACCEPTED,
 			SourceService:     mailledger.SourceSMTPMTA,
 			TenantID:          recipientContext.recipient.route.TenantID.String(),
 			ListenerID:        recipientContext.listener.ID.String(),
@@ -1758,7 +1756,7 @@ func (s *session) publishRawFeedbackReport(ctx context.Context, messagePath stri
 	for _, recipient := range s.acceptedRecipients {
 		rcpts = append(rcpts, recipient.address)
 	}
-	report := &feedback.RawFeedbackReport{
+	report := &events.RawFeedbackReport{
 		ReportId:         reportID,
 		ReceivedAtUnixMs: acceptedAt.UTC().UnixMilli(),
 		Source:           "smtp-mta",
@@ -1776,7 +1774,8 @@ type recipientContext struct {
 	listener  db.Listener
 	decision  routingDecision
 	verdicts  *events.MtaVerdicts
-	// rspamdScanned reports that the listener's message scan is billable.
+	// rspamdScanned reports that the listener's message scan counts a usage
+	// unit.
 	rspamdScanned bool
 }
 
@@ -1965,9 +1964,9 @@ func (s *session) resolveRecipientContexts(ctx context.Context, auth mailfacts.A
 			listener:  listener,
 			decision:  decision,
 			verdicts:  mtaVerdictsProto(p.scan.verdicts),
-			// The scan unit is billed through the listener's acceptance
-			// ledger event, so only scans of accepted mail are charged.
-			rspamdScanned: p.scan.billable,
+			// The scan unit is counted through the listener's acceptance ledger
+			// event, so only scans of accepted mail count usage.
+			rspamdScanned: p.scan.countsUsage,
 		})
 	}
 
@@ -1982,20 +1981,21 @@ type listenerScan struct {
 	listener db.Listener
 	rcpts    []string
 	verdicts mailfacts.Verdicts
-	// billable reports an entitled scan that completed, which is charged one
-	// rspamd.scan_unit when the listener's recipients are accepted.
-	billable bool
+	// countsUsage reports a scan that completed for a feature-enabled
+	// listener, which counts one rspamd.scan_unit when the listener's
+	// recipients are accepted.
+	countsUsage bool
 }
 
 // scanListener scans the message once for a listener when both the listener
-// setting and the tenant entitlement allow it. A failed scan is not fatal:
-// scripts see verdicts.error and decide.
+// setting and the tenant's inbound_spam_scan feature allow it. A failed scan is
+// not fatal: scripts see verdicts.error and decide.
 func (s *session) scanListener(ctx context.Context, rawMessage rawMessageSource, scan *listenerScan) error {
 	if !scan.listener.RspamdScanningEnabled {
 		s.metrics.recordRspamdScan(ctx, "skipped_listener")
 		return nil
 	}
-	enabled, err := s.routes.GetTenantMTARspamdEntitlement(ctx, scan.tenantID)
+	enabled, err := s.routes.GetTenantFeature(ctx, db.GetTenantFeatureParams{TenantID: scan.tenantID, Feature: featureInboundSpamScan})
 	if err != nil {
 		return fmt.Errorf("get Rspamd entitlement for tenant %s: %w", scan.tenantID, err)
 	}
@@ -2030,7 +2030,7 @@ func (s *session) scanListener(ctx context.Context, rawMessage rawMessageSource,
 		return nil
 	}
 	s.metrics.recordRspamdScan(ctx, "success")
-	scan.billable = true
+	scan.countsUsage = true
 	return nil
 }
 
@@ -2247,7 +2247,7 @@ func (s *session) checkTenantSuspension(ctx context.Context, tenantID uuid.UUID)
 	if s.tenantState == nil || tenantID == uuid.Nil {
 		return nil
 	}
-	suspended, err := s.tenantState.IsTenantSuspended(ctx, tenantID)
+	holds, err := s.tenantState.GetTenantHolds(ctx, tenantID)
 	if err != nil {
 		telemetry.LoggerWithTrace(s.logger, ctx).Warn("failed to check tenant suspension", "tenant_id", tenantID, "err", err)
 		return &ravenserver.SMTPError{
@@ -2256,7 +2256,7 @@ func (s *session) checkTenantSuspension(ctx context.Context, tenantID uuid.UUID)
 			Message:      "unable to verify tenant state",
 		}
 	}
-	if !suspended {
+	if !holds.Access {
 		return nil
 	}
 	telemetry.LoggerWithTrace(s.logger, ctx).Warn("rejected smtp mta recipient", "tenant_id", tenantID.String(), "reason", "tenant_suspended")

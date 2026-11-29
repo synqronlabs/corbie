@@ -94,7 +94,7 @@ func TestSessionRcptRejectsSuspendedTenant(t *testing.T) {
 		IsVerified:    &verified,
 	}
 	queries.EXPECT().GetInboundRouteByDomain(mock.Anything, "example.test").Return(route, nil).Once()
-	queries.EXPECT().IsTenantSuspended(mock.Anything, tenantID).Return(true, nil).Once()
+	queries.EXPECT().GetTenantHolds(mock.Anything, tenantID).Return(db.GetTenantHoldsRow{Access: true}, nil).Once()
 
 	sess := newTestSession(queries)
 	sess.tenantState = queries
@@ -120,7 +120,7 @@ func TestSessionRcptDefersWhenTenantSuspensionCheckFails(t *testing.T) {
 		IsVerified:    &verified,
 	}
 	queries.EXPECT().GetInboundRouteByDomain(mock.Anything, "example.test").Return(route, nil).Once()
-	queries.EXPECT().IsTenantSuspended(mock.Anything, tenantID).Return(false, errors.New("database unavailable")).Once()
+	queries.EXPECT().GetTenantHolds(mock.Anything, tenantID).Return(db.GetTenantHoldsRow{}, errors.New("database unavailable")).Once()
 
 	sess := newTestSession(queries)
 	sess.tenantState = queries
@@ -483,7 +483,7 @@ func TestResolveRecipientContextsStartsRoutingBudgetAfterScanning(t *testing.T) 
 	routes.EXPECT().GetListener(mock.Anything, listenerID).Return(db.Listener{
 		ID: listenerID, TenantID: tenantID, ListenerType: "mta", RspamdScanningEnabled: true,
 	}, nil).Once()
-	routes.EXPECT().GetTenantMTARspamdEntitlement(mock.Anything, tenantID).Return(true, nil).Once()
+	routes.EXPECT().GetTenantFeature(mock.Anything, db.GetTenantFeatureParams{TenantID: tenantID, Feature: "inbound_spam_scan"}).Return(true, nil).Once()
 
 	scanner := &slowVerdictScanner{delay: 50 * time.Millisecond}
 	router := &deadlineRecorder{}

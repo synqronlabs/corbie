@@ -44,16 +44,16 @@
 // Authentication-Results header naming the MTA as the verifying service. The
 // MESSAGE_MTA_ACCEPTED accepted_eml_sha256 covers that emitted copy rather than
 // the canonical spool, so ClickHouse learning evidence matches the bytes a
-// client can download. Rspamd scanning is gated per tenant by the effective
-// mta_rspamd_scanning_enabled service-plan entitlement. A quota-lookup failure
+// client can download. Rspamd scanning is gated per tenant by the
+// inbound_spam_scan feature setting. A quota-lookup failure
 // temporarily rejects the transaction so it cannot silently enable scanning,
 // while a scan failure is recorded and kept observable without failing message
 // processing. The message is scanned once per listener with every recipient on
 // that listener, since they share its Bayes corpus and verdict. Listener scans
 // run in the background (at most four at once) while authentication runs, so
 // DATA waits for the slower of the two rather than their sum. A completed
-// scan is billed as one rspamd.scan_unit on the listener's MESSAGE_MTA_ACCEPTED
-// ledger event, so DATA makes no billing database write.
+// scan counts one rspamd.scan_unit on the listener's MESSAGE_MTA_ACCEPTED
+// ledger event, so DATA makes no usage database write.
 //
 // # Routing scripts and intents
 //

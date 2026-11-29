@@ -295,7 +295,7 @@ func buildMTAPayload(spoolRoot string, tenantID, listenerID uuid.UUID, sessionID
 	return &events.Payload{
 		SizeBytes: totalBytes,
 		Envelope:  envelope,
-		SpoolPath: spoolPath,
+		SpoolKey:  spoolPath,
 	}, nil
 }
 

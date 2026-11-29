@@ -17,6 +17,10 @@ import (
 )
 
 const (
+	// featureInboundSpamScan is the tenant feature that enables Rspamd scanning
+	// of a workspace's inbound mail.
+	featureInboundSpamScan = "inbound_spam_scan"
+
 	mtaListenerCacheSize = 2048
 	mtaListenerTTL       = 5 * time.Minute
 
@@ -26,16 +30,16 @@ const (
 	mtaRspamdEntitlementCacheSize = 4096
 	mtaRspamdEntitlementTTL       = 30 * time.Second
 
-	mtaTenantSuspensionCacheSize = 4096
-	mtaTenantSuspensionTTL       = 5 * time.Second
+	mtaTenantHoldsCacheSize = 4096
+	mtaTenantHoldsTTL       = 5 * time.Second
 
 	mtaRecipientSetCacheSize = 4096
 	mtaRecipientSetTTL       = 30 * time.Second
 
 	// Authorization reads (inbound routes, verified forward destinations, and
-	// auto-reply sending domains) are cached only briefly, like tenant
-	// suspension: a deleted route, an unverified destination, or a suspended
-	// domain takes effect on every replica within mtaAuthorizationTTL.
+	// auto-reply sending domains) are cached only briefly, like the tenant's
+	// holds: a deleted route, an unverified destination, or a held workspace
+	// takes effect on every replica within mtaAuthorizationTTL.
 	mtaAuthorizationCacheSize = 8192
 	mtaAuthorizationTTL       = 5 * time.Second
 
@@ -55,15 +59,15 @@ type recipientSetSnapshotResolver interface {
 }
 
 type tenantSuspensionStore interface {
-	IsTenantSuspended(context.Context, uuid.UUID) (bool, error)
+	GetTenantHolds(context.Context, uuid.UUID) (db.GetTenantHoldsRow, error)
 }
 
 type cachedInboundRouteResolver struct {
 	queries            inboundRouteResolver
 	listeners          *expirable.LRU[uuid.UUID, db.Listener]
 	autoReplyTemplates *expirable.LRU[db.GetAutoReplyTemplateByRefParams, db.AutoReplyTemplate]
-	rspamdEntitlements *expirable.LRU[uuid.UUID, bool]
-	suspended          *expirable.LRU[uuid.UUID, bool]
+	rspamdEntitlements *expirable.LRU[db.GetTenantFeatureParams, bool]
+	holds              *expirable.LRU[uuid.UUID, db.GetTenantHoldsRow]
 	recipientSets      *expirable.LRU[uuid.UUID, recipientsets.Snapshot]
 	// routes caches misses too, so mail for unserved domains does not reach
 	// the database on every RCPT.
@@ -89,8 +93,8 @@ func newCachedInboundRouteResolverWithAuthorizationTTL(queries inboundRouteResol
 		queries:            queries,
 		listeners:          expirable.NewLRU[uuid.UUID, db.Listener](mtaListenerCacheSize, nil, mtaListenerTTL),
 		autoReplyTemplates: expirable.NewLRU[db.GetAutoReplyTemplateByRefParams, db.AutoReplyTemplate](mtaAutoReplyTemplateCacheSize, nil, mtaAutoReplyTemplateTTL),
-		rspamdEntitlements: expirable.NewLRU[uuid.UUID, bool](mtaRspamdEntitlementCacheSize, nil, mtaRspamdEntitlementTTL),
-		suspended:          expirable.NewLRU[uuid.UUID, bool](mtaTenantSuspensionCacheSize, nil, mtaTenantSuspensionTTL),
+		rspamdEntitlements: expirable.NewLRU[db.GetTenantFeatureParams, bool](mtaRspamdEntitlementCacheSize, nil, mtaRspamdEntitlementTTL),
+		holds:              expirable.NewLRU[uuid.UUID, db.GetTenantHoldsRow](mtaTenantHoldsCacheSize, nil, mtaTenantHoldsTTL),
 		recipientSets:      expirable.NewLRU[uuid.UUID, recipientsets.Snapshot](mtaRecipientSetCacheSize, nil, mtaRecipientSetTTL),
 		routes:             expirable.NewLRU[string, cachedInboundRoute](mtaAuthorizationCacheSize, nil, authorizationTTL),
 		forwardDestinations: expirable.NewLRU[db.GetVerifiedSMTPForwardDestinationByRefParams, db.SmtpForwardDestination](
@@ -100,36 +104,36 @@ func newCachedInboundRouteResolverWithAuthorizationTTL(queries inboundRouteResol
 	}
 }
 
-// GetTenantMTARspamdEntitlement returns the requested tenant MTA rspamd entitlement after verifying tenant ownership.
-func (c *cachedInboundRouteResolver) GetTenantMTARspamdEntitlement(ctx context.Context, tenantID uuid.UUID) (bool, error) {
-	if cached, ok := c.rspamdEntitlements.Get(tenantID); ok {
+// GetTenantFeature returns whether the tenant has the requested feature after verifying tenant ownership.
+func (c *cachedInboundRouteResolver) GetTenantFeature(ctx context.Context, arg db.GetTenantFeatureParams) (bool, error) {
+	if cached, ok := c.rspamdEntitlements.Get(arg); ok {
 		return cached, nil
 	}
 
-	enabled, err := c.queries.GetTenantMTARspamdEntitlement(ctx, tenantID)
+	enabled, err := c.queries.GetTenantFeature(ctx, arg)
 	if err != nil {
 		return false, err
 	}
 
-	c.rspamdEntitlements.Add(tenantID, enabled)
+	c.rspamdEntitlements.Add(arg, enabled)
 	return enabled, nil
 }
 
-// IsTenantSuspended implements the IsTenantSuspended control-plane operation for the calling tenant.
-func (c *cachedInboundRouteResolver) IsTenantSuspended(ctx context.Context, tenantID uuid.UUID) (bool, error) {
-	if cached, ok := c.suspended.Get(tenantID); ok {
+// GetTenantHolds implements the GetTenantHolds control-plane operation for the calling tenant.
+func (c *cachedInboundRouteResolver) GetTenantHolds(ctx context.Context, tenantID uuid.UUID) (db.GetTenantHoldsRow, error) {
+	if cached, ok := c.holds.Get(tenantID); ok {
 		return cached, nil
 	}
 	queries, ok := c.queries.(tenantSuspensionStore)
 	if !ok {
-		return false, nil
+		return db.GetTenantHoldsRow{}, nil
 	}
-	suspended, err := queries.IsTenantSuspended(ctx, tenantID)
+	holds, err := queries.GetTenantHolds(ctx, tenantID)
 	if err != nil {
-		return false, err
+		return db.GetTenantHoldsRow{}, err
 	}
-	c.suspended.Add(tenantID, suspended)
-	return suspended, nil
+	c.holds.Add(tenantID, holds)
+	return holds, nil
 }
 
 // GetAutoReplyTemplateByRef returns the requested auto reply template by ref after verifying tenant ownership.

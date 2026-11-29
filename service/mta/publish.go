@@ -13,7 +13,6 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	events "corbie.sh/api/proto/gen/corbie/v1"
-	ledger "corbie.sh/api/proto/gen/corbie/v1"
 	messaging "corbie.sh/bus"
 	egress "corbie.sh/egresspool"
 	mailledger "corbie.sh/ledger"
@@ -24,7 +23,6 @@ const (
 	smtpEgressPoolSubjectPrefix = "smtp.egress.pool."
 	smtpEgressSmarthostSubject  = "smtp.egress.smarthost"
 	s3EgressSubject             = "s3.egress"
-	ipPoolTypeShared            = "shared"
 )
 
 type ipPoolQuerier interface {
@@ -116,9 +114,9 @@ func publishEgressTasks(ctx context.Context, pub messaging.Publisher, pools ipPo
 func publishTaskCreatedLedger(ctx context.Context, pub messaging.Publisher, msg egressTaskMessage, _ string) error {
 	switch task := msg.(type) {
 	case *events.SmtpEgressTask:
-		return mailledger.PublishTaskCreated(ctx, pub, ledger.MailDeliveryChannel_MAIL_DELIVERY_CHANNEL_SMTP, mailledger.SourceSMTPMTA, task, task.GetMetadata().GetMessageRef())
+		return mailledger.PublishTaskCreated(ctx, pub, events.MailDeliveryChannel_MAIL_DELIVERY_CHANNEL_SMTP, mailledger.SourceSMTPMTA, task, task.GetMetadata().GetMessageRef())
 	case *events.S3EgressTask:
-		return mailledger.PublishTaskCreated(ctx, pub, ledger.MailDeliveryChannel_MAIL_DELIVERY_CHANNEL_S3, mailledger.SourceSMTPMTA, task, task.GetMetadata().GetMessageRef())
+		return mailledger.PublishTaskCreated(ctx, pub, events.MailDeliveryChannel_MAIL_DELIVERY_CHANNEL_S3, mailledger.SourceSMTPMTA, task, task.GetMetadata().GetMessageRef())
 	default:
 		return fmt.Errorf("unsupported egress task type %T", msg)
 	}
@@ -199,15 +197,9 @@ func publishSubjectForTask(ctx context.Context, pools ipPoolQuerier, task egress
 		if pools == nil {
 			return "", fmt.Errorf("smtp mta ip pool querier is nil")
 		}
-		allPools, err := pools.ListIPPoolsByStreamType(ctx, task.streamType)
+		sharedPools, err := pools.ListIPPoolsByStreamType(ctx, task.streamType)
 		if err != nil {
 			return "", fmt.Errorf("list ip pools for stream type %q: %w", task.streamType, err)
-		}
-		sharedPools := make([]db.IpPool, 0, len(allPools))
-		for _, pool := range allPools {
-			if pool.PoolType == ipPoolTypeShared {
-				sharedPools = append(sharedPools, pool)
-			}
 		}
 		recipient := egressTaskRecipient(smtpTask)
 		selectedPool, err := egress.SelectIPPool(recipient, task.streamType, sharedPools)
@@ -234,7 +226,7 @@ func spoolPathsForTasks(tasks []egressPublishTask) []string {
 		if task.message == nil || task.message.GetPayload() == nil {
 			continue
 		}
-		paths = append(paths, task.message.GetPayload().GetSpoolPath())
+		paths = append(paths, task.message.GetPayload().GetSpoolKey())
 	}
 	return paths
 }
