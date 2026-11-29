@@ -2,6 +2,8 @@ package bus
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"time"
 
@@ -53,6 +55,14 @@ func GlobalSuppressionKey(recipientSHA256 string) string { return "suppress.g." 
 // TenantSuppressionKey returns the key of a recipient on a workspace's suppression list.
 func TenantSuppressionKey(tenantID uuid.UUID, recipientSHA256 string) string {
 	return "suppress.t." + tenantID.String() + "." + recipientSHA256
+}
+
+// SuppressionRecipientHash returns the <sha256> of a recipient's suppression keys: the hex SHA-256
+// of its canonical address (mailaddr.CanonicalString), which is how suppressions are keyed in
+// Postgres too.
+func SuppressionRecipientHash(canonicalAddress string) string {
+	sum := sha256.Sum256([]byte(canonicalAddress))
+	return hex.EncodeToString(sum[:])
 }
 
 // bucketDefinition is the environment-independent part of a key-value bucket.

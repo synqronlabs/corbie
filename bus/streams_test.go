@@ -455,3 +455,8 @@ func TestEdgeKeysMatchTheAgentPermissionFilters(t *testing.T) {
 	assert.Equal(t, "suppress.t."+tenantID.String()+".abc", TenantSuppressionKey(tenantID, "abc"))
 	assert.Equal(t, "suppress.g.abc", GlobalSuppressionKey("abc"))
 }
+
+func TestSuppressionRecipientHash(t *testing.T) {
+	// The hex SHA-256 of "bob@example.com".
+	assert.Equal(t, "5ff860bf1190596c7188ab851db691f0f3169c453936e9e1eba2f9a47f7a0018", SuppressionRecipientHash("bob@example.com"))
+}
