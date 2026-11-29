@@ -10,6 +10,7 @@ import (
 	"context"
 	"database/sql"
 	"embed"
+	"errors"
 	"fmt"
 
 	"github.com/pressly/goose/v3"
@@ -48,6 +49,27 @@ func Up(ctx context.Context, db *sql.DB) error {
 	}
 	if _, err := provider.Up(ctx); err != nil {
 		return fmt.Errorf("apply migrations: %w", err)
+	}
+	return nil
+}
+
+// ErrPending reports a database that lacks a migration this binary embeds.
+var ErrPending = errors.New("postgres schema has pending migrations; run corbie migrate")
+
+// Verify returns ErrPending unless every migration in FS has been applied. A service calls it at
+// startup and refuses to start on an error: only corbie migrate changes the schema. A database
+// ahead of the binary passes, so a rolling deployment can migrate before replacing old processes.
+func Verify(ctx context.Context, db *sql.DB) error {
+	provider, err := NewProvider(db)
+	if err != nil {
+		return err
+	}
+	pending, err := provider.HasPending(ctx)
+	if err != nil {
+		return fmt.Errorf("check migrations: %w", err)
+	}
+	if pending {
+		return ErrPending
 	}
 	return nil
 }

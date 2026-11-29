@@ -22,7 +22,9 @@ func TestIntegrationMigrationsApplyToAnEmptyDatabase(t *testing.T) {
 	ctx := context.Background()
 	db := newDatabase(t)
 
+	require.ErrorIs(t, migrations.Verify(ctx, db), migrations.ErrPending, "an empty database needs corbie migrate")
 	require.NoError(t, migrations.Up(ctx, db))
+	require.NoError(t, migrations.Verify(ctx, db))
 	provider, err := migrations.NewProvider(db)
 	require.NoError(t, err)
 	current, target, err := provider.GetVersions(ctx)
