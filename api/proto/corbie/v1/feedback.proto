@@ -1,0 +1,50 @@
+syntax = "proto3";
+
+package corbie.v1;
+
+option go_package = "corbie.sh/api/proto/gen/corbie/v1;corbiev1";
+
+// FeedbackSignalType identifies normalized external feedback that should be
+// interpreted by smtp-feedback.
+enum FeedbackSignalType {
+  FEEDBACK_SIGNAL_TYPE_UNSPECIFIED = 0;
+  FEEDBACK_SIGNAL_TYPE_HARD_BOUNCE = 1;
+  FEEDBACK_SIGNAL_TYPE_SPAM_COMPLAINT = 2;
+  FEEDBACK_SIGNAL_TYPE_POLICY_VIOLATION = 3;
+  FEEDBACK_SIGNAL_TYPE_LIST_UNSUBSCRIBE = 4;
+}
+
+// FeedbackSignal is the normalized internal feedback contract consumed by
+// smtp-feedback. Raw DSN/ARF parsing happens upstream or in a later slice.
+message FeedbackSignal {
+  string signal_id = 1;
+  int64 occurred_at_unix_ms = 2;
+  FeedbackSignalType signal_type = 3;
+  string source = 4;
+
+  string tenant_id = 5;
+  string listener_id = 6;
+  string recipient = 7;
+  string message_ref = 8;
+  string task_id = 9;
+  string stream_type = 10;
+
+  uint32 smtp_status_code = 11;
+  string enhanced_status_code = 12;
+  string diagnostic_text = 13;
+}
+
+// RawFeedbackReport carries bounded raw DSN/ARF mail accepted by smtp-mta.
+// smtp-feedback parses this into one or more normalized FeedbackSignal records.
+message RawFeedbackReport {
+  string report_id = 1;
+  int64 received_at_unix_ms = 2;
+  string source = 3;
+
+  string peer_ip = 4;
+  string mail_from = 5;
+  repeated string rcpt_to = 6;
+
+  bytes raw_rfc822 = 7;
+  int64 size_bytes = 8;
+}

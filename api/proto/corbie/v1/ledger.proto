@@ -1,0 +1,115 @@
+syntax = "proto3";
+
+package corbie.v1;
+
+option go_package = "corbie.sh/api/proto/gen/corbie/v1;corbiev1";
+
+import "corbie/v1/mail.proto";
+
+// MailEventType identifies the append-only ledger fact being recorded.
+enum MailEventType {
+  MAIL_EVENT_TYPE_UNSPECIFIED = 0;
+  MAIL_EVENT_TYPE_MESSAGE_SUBMISSION_ACCEPTED = 1;
+  MAIL_EVENT_TYPE_MESSAGE_MTA_ACCEPTED = 2;
+  MAIL_EVENT_TYPE_EGRESS_TASK_CREATED = 3;
+  MAIL_EVENT_TYPE_EGRESS_DELIVERY_ATTEMPTED = 4;
+  MAIL_EVENT_TYPE_EGRESS_DELIVERY_SUCCEEDED = 5;
+  MAIL_EVENT_TYPE_EGRESS_DELIVERY_FAILED = 6;
+  MAIL_EVENT_TYPE_FEEDBACK_DSN_RECEIVED = 7;
+  MAIL_EVENT_TYPE_FEEDBACK_ARF_RECEIVED = 8;
+  MAIL_EVENT_TYPE_FEEDBACK_ONE_CLICK_UNSUBSCRIBE_RECEIVED = 9;
+  MAIL_EVENT_TYPE_FEEDBACK_TENANT_TRAINING_RECEIVED = 10;
+  MAIL_EVENT_TYPE_SUPPRESSION_APPLIED = 11;
+  MAIL_EVENT_TYPE_EGRESS_DELIVERY_DEFERRED = 12;
+  MAIL_EVENT_TYPE_EGRESS_DELIVERY_EXPIRED = 13;
+  MAIL_EVENT_TYPE_EGRESS_DELIVERY_SUPPRESSED = 14;
+  MAIL_EVENT_TYPE_MESSAGE_RECIPIENT_REJECTED = 15;
+  MAIL_EVENT_TYPE_FORWARDING_DSN_SUPPRESSED = 16;
+}
+
+// MailDeliveryChannel identifies which egress worker owns a task.
+enum MailDeliveryChannel {
+  MAIL_DELIVERY_CHANNEL_UNSPECIFIED = 0;
+  MAIL_DELIVERY_CHANNEL_SMTP = 1;
+  MAIL_DELIVERY_CHANNEL_WEBHOOK = 2;
+  MAIL_DELIVERY_CHANNEL_S3 = 3;
+}
+
+// MailTaskClass separates customer-requested work from protocol consequences.
+enum MailTaskClass {
+  MAIL_TASK_CLASS_UNSPECIFIED = 0;
+  MAIL_TASK_CLASS_CUSTOMER_ACTION = 1;
+  MAIL_TASK_CLASS_PROTOCOL_GENERATED = 2;
+}
+
+// MailEvent is the durable analytics/evidence contract consumed by
+// ledger-writer and persisted into ClickHouse.
+message MailEvent {
+  // Stable UUID for this ledger event. Producers must reuse this value when
+  // retrying the same logical event.
+  string event_id = 1;
+
+  // Milliseconds since Unix epoch in UTC.
+  int64 occurred_at_unix_ms = 2;
+
+  // Schema version emitted by the producer. Starts at 1.
+  uint32 schema_version = 3;
+
+  MailEventType event_type = 4;
+  string source_service = 5;
+
+  // Routing identity. tenant_id is required. listener_id may be empty for
+  // platform-scope events.
+  string tenant_id = 6;
+  string listener_id = 7;
+  MailDirection direction = 8;
+  MailStreamType stream_type = 9;
+
+  // Correlation identity. message_ref is an Corbie-controlled message
+  // reference; task_id is set for per-recipient egress facts.
+  string message_ref = 10;
+  string task_id = 11;
+
+  // Mailbox identity is privacy-preserving: store domains in cleartext and
+  // keyed HMAC-SHA256 of the full normalized mailbox address.
+  string sender_domain = 12;
+  string recipient_domain = 13;
+  bytes sender_hmac_sha256 = 14;
+  bytes recipient_hmac_sha256 = 15;
+  string mailbox_hmac_key_id = 16;
+
+  // Message hashes are raw SHA-256 bytes. Producers omit hashes they do not
+  // have for a given event type. accepted_eml_sha256 covers the message copy
+  // emitted to clients, including any receiver Authentication-Results header
+  // the inbound MTA prepends.
+  bytes accepted_eml_sha256 = 17;
+  bytes rendered_eml_sha256 = 18;
+  bytes body_sha256 = 19;
+
+  uint64 size_bytes = 20;
+  string billable_metric = 21;
+  uint64 billable_units = 22;
+
+  uint32 smtp_status_code = 23;
+  string enhanced_status_code = 24;
+  MailDeliveryChannel delivery_channel = 25;
+  uint64 attempt = 26;
+  uint32 status_code = 27;
+  string feedback_signal_type = 28;
+  string suppression_scope = 29;
+  string suppression_reason = 30;
+  uint64 suppression_feedback_count = 31;
+
+  // Milliseconds since Unix epoch for the event that originated an egress
+  // task. It is omitted for non-task facts and legacy events.
+  optional int64 task_originated_at_unix_ms = 32;
+  MailTaskClass task_class = 33;
+}
+
+// MailEventBatch is one durable publication unit. Producers use it when a
+// logical operation must publish multiple tenant-scoped facts atomically.
+message MailEventBatch {
+  // Stable UUID reused when retrying this logical batch.
+  string batch_id = 1;
+  repeated MailEvent events = 2;
+}

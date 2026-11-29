@@ -1,0 +1,23 @@
+syntax = "proto3";
+
+package corbie.v1;
+
+option go_package = "corbie.sh/api/proto/gen/corbie/v1;corbiev1";
+
+// MailDirection records whether mail entered Corbie through an MTA listener or
+// left it through submission, from the workspace's point of view.
+enum MailDirection {
+  MAIL_DIRECTION_UNSPECIFIED = 0;
+  MAIL_DIRECTION_OUTBOUND = 1;
+  MAIL_DIRECTION_INBOUND = 2;
+}
+
+// MailStreamType classifies delivery traffic for pool selection and usage.
+// Generated auto-replies, SMTP forwarding, and SRS returns use SYSTEM even
+// when the originating listener is transactional or marketing.
+enum MailStreamType {
+  MAIL_STREAM_TYPE_UNSPECIFIED = 0;
+  MAIL_STREAM_TYPE_TRANSACTIONAL = 1;
+  MAIL_STREAM_TYPE_MARKETING = 2;
+  MAIL_STREAM_TYPE_SYSTEM = 3;
+}

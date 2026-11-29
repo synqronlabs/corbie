@@ -1,0 +1,471 @@
+syntax = "proto3";
+
+package corbie.v1;
+
+option go_package = "corbie.sh/api/proto/gen/corbie/v1;corbiev1";
+
+import "corbie/v1/mail.proto";
+
+// DNSVerificationRequested asks the scheduler to check one tenant sending domain.
+// It is an optimization trigger; scheduler DNS reconciliation also runs periodically.
+message DNSVerificationRequested {
+  string domain_id = 1;
+  string tenant_id = 2;
+  string domain_name = 3;
+  string verification_token = 4;
+  int64 requested_at_utc = 5;
+}
+
+// TenantIdentityReconcileRequested asks the unified reconciler to reconcile
+// ZITADEL tenant identity state for one tenant immediately.
+message TenantIdentityReconcileRequested {
+  string tenant_id = 1;
+  string tenant_slug = 2;
+  string reason = 3;
+  int64 requested_at_utc = 4;
+}
+
+// EgressMetadata contains fields shared by all destination-specific egress
+// tasks published to worker-specific subjects.
+message EgressMetadata {
+  // Unique identifier for the transaction (useful for tracing and logs)
+  string task_id = 1;
+
+  // Routing Identity
+  string tenant_id = 2;
+  string listener_id = 3;
+
+  // Metadata for timeout and retry logic
+  int64 accepted_at_utc = 4;
+
+  // Field 5 carried an inline NOTIFY_WEBHOOK URL; field 10 its endpoint
+  // reference. NOTIFY_WEBHOOK was removed with routing scripts: delivery
+  // status is published as notification-stream attempt events instead.
+  reserved 5, 10;
+  reserved "notify_webhook_url", "notify_webhook_ref";
+
+  // Describes the terminal outcome the listener's routing script resolved for
+  // this context, or the listener-type default when the script staged none or
+  // faulted. A task emitted by a non-terminal effect carries the context's
+  // terminal outcome here, not the effect that produced it.
+  RoutingDecision routing_decision = 6;
+
+  // Billing dimensions copied to downstream workers and the ledger.
+  MailDirection mail_direction = 7;
+  MailStreamType mail_stream_type = 8;
+
+  // Corbie-controlled message correlation reference copied from the listener
+  // edge. This lets downstream workers publish post-processing facts without
+  // needing listener-local context.
+  string message_ref = 9;
+
+  // Task whose protocol outcome caused this generated task. The generated task
+  // keeps its own task_id for independent delivery idempotency.
+  optional string correlation_task_id = 11;
+
+  // Milliseconds since Unix epoch for the event that originated this task.
+  // Consumers prefer this over accepted_at_utc; the older seconds field is
+  // retained for rolling wire compatibility.
+  optional int64 task_originated_at_unix_ms = 12;
+
+  // task_id of the accepted client-notification event for the message that
+  // originated this task. A worker copies it onto every status event it emits
+  // so a client can join an egress attempt back to the acceptance. Only the MTA
+  // producer sets it: a submission attempt already shares its task_id with the
+  // accepted event for the same message.
+  optional string accepted_task_id = 13;
+}
+
+// TerminalActionType enumerates routing action identifiers and internal mail
+// outcomes used in worker-task metadata. For listeners that support chained
+// non-terminal actions, routing_decision.terminal_action records only the final
+// terminal action.
+enum TerminalActionType {
+  TERMINAL_ACTION_TYPE_UNSPECIFIED = 0;
+  TERMINAL_ACTION_TYPE_DELIVER_DEDICATED = 1;
+  TERMINAL_ACTION_TYPE_SMARTHOST_RELAY = 2;
+  // Retained for wire compatibility; DELIVER_WEBHOOK was removed.
+  TERMINAL_ACTION_TYPE_DELIVER_WEBHOOK = 3 [deprecated = true];
+  TERMINAL_ACTION_TYPE_SMTP_FORWARD = 4;
+  TERMINAL_ACTION_TYPE_RELAY = 5;
+  TERMINAL_ACTION_TYPE_S3_STORE = 6;
+  TERMINAL_ACTION_TYPE_AUTO_REPLY = 7;
+  TERMINAL_ACTION_TYPE_DROP = 8;
+  TERMINAL_ACTION_TYPE_REJECT = 9;
+  TERMINAL_ACTION_TYPE_DELIVER = 10;
+  // Internal delivery of a DSN received at a platform SRS return address.
+  TERMINAL_ACTION_TYPE_SRS_RETURN = 11;
+  // Internal RFC 3464 DSN generated after an accepted inbound forward fails.
+  TERMINAL_ACTION_TYPE_LOCAL_DSN = 12;
+}
+
+// RoutingDecision captures the routing script outcome for one listener
+// context: the terminal action, the revision that produced it, and what the
+// script staged and logged.
+message RoutingDecision {
+  // The terminal action selected for the listener context. A task emitted by a
+  // non-terminal effect still carries the context's terminal action here.
+  TerminalActionType terminal_action = 1;
+
+  // Field 2 was the matched routing rule ID; rules were replaced by scripts.
+  reserved 2;
+  reserved "matched_rule_id";
+
+  // True when the listener-type default applied (submission delivers, MTA
+  // drops) because the script staged no terminal effect, faulted, or the
+  // listener has no published script.
+  bool used_listener_default = 3;
+
+  // The published script revision that evaluated this context. Absent when
+  // the listener has no published script.
+  optional string script_revision_id = 4;
+  int32 script_revision = 5;
+
+  // Staged effects that executed with the terminal, in call order, and the
+  // ones skipped because an execution-time check failed.
+  repeated RoutingIntent intents = 6;
+  repeated RoutingSkippedIntent skipped = 7;
+
+  // Bounded, escaped mx.log lines, plus a synthesized line for a fault.
+  repeated string log = 8;
+
+  // Set when the script faulted and the listener-type default applied.
+  optional RoutingFault fault = 9;
+
+  // Every mx.http call the invocation made. Response bodies are never kept.
+  repeated RoutingHTTPCall http_calls = 10;
+}
+
+// RoutingIntent is one validated effect a routing script staged.
+message RoutingIntent {
+  string kind = 1;
+  string header = 2;
+  string value = 3;
+  string address = 4;
+  string ref = 5;
+  string pool = 6;
+  string key = 7;
+  string template = 8;
+  int32 code = 9;
+  string enhanced = 10;
+  string text = 11;
+  string reason = 12;
+}
+
+// RoutingSkippedIntent is a non-terminal effect that failed an execution-time
+// check. A skip never changes the terminal outcome.
+message RoutingSkippedIntent {
+  RoutingIntent intent = 1;
+  string reason = 2;
+}
+
+// RoutingFault records why a script fault applied the listener-type default.
+message RoutingFault {
+  string reason = 1;
+  string message = 2;
+  int32 line = 3;
+}
+
+// RoutingHTTPCall is the audit record of one mx.http call.
+message RoutingHTTPCall {
+  string endpoint = 1;
+  int32 status = 2;
+  int64 duration_ms = 3;
+  int32 request_bytes = 4;
+  int32 response_bytes = 5;
+  string error = 6;
+  // cached reports that an identical earlier call in the same transaction
+  // answered this one, so the endpoint was not called again.
+  bool cached = 7;
+}
+
+// SmtpEgressTask is delivered to the smtp-egress worker. The task selects the
+// SMTP delivery target explicitly so the worker knows whether to resolve MX
+// records directly or use a tenant-configured smarthost relay.
+message SmtpEgressTask {
+  EgressMetadata metadata = 1;
+
+  // The hybrid raw email payload to deliver.
+  Payload payload = 2;
+
+  // How smtp-egress should establish the outbound SMTP session.
+  SmtpDeliveryTarget delivery_target = 3;
+
+  // Tells smtp-egress whether this task should receive standard outbound
+  // signing, be delivered unchanged, or be forwarded with platform ARC/SRS.
+  SmtpSigningPolicy signing_policy = 4;
+
+  // Authentication observations used when signing_policy requests
+  // forwarded-message ARC. smtp-egress owns the ARC signing identity.
+  ArcSealContext arc_seal_context = 5;
+
+  // Exact tenant-owned domain smtp-egress must use for standard DKIM signing.
+  // Generated messages with a null reverse path set this because their signing
+  // identity cannot be derived from SMTP MAIL FROM.
+  string standard_signing_domain = 6;
+
+  // Immutable inbound-envelope decision used only for terminal failure
+  // notification. smtp-egress must not infer this from mutable headers.
+  InboundFailureContext inbound_failure_context = 7;
+}
+
+// SmtpSigningPolicy tells smtp-egress how it may mutate authentication headers
+// before outbound delivery.
+enum SmtpSigningPolicy {
+  SMTP_SIGNING_POLICY_UNSPECIFIED = 0;
+
+  // Standard tenant-controlled outbound message. smtp-egress may apply its
+  // normal DKIM/ARC signing policy before delivery.
+  SMTP_SIGNING_POLICY_STANDARD = 1;
+
+  // Message must be delivered without adding or rewriting DKIM/ARC headers.
+  SMTP_SIGNING_POLICY_PASSTHROUGH = 2;
+
+  // Forwarded inbound message. smtp-egress preserves the message, adds ARC
+  // using its platform identity, and rewrites a non-null reverse path with SRS.
+  SMTP_SIGNING_POLICY_FORWARD = 3;
+
+  // Platform-generated DSN signed with the dedicated forwarding DSN identity.
+  SMTP_SIGNING_POLICY_PLATFORM_DSN = 4;
+}
+
+message InboundFailureContext {
+  // Original inbound reverse path before SRS rewriting.
+  string original_mail_from = 1;
+  // True only when the inbound MTA authenticated the reverse-path identity and
+  // recipient DSN preferences permit a failure notification.
+  bool external_dsn_allowed = 2;
+  InboundDsnAuthorization authorization = 3;
+  // SMTP action whose asynchronous failure may create the notification.
+  TerminalActionType source_action = 4;
+}
+
+enum InboundDsnAuthorization {
+  INBOUND_DSN_AUTHORIZATION_UNSPECIFIED = 0;
+  INBOUND_DSN_AUTHORIZATION_SPF_MAILFROM = 1;
+  INBOUND_DSN_AUTHORIZATION_DKIM_MAILFROM_ALIGNED = 2;
+}
+
+// ArcSealContext carries the trusted inbound authentication assessment needed
+// to add a new ARC set. Signing identity and private keys are egress config.
+message ArcSealContext {
+  reserved 3;
+
+  // RFC 8601 Authentication-Results content observed by the inbound listener.
+  string authentication_results = 1;
+
+  // Validation status of any pre-existing ARC chain on the message.
+  ArcChainValidationStatus chain_validation = 2;
+}
+
+// ArcChainValidationStatus mirrors the chain validation state Raven's ARC
+// sealer expects when extending or replacing an existing ARC chain.
+enum ArcChainValidationStatus {
+  ARC_CHAIN_VALIDATION_STATUS_UNSPECIFIED = 0;
+  ARC_CHAIN_VALIDATION_STATUS_NONE = 1;
+  ARC_CHAIN_VALIDATION_STATUS_PASS = 2;
+  ARC_CHAIN_VALIDATION_STATUS_FAIL = 3;
+}
+
+// SmtpDeliveryTarget selects whether smtp-egress delivers directly to the
+// recipient domain's MX records or to a preconfigured relay.
+message SmtpDeliveryTarget {
+  oneof target {
+    DirectMxDelivery direct_mx = 1;
+    SmarthostRelayDelivery smarthost_relay = 2;
+  }
+}
+
+// DirectMxDelivery means smtp-egress should resolve MX records and connect to
+// the recipient domain directly.
+message DirectMxDelivery {}
+
+// SmarthostRelayDelivery means smtp-egress should use a tenant-configured
+// outbound relay instead of resolving MX records itself.
+message SmarthostRelayDelivery {
+  // Opaque tenant-scoped relay reference resolved by smtp-egress.
+  string relay_ref = 1;
+}
+
+// S3EgressTask is delivered to the s3-egress worker.
+message S3EgressTask {
+  EgressMetadata metadata = 1;
+
+  // The hybrid raw email payload to persist.
+  Payload payload = 2;
+
+  // Destination details for the object write.
+  S3Destination destination = 3;
+}
+
+// S3Destination identifies which tenant-scoped object storage integration to
+// use and where the raw message should be written.
+message S3Destination {
+  // Opaque tenant-scoped storage integration reference resolved by s3-egress.
+  string storage_ref = 1;
+
+  // Bucket-relative object key for the stored .eml object.
+  string object_key = 2;
+}
+
+// AcceptedMessage is the record of one accepted listener context from which
+// the listener notification stream's accepted event is built. It is not
+// published as a task; there is no webhook delivery channel.
+message AcceptedMessage {
+  EgressMetadata metadata = 1;
+
+  // The spooled raw message the event summarizes and links to.
+  Payload payload = 2;
+
+  // Field 3 was the webhook destination of the removed DELIVER_WEBHOOK action.
+  reserved 3;
+  reserved "destination";
+
+  // Optional verdict data from the inbound MTA for this recipient context.
+  // When scanning is skipped, is_skipped is true.
+  MtaVerdicts verdicts = 4;
+}
+
+// MtaVerdicts is the compact tenant-safe verdict surface from inbound MTA
+// policy evaluation.
+message MtaVerdicts {
+  // Rspamd action, for example "no action", "add header", or "reject".
+  string action = 1;
+
+  // Numeric spam score returned by the verdict engine.
+  double score = 2;
+
+  // Score threshold used by the verdict engine for the context.
+  double required_score = 3;
+
+  // True when the action should be treated as spam.
+  bool is_spam = 4;
+
+  // True when malware was detected.
+  bool has_malware = 5;
+
+  // Malware signature names reported by the scanner.
+  repeated string malware_names = 6;
+
+  // True when scanning was intentionally skipped for this context.
+  bool is_skipped = 7;
+
+  // Non-empty when verdict generation failed but message processing continued.
+  string error = 8;
+}
+
+// BodyType corresponds to the SMTP MAIL FROM BODY= parameter (RFC 6152, RFC 3030)
+enum BodyType {
+  BODY_TYPE_UNSPECIFIED = 0;
+  BODY_TYPE_7BIT = 1;
+  BODY_TYPE_8BITMIME = 2;
+  BODY_TYPE_BINARYMIME = 3;
+}
+
+// DsnNotify corresponds to the per-recipient NOTIFY= parameter (RFC 3461)
+enum DsnNotify {
+  DSN_NOTIFY_UNSPECIFIED = 0;
+  DSN_NOTIFY_NEVER = 1;
+  DSN_NOTIFY_SUCCESS = 2;
+  DSN_NOTIFY_FAILURE = 3;
+  DSN_NOTIFY_DELAY = 4;
+}
+
+// DsnRet corresponds to the per-message RET= parameter (RFC 3461)
+enum DsnRet {
+  DSN_RET_UNSPECIFIED = 0;
+  DSN_RET_FULL = 1;
+  DSN_RET_HDRS = 2;
+}
+
+// DeliveryByMode corresponds to the BY mode parameter from DELIVERBY
+// (RFC 2852).
+enum DeliveryByMode {
+  DELIVERY_BY_MODE_UNSPECIFIED = 0;
+  DELIVERY_BY_MODE_NOTIFY = 1;
+  DELIVERY_BY_MODE_RETURN = 2;
+}
+
+// DeliveryBy holds the DELIVERBY constraint carried on MAIL FROM.
+message DeliveryBy {
+  // Relative delivery deadline in seconds from MAIL FROM acceptance.
+  int64 seconds = 1;
+
+  // Deadline behavior requested by the SMTP client.
+  DeliveryByMode mode = 2;
+
+  // True when the client requested DELIVERBY trace handling.
+  bool trace = 3;
+}
+
+// Recipient holds a single RCPT TO address and its per-recipient DSN parameters
+message Recipient {
+  // The RCPT TO address
+  string address = 1;
+  // NOTIFY parameter: NEVER, or one or more of SUCCESS, FAILURE, DELAY
+  repeated DsnNotify dsn_notify = 2;
+  // ORCPT parameter: original recipient in "type;address" format
+  string dsn_orcpt = 3;
+}
+
+// DsnParameters holds the per-message DSN parameters carried on the MAIL FROM command
+message DsnParameters {
+  // RET parameter: return full message or headers only on bounce
+  DsnRet ret = 1;
+  // ENVID parameter: opaque envelope identifier supplied by the sender
+  string envid = 2;
+}
+
+// Envelope holds the SMTP envelope data and per-message SMTP extension state
+// extracted at the listener edge.
+message Envelope {
+  // MAIL FROM address
+  string mail_from = 1;
+  // RCPT TO addresses, each with optional per-recipient DSN parameters
+  repeated Recipient rcpt_to = 2;
+  // BODY= parameter from MAIL FROM
+  BodyType body_type = 3;
+  // Whether the session negotiated SMTPUTF8 (RFC 6531)
+  bool requires_smtputf8 = 4;
+  // Per-message DSN parameters (RET and ENVID)
+  DsnParameters dsn = 5;
+  // Whether MAIL FROM included REQUIRETLS (RFC 8689)
+  bool require_tls = 6;
+  // DELIVERBY constraint carried on MAIL FROM (RFC 2852)
+  DeliveryBy delivery_by = 7;
+}
+
+// Payload describes a rendered outbound message on the shared spool filesystem.
+message Payload {
+  // Total size of the rendered .eml file in bytes.
+  int64 size_bytes = 1;
+
+  reserved 2, 3, 5;
+  reserved "inline_content", "object_store_id", "header_block";
+
+  // SMTP envelope data extracted at the submission edge.
+  Envelope envelope = 4;
+
+  // Absolute path to the rendered .eml file on the shared spool filesystem.
+  string spool_path = 6;
+}
+
+// OutboundScanRequest asks the asynchronous outbound scanner to inspect a
+// delivered SMTP egress artifact. Producers publish this only after delivery
+// succeeds; scanner failures must not affect delivery.
+message OutboundScanRequest {
+  string request_id = 1;
+  string tenant_id = 2;
+  string listener_id = 3;
+  string task_id = 4;
+  string message_ref = 5;
+  MailDirection mail_direction = 6;
+  MailStreamType mail_stream_type = 7;
+  string spool_path = 8;
+  int64 size_bytes = 9;
+  string mail_from = 10;
+  string rcpt_to = 11;
+  bytes rendered_eml_sha256 = 12;
+  int64 delivered_at_unix_ms = 13;
+  string source_service = 14;
+}

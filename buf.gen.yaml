@@ -1,0 +1,7 @@
+# The Go code for the bus messages. protoc-gen-go runs at its pinned version through go run, so
+# nothing is fetched from a remote plugin registry; it matches google.golang.org/protobuf in go.mod.
+version: v2
+plugins:
+  - local: ["go", "run", "google.golang.org/protobuf/cmd/protoc-gen-go@v1.36.11"]
+    out: api/proto/gen
+    opt: paths=source_relative

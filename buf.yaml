@@ -1,0 +1,11 @@
+# buf lints the bus messages in api/proto and generates them into api/proto/gen (buf.gen.yaml);
+# `make generate` runs it.
+version: v2
+modules:
+  - path: api/proto
+lint:
+  use:
+    - STANDARD
+breaking:
+  use:
+    - FILE
