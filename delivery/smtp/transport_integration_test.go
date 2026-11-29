@@ -27,6 +27,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	ravenclient "github.com/synqronlabs/raven/client"
+	ravenmail "github.com/synqronlabs/raven/mail"
 
 	events "corbie.sh/api/proto/gen/corbie/v1"
 	"corbie.sh/config"
@@ -46,8 +47,8 @@ func TestIntegrationRavenTransportDirectMXSuccessAndConnectionReuse(t *testing.T
 	envelope, err := RavenEnvelope(task, time.Now().UTC(), task.GetPayload().GetSizeBytes())
 	require.NoError(t, err)
 
-	first := transport.Deliver(t.Context(), task, envelope, "", DeliverySource{})
-	second := transport.Deliver(t.Context(), task, envelope, "", DeliverySource{})
+	first := transport.Deliver(t.Context(), task, storedMessage(t, task, envelope), DeliverySource{})
+	second := transport.Deliver(t.Context(), task, storedMessage(t, task, envelope), DeliverySource{})
 
 	require.Equal(t, DeliveryStatusDelivered, first.Status)
 	require.Equal(t, DeliveryStatusDelivered, second.Status)
@@ -93,7 +94,7 @@ func TestIntegrationRavenTransportClassifiesTransientAndPermanentSMTPFailures(t 
 			envelope, err := RavenEnvelope(task, time.Now().UTC(), task.GetPayload().GetSizeBytes())
 			require.NoError(t, err)
 
-			result := transport.Deliver(t.Context(), task, envelope, "", DeliverySource{})
+			result := transport.Deliver(t.Context(), task, storedMessage(t, task, envelope), DeliverySource{})
 
 			assert.Equal(t, tt.wantStatus, result.Status)
 			assert.Equal(t, tt.wantCode, result.SMTPCode)
@@ -115,7 +116,7 @@ func TestIntegrationRavenTransportSMTPUTF8UnsupportedIsTerminal(t *testing.T) {
 	envelope, err := RavenEnvelope(task, time.Now().UTC(), task.GetPayload().GetSizeBytes())
 	require.NoError(t, err)
 
-	result := transport.Deliver(t.Context(), task, envelope, "", DeliverySource{})
+	result := transport.Deliver(t.Context(), task, storedMessage(t, task, envelope), DeliverySource{})
 
 	assert.Equal(t, DeliveryStatusFailed, result.Status)
 	assert.Contains(t, result.Message, "required SMTPUTF8")
@@ -135,7 +136,7 @@ func TestIntegrationRavenTransportSendsDSNAndRemainingDeliverBy(t *testing.T) {
 	envelope, err := RavenEnvelope(task, accepted.Add(2*time.Minute), task.GetPayload().GetSizeBytes())
 	require.NoError(t, err)
 
-	result := transport.Deliver(t.Context(), task, envelope, "", DeliverySource{})
+	result := transport.Deliver(t.Context(), task, storedMessage(t, task, envelope), DeliverySource{})
 
 	require.Equal(t, DeliveryStatusDelivered, result.Status)
 	session := server.singleSession(t)
@@ -161,7 +162,7 @@ func TestIntegrationRavenTransportDeliversToDirectMXWithoutDeliverBy(t *testing.
 	envelope, err := RavenEnvelope(task, accepted.Add(2*time.Minute), task.GetPayload().GetSizeBytes())
 	require.NoError(t, err)
 
-	result := transport.Deliver(t.Context(), task, envelope, "", DeliverySource{})
+	result := transport.Deliver(t.Context(), task, storedMessage(t, task, envelope), DeliverySource{})
 
 	require.Equal(t, DeliveryStatusDelivered, result.Status)
 	session := server.singleSession(t)
@@ -184,7 +185,7 @@ func TestIntegrationRavenTransportSmarthostRequiresDeliverBy(t *testing.T) {
 	envelope, err := RavenEnvelope(task, time.Now().UTC(), task.GetPayload().GetSizeBytes())
 	require.NoError(t, err)
 
-	result := transport.Deliver(t.Context(), task, envelope, "", DeliverySource{})
+	result := transport.Deliver(t.Context(), task, storedMessage(t, task, envelope), DeliverySource{})
 
 	assert.Equal(t, DeliveryStatusFailed, result.Status)
 	assert.Equal(t, ReasonDeliveryByUnsupported, result.Reason, result.Message)
@@ -207,7 +208,7 @@ func TestIntegrationRavenTransportSmarthostSendsDeliverByWhenAdvertised(t *testi
 	envelope, err := RavenEnvelope(task, accepted.Add(2*time.Minute), task.GetPayload().GetSizeBytes())
 	require.NoError(t, err)
 
-	result := transport.Deliver(t.Context(), task, envelope, "", DeliverySource{})
+	result := transport.Deliver(t.Context(), task, storedMessage(t, task, envelope), DeliverySource{})
 
 	require.Equal(t, DeliveryStatusDelivered, result.Status, result.Message)
 	session := server.singleSession(t)
@@ -227,7 +228,7 @@ func TestIntegrationRavenTransportDoesNotSendDSNToPeerWithoutDSN(t *testing.T) {
 	envelope, err := RavenEnvelope(task, time.Now().UTC(), task.GetPayload().GetSizeBytes())
 	require.NoError(t, err)
 
-	result := transport.Deliver(t.Context(), task, envelope, "", DeliverySource{})
+	result := transport.Deliver(t.Context(), task, storedMessage(t, task, envelope), DeliverySource{})
 
 	require.Equal(t, DeliveryStatusDelivered, result.Status)
 	session := server.singleSession(t)
@@ -251,7 +252,7 @@ func TestIntegrationRavenTransportDirectMXBindsSourceIP(t *testing.T) {
 	envelope, err := RavenEnvelope(task, time.Now().UTC(), task.GetPayload().GetSizeBytes())
 	require.NoError(t, err)
 
-	result := transport.Deliver(t.Context(), task, envelope, "", DeliverySource{
+	result := transport.Deliver(t.Context(), task, storedMessage(t, task, envelope), DeliverySource{
 		PublicAddress: "192.0.2.10",
 		BindAddress:   "127.0.0.1",
 	})
@@ -282,7 +283,7 @@ func TestIntegrationRavenTransportRequireTLSSucceedsWithStartTLSAndRequireTLSSup
 	envelope, err := RavenEnvelope(task, time.Now().UTC(), task.GetPayload().GetSizeBytes())
 	require.NoError(t, err)
 
-	result := transport.Deliver(t.Context(), task, envelope, "", DeliverySource{})
+	result := transport.Deliver(t.Context(), task, storedMessage(t, task, envelope), DeliverySource{})
 
 	require.Equal(t, DeliveryStatusDelivered, result.Status)
 	session := server.singleSession(t)
@@ -303,7 +304,7 @@ func TestIntegrationRavenTransportRequireTLSWithoutTLSSupportIsTerminal(t *testi
 	envelope, err := RavenEnvelope(task, time.Now().UTC(), task.GetPayload().GetSizeBytes())
 	require.NoError(t, err)
 
-	result := transport.Deliver(t.Context(), task, envelope, "", DeliverySource{})
+	result := transport.Deliver(t.Context(), task, storedMessage(t, task, envelope), DeliverySource{})
 
 	assert.Equal(t, DeliveryStatusFailed, result.Status)
 	assert.Contains(t, result.Message, "REQUIRETLS requires an active TLS session")
@@ -332,7 +333,7 @@ func TestIntegrationRavenTransportFallsBackToPlaintextWhenStartTLSHandshakeFails
 	envelope, err := RavenEnvelope(task, time.Now().UTC(), task.GetPayload().GetSizeBytes())
 	require.NoError(t, err)
 
-	result := transport.Deliver(t.Context(), task, envelope, "", DeliverySource{})
+	result := transport.Deliver(t.Context(), task, storedMessage(t, task, envelope), DeliverySource{})
 
 	require.Equal(t, DeliveryStatusDelivered, result.Status)
 	sessions := server.sessionsSnapshot()
@@ -364,7 +365,7 @@ func TestIntegrationRavenTransportRequireTLSFailsWhenStartTLSHandshakeFails(t *t
 	envelope, err := RavenEnvelope(task, time.Now().UTC(), task.GetPayload().GetSizeBytes())
 	require.NoError(t, err)
 
-	result := transport.Deliver(t.Context(), task, envelope, "", DeliverySource{})
+	result := transport.Deliver(t.Context(), task, storedMessage(t, task, envelope), DeliverySource{})
 
 	require.Equal(t, DeliveryStatusFailed, result.Status)
 	assert.Equal(t, ReasonRequireTLSUnsupported, result.Reason)
@@ -387,8 +388,8 @@ func TestIntegrationRavenTransportDiscardsConnectionAfterTransactionUncertainty(
 	require.NoError(t, err)
 
 	key := poolKey("", server.host(), server.port(), "integration")
-	first := transport.send(t.Context(), task, envelope, "", dialTarget{key: key, host: server.host(), port: server.port()})
-	second := transport.send(t.Context(), task, envelope, "", dialTarget{key: key, host: server.host(), port: server.port()})
+	first := transport.send(t.Context(), task, storedMessage(t, task, envelope), dialTarget{key: key, host: server.host(), port: server.port()})
+	second := transport.send(t.Context(), task, storedMessage(t, task, envelope), dialTarget{key: key, host: server.host(), port: server.port()})
 
 	assert.Equal(t, DeliveryStatusDeferred, first.Status)
 	assert.Equal(t, DeliveryStatusDelivered, second.Status)
@@ -411,7 +412,7 @@ func TestIntegrationRavenTransportStreamsLargeMessage(t *testing.T) {
 	envelope, err := RavenEnvelope(task, time.Now().UTC(), task.GetPayload().GetSizeBytes())
 	require.NoError(t, err)
 
-	result := transport.Deliver(t.Context(), task, envelope, "", DeliverySource{})
+	result := transport.Deliver(t.Context(), task, storedMessage(t, task, envelope), DeliverySource{})
 
 	require.Equal(t, DeliveryStatusDelivered, result.Status)
 	session := server.singleSession(t)
@@ -841,4 +842,13 @@ func smtpFixtureCertificate(t *testing.T) (tls.Certificate, *x509.CertPool) {
 	roots := x509.NewCertPool()
 	require.True(t, roots.AppendCertsFromPEM(certPEM))
 	return cert, roots
+}
+
+// storedMessage opens the task's message file for one delivery, closing it when the test ends.
+func storedMessage(t *testing.T, task *events.SmtpEgressTask, envelope ravenmail.Envelope) Message {
+	t.Helper()
+	body, err := os.Open(task.GetPayload().GetSpoolKey())
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = body.Close() })
+	return Message{Envelope: envelope, Body: body}
 }

@@ -95,7 +95,16 @@ const (
 // Transport delivers one signed message to its target over SMTP.
 // Implementations must be safe for concurrent use.
 type Transport interface {
-	Deliver(ctx context.Context, task *events.SmtpEgressTask, envelope ravenmail.Envelope, signedHeaders string, source DeliverySource) DeliveryResult
+	Deliver(ctx context.Context, task *events.SmtpEgressTask, msg Message, source DeliverySource) DeliveryResult
+}
+
+// Message is what one delivery sends: the raven envelope, the task's header block, and the stored
+// message, which the caller has read to a local file. The file is read from its start for each
+// remote host tried.
+type Message struct {
+	Envelope ravenmail.Envelope
+	Headers  string
+	Body     *os.File
 }
 
 // DeliverySource identifies the bound source address for one delivery,
@@ -178,18 +187,18 @@ func (t *RavenTransport) WithDialer(newDialer func(host string, port int) *raven
 
 // Deliver routes one message to direct-MX or smarthost delivery per its
 // target, returning a terminal result. Unknown targets fail closed.
-func (t *RavenTransport) Deliver(ctx context.Context, task *events.SmtpEgressTask, envelope ravenmail.Envelope, signedHeaders string, source DeliverySource) DeliveryResult {
+func (t *RavenTransport) Deliver(ctx context.Context, task *events.SmtpEgressTask, msg Message, source DeliverySource) DeliveryResult {
 	switch target := task.GetDeliveryTarget().GetTarget().(type) {
 	case *events.SmtpDeliveryTarget_DirectMx:
-		return t.deliverDirect(ctx, task, envelope, signedHeaders, source)
+		return t.deliverDirect(ctx, task, msg, source)
 	case *events.SmtpDeliveryTarget_SmarthostRelay:
-		return t.deliverSmarthost(ctx, task, target.SmarthostRelay.GetRelayRef(), envelope, signedHeaders, source)
+		return t.deliverSmarthost(ctx, task, target.SmarthostRelay.GetRelayRef(), msg, source)
 	default:
 		return DeliveryResult{Status: DeliveryStatusFailed, Reason: ReasonUnsupportedTarget, Message: "unsupported smtp delivery target"}
 	}
 }
 
-func (t *RavenTransport) deliverDirect(ctx context.Context, task *events.SmtpEgressTask, envelope ravenmail.Envelope, signedHeaders string, source DeliverySource) DeliveryResult {
+func (t *RavenTransport) deliverDirect(ctx context.Context, task *events.SmtpEgressTask, msg Message, source DeliverySource) DeliveryResult {
 	domain := RecipientDomain(task)
 	if domain == "" {
 		return DeliveryResult{Status: DeliveryStatusFailed, Reason: ReasonRecipientDomainEmpty, Message: "recipient domain is empty"}
@@ -232,7 +241,7 @@ func (t *RavenTransport) deliverDirect(ctx context.Context, task *events.SmtpEgr
 			attempts = append(attempts, attemptFromResult(last))
 			continue
 		}
-		result := t.send(ctx, task, envelope, signedHeaders, dialTarget{
+		result := t.send(ctx, task, msg, dialTarget{
 			key: directMXPoolKey(source.PublicAddress, host, t.cfg.DirectMXPort, addresses), host: host,
 			port: t.cfg.DirectMXPort, sourceIP: source.BindAddress, addresses: addresses,
 		})
@@ -255,7 +264,7 @@ func (t *RavenTransport) deliverDirect(ctx context.Context, task *events.SmtpEgr
 	return last
 }
 
-func (t *RavenTransport) deliverSmarthost(ctx context.Context, task *events.SmtpEgressTask, relayRef string, envelope ravenmail.Envelope, signedHeaders string, source DeliverySource) DeliveryResult {
+func (t *RavenTransport) deliverSmarthost(ctx context.Context, task *events.SmtpEgressTask, relayRef string, msg Message, source DeliverySource) DeliveryResult {
 	if t.queries == nil || t.secrets == nil {
 		return DeliveryResult{Status: DeliveryStatusFailed, Reason: ReasonLocalFailure, Message: "smarthost resolver is not configured"}
 	}
@@ -286,7 +295,7 @@ func (t *RavenTransport) deliverSmarthost(ctx context.Context, task *events.Smtp
 		return result
 	}
 	defer reservation.Release()
-	result := t.send(ctx, task, envelope, signedHeaders, dialTarget{
+	result := t.send(ctx, task, msg, dialTarget{
 		key: key, host: secret.Host, port: secret.Port, sourceIP: bindAddress,
 		auth: &ravenclient.ClientAuth{Username: secret.Username, Password: secret.Password},
 	})
@@ -310,15 +319,12 @@ type dialTarget struct {
 	addresses []netip.Addr
 }
 
-func (t *RavenTransport) send(ctx context.Context, task *events.SmtpEgressTask, envelope ravenmail.Envelope, signedHeaders string, target dialTarget) DeliveryResult {
-	file, err := os.Open(task.GetPayload().GetSpoolKey())
-	if err != nil {
-		return DeliveryResult{Status: DeliveryStatusFailed, Reason: ReasonUnreadableMessage, Message: err.Error()}
+func (t *RavenTransport) send(ctx context.Context, task *events.SmtpEgressTask, msg Message, target dialTarget) DeliveryResult {
+	if msg.Body == nil {
+		return DeliveryResult{Status: DeliveryStatusFailed, Reason: ReasonUnreadableMessage, Message: "no stored message to send"}
 	}
-	defer func() {
-		_ = file.Close()
-	}()
-	data, err := SignedReader(signedHeaders, file)
+	envelope := msg.Envelope
+	data, err := SignedReader(msg.Headers, msg.Body)
 	if err != nil {
 		return DeliveryResult{Status: DeliveryStatusFailed, Reason: ReasonUnreadableMessage, Message: err.Error()}
 	}

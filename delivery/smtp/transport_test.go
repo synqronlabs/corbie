@@ -9,7 +9,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	ravenclient "github.com/synqronlabs/raven/client"
-	ravenmail "github.com/synqronlabs/raven/mail"
 
 	events "corbie.sh/api/proto/gen/corbie/v1"
 	"corbie.sh/config"
@@ -209,7 +208,7 @@ func TestDeliverDirectClassifiesResolutionFailures(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			transport := NewRavenTransport(config.SMTPEgress{}, nil, nil)
 			transport.resolver = test.resolver
-			result := transport.Deliver(t.Context(), test.task, ravenmail.Envelope{}, "", test.source)
+			result := transport.Deliver(t.Context(), test.task, Message{}, test.source)
 			assert.Equal(t, test.want, result.Reason)
 			require.Len(t, result.Attempts, test.wantAttempts)
 		})
