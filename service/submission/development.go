@@ -208,6 +208,7 @@ func newDevelopmentQueryStore(opts DevelopmentOptions, passwordHash string) *dev
 			ID:         defaultDevelopmentPoolID,
 			Name:       "dev-route-pool",
 			StreamType: opts.StreamType,
+			Status:     "active",
 		}},
 	}
 }
