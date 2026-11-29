@@ -11,3 +11,8 @@ bus/natskeys/keys.go | checkout | A comment about a git checkout of the reposito
 routing/luabox/engine.go | checkout | Takes a sandbox instance from the pool; not a purchase.
 routing/luabox/guest.go | checkout | A comment about a git checkout of the repository.
 routing/policy/policy_test.go | invoice | Sample customer mail a routing script classifies and an attachment name in it; not billing.
+ledger/publisher.go | billing | Temporary: the copy keeps mxRaven's names; the next commits remove them.
+ledger/publisher.go | billable | Temporary: the copy keeps mxRaven's names; the next commits remove them.
+ledger/publisher.go | upgrade | A comment about rolling upgrades, a deployment, not a purchase.
+ledger/publisher_test.go | billing | Temporary: the copy keeps mxRaven's names; the next commits remove them.
+ledger/publisher_test.go | billable | Temporary: the copy keeps mxRaven's names; the next commits remove them.

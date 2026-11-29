@@ -1,0 +1,601 @@
+// Package ledger builds and publishes MailEvent ledger facts.
+package ledger
+
+import (
+	"context"
+	"crypto/sha256"
+	"fmt"
+	"io"
+	"os"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+	billingmetrics "github.com/synqronlabs/corbie-cloud/billing/metrics"
+	"google.golang.org/protobuf/proto"
+
+	events "corbie.sh/api/proto/gen/corbie/v1"
+	ledger "corbie.sh/api/proto/gen/corbie/v1"
+	messaging "corbie.sh/bus"
+	"corbie.sh/config"
+)
+
+// Ledger event schema version and source-service identifiers attached to
+// published mail events. Sources are observability metadata only.
+const (
+	SchemaVersion = 2
+
+	SourceSMTPSubmission = "smtp-submission"
+	SourceSMTPMTA        = "smtp-mta"
+	SourceSMTPEgress     = "smtp-egress"
+	SourceS3Egress       = "s3-egress"
+)
+
+var eventIDNamespace = uuid.MustParse("3402694b-20ce-5ac0-9358-6d8288eb8f0d")
+
+// Publisher is the outbound mail-ledger publish boundary. Implementations
+// must deliver events durably; batching and retry stay with the caller.
+type Publisher interface {
+	Publish(context.Context, string, proto.Message, ...messaging.PublishOption) error
+}
+
+// StreamVerifier checks that the ledger stream and subject exist before
+// publishing. A nil verifier skips verification.
+type StreamVerifier interface {
+	VerifyStream(context.Context, string, ...string) error
+}
+
+// EgressTask is the minimum egress-task surface needed for ledger facts:
+// durable metadata plus payload for origin and outcome derivation.
+type EgressTask interface {
+	proto.Message
+	GetMetadata() *events.EgressMetadata
+	GetPayload() *events.Payload
+}
+
+// ExecutionInput carries one delivery-attempt outcome for execution-event
+// publishing: channel, outcome, attempt, SMTP evidence, and suppression
+// context when the attempt was suppressed.
+type ExecutionInput struct {
+	Channel                  ledger.MailDeliveryChannel
+	EventType                ledger.MailEventType
+	SourceService            string
+	Task                     EgressTask
+	Attempt                  uint64
+	StatusCode               uint32
+	SMTPStatusCode           uint32
+	EnhancedStatusCode       string
+	SuppressionScope         string
+	SuppressionReason        string
+	SuppressionFeedbackCount uint64
+	OccurredAt               time.Time
+}
+
+// AcceptanceInput carries one accepted-message fact for acceptance-event
+// publishing: tenant, listener, direction, stream, and size metadata.
+// AcceptedEMLSHA256 carries the SHA-256 of the message representation clients
+// can retrieve when the producer has it, including receiver-added headers, so
+// downstream hash-evidence lookups match exactly.
+type AcceptanceInput struct {
+	EventType         ledger.MailEventType
+	SourceService     string
+	TenantID          string
+	ListenerID        string
+	Direction         events.MailDirection
+	StreamType        events.MailStreamType
+	TransactionRef    string
+	Sender            string
+	SizeBytes         uint64
+	OccurredAt        time.Time
+	AcceptedEMLSHA256 []byte
+	// RspamdScanUnits is 1 when the listener's message was scanned under the
+	// tenant's entitlement; the billing worker sums it as rspamd.scan_unit.
+	RspamdScanUnits uint64
+}
+
+// VerifyStream ensures the ledger stream and wildcard subject exist. A nil
+// verifier is a no-op returning nil so callers can disable verification.
+func VerifyStream(ctx context.Context, verifier StreamVerifier) error {
+	if verifier == nil {
+		return nil
+	}
+	return verifier.VerifyStream(ctx, config.DefaultLedgerWriterStreamName, config.DefaultLedgerWriterSubjectWildcard)
+}
+
+// PublishTaskCreated builds and publishes the task-created ledger fact for one
+// egress task. It derives origin time and identity from the task itself.
+func PublishTaskCreated(ctx context.Context, pub Publisher, channel ledger.MailDeliveryChannel, sourceService string, task EgressTask, messageRef string) error {
+	originatedAt, err := TaskOriginatedAt(task)
+	if err != nil {
+		return err
+	}
+	event, err := TaskCreatedEvent(channel, sourceService, task, messageRef, originatedAt)
+	if err != nil {
+		return err
+	}
+	return publish(ctx, pub, event)
+}
+
+// PublishAcceptanceBatchRequired retries one prebuilt acceptance batch until
+// JetStream confirms it or the SMTP transaction context is canceled.
+func PublishAcceptanceBatchRequired(ctx context.Context, pub Publisher, batchID string, inputs []AcceptanceInput) error {
+	if pub == nil {
+		return fmt.Errorf("mail ledger publisher is nil")
+	}
+	batch, err := AcceptanceBatch(batchID, inputs)
+	if err != nil {
+		return err
+	}
+	var publishErr error
+	for {
+		publishErr = pub.Publish(ctx, config.DefaultLedgerWriterBatchSubject, batch, messaging.WithMessageID(batch.GetBatchId()))
+		// The batch identity is stable per transaction, so a conflict means the
+		// identical acceptance batch is already being stored.
+		if publishErr == nil || messaging.IsDuplicateMessageConflict(publishErr) {
+			return nil
+		}
+		timer := time.NewTimer(time.Second)
+		select {
+		case <-ctx.Done():
+			if !timer.Stop() {
+				select {
+				case <-timer.C:
+				default:
+				}
+			}
+			return fmt.Errorf("publish required mail ledger acceptance batch: %w: %w", publishErr, ctx.Err())
+		case <-timer.C:
+		}
+	}
+}
+
+// AcceptanceBatch builds one prebuilt acceptance batch for durable publish.
+// It validates batch identity and inputs without publishing.
+func AcceptanceBatch(batchID string, inputs []AcceptanceInput) (*ledger.MailEventBatch, error) {
+	batchUUID, err := uuid.Parse(strings.TrimSpace(batchID))
+	if err != nil {
+		return nil, fmt.Errorf("parse mail ledger batch id: %w", err)
+	}
+	if len(inputs) == 0 {
+		return nil, fmt.Errorf("mail ledger acceptance batch is empty")
+	}
+	events := make([]*ledger.MailEvent, 0, len(inputs))
+	for index, input := range inputs {
+		event, err := AcceptanceEvent(input)
+		if err != nil {
+			return nil, fmt.Errorf("build acceptance event %d: %w", index, err)
+		}
+		events = append(events, event)
+	}
+	return &ledger.MailEventBatch{BatchId: batchUUID.String(), Events: events}, nil
+}
+
+// AcceptanceEvent builds the ledger fact for one accepted message, deriving
+// event identity and timestamps from the input.
+func AcceptanceEvent(input AcceptanceInput) (*ledger.MailEvent, error) {
+	switch input.EventType {
+	case ledger.MailEventType_MAIL_EVENT_TYPE_MESSAGE_SUBMISSION_ACCEPTED,
+		ledger.MailEventType_MAIL_EVENT_TYPE_MESSAGE_MTA_ACCEPTED:
+	default:
+		return nil, fmt.Errorf("mail ledger acceptance event type %s is invalid", input.EventType)
+	}
+	if _, err := uuid.Parse(strings.TrimSpace(input.TransactionRef)); err != nil {
+		return nil, fmt.Errorf("parse mail ledger transaction reference: %w", err)
+	}
+	if _, err := uuid.Parse(strings.TrimSpace(input.TenantID)); err != nil {
+		return nil, fmt.Errorf("parse mail ledger acceptance tenant id: %w", err)
+	}
+	if _, err := uuid.Parse(strings.TrimSpace(input.ListenerID)); err != nil {
+		return nil, fmt.Errorf("parse mail ledger acceptance listener id: %w", err)
+	}
+	if strings.TrimSpace(input.SourceService) == "" {
+		return nil, fmt.Errorf("mail ledger acceptance source service is empty")
+	}
+	direction := mapDirection(input.Direction)
+	if direction == ledger.MailDirection_MAIL_DIRECTION_UNSPECIFIED {
+		return nil, fmt.Errorf("mail ledger acceptance direction is unspecified")
+	}
+	streamType := mapStreamType(input.StreamType)
+	if streamType == ledger.MailStreamType_MAIL_STREAM_TYPE_UNSPECIFIED {
+		return nil, fmt.Errorf("mail ledger acceptance stream type is unspecified")
+	}
+	if input.OccurredAt.IsZero() {
+		return nil, fmt.Errorf("mail ledger acceptance time is zero")
+	}
+	acceptedHash, err := optionalHash(input.AcceptedEMLSHA256, "accepted_eml_sha256")
+	if err != nil {
+		return nil, err
+	}
+	eventID := deterministicUUID(
+		"acceptance",
+		input.EventType.String(),
+		input.TransactionRef,
+		input.TenantID,
+		input.ListenerID,
+		streamType.String(),
+	)
+	event := &ledger.MailEvent{
+		AcceptedEmlSha256: acceptedHash,
+		EventId:           eventID.String(),
+		OccurredAtUnixMs:  input.OccurredAt.UTC().UnixMilli(),
+		SchemaVersion:     SchemaVersion,
+		EventType:         input.EventType,
+		SourceService:     strings.TrimSpace(input.SourceService),
+		TenantId:          strings.TrimSpace(input.TenantID),
+		ListenerId:        strings.TrimSpace(input.ListenerID),
+		Direction:         direction,
+		StreamType:        streamType,
+		MessageRef:        strings.TrimSpace(input.TransactionRef),
+		SenderDomain:      mailboxDomain(input.Sender),
+		SizeBytes:         input.SizeBytes,
+	}
+	if input.RspamdScanUnits > 0 {
+		event.BillableMetric = billingmetrics.MetricRspamdScanUnit
+		event.BillableUnits = input.RspamdScanUnits
+	}
+	return event, nil
+}
+
+// PublishEvent publishes a prebuilt ledger event using its stable event ID as
+// the JetStream deduplication key.
+func PublishEvent(ctx context.Context, pub Publisher, event *ledger.MailEvent) error {
+	return publish(ctx, pub, event)
+}
+
+// PublishRequired retries one prebuilt event without changing its identity or
+// timestamp. keepAlive must extend the caller's ownership of the source work.
+func PublishRequired(ctx context.Context, pub Publisher, event *ledger.MailEvent, keepAlive func() error) error {
+	var publishErr error
+	for {
+		publishErr = PublishEvent(ctx, pub, event)
+		if publishErr == nil {
+			return nil
+		}
+		if keepAlive != nil {
+			if err := keepAlive(); err != nil {
+				return fmt.Errorf("publish required mail ledger event: %w; extend source ownership: %w", publishErr, err)
+			}
+		}
+		timer := time.NewTimer(time.Second)
+		select {
+		case <-ctx.Done():
+			if !timer.Stop() {
+				select {
+				case <-timer.C:
+				default:
+				}
+			}
+			return fmt.Errorf("publish required mail ledger event: %w: %w", publishErr, ctx.Err())
+		case <-timer.C:
+		}
+	}
+}
+
+// ForwardingDSNReceivedEvent builds an idempotent ledger fact correlated to the
+// original forwarding task rather than the generated SRS return task.
+func ForwardingDSNReceivedEvent(tenantID, listenerID, taskID, messageRef, recipientDomain, signalType string, smtpStatus uint32, enhancedStatus string, fingerprint []byte, relayed bool, now time.Time) (*ledger.MailEvent, error) {
+	if _, err := uuid.Parse(strings.TrimSpace(tenantID)); err != nil {
+		return nil, fmt.Errorf("parse forwarding DSN tenant id: %w", err)
+	}
+	if _, err := uuid.Parse(strings.TrimSpace(listenerID)); err != nil {
+		return nil, fmt.Errorf("parse forwarding DSN listener id: %w", err)
+	}
+	if _, err := uuid.Parse(strings.TrimSpace(taskID)); err != nil {
+		return nil, fmt.Errorf("parse forwarding DSN task id: %w", err)
+	}
+	if now.IsZero() {
+		now = time.Now().UTC()
+	}
+	eventID := deterministicUUID("forwarding-dsn", taskID, fmt.Sprintf("%x", fingerprint))
+	eventType := ledger.MailEventType_MAIL_EVENT_TYPE_FORWARDING_DSN_SUPPRESSED
+	if relayed {
+		eventType = ledger.MailEventType_MAIL_EVENT_TYPE_FEEDBACK_DSN_RECEIVED
+	}
+	return &ledger.MailEvent{
+		EventId:            eventID.String(),
+		OccurredAtUnixMs:   now.UTC().UnixMilli(),
+		SchemaVersion:      SchemaVersion,
+		EventType:          eventType,
+		SourceService:      SourceSMTPMTA,
+		TenantId:           strings.TrimSpace(tenantID),
+		ListenerId:         strings.TrimSpace(listenerID),
+		Direction:          ledger.MailDirection_MAIL_DIRECTION_INBOUND,
+		StreamType:         ledger.MailStreamType_MAIL_STREAM_TYPE_SYSTEM,
+		MessageRef:         strings.TrimSpace(messageRef),
+		TaskId:             strings.TrimSpace(taskID),
+		RecipientDomain:    strings.ToLower(strings.TrimSpace(recipientDomain)),
+		SmtpStatusCode:     smtpStatus,
+		EnhancedStatusCode: strings.TrimSpace(enhancedStatus),
+		FeedbackSignalType: strings.TrimSpace(signalType),
+	}, nil
+}
+
+// TaskCreatedEvent builds the task-created ledger fact without publishing,
+// deriving origin identity from the task and the supplied timestamp.
+func TaskCreatedEvent(channel ledger.MailDeliveryChannel, sourceService string, task EgressTask, messageRef string, now time.Time) (*ledger.MailEvent, error) {
+	event, err := baseEvent(ledger.MailEventType_MAIL_EVENT_TYPE_EGRESS_TASK_CREATED, channel, sourceService, task, 0, now)
+	if err != nil {
+		return nil, err
+	}
+	hash, err := payloadSHA256(task.GetPayload())
+	if err != nil {
+		return nil, err
+	}
+	event.RenderedEmlSha256 = hash
+	action := task.GetMetadata().GetRoutingDecision().GetTerminalAction()
+	if action != events.TerminalActionType_TERMINAL_ACTION_TYPE_LOCAL_DSN && action != events.TerminalActionType_TERMINAL_ACTION_TYPE_SRS_RETURN {
+		event.BillableMetric = BillableMetric(channel)
+		event.BillableUnits = 1
+	}
+	event.MessageRef = strings.TrimSpace(messageRef)
+	if event.GetMessageRef() == "" {
+		event.MessageRef = strings.TrimSpace(task.GetMetadata().GetMessageRef())
+	}
+	return event, nil
+}
+
+// TaskOriginatedAt returns the stable task-origin time carried by task
+// metadata, preferring millisecond precision during rolling upgrades.
+func TaskOriginatedAt(task EgressTask) (time.Time, error) {
+	if task == nil || task.GetMetadata() == nil {
+		return time.Time{}, fmt.Errorf("mail ledger task metadata is nil")
+	}
+	metadata := task.GetMetadata()
+	if originatedAtMS := metadata.GetTaskOriginatedAtUnixMs(); originatedAtMS > 0 {
+		return time.UnixMilli(originatedAtMS).UTC(), nil
+	}
+	if acceptedAt := metadata.GetAcceptedAtUtc(); acceptedAt > 0 {
+		return time.Unix(acceptedAt, 0).UTC(), nil
+	}
+	return time.Time{}, fmt.Errorf("mail ledger task origin time is missing")
+}
+
+// TaskCreatedSource returns the service that originally created a task. Egress
+// consumers use it when repairing a missing task-created fact so the replayed
+// row is byte-for-byte compatible with the producer's logical event.
+func TaskCreatedSource(task EgressTask) (string, error) {
+	if task == nil || task.GetMetadata() == nil {
+		return "", fmt.Errorf("mail ledger task metadata is nil")
+	}
+	metadata := task.GetMetadata()
+	action := metadata.GetRoutingDecision().GetTerminalAction()
+	if action == events.TerminalActionType_TERMINAL_ACTION_TYPE_LOCAL_DSN {
+		return SourceSMTPEgress, nil
+	}
+	switch metadata.GetMailDirection() {
+	case events.MailDirection_MAIL_DIRECTION_OUTBOUND:
+		return SourceSMTPSubmission, nil
+	case events.MailDirection_MAIL_DIRECTION_INBOUND:
+		return SourceSMTPMTA, nil
+	default:
+		return "", fmt.Errorf("mail ledger task direction is unspecified")
+	}
+}
+
+// ExecutionEvent builds the execution ledger fact for one delivery attempt
+// without publishing, normalizing outcome and SMTP evidence.
+func ExecutionEvent(input ExecutionInput) (*ledger.MailEvent, error) {
+	if input.Attempt == 0 {
+		input.Attempt = 1
+	}
+	event, err := baseEvent(input.EventType, input.Channel, input.SourceService, input.Task, input.Attempt, input.OccurredAt)
+	if err != nil {
+		return nil, err
+	}
+	event.Attempt = input.Attempt
+	event.StatusCode = input.StatusCode
+	event.SmtpStatusCode = input.SMTPStatusCode
+	event.EnhancedStatusCode = strings.TrimSpace(input.EnhancedStatusCode)
+	event.SuppressionScope = strings.TrimSpace(input.SuppressionScope)
+	event.SuppressionReason = strings.TrimSpace(input.SuppressionReason)
+	event.SuppressionFeedbackCount = input.SuppressionFeedbackCount
+	return event, nil
+}
+
+// BillableMetric maps a delivery channel to its billable metric name for
+// usage aggregation. Unknown channels map to a generic metric.
+func BillableMetric(channel ledger.MailDeliveryChannel) string {
+	switch channel {
+	case ledger.MailDeliveryChannel_MAIL_DELIVERY_CHANNEL_SMTP:
+		return "egress_task.smtp"
+	case ledger.MailDeliveryChannel_MAIL_DELIVERY_CHANNEL_WEBHOOK:
+		return "egress_task.webhook"
+	case ledger.MailDeliveryChannel_MAIL_DELIVERY_CHANNEL_S3:
+		return "egress_task.s3"
+	default:
+		return ""
+	}
+}
+
+// EventTypeForOutcome maps a delivery outcome string to its ledger event
+// type. Unknown outcomes map to a generic terminal type.
+func EventTypeForOutcome(outcome string) ledger.MailEventType {
+	switch strings.ToLower(strings.TrimSpace(outcome)) {
+	case "attempted":
+		return ledger.MailEventType_MAIL_EVENT_TYPE_EGRESS_DELIVERY_ATTEMPTED
+	case "delivered", "succeeded", "success":
+		return ledger.MailEventType_MAIL_EVENT_TYPE_EGRESS_DELIVERY_SUCCEEDED
+	case "deferred":
+		return ledger.MailEventType_MAIL_EVENT_TYPE_EGRESS_DELIVERY_DEFERRED
+	case "expired":
+		return ledger.MailEventType_MAIL_EVENT_TYPE_EGRESS_DELIVERY_EXPIRED
+	case "suppressed":
+		return ledger.MailEventType_MAIL_EVENT_TYPE_EGRESS_DELIVERY_SUPPRESSED
+	default:
+		return ledger.MailEventType_MAIL_EVENT_TYPE_EGRESS_DELIVERY_FAILED
+	}
+}
+
+// DeterministicTaskID derives a stable task ID from source, channel,
+// recipient, and action so duplicate submissions converge on one identity.
+func DeterministicTaskID(source, channel, recipient, action string) string {
+	return deterministicUUID("task", source, channel, recipient, action).String()
+}
+
+func baseEvent(eventType ledger.MailEventType, channel ledger.MailDeliveryChannel, sourceService string, task EgressTask, attempt uint64, now time.Time) (*ledger.MailEvent, error) {
+	if task == nil {
+		return nil, fmt.Errorf("mail ledger task is nil")
+	}
+	metadata := task.GetMetadata()
+	if metadata == nil {
+		return nil, fmt.Errorf("mail ledger task metadata is nil")
+	}
+	payload := task.GetPayload()
+	if payload == nil {
+		return nil, fmt.Errorf("mail ledger task payload is nil")
+	}
+	originatedAt, err := TaskOriginatedAt(task)
+	if err != nil {
+		return nil, err
+	}
+	originatedAtMS := originatedAt.UnixMilli()
+	if now.IsZero() {
+		now = time.Now().UTC()
+	}
+	eventID := deterministicUUID(
+		"event",
+		eventType.String(),
+		channel.String(),
+		metadata.GetTaskId(),
+		fmt.Sprint(attempt),
+	)
+	sizeBytes := payload.GetSizeBytes()
+	if sizeBytes < 0 {
+		return nil, fmt.Errorf("mail ledger task size_bytes must not be negative: %d", sizeBytes)
+	}
+	return &ledger.MailEvent{
+		EventId:                eventID.String(),
+		OccurredAtUnixMs:       now.UTC().UnixMilli(),
+		SchemaVersion:          SchemaVersion,
+		EventType:              eventType,
+		SourceService:          strings.TrimSpace(sourceService),
+		TenantId:               metadata.GetTenantId(),
+		ListenerId:             metadata.GetListenerId(),
+		Direction:              mapDirection(metadata.GetMailDirection()),
+		StreamType:             mapStreamType(metadata.GetMailStreamType()),
+		DeliveryChannel:        channel,
+		TaskOriginatedAtUnixMs: &originatedAtMS,
+		TaskClass:              taskClass(metadata),
+		MessageRef:             strings.TrimSpace(metadata.GetMessageRef()),
+		TaskId:                 metadata.GetTaskId(),
+		SenderDomain:           mailboxDomain(payload.GetEnvelope().GetMailFrom()),
+		RecipientDomain:        recipientDomain(payload.GetEnvelope()),
+		SizeBytes:              uint64(sizeBytes),
+		BillableMetric:         "",
+		BillableUnits:          0,
+		SmtpStatusCode:         0,
+		EnhancedStatusCode:     "",
+		Attempt:                attempt,
+		StatusCode:             0,
+	}, nil
+}
+
+func taskClass(metadata *events.EgressMetadata) ledger.MailTaskClass {
+	if metadata == nil {
+		return ledger.MailTaskClass_MAIL_TASK_CLASS_UNSPECIFIED
+	}
+	action := metadata.GetRoutingDecision().GetTerminalAction()
+	if action == events.TerminalActionType_TERMINAL_ACTION_TYPE_LOCAL_DSN ||
+		action == events.TerminalActionType_TERMINAL_ACTION_TYPE_SRS_RETURN {
+		return ledger.MailTaskClass_MAIL_TASK_CLASS_PROTOCOL_GENERATED
+	}
+	return ledger.MailTaskClass_MAIL_TASK_CLASS_CUSTOMER_ACTION
+}
+
+func publish(ctx context.Context, pub Publisher, event *ledger.MailEvent) error {
+	if pub == nil {
+		return fmt.Errorf("mail ledger publisher is nil")
+	}
+	err := pub.Publish(ctx, config.DefaultLedgerWriterSubject, event, messaging.WithMessageID(event.GetEventId()))
+	if err != nil && messaging.IsDuplicateMessageConflict(err) {
+		// A ledger event ID is stable per logical fact, so a conflict means
+		// another producer is already storing the identical event. The fact is
+		// durable, and reporting the publish as failed would reject an SMTP
+		// transaction whose work is queued.
+		return nil
+	}
+	return err
+}
+
+func payloadSHA256(payload *events.Payload) ([]byte, error) {
+	if payload == nil {
+		return nil, fmt.Errorf("mail ledger payload is nil")
+	}
+	path := strings.TrimSpace(payload.GetSpoolPath())
+	if path == "" {
+		return nil, fmt.Errorf("mail ledger payload spool_path is empty")
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		return nil, fmt.Errorf("open mail ledger spool file: %w", err)
+	}
+	defer file.Close() //nolint:errcheck
+	hash := sha256.New()
+	if _, err := io.Copy(hash, file); err != nil {
+		return nil, fmt.Errorf("hash mail ledger spool file: %w", err)
+	}
+	return hash.Sum(nil), nil
+}
+
+// optionalHash validates an optional raw SHA-256 ledger field. An empty value
+// means the producer has no hash for this fact, which is not an error.
+func optionalHash(value []byte, field string) ([]byte, error) {
+	if len(value) == 0 {
+		return nil, nil
+	}
+	if len(value) != sha256.Size {
+		return nil, fmt.Errorf("%s must be %d bytes when set", field, sha256.Size)
+	}
+	return append([]byte(nil), value...), nil
+}
+
+func deterministicUUID(parts ...string) uuid.UUID {
+	hash := sha256.New()
+	for _, part := range parts {
+		trimmed := strings.TrimSpace(part)
+		_, _ = fmt.Fprintf(hash, "%d:", len(trimmed))
+		_, _ = hash.Write([]byte(trimmed))
+		_, _ = hash.Write([]byte{0})
+	}
+	return uuid.NewSHA1(eventIDNamespace, hash.Sum(nil))
+}
+
+func mapDirection(direction events.MailDirection) ledger.MailDirection {
+	switch direction {
+	case events.MailDirection_MAIL_DIRECTION_OUTBOUND:
+		return ledger.MailDirection_MAIL_DIRECTION_OUTBOUND
+	case events.MailDirection_MAIL_DIRECTION_INBOUND:
+		return ledger.MailDirection_MAIL_DIRECTION_INBOUND
+	default:
+		return ledger.MailDirection_MAIL_DIRECTION_UNSPECIFIED
+	}
+}
+
+func mapStreamType(streamType events.MailStreamType) ledger.MailStreamType {
+	switch streamType {
+	case events.MailStreamType_MAIL_STREAM_TYPE_TRANSACTIONAL:
+		return ledger.MailStreamType_MAIL_STREAM_TYPE_TRANSACTIONAL
+	case events.MailStreamType_MAIL_STREAM_TYPE_MARKETING:
+		return ledger.MailStreamType_MAIL_STREAM_TYPE_MARKETING
+	case events.MailStreamType_MAIL_STREAM_TYPE_SYSTEM:
+		return ledger.MailStreamType_MAIL_STREAM_TYPE_SYSTEM
+	default:
+		return ledger.MailStreamType_MAIL_STREAM_TYPE_UNSPECIFIED
+	}
+}
+
+func mailboxDomain(address string) string {
+	address = strings.Trim(strings.TrimSpace(address), "<>")
+	at := strings.LastIndex(address, "@")
+	if at < 0 || at == len(address)-1 {
+		return ""
+	}
+	return strings.ToLower(strings.Trim(strings.TrimSpace(address[at+1:]), "."))
+}
+
+func recipientDomain(envelope *events.Envelope) string {
+	if envelope == nil || len(envelope.GetRcptTo()) == 0 {
+		return ""
+	}
+	return mailboxDomain(envelope.GetRcptTo()[0].GetAddress())
+}
