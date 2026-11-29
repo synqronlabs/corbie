@@ -32,6 +32,7 @@ import (
 	"corbie.sh/routing/runtime/routingtest"
 	db "corbie.sh/store/postgres/gen"
 	"corbie.sh/testutil/characterize"
+	"corbie.sh/testutil/spooltest"
 )
 
 // The characterization tests (T16) pin what mta does with real messages: the SMTP replies, every
@@ -115,7 +116,7 @@ func runMTACharacterization(t *testing.T, tc charCase) {
 	scratchDir := t.TempDir()
 	recorder := &characterize.Recorder{}
 	store := &charStore{holds: tc.holds}
-	stored := &memSpool{}
+	stored := &spooltest.Spool{}
 	opts := []serviceOption{
 		withAuthenticationVerifier(newAuthenticationVerifier(charDNS{})),
 		withAcceptor(charAcceptor(t, store, recorder, stored)),
@@ -138,7 +139,7 @@ func runMTACharacterization(t *testing.T, tc charCase) {
 	go func() { served <- svc.server.Serve(ctx, listener) }()
 
 	report := characterize.NewReport(func(key string) ([]byte, error) {
-		if data, ok := stored.get(key); ok {
+		if data, ok := stored.Get(key); ok {
 			return data, nil
 		}
 		return nil, os.ErrNotExist
@@ -254,7 +255,7 @@ func (s *charStore) ClaimNextGeneratedTaskOutbox(context.Context, db.ClaimNextGe
 }
 
 // charAcceptor accepts through the real accept path and signer, into an in-memory spool.
-func charAcceptor(t *testing.T, store *charStore, pub *characterize.Recorder, stored *memSpool) *accept.Acceptor {
+func charAcceptor(t *testing.T, store *charStore, pub *characterize.Recorder, stored *spooltest.Spool) *accept.Acceptor {
 	t.Helper()
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {

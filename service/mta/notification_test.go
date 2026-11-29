@@ -20,6 +20,7 @@ import (
 	"corbie.sh/config"
 	mailnotify "corbie.sh/notify"
 	db "corbie.sh/store/postgres/gen"
+	"corbie.sh/testutil/spooltest"
 )
 
 type notificationRecorder struct {
@@ -98,10 +99,10 @@ func acceptCopiesForTest(t *testing.T, copies *scratchCopies, input *mtaTaskInpu
 	t.Helper()
 	prepared, err := input.prepareCopy()
 	require.NoError(t, err)
-	memory := &memSpool{}
+	memory := &spooltest.Spool{}
 	prepared.object, err = memory.PutFile(t.Context(), "tenant/2026-10-13/"+prepared.messageID.String(), prepared.path)
 	require.NoError(t, err)
-	stored, ok := memory.get(prepared.object.Key)
+	stored, ok := memory.Get(prepared.object.Key)
 	require.True(t, ok)
 	require.Len(t, copies.pending(), 1)
 	return stored
