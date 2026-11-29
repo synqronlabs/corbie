@@ -835,7 +835,7 @@ CREATE TABLE listener_scripts (
     source text NOT NULL,
     bytecode bytea,
     source_sha256 character(64) NOT NULL,
-    schema_version character varying(64) DEFAULT 'mxraven/mail/v1'::character varying NOT NULL,
+    schema_version character varying(64) DEFAULT 'corbie/mail/v1'::character varying NOT NULL,
     status character varying(16) DEFAULT 'draft'::character varying NOT NULL,
     dependencies jsonb DEFAULT '{"names": {}}'::jsonb NOT NULL,
     validation jsonb DEFAULT '[]'::jsonb NOT NULL,
