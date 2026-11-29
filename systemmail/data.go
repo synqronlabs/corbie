@@ -31,10 +31,10 @@ type Kind string
 // Base carries the fields every platform mail renders: the links a recipient
 // needs to act and the shared blocks repeated across kinds.
 //
-// There is no recipient name. A self-service account owner's name is held only
-// by ZITADEL and never persisted here, and a forwarding destination owner has no
-// name on record at all, so every kind greets the reader generically instead of
-// depending on a value that cannot be sourced.
+// There is no recipient name. A self-service account owner's name is not
+// persisted here, and a forwarding destination owner has no name on record at
+// all, so every kind greets the reader generically instead of depending on a
+// value that cannot be sourced.
 //
 // A message struct embeds Base, so building one means filling the envelope once
 // and adding only the values its own prose interpolates.
@@ -100,22 +100,6 @@ type WorkspaceWelcomeMessage struct {
 	Base
 	WorkspaceName string `json:"workspace_name"`
 	AccountName   string `json:"account_name"`
-}
-
-// WorkspaceProvisioningFailedMessage reports a workspace whose setup did not
-// finish, after Corbie stopped retrying on its own.
-//
-// The terminal condition is a tenant_zitadel_provision workflow job with
-// attempt_count at max_attempts, which ListRunnableWorkflowJobs stops claiming.
-// Nothing publishes that fact, so the scheduler has to detect it before this
-// kind can be sent. FailedStep must be a static label the caller chooses:
-// workflow_jobs.last_error holds a raw Go error from the identity client and
-// must never reach a recipient.
-type WorkspaceProvisioningFailedMessage struct {
-	Base
-	WorkspaceName string `json:"workspace_name"`
-	FailedStep    string `json:"failed_step"`
-	Attempts      string `json:"attempts"`
 }
 
 // WorkspaceDeletionRequestedMessage confirms that a workspace deletion was
@@ -239,7 +223,6 @@ type ForwardingDestinationVerificationFailedMessage struct {
 func coreKinds() map[Kind]Registration {
 	return map[Kind]Registration{
 		KindWorkspaceWelcome:                        {Message: reflect.TypeFor[WorkspaceWelcomeMessage]()},
-		KindWorkspaceProvisioningFailed:             {Message: reflect.TypeFor[WorkspaceProvisioningFailedMessage]()},
 		KindWorkspaceDeletionRequested:              {Message: reflect.TypeFor[WorkspaceDeletionRequestedMessage](), WithoutDashboard: true},
 		KindWorkspaceDeleted:                        {Message: reflect.TypeFor[WorkspaceDeletedMessage](), WithoutDashboard: true},
 		KindWorkspaceSuspended:                      {Message: reflect.TypeFor[WorkspaceSuspendedMessage]()},

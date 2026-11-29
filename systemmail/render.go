@@ -33,9 +33,6 @@ const (
 // KindWorkspaceWelcome announces a workspace that finished setup.
 const KindWorkspaceWelcome Kind = "workspace_welcome"
 
-// KindWorkspaceProvisioningFailed reports a workspace whose setup did not finish.
-const KindWorkspaceProvisioningFailed Kind = "workspace_provisioning_failed"
-
 // KindWorkspaceDeletionRequested confirms a queued workspace deletion.
 const KindWorkspaceDeletionRequested Kind = "workspace_deletion_requested"
 

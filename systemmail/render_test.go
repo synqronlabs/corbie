@@ -42,28 +42,6 @@ func fixtures() map[Kind]any {
 			WorkspaceName: "atlas",
 			AccountName:   "Northwind Logistics",
 		},
-		KindWorkspaceProvisioningFailed: WorkspaceProvisioningFailedMessage{
-			Base: Base{
-				SupportEmail: fixtureSupport,
-				SiteURL:      fixtureSite,
-				DashboardURL: fixtureHost + "/workspaces/atlas",
-				Status:       Status{Label: "Setup incomplete", Tone: "critical"},
-				Note: Callout{
-					Title: "What is affected",
-					Body:  "Nobody can sign in until setup finishes, so nobody on your team can configure or use the workspace. Nothing has been lost: without a signed-in owner it cannot be configured, so it has not accepted any mail.",
-				},
-				Facts: []Fact{
-					{Label: "Workspace", Value: "atlas"},
-					{Label: "Failed step", Value: "Creating the identity organization"},
-					{Label: "Attempts", Value: "5"},
-					{Label: "Last attempt", Value: "3 August 2026 at 09:14 UTC"},
-				},
-				CTA: CTA{Label: "Review the workspace", URL: fixtureHost + "/workspaces/atlas"},
-			},
-			WorkspaceName: "atlas",
-			FailedStep:    "creating the identity organization",
-			Attempts:      "5",
-		},
 		KindWorkspaceDeletionRequested: WorkspaceDeletionRequestedMessage{
 			Base: Base{
 				SupportEmail: fixtureSupport,
