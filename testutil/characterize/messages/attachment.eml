@@ -1,0 +1,26 @@
+Date: Thu, 05 Nov 2026 11:02:45 -0500
+From: Carol <carol@sender.example>
+To: bob@example.test, dave@example.test
+Cc: erin@elsewhere.example
+Subject: Signed contract
+Message-ID: <CAF8x+contract.77@mail.sender.example>
+In-Reply-To: <thread-1@example.test>
+References: <thread-1@example.test>
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="mixed-b1"
+
+--mixed-b1
+Content-Type: text/plain; charset=us-ascii
+
+Signed copy attached.
+
+--mixed-b1
+Content-Type: application/pdf; name="contract.pdf"
+Content-Disposition: attachment; filename="contract.pdf"
+Content-Transfer-Encoding: base64
+
+JVBERi0xLjQKJcfsj6IKMSAwIG9iago8PCAvVHlwZSAvQ2F0YWxvZyAvUGFnZXMgMiAwIFIgPj4K
+ZW5kb2JqCjIgMCBvYmoKPDwgL1R5cGUgL1BhZ2VzIC9LaWRzIFtdIC9Db3VudCAwID4+CmVuZG9i
+agp0cmFpbGVyCjw8IC9Sb290IDEgMCBSID4+CiUlRU9GCg==
+
+--mixed-b1--

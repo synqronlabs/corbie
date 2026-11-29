@@ -1,0 +1,19 @@
+Return-Path: <alice@sender.example>
+Date: Tue, 03 Nov 2026 09:14:02 +0000
+From: Alice Sender <alice@sender.example>
+To: Bob <bob@example.test>
+Subject: Quarterly figures
+Message-ID: <20261103091402.4821@sender.example>
+MIME-Version: 1.0
+Content-Type: text/plain; charset=us-ascii
+Content-Transfer-Encoding: 7bit
+
+Hi Bob,
+
+The quarterly figures are attached to the shared drive. Let me know if
+anything looks off before Friday.
+
+.leading dot line that must be dot-stuffed on the wire
+
+Thanks,
+Alice

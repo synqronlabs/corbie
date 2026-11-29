@@ -1,0 +1,5 @@
+From: script@sender.example
+To: bob@example.test
+Subject: cron output
+
+/etc/cron.daily/backup: completed in 42s

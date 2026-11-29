@@ -1,0 +1,34 @@
+Date: Sun, 08 Nov 2026 14:12:00 +0000
+From: Feedback Loop <fbl@isp.example>
+To: abuse@example.test
+Subject: FW: complaint about message from sender.example
+Message-ID: <fbl-998877@isp.example>
+MIME-Version: 1.0
+Content-Type: multipart/report; report-type=feedback-report; boundary="arf-b"
+
+--arf-b
+Content-Type: text/plain; charset=us-ascii
+
+This is an email abuse report for an email message received from IP
+192.0.2.55 on Sun, 08 Nov 2026 13:50:00 +0000.
+
+--arf-b
+Content-Type: message/feedback-report
+
+Feedback-Type: abuse
+User-Agent: ExampleFBL/1.0
+Version: 1
+Original-Mail-From: <news@sender.example>
+Arrival-Date: Sun, 08 Nov 2026 13:50:00 +0000
+Source-IP: 192.0.2.55
+Reported-Domain: sender.example
+
+--arf-b
+Content-Type: text/rfc822-headers
+
+From: news@sender.example
+To: someone@isp.example
+Subject: This week's highlights
+Message-ID: <nl-2026-45.someone@sender.example>
+
+--arf-b--

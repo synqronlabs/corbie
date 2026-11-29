@@ -1,0 +1,16 @@
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=sender.example;
+ s=sel1; t=1762600000; h=from:to:subject:date:message-id;
+ bh=frcCV1k9oG9oKj3dpUqdJg1PxRT2RSN/XKdLCPjaYaY=;
+ b=dGhpcyBpcyBub3QgYSByZWFsIHNpZ25hdHVyZSBidXQgaXQgaXMgYmFzZTY0IGVub3VnaA==
+Date: Mon, 09 Nov 2026 10:00:00 +0000
+From: Frank <frank@sender.example>
+To: Bob <bob@example.test>,
+ "Long Display Name Of A Second Recipient That Folds" <second@example.test>
+Subject: A subject line that is long enough that a mail client folds it
+ onto a second line for transport
+Message-ID: <folded.1@sender.example>
+X-Mailer: ExampleMail 9.1
+MIME-Version: 1.0
+Content-Type: text/plain; charset=us-ascii
+
+Body after folded headers.
