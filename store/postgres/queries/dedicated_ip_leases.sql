@@ -128,3 +128,23 @@ SELECT
     ) AS tenant_owns_pool
 FROM ip_pools AS pools
 WHERE pools.id = sqlc.arg('pool_id');
+
+-- name: ListLeasedIPPoolsForStreamType :many
+-- The workspace's leased pools of a stream type, each with whether it can take a task now: active
+-- and holding at least one active IP.
+SELECT
+    pools.*,
+    (
+        pools.status = 'active'
+        AND EXISTS (
+            SELECT 1
+            FROM ip_addresses
+            WHERE ip_addresses.pool_id = pools.id
+              AND ip_addresses.status = 'active'
+        )
+    )::boolean AS eligible
+FROM dedicated_ip_leases AS leases
+JOIN ip_pools AS pools ON pools.id = leases.pool_id
+WHERE leases.tenant_id = sqlc.arg('tenant_id')
+  AND pools.stream_type = sqlc.arg('stream_type')
+ORDER BY pools.id ASC;

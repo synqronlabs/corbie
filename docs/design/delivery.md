@@ -87,7 +87,10 @@ accepted event, `outcomes` publishes delivery status, and the client tier fans t
    `outbound`), and rate limits, all from the existing in-memory caches backed by Postgres.
 3. **Choose the pool** for each outbound task: the workspace's dedicated pool if it leases one,
    otherwise a shared pool for the message's stream type (transactional, marketing, system),
-   spreading recipients across eligible pools by weighted hash.
+   spreading recipients across eligible pools by weighted hash. An eligible pool is `active` and
+   holds at least one `active` IP. A workspace's mail never leaves its leased pools: when it leases
+   pools for the stream type and none is eligible, the message is refused with a temporary failure
+   (`451`), and the sender retries.
 4. **Sign and prepare.** Compute the body hash once from the scratch file. For each task, build the
    header block that differs per recipient: the bounce address carrying the feedback token, the
    one-click unsubscribe headers, and the DKIM signature covering them (RFC 8058 requires that
