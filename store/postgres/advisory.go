@@ -68,10 +68,13 @@ func (l *advisoryLocker) Unlock(ctx context.Context, _ *sql.DB) error {
 	}
 	conn := l.conn
 	l.conn = nil
-	defer conn.Release()
 	if _, err := conn.Exec(ctx, "SELECT pg_advisory_unlock(hashtextextended($1, 0))", l.key); err != nil {
+		// The session may still hold the lock: close the connection, which ends the session and
+		// its locks, instead of returning it to the pool for the next migrator to block on.
+		_ = conn.Hijack().Close(ctx)
 		return fmt.Errorf("release postgres advisory lock %q: %w", l.key, err)
 	}
+	conn.Release()
 	return nil
 }
 
