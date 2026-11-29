@@ -1,9 +1,11 @@
 package egresspool
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"hash/fnv"
+	"math"
 	"strings"
 
 	db "corbie.sh/store/postgres/gen"
@@ -30,10 +32,15 @@ var (
 )
 
 // SelectIPPool deterministically maps a recipient address and stream type onto
-// one pool from the caller-supplied eligible candidate set.
+// one pool from the caller-supplied eligible candidate set, in proportion to the
+// pools' weights.
 //
-// The caller is responsible for prefiltering pools for the requested stream
-// type and passing them in canonical order from the data layer.
+// It uses weighted rendezvous hashing: every pool scores the recipient, and the
+// highest score wins. A pool's share of recipients is its weight over the total,
+// the order the pools come in does not matter, and adding or removing a pool
+// moves only the recipients that pool gains or loses, so a new provider's pool
+// can take a small share and ramp up as its IPs warm
+// (core/docs/design/delivery.md, "Pools and queues").
 func SelectIPPool(recipientAddress, streamType string, pools []db.IpPool) (db.IpPool, error) {
 	normalizedRecipient := normalizeRecipientAddress(recipientAddress)
 	if normalizedRecipient == "" {
@@ -45,17 +52,49 @@ func SelectIPPool(recipientAddress, streamType string, pools []db.IpPool) (db.Ip
 		return db.IpPool{}, err
 	}
 
-	if len(pools) == 0 {
+	var (
+		best      db.IpPool
+		bestScore float64
+		found     bool
+	)
+	for _, pool := range pools {
+		if pool.Weight <= 0 {
+			continue
+		}
+		score := poolScore(normalizedStreamType, normalizedRecipient, pool)
+		if !found || score > bestScore ||
+			(score == bestScore && bytes.Compare(pool.ID[:], best.ID[:]) < 0) {
+			best, bestScore, found = pool, score, true
+		}
+	}
+	if !found {
 		return db.IpPool{}, fmt.Errorf("%w for stream type %q", ErrNoEligibleIPPools, normalizedStreamType)
 	}
+	return best, nil
+}
 
+// poolScore is the pool's weighted rendezvous score for a recipient: its weight
+// divided by -ln(u), where u is a uniform value in (0, 1) hashed from the stream
+// type, the recipient, and the pool's ID.
+func poolScore(streamType, recipient string, pool db.IpPool) float64 {
 	hasher := fnv.New64a()
-	_, _ = hasher.Write([]byte(normalizedStreamType))
+	_, _ = hasher.Write([]byte(streamType))
 	_, _ = hasher.Write([]byte{0})
-	_, _ = hasher.Write([]byte(normalizedRecipient))
+	_, _ = hasher.Write([]byte(recipient))
+	_, _ = hasher.Write([]byte{0})
+	_, _ = hasher.Write(pool.ID[:])
+	u := (float64(mix64(hasher.Sum64())>>11) + 0.5) / (1 << 53)
+	return float64(pool.Weight) / -math.Log(u)
+}
 
-	selectedIndex := int(hasher.Sum64() % uint64(len(pools))) // #nosec G115 -- result is a modulo of the pool count
-	return pools[selectedIndex], nil
+// mix64 is the splitmix64 finalizer. FNV-1a spreads its last bytes poorly into
+// the high bits, which u is taken from.
+func mix64(x uint64) uint64 {
+	x ^= x >> 30
+	x *= 0xbf58476d1ce4e5b9
+	x ^= x >> 27
+	x *= 0x94d049bb133111eb
+	return x ^ x>>31
 }
 
 func normalizeRecipientAddress(value string) string {
