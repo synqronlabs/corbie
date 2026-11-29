@@ -109,6 +109,7 @@ func (f *fakeSigner) Sign(_ context.Context, _ accept.Message, task *accept.Task
 	}
 	if smtp, ok := task.Message.(*corbiev1.SmtpEgressTask); ok {
 		smtp.HeaderBlock = []byte("DKIM-Signature: test\r\n")
+		smtp.Payload.Envelope.MailFrom = "bounce@signed.example"
 	}
 	return nil
 }
@@ -305,4 +306,40 @@ func TestNewRequiresItsDependencies(t *testing.T) {
 	require.Error(t, err)
 	_, err = accept.New("mta", f.spool, f.pub, f.pools, nil)
 	require.Error(t, err)
+}
+
+func TestAcceptRecordsTheTaskAsBuiltNotAsSigned(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	outbound := f.outboundTask("first@example.net")
+
+	_, err := f.acceptor(t).Accept(t.Context(), f.message, []*accept.Task{outbound})
+	require.NoError(t, err)
+
+	egress := f.pub.bySubject(bus.SMTPEgressSubjectPrefix)
+	require.Len(t, egress, 1)
+	assert.Equal(t, "bounce@signed.example", egress[0].msg.(*corbiev1.SmtpEgressTask).GetPayload().GetEnvelope().GetMailFrom())
+	events := f.pub.bySubject(bus.MailLedgerSubject)
+	require.Len(t, events, 1)
+	event, ok := events[0].msg.(*corbiev1.MailEvent)
+	require.True(t, ok)
+	assert.Equal(t, "example.test", event.GetSenderDomain(), "the ledger keeps the sender the service built the task with")
+	assert.Equal(t, int64(42), int64(event.GetSizeBytes()))
+}
+
+func duplicateConflict() error {
+	return &jetstream.APIError{Code: 409, ErrorCode: 10158, Description: "duplicate message id is in process"}
+}
+
+// A dedupe conflict is a peer storing the identical task or fact, so the message is accepted.
+func TestAcceptTreatsDuplicateConflictsAsQueued(t *testing.T) {
+	t.Parallel()
+	for _, subject := range []string{bus.S3EgressSubject, bus.MailLedgerSubject} {
+		f := newFixture(t)
+		f.pub.fail[subject] = duplicateConflict()
+
+		_, err := f.acceptor(t).Accept(t.Context(), f.message, []*accept.Task{f.storeTask()})
+
+		require.NoError(t, err, subject)
+	}
 }

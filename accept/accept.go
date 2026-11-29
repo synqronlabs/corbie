@@ -108,7 +108,11 @@ func (a *Acceptor) Accept(ctx context.Context, msg Message, tasks []*Task) (spoo
 	if err != nil {
 		return spool.Object{}, err
 	}
-	for _, task := range tasks {
+	// The ledger records each task as its service built it: signing rewrites the reverse path to a
+	// bounce or SRS address, which is not the sender the workspace sees.
+	built := make([]TaskMessage, len(tasks))
+	for i, task := range tasks {
+		built[i] = proto.CloneOf(task.Message)
 		if err := a.signer.Sign(ctx, msg, task); err != nil {
 			return spool.Object{}, fmt.Errorf("accept: sign: %w", err)
 		}
@@ -118,13 +122,14 @@ func (a *Acceptor) Accept(ctx context.Context, msg Message, tasks []*Task) (spoo
 	if err != nil {
 		return spool.Object{}, fmt.Errorf("accept: store: %w", err)
 	}
-	for _, task := range tasks {
-		payload := task.Message.GetPayload()
-		payload.SpoolKey = object.Key
-		payload.SizeBytes = object.Size
-		payload.Sha256 = object.SHA256
+	for i, task := range tasks {
+		for _, payload := range []*corbiev1.Payload{task.Message.GetPayload(), built[i].GetPayload()} {
+			payload.SpoolKey = object.Key
+			payload.SizeBytes = object.Size
+			payload.Sha256 = object.SHA256
+		}
 	}
-	if err := a.publish(ctx, tasks, subjects); err != nil {
+	if err := a.publish(ctx, tasks, built, subjects); err != nil {
 		return spool.Object{}, err
 	}
 	return object, nil
@@ -170,9 +175,9 @@ func (a *Acceptor) subjects(ctx context.Context, tenantID uuid.UUID, tasks []*Ta
 	return subjects, nil
 }
 
-// publish publishes every task, each followed by its task-created ledger fact, and waits for all
-// of them.
-func (a *Acceptor) publish(ctx context.Context, tasks []*Task, subjects []string) error {
+// publish publishes every task, each followed by its task-created ledger fact recorded from the
+// task as built, and waits for all of them.
+func (a *Acceptor) publish(ctx context.Context, tasks []*Task, built []TaskMessage, subjects []string) error {
 	return bus.PublishConcurrently(ctx, len(tasks), func(ctx context.Context, i int) error {
 		task := tasks[i]
 		// A dedupe conflict is a peer storing the identical task, so the task is queued either way.
@@ -183,8 +188,8 @@ func (a *Acceptor) publish(ctx context.Context, tasks []*Task, subjects []string
 			}
 			return fmt.Errorf("accept: publish to %s: %w", subjects[i], err)
 		}
-		messageRef := task.Message.GetMetadata().GetMessageRef()
-		if err := ledger.PublishTaskCreated(ctx, a.pub, task.Channel, a.source, task.Message, messageRef); err != nil {
+		messageRef := built[i].GetMetadata().GetMessageRef()
+		if err := ledger.PublishTaskCreated(ctx, a.pub, task.Channel, a.source, built[i], messageRef); err != nil {
 			return fmt.Errorf("accept: publish task-created event: %w", err)
 		}
 		return nil
