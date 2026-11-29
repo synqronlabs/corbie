@@ -116,6 +116,7 @@ accept/            the shared accept path: build, sign, spool, publish, then ans
                      mta, submission, outcomes, and systemmail; owns the per-recipient header block
                      and the spool content contract
 egresspool/        choosing the pool for an outbound task at acceptance
+delivery/          the retry policy of the services that deliver to a remote server (edge, archive)
 jobs/              scheduler job types, subjects, and dedupe keys shared with the control plane
 systemmail/        mail Corbie sends to its own users: invites, security notices
 store/
