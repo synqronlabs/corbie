@@ -32,6 +32,7 @@ import (
 
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/reflect/protoreflect"
 
 	messaging "corbie.sh/bus"
 )
@@ -211,22 +212,18 @@ func (r *Report) Published(tb testing.TB, messages []Published, spoolRef func(pr
 	}
 	var tasks, rest []rendered
 	for _, m := range messages {
-		raw, err := protojson.MarshalOptions{UseProtoNames: true}.Marshal(m.Message)
-		if err != nil {
-			tb.Fatalf("marshal %T: %v", m.Message, err)
-		}
-		var indented bytes.Buffer
-		if err := json.Indent(&indented, raw, "", "  "); err != nil {
-			tb.Fatalf("indent %T: %v", m.Message, err)
-		}
-		item := rendered{m: m, text: m.Subject + "\n" + indented.String(), ref: spoolRef(m.Message)}
+		item := rendered{m: m, text: m.Subject + "\n" + renderMessage(tb, m.Message), ref: spoolRef(m.Message)}
 		if item.ref != "" {
 			tasks = append(tasks, item)
 		} else {
 			rest = append(rest, item)
 		}
 	}
-	blank := func(text string) string { return uuidPattern.ReplaceAllString(text, "<uuid>") }
+	// Messages sort on their normalized text, so values that differ between runs, such as
+	// signatures, do not decide the order.
+	blank := func(text string) string {
+		return uuidPattern.ReplaceAllString(r.applyPatterns(r.normalizeTimes(text)), "<uuid>")
+	}
 	slices.SortStableFunc(tasks, func(a, b rendered) int { return strings.Compare(blank(a.text), blank(b.text)) })
 	known := map[string]string{}
 	for i, task := range tasks {
@@ -255,6 +252,38 @@ func (r *Report) Published(tb testing.TB, messages []Published, spoolRef func(pr
 			r.spool(tb, item.ref)
 		}
 	}
+}
+
+// renderMessage renders msg as indented JSON, followed by its header block as text.
+func renderMessage(tb testing.TB, msg proto.Message) string {
+	tb.Helper()
+	message, headerBlock := splitHeaderBlock(msg)
+	raw, err := protojson.MarshalOptions{UseProtoNames: true}.Marshal(message)
+	if err != nil {
+		tb.Fatalf("marshal %T: %v", msg, err)
+	}
+	var indented bytes.Buffer
+	if err := json.Indent(&indented, raw, "", "  "); err != nil {
+		tb.Fatalf("indent %T: %v", msg, err)
+	}
+	text := indented.String()
+	if headerBlock != "" {
+		text += "\nheader_block:\n" + strings.TrimSuffix(strings.ReplaceAll(headerBlock, "\r\n", "\n"), "\n")
+	}
+	return text
+}
+
+// splitHeaderBlock returns msg without its header_block field, and the field as text, so a golden
+// file shows a task's per-recipient headers as headers rather than as base64.
+func splitHeaderBlock(msg proto.Message) (proto.Message, string) {
+	field := msg.ProtoReflect().Descriptor().Fields().ByName("header_block")
+	if field == nil || field.Kind() != protoreflect.BytesKind || !msg.ProtoReflect().Has(field) {
+		return msg, ""
+	}
+	block := string(msg.ProtoReflect().Get(field).Bytes())
+	clone := proto.Clone(msg)
+	clone.ProtoReflect().Clear(field)
+	return clone, block
 }
 
 func (r *Report) spool(tb testing.TB, ref string) {
@@ -338,16 +367,7 @@ func (r *Report) normalizeTimes(text string) string {
 func (r *Report) String() string {
 	text := strings.NewReplacer(r.refs...).Replace(r.buf.String())
 	text = strings.NewReplacer(r.replace...).Replace(text)
-	text = r.normalizeTimes(text)
-	for _, p := range r.patterns {
-		text = p.re.ReplaceAllStringFunc(text, func(match string) string {
-			sub := p.re.FindStringSubmatchIndex(match)
-			if len(sub) < 4 || sub[2] < 0 {
-				return p.placeholder
-			}
-			return match[:sub[2]] + p.placeholder + match[sub[3]:]
-		})
-	}
+	text = r.applyPatterns(r.normalizeTimes(text))
 	return uuidPattern.ReplaceAllStringFunc(text, func(id string) string {
 		id = strings.ToLower(id)
 		if name, ok := r.ids[id]; ok {
@@ -357,6 +377,20 @@ func (r *Report) String() string {
 		r.ids[id] = name
 		return name
 	})
+}
+
+// applyPatterns replaces what each Normalize pattern matches.
+func (r *Report) applyPatterns(text string) string {
+	for _, p := range r.patterns {
+		text = p.re.ReplaceAllStringFunc(text, func(match string) string {
+			sub := p.re.FindStringSubmatchIndex(match)
+			if len(sub) < 4 || sub[2] < 0 {
+				return p.placeholder
+			}
+			return match[:sub[2]] + p.placeholder + match[sub[3]:]
+		})
+	}
+	return text
 }
 
 // Compare compares the report with testdata/characterization/<name>.golden, or rewrites the file
