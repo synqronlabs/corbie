@@ -50,11 +50,9 @@ func TestServeMessageRejectsMissingBearer(t *testing.T) {
 
 func TestServeMessageRejectsExpiredToken(t *testing.T) {
 	service, token, _ := testRawMessageService(t, rawmessage.Claims{
-		RegisteredClaims: jwt.RegisteredClaims{
-			ExpiresAt: jwt.NewNumericDate(time.Now().Add(-time.Minute)),
-			NotBefore: jwt.NewNumericDate(time.Now().Add(-2 * time.Minute)),
-			IssuedAt:  jwt.NewNumericDate(time.Now().Add(-2 * time.Minute)),
-		},
+		ExpiresAt: jwt.NewNumericDate(time.Now().Add(-time.Minute)),
+		NotBefore: jwt.NewNumericDate(time.Now().Add(-2 * time.Minute)),
+		IssuedAt:  jwt.NewNumericDate(time.Now().Add(-2 * time.Minute)),
 	})
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/messages/task-1.eml", nil)
 	req.Header.Set("Authorization", "Bearer "+token)
@@ -191,15 +189,13 @@ func testRawMessageServiceWithKID(t *testing.T, kid string, overrides rawmessage
 		SpoolKey:   "message.eml",
 		SizeBytes:  int64(len(body)),
 		SHA256Hex:  hex.EncodeToString(sum[:]),
-		RegisteredClaims: jwt.RegisteredClaims{
-			Issuer:    testRawMessageIssuer,
-			Subject:   "task-1",
-			Audience:  jwt.ClaimStrings{testRawMessageAudience},
-			ExpiresAt: jwt.NewNumericDate(time.Now().Add(time.Hour)),
-			NotBefore: jwt.NewNumericDate(time.Now().Add(-time.Minute)),
-			IssuedAt:  jwt.NewNumericDate(time.Now().Add(-time.Minute)),
-			ID:        "token-1",
-		},
+		Issuer:     testRawMessageIssuer,
+		Subject:    "task-1",
+		Audience:   jwt.ClaimStrings{testRawMessageAudience},
+		ExpiresAt:  jwt.NewNumericDate(time.Now().Add(time.Hour)),
+		NotBefore:  jwt.NewNumericDate(time.Now().Add(-time.Minute)),
+		IssuedAt:   jwt.NewNumericDate(time.Now().Add(-time.Minute)),
+		ID:         "token-1",
 	}
 	applyClaimOverrides(&claims, overrides)
 
