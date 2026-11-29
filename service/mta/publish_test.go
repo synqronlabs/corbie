@@ -8,22 +8,22 @@ import (
 	events "corbie.sh/api/proto/gen/corbie/v1"
 )
 
-func TestMTAPublishDedupeIDUsesSourceMessageIDNotTaskID(t *testing.T) {
+func TestMTAAcceptDedupeIDUsesSourceMessageIDNotTaskID(t *testing.T) {
 	first := mtaDedupeTask("task-a", "user@example.test")
 	second := mtaDedupeTask("task-b", "user@example.test")
 
-	firstID := mtaPublishDedupeID("<source@example.net>", smtpEgressSmarthostSubject, first)
-	secondID := mtaPublishDedupeID("<source@example.net>", smtpEgressSmarthostSubject, second)
+	firstID := mtaAcceptDedupeID("<source@example.net>", first)
+	secondID := mtaAcceptDedupeID("<source@example.net>", second)
 
 	assert.Equal(t, firstID, secondID)
 }
 
-func TestMTAPublishDedupeIDSeparatesRecipients(t *testing.T) {
+func TestMTAAcceptDedupeIDSeparatesRecipients(t *testing.T) {
 	first := mtaDedupeTask("task-a", "first@example.test")
 	second := mtaDedupeTask("task-b", "second@example.test")
 
-	firstID := mtaPublishDedupeID("<source@example.net>", smtpEgressSmarthostSubject, first)
-	secondID := mtaPublishDedupeID("<source@example.net>", smtpEgressSmarthostSubject, second)
+	firstID := mtaAcceptDedupeID("<source@example.net>", first)
+	secondID := mtaAcceptDedupeID("<source@example.net>", second)
 
 	assert.NotEqual(t, firstID, secondID)
 }

@@ -215,6 +215,14 @@ type serviceOptions struct {
 	forwardingDomain string
 	scripts          scriptRouter
 	auth             authenticationVerifier
+	acceptor         messageAcceptor
+}
+
+// withAcceptor sets the accept path every accepted message goes through.
+func withAcceptor(acceptor messageAcceptor) serviceOption {
+	return func(opts *serviceOptions) {
+		opts.acceptor = acceptor
+	}
 }
 
 // withScripts sets the routing script evaluator. A nil runtime leaves it unset
@@ -344,6 +352,7 @@ func newService(
 		limitCfg:         serviceOpts.rateLimitCfg,
 		forwardingSRS:    serviceOpts.forwardingSRS,
 		forwardingDomain: serviceOpts.forwardingDomain,
+		acceptor:         serviceOpts.acceptor,
 		notifications:    serviceOpts.notifications,
 		faultReports:     newFaultReporter(),
 	}, smtpServerConfig(resolvedCfg, tlsConfig, logger))
@@ -433,6 +442,7 @@ type backend struct {
 	limitCfg         config.SMTPMTARateLimits
 	forwardingSRS    *srs.Rewriter
 	forwardingDomain string
+	acceptor         messageAcceptor
 	notifications    mailnotify.ProducerOptions
 	faultReports     *faultReporter
 }
@@ -483,6 +493,7 @@ func (b *backend) NewSession(conn *ravenserver.Conn) (ravenserver.Session, error
 		limitCfg:         b.limitCfg,
 		forwardingSRS:    b.forwardingSRS,
 		forwardingDomain: b.forwardingDomain,
+		acceptor:         b.acceptor,
 		notifications:    b.notifications,
 		faultReports:     b.faultReports,
 		bodyType:         ravenserver.Body7Bit,
@@ -553,6 +564,7 @@ type session struct {
 	limitCfg              config.SMTPMTARateLimits
 	forwardingSRS         *srs.Rewriter
 	forwardingDomain      string
+	acceptor              messageAcceptor
 	notifications         mailnotify.ProducerOptions
 	faultReports          *faultReporter
 	rateLimitReservations []rateLimitReservation
@@ -1086,6 +1098,8 @@ func (s *session) Data(headers ravenserver.MessageHeaders, body io.Reader) (resu
 	}
 	defer os.Remove(messagePath) //nolint:errcheck
 	rawMessage := fileMessageSource{path: messagePath}
+	copies := newScratchCopies(s.workSpoolRoot(), s.sessionID, acceptedAt)
+	defer copies.remove()
 	if s.hasFeedbackRecipients() {
 		messageLimitReservation, err := s.reserveMessageAndTasks(ctx, nil)
 		if err != nil {
@@ -1298,7 +1312,6 @@ func (s *session) Data(headers ravenserver.MessageHeaders, body io.Reader) (resu
 		outcome, err := recipientContext.decision.outcome(len(contexts))
 		if err != nil {
 			commandReason = "routing_action_not_implemented"
-			removeSpoolFiles(spoolPathsForTasks(egressTasks))
 			wrappedErr := fmt.Errorf("routing action %q: %w", recipientContext.decision.TerminalAction, err)
 			failureCause = wrappedErr
 			failureFields = mtaRecipientFailureFields(recipientContext, "routing_terminal_action", recipientContext.decision.TerminalAction)
@@ -1312,7 +1325,6 @@ func (s *session) Data(headers ravenserver.MessageHeaders, body io.Reader) (resu
 		s.metrics.recordContextOutcome(ctx, outcome.disposition, recipientContext.decision.TerminalAction, recipientContext.decision.UsedListenerDefault)
 		if outcome.smtpError != nil {
 			commandReason = "routing_reject"
-			removeSpoolFiles(spoolPathsForTasks(egressTasks))
 			recordSpanError(span, outcome.smtpError)
 			return outcome.smtpError
 		}
@@ -1336,7 +1348,7 @@ func (s *session) Data(headers ravenserver.MessageHeaders, body io.Reader) (resu
 				requireTLS:   s.requireTLS, deliveryBy: s.deliveryBy, dsnReturn: s.dsnReturn,
 				dsnEnvelopeID: s.dsnEnvelopeID, dsnAuthorization: dsnAuthorization,
 				routingDecision: recipientContext.decision, terminalAction: terminalActionType,
-				verdicts: recipientContext.verdicts,
+				verdicts: recipientContext.verdicts, copies: copies,
 			}
 			// The accepted event is published under the webhook-channel task ID, so
 			// every egress task for this context carries it as the correlation ID
@@ -1344,13 +1356,23 @@ func (s *session) Data(headers ravenserver.MessageHeaders, body io.Reader) (resu
 			acceptedTaskID = notificationInput.acceptedEventTaskID()
 			notificationInput.acceptedTaskID = acceptedTaskID
 			notificationInputs = append(notificationInputs, notificationInput)
+			if s.notifications.Builder != nil {
+				// The accepted event links to this context's copy, so it is stored even when no
+				// task carries it.
+				if _, err := notificationInput.prepareCopy(); err != nil {
+					commandReason = "message_copy_failed"
+					failureCause = err
+					failureFields = mtaRecipientFailureFields(recipientContext)
+					recordSpanError(span, err)
+					return &ravenserver.SMTPError{Code: 451, EnhancedCode: ravenserver.EnhancedCode{4, 3, 0}, Message: "unable to process message"}
+				}
+			}
 		}
 		if outcome.disposition != "suppressed" {
 			if terminalActionErr != nil {
 				commandReason = "terminal_action_resolution_failed"
 				failureCause = terminalActionErr
 				failureFields = mtaRecipientFailureFields(recipientContext)
-				removeSpoolFiles(spoolPathsForTasks(egressTasks))
 				recordSpanError(span, terminalActionErr)
 				return &ravenserver.SMTPError{
 					Code:         451,
@@ -1384,12 +1406,12 @@ func (s *session) Data(headers ravenserver.MessageHeaders, body io.Reader) (resu
 				terminalAction:              terminalActionType,
 				verdicts:                    recipientContext.verdicts,
 				acceptedTaskID:              acceptedTaskID,
+				copies:                      copies,
 			}, recipientContext.decision.SideEffects)
 			if buildErr != nil {
 				commandReason = "side_effect_build_failed"
 				failureCause = buildErr
 				failureFields = mtaRecipientFailureFields(recipientContext)
-				removeSpoolFiles(spoolPathsForTasks(egressTasks))
 				recordSpanError(span, buildErr)
 				return &ravenserver.SMTPError{
 					Code:         451,
@@ -1426,12 +1448,12 @@ func (s *session) Data(headers ravenserver.MessageHeaders, body io.Reader) (resu
 				routingDecision: recipientContext.decision,
 				terminalAction:  events.TerminalActionType_TERMINAL_ACTION_TYPE_AUTO_REPLY,
 				acceptedTaskID:  acceptedTaskID,
+				copies:          copies,
 			}, parsedHeaders, s.mailFrom, recipientContext.recipient)
 			if buildErr != nil {
 				commandReason = "auto_reply_build_failed"
 				failureCause = buildErr
 				failureFields = mtaRecipientFailureFields(recipientContext)
-				removeSpoolFiles(spoolPathsForTasks(egressTasks))
 				recordSpanError(span, buildErr)
 				return &ravenserver.SMTPError{
 					Code:         451,
@@ -1453,7 +1475,7 @@ func (s *session) Data(headers ravenserver.MessageHeaders, body io.Reader) (resu
 			}
 			autoReplyReservation, limitErr := s.reserveAutoReplyRateLimit(ctx, recipientContext.recipient.route.TenantID, taskResult)
 			if limitErr != nil {
-				removeSpoolFiles(spoolPathsForTasks([]egressPublishTask{taskResult.task}))
+				copies.discard(taskResult.task.message.GetPayload().GetSpoolKey())
 				if errors.Is(limitErr, errRateLimited) {
 					suppressedContexts++
 					s.metrics.recordAutoReplySuppression(ctx, "rate_limited")
@@ -1469,7 +1491,6 @@ func (s *session) Data(headers ravenserver.MessageHeaders, body io.Reader) (resu
 				commandReason = "auto_reply_rate_limit_failed"
 				failureCause = limitErr
 				failureFields = mtaRecipientFailureFields(recipientContext)
-				removeSpoolFiles(spoolPathsForTasks(egressTasks))
 				recordSpanError(span, limitErr)
 				return &ravenserver.SMTPError{
 					Code:         451,
@@ -1510,13 +1531,13 @@ func (s *session) Data(headers ravenserver.MessageHeaders, body io.Reader) (resu
 				routingDecision:             recipientContext.decision,
 				terminalAction:              events.TerminalActionType_TERMINAL_ACTION_TYPE_RELAY,
 				acceptedTaskID:              acceptedTaskID,
+				copies:                      copies,
 				delivery:                    outcome.smtpDelivery,
 			})
 			if buildErr != nil {
 				commandReason = "smtp_relay_task_build_failed"
 				failureCause = buildErr
 				failureFields = mtaRecipientFailureFields(recipientContext)
-				removeSpoolFiles(spoolPathsForTasks(egressTasks))
 				recordSpanError(span, buildErr)
 				return &ravenserver.SMTPError{
 					Code:         451,
@@ -1532,7 +1553,6 @@ func (s *session) Data(headers ravenserver.MessageHeaders, body io.Reader) (resu
 	messageLimitReservation, err := s.reserveMessageAndTasks(ctx, taskCountsByListener)
 	if err != nil {
 		commandReason = "rate_limited"
-		removeSpoolFiles(spoolPathsForTasks(egressTasks))
 		recordSpanError(span, err)
 		return smtpRateLimitCommandError(err)
 	}
@@ -1541,7 +1561,7 @@ func (s *session) Data(headers ravenserver.MessageHeaders, body io.Reader) (resu
 			dataLogger.Warn("failed to release smtp mta message rate limit reservation", "err", releaseErr)
 		}
 	}()
-	publishedTasks, err := publishEgressTasks(ctx, s.publisher, s.routes, egressTasks, transactionRef)
+	publishedTasks, err := acceptEgressTasks(ctx, s.acceptor, copies, egressTasks, transactionRef)
 	if err != nil {
 		commandReason = "task_publish_failed"
 		failureCause = err
@@ -1732,12 +1752,17 @@ func (s *session) publishAcceptanceNotifications(ctx context.Context, inputs []m
 		return
 	}
 	for _, input := range inputs {
-		task, err := buildAcceptedMessage(input)
+		task, scratchPath, err := buildAcceptedMessage(input)
 		if err != nil {
 			s.logger.WarnContext(ctx, "failed to build MTA acceptance notification", "err", err)
 			continue
 		}
-		body, err := s.notifications.Builder.BuildAcceptancePayload(task, 1, acceptedAt, true)
+		headers, err := input.copies.headers(scratchPath)
+		if err != nil {
+			s.logger.WarnContext(ctx, "failed to read MTA acceptance notification headers", "err", err)
+			continue
+		}
+		body, err := s.notifications.Builder.BuildStoredAcceptancePayload(task, headers, 1, acceptedAt, true)
 		if err != nil {
 			s.logger.WarnContext(ctx, "failed to encode MTA acceptance notification", "err", err)
 			continue

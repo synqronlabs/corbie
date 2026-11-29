@@ -49,7 +49,7 @@ type: corbie.v1.SmtpEgressTask
   "payload": {
     "size_bytes": "1032",
     "envelope": {
-      "mail_from": "alice@sender.example",
+      "mail_from": "SRS0=<hash=time=original>@forward.corbie.test",
       "rcpt_to": [
         {
           "address": "bob@example.test"
@@ -57,7 +57,8 @@ type: corbie.v1.SmtpEgressTask
       ],
       "body_type": "BODY_TYPE_7BIT"
     },
-    "spool_key": "<spool:message-1>"
+    "spool_key": "<spool:message-1>",
+    "sha256": "<sha256 of the stored copy, which includes the Received header>"
   },
   "delivery_target": {
     "smarthost_relay": {
@@ -76,6 +77,15 @@ type: corbie.v1.SmtpEgressTask
     "source_action": "TERMINAL_ACTION_TYPE_RELAY"
   }
 }
+header_block:
+ARC-Seal: i=1; a=rsa-sha256; cv=none; d=forward.corbie.test; s=arc1;
+	t=<now-unix>; b=<signature>
+ARC-Message-Signature: i=1; a=rsa-sha256; c=relaxed/relaxed;
+	d=forward.corbie.test; s=arc1; t=<now-unix>; h=From:To:Subject:Date:
+	Message-ID:MIME-Version:Content-Type:Received:DKIM-Signature; bh=u2o1uE9C+Z
+	UfiGTp2DSl150VBAtuvQzdI0XPOk/ZZrM=; b=<signature>
+ARC-Authentication-Results: i=1; mx.corbie.test;
+	spf=pass smtp.mailfrom=sender.example; dkim=permerror header.d=sender.example header.s=sel1; dmarc=pass header.from=sender.example; arc=none
 spooled: message-1
 -----
 Authentication-Results: mx.corbie.test; spf=pass
@@ -85,9 +95,9 @@ Received: from client.sender.example (192.0.2.25)
 	by mx.corbie.test with ESMTP id <received-id>
 	; <now>
 DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=sender.example;
- s=sel1; t=1762600000; h=from:to:subject:date:message-id;
+ s=sel1; t=<signed-at>; h=from:to:subject:date:message-id;
  bh=frcCV1k9oG9oKj3dpUqdJg1PxRT2RSN/XKdLCPjaYaY=;
- b=dGhpcyBpcyBub3QgYSByZWFsIHNpZ25hdHVyZSBidXQgaXQgaXMgYmFzZTY0IGVub3VnaA==
+ b=<signature>
 Date: Mon, 09 Nov 2026 10:00:00 +0000
 From: Frank <frank@sender.example>
 To: Bob <bob@example.test>,
@@ -123,7 +133,7 @@ type: corbie.v1.SmtpEgressTask
   "payload": {
     "size_bytes": "1032",
     "envelope": {
-      "mail_from": "alice@sender.example",
+      "mail_from": "SRS0=<hash=time=original>@forward.corbie.test",
       "rcpt_to": [
         {
           "address": "second@example.test"
@@ -131,7 +141,8 @@ type: corbie.v1.SmtpEgressTask
       ],
       "body_type": "BODY_TYPE_7BIT"
     },
-    "spool_key": "<spool:message-2>"
+    "spool_key": "<spool:message-1>",
+    "sha256": "<sha256 of the stored copy, which includes the Received header>"
   },
   "delivery_target": {
     "smarthost_relay": {
@@ -150,31 +161,16 @@ type: corbie.v1.SmtpEgressTask
     "source_action": "TERMINAL_ACTION_TYPE_RELAY"
   }
 }
-spooled: message-2
------
-Authentication-Results: mx.corbie.test; spf=pass
- smtp.mailfrom=sender.example; dkim=permerror header.d=sender.example
- header.s=sel1; dmarc=pass header.from=sender.example; arc=none
-Received: from client.sender.example (192.0.2.25)
-	by mx.corbie.test with ESMTP id <received-id>
-	; <now>
-DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=sender.example;
- s=sel1; t=1762600000; h=from:to:subject:date:message-id;
- bh=frcCV1k9oG9oKj3dpUqdJg1PxRT2RSN/XKdLCPjaYaY=;
- b=dGhpcyBpcyBub3QgYSByZWFsIHNpZ25hdHVyZSBidXQgaXQgaXMgYmFzZTY0IGVub3VnaA==
-Date: Mon, 09 Nov 2026 10:00:00 +0000
-From: Frank <frank@sender.example>
-To: Bob <bob@example.test>,
- "Long Display Name Of A Second Recipient That Folds" <second@example.test>
-Subject: A subject line that is long enough that a mail client folds it
- onto a second line for transport
-Message-ID: <folded.1@sender.example>
-X-Mailer: ExampleMail 9.1
-MIME-Version: 1.0
-Content-Type: text/plain; charset=us-ascii
-
-Body after folded headers.
------
+header_block:
+ARC-Seal: i=1; a=rsa-sha256; cv=none; d=forward.corbie.test; s=arc1;
+	t=<now-unix>; b=<signature>
+ARC-Message-Signature: i=1; a=rsa-sha256; c=relaxed/relaxed;
+	d=forward.corbie.test; s=arc1; t=<now-unix>; h=From:To:Subject:Date:
+	Message-ID:MIME-Version:Content-Type:Received:DKIM-Signature; bh=u2o1uE9C+Z
+	UfiGTp2DSl150VBAtuvQzdI0XPOk/ZZrM=; b=<signature>
+ARC-Authentication-Results: i=1; mx.corbie.test;
+	spf=pass smtp.mailfrom=sender.example; dkim=permerror header.d=sender.example header.s=sel1; dmarc=pass header.from=sender.example; arc=none
+spooled: message-1 (above)
 subject: mail.events.v1
 type: corbie.v1.MailEvent
 {

@@ -49,7 +49,7 @@ type: corbie.v1.SmtpEgressTask
   "payload": {
     "size_bytes": "1116",
     "envelope": {
-      "mail_from": "alice@sender.example",
+      "mail_from": "SRS0=<hash=time=original>@forward.corbie.test",
       "rcpt_to": [
         {
           "address": "bob@example.test"
@@ -57,7 +57,8 @@ type: corbie.v1.SmtpEgressTask
       ],
       "body_type": "BODY_TYPE_7BIT"
     },
-    "spool_key": "<spool:message-1>"
+    "spool_key": "<spool:message-1>",
+    "sha256": "<sha256 of the stored copy, which includes the Received header>"
   },
   "delivery_target": {
     "smarthost_relay": {
@@ -76,6 +77,15 @@ type: corbie.v1.SmtpEgressTask
     "source_action": "TERMINAL_ACTION_TYPE_RELAY"
   }
 }
+header_block:
+ARC-Seal: i=1; a=rsa-sha256; cv=none; d=forward.corbie.test; s=arc1;
+	t=<now-unix>; b=<signature>
+ARC-Message-Signature: i=1; a=rsa-sha256; c=relaxed/relaxed;
+	d=forward.corbie.test; s=arc1; t=<now-unix>; h=From:To:Cc:Subject:Date:
+	Message-ID:In-Reply-To:References:MIME-Version:Content-Type:Received; bh=+k
+	QF3jZlnam5na5UZO5CJHZOu7G2h2Vx+aK1c8lnhtY=; b=<signature>
+ARC-Authentication-Results: i=1; mx.corbie.test;
+	spf=pass smtp.mailfrom=sender.example; dkim=none; dmarc=pass header.from=sender.example; arc=none
 spooled: message-1
 -----
 Authentication-Results: mx.corbie.test; spf=pass
@@ -133,7 +143,7 @@ type: corbie.v1.SmtpEgressTask
   "payload": {
     "size_bytes": "1116",
     "envelope": {
-      "mail_from": "alice@sender.example",
+      "mail_from": "SRS0=<hash=time=original>@forward.corbie.test",
       "rcpt_to": [
         {
           "address": "dave@example.test"
@@ -141,7 +151,8 @@ type: corbie.v1.SmtpEgressTask
       ],
       "body_type": "BODY_TYPE_7BIT"
     },
-    "spool_key": "<spool:message-2>"
+    "spool_key": "<spool:message-1>",
+    "sha256": "<sha256 of the stored copy, which includes the Received header>"
   },
   "delivery_target": {
     "smarthost_relay": {
@@ -160,41 +171,16 @@ type: corbie.v1.SmtpEgressTask
     "source_action": "TERMINAL_ACTION_TYPE_RELAY"
   }
 }
-spooled: message-2
------
-Authentication-Results: mx.corbie.test; spf=pass
- smtp.mailfrom=sender.example; dkim=none; dmarc=pass
- header.from=sender.example; arc=none
-Received: from client.sender.example (192.0.2.25)
-	by mx.corbie.test with ESMTP id <received-id>
-	; <now>
-Date: Thu, 05 Nov 2026 11:02:45 -0500
-From: Carol <carol@sender.example>
-To: bob@example.test, dave@example.test
-Cc: erin@elsewhere.example
-Subject: Signed contract
-Message-ID: <CAF8x+contract.77@mail.sender.example>
-In-Reply-To: <thread-1@example.test>
-References: <thread-1@example.test>
-MIME-Version: 1.0
-Content-Type: multipart/mixed; boundary="mixed-b1"
-
---mixed-b1
-Content-Type: text/plain; charset=us-ascii
-
-Signed copy attached.
-
---mixed-b1
-Content-Type: application/pdf; name="contract.pdf"
-Content-Disposition: attachment; filename="contract.pdf"
-Content-Transfer-Encoding: base64
-
-JVBERi0xLjQKJcfsj6IKMSAwIG9iago8PCAvVHlwZSAvQ2F0YWxvZyAvUGFnZXMgMiAwIFIgPj4K
-ZW5kb2JqCjIgMCBvYmoKPDwgL1R5cGUgL1BhZ2VzIC9LaWRzIFtdIC9Db3VudCAwID4+CmVuZG9i
-agp0cmFpbGVyCjw8IC9Sb290IDEgMCBSID4+CiUlRU9GCg==
-
---mixed-b1--
------
+header_block:
+ARC-Seal: i=1; a=rsa-sha256; cv=none; d=forward.corbie.test; s=arc1;
+	t=<now-unix>; b=<signature>
+ARC-Message-Signature: i=1; a=rsa-sha256; c=relaxed/relaxed;
+	d=forward.corbie.test; s=arc1; t=<now-unix>; h=From:To:Cc:Subject:Date:
+	Message-ID:In-Reply-To:References:MIME-Version:Content-Type:Received; bh=+k
+	QF3jZlnam5na5UZO5CJHZOu7G2h2Vx+aK1c8lnhtY=; b=<signature>
+ARC-Authentication-Results: i=1; mx.corbie.test;
+	spf=pass smtp.mailfrom=sender.example; dkim=none; dmarc=pass header.from=sender.example; arc=none
+spooled: message-1 (above)
 subject: mail.events.v1
 type: corbie.v1.MailEvent
 {

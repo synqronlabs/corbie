@@ -688,7 +688,7 @@ end`, nil)
 	require.NotNil(t, publishedTask.GetDeliveryTarget().GetSmarthostRelay())
 	assert.Equal(t, "relay-primary", publishedTask.GetDeliveryTarget().GetSmarthostRelay().GetRelayRef())
 
-	rendered, readErr := os.ReadFile(publishedTask.GetPayload().GetSpoolKey())
+	rendered, readErr := storedMessage(t, sess, publishedTask.GetPayload())
 	require.NoError(t, readErr)
 	assert.True(t, bytes.Equal(buildRawMessage(rawHeaders, []byte(rawBody)), rendered))
 }
@@ -734,7 +734,9 @@ end`, map[string]string{"pool-a": poolID.String()})
 	assert.Equal(t, "relay-primary", publishedTask.GetDeliveryTarget().GetSmarthostRelay().GetRelayRef())
 }
 
-func TestSessionDataUsesWorkRootForScratchAndSharedRootForPublishedTasks(t *testing.T) {
+// Scratch is the only file mta writes: the shared root stays empty, the task names the stored
+// object, and nothing is left in scratch once DATA has answered.
+func TestSessionDataWritesOnlyScratchAndStoresTheMessage(t *testing.T) {
 	queries := dbmocks.NewMockQuerier(t)
 	publisher := newMTADataPathPublisher(t)
 	listenerID := uuid.New()
@@ -774,14 +776,11 @@ end`, nil)
 	require.NoError(t, err)
 	require.NotNil(t, publishedTask)
 
-	publishedPath := filepath.Clean(publishedTask.GetPayload().GetSpoolKey())
-	assert.True(t, strings.HasPrefix(publishedPath, filepath.Clean(sharedRoot)+string(os.PathSeparator)))
+	assert.Regexp(t, `^`+tenantID.String()+`/\d{4}-\d{2}-\d{2}/[0-9a-f-]{36}$`, publishedTask.GetPayload().GetSpoolKey())
+	assertNoFiles(t, sharedRoot)
+	assertNoFiles(t, workRoot)
 
-	workEntries, readErr := os.ReadDir(workRoot)
-	require.NoError(t, readErr)
-	assert.NotEmpty(t, workEntries)
-
-	rendered, readErr := os.ReadFile(publishedTask.GetPayload().GetSpoolKey())
+	rendered, readErr := storedMessage(t, sess, publishedTask.GetPayload())
 	require.NoError(t, readErr)
 	assert.True(t, bytes.Equal(buildRawMessage(rawHeaders, []byte(rawBody)), rendered))
 }
@@ -877,7 +876,7 @@ end`, nil)
 	require.Len(t, publishedTask.GetPayload().GetEnvelope().GetRcptTo(), 1)
 	assert.Equal(t, "sender@example.net", publishedTask.GetPayload().GetEnvelope().GetRcptTo()[0].GetAddress())
 
-	_, renderedHeaders, renderedBody := renderedMTAMessageParts(t, publishedTask.GetPayload().GetSpoolKey())
+	_, renderedHeaders, renderedBody := renderedMTAMessageParts(t, sess, publishedTask.GetPayload())
 	assert.Equal(t, "no-reply@example.test", renderedHeaders.Get("From"))
 	assert.Equal(t, "sender@example.net", renderedHeaders.Get("To"))
 	assert.Equal(t, "Auto: Need help", renderedHeaders.Get("Subject"))
@@ -1001,11 +1000,14 @@ end`, nil)
 	assert.Equal(t, "unable to queue message for relay; support_ref="+sess.transactionRef, smtpErr.Message)
 	assert.Equal(t, 0, sess.acceptedMessages)
 	require.NotNil(t, publishedTask)
-	_, statErr := os.Stat(publishedTask.GetPayload().GetSpoolKey())
+	// The message was stored before the publish failed; it expires with the spool's maximum age.
+	_, statErr := storedMessage(t, sess, publishedTask.GetPayload())
 	require.NoError(t, statErr)
 }
 
-func TestSessionDataPreservesSpoolFilesWhenSecondSMTPRelayPublishFails(t *testing.T) {
+// Two recipient contexts with the same copy share one stored object, which stays stored when the
+// second task's publish fails.
+func TestSessionDataStoresOneObjectForIdenticalCopies(t *testing.T) {
 	queries := dbmocks.NewMockQuerier(t)
 	publisher := newMTADataPathPublisher(t)
 	listenerID := uuid.New()
@@ -1058,10 +1060,20 @@ end`, nil)
 	require.NotNil(t, firstTask)
 	require.NotNil(t, secondTask)
 
-	_, statErr := os.Stat(firstTask.GetPayload().GetSpoolKey())
+	assert.Equal(t, firstTask.GetPayload().GetSpoolKey(), secondTask.GetPayload().GetSpoolKey())
+	assert.Equal(t, 1, storedMessageCount(t, sess))
+	_, statErr := storedMessage(t, sess, secondTask.GetPayload())
 	require.NoError(t, statErr)
-	_, statErr = os.Stat(secondTask.GetPayload().GetSpoolKey())
-	require.NoError(t, statErr)
+}
+
+func assertNoFiles(t *testing.T, root string) {
+	t.Helper()
+	require.NoError(t, filepath.WalkDir(root, func(path string, entry os.DirEntry, err error) error {
+		if err == nil && !entry.IsDir() {
+			t.Errorf("unexpected file %s", path)
+		}
+		return err
+	}))
 }
 
 func TestSessionDataPublishesS3StoreSideEffectTask(t *testing.T) {
@@ -1119,7 +1131,7 @@ end`, nil)
 	require.Len(t, publishedTask.GetPayload().GetEnvelope().GetRcptTo(), 1)
 	assert.Equal(t, "user@example.test", publishedTask.GetPayload().GetEnvelope().GetRcptTo()[0].GetAddress())
 
-	rendered, readErr := os.ReadFile(publishedTask.GetPayload().GetSpoolKey())
+	rendered, readErr := storedMessage(t, sess, publishedTask.GetPayload())
 	require.NoError(t, readErr)
 	assert.True(t, bytes.Equal(buildRawMessage(rawHeaders, []byte(rawBody)), rendered))
 }
@@ -1188,7 +1200,7 @@ end`, nil)
 	require.NotNil(t, acceptanceBatch)
 	require.Len(t, acceptanceBatch.GetEvents(), 1)
 
-	rendered, err := os.ReadFile(publishedTask.GetPayload().GetSpoolKey())
+	rendered, err := storedMessage(t, sess, publishedTask.GetPayload())
 	require.NoError(t, err)
 	require.True(t, bytes.HasSuffix(rendered, rawMessage))
 	prefix := rendered[:len(rendered)-len(rawMessage)]
@@ -1256,7 +1268,7 @@ end`, nil)
 	)
 	assert.Equal(t, expectedObjectKey, publishedTask.GetDestination().GetObjectKey())
 
-	rendered, readErr := os.ReadFile(publishedTask.GetPayload().GetSpoolKey())
+	rendered, readErr := storedMessage(t, sess, publishedTask.GetPayload())
 	require.NoError(t, readErr)
 	assert.True(t, bytes.Equal(buildRawMessage(rawHeaders, []byte(rawBody)), rendered))
 }
@@ -1343,7 +1355,7 @@ end`, nil)
 	require.Len(t, publishedTask.GetPayload().GetEnvelope().GetRcptTo(), 1)
 	assert.Equal(t, "owner@example.net", publishedTask.GetPayload().GetEnvelope().GetRcptTo()[0].GetAddress())
 
-	rendered, readErr := os.ReadFile(publishedTask.GetPayload().GetSpoolKey())
+	rendered, readErr := storedMessage(t, sess, publishedTask.GetPayload())
 	require.NoError(t, readErr)
 	assert.True(t, bytes.Equal(buildRawMessage(rawHeaders, []byte(rawBody)), rendered))
 }
@@ -1423,12 +1435,12 @@ end`, nil)
 	assert.Equal(t, "relay-primary", publishedRelayTask.GetDeliveryTarget().GetSmarthostRelay().GetRelayRef())
 	assert.Equal(t, 1, sess.acceptedMessages)
 
-	forwardRendered, readErr := os.ReadFile(publishedForwardTask.GetPayload().GetSpoolKey())
+	forwardRendered, readErr := storedMessage(t, sess, publishedForwardTask.GetPayload())
 	require.NoError(t, readErr)
 	assert.True(t, bytes.HasSuffix(forwardRendered, buildRawMessage(rawHeaders, []byte(rawBody))))
 	assert.True(t, strings.HasPrefix(string(forwardRendered), "Authentication-Results: mx.example.test;"))
 
-	rendered, readErr := os.ReadFile(publishedRelayTask.GetPayload().GetSpoolKey())
+	rendered, readErr := storedMessage(t, sess, publishedRelayTask.GetPayload())
 	require.NoError(t, readErr)
 	assert.True(t, bytes.HasSuffix(rendered, buildRawMessage(rawHeaders, []byte(rawBody))))
 	assert.True(t, strings.HasPrefix(string(rendered), "Authentication-Results: mx.example.test;"))
@@ -1888,7 +1900,7 @@ func newDataTestSession(tb testing.TB, routes inboundRouteResolver, recipients .
 		queries.EXPECT().InsertSRSReturnReceiptAndOutbox(mock.Anything, mock.Anything).Return(true, nil).Maybe()
 	}
 
-	return &session{
+	sess := &session{
 		logger:             slog.New(slog.DiscardHandler),
 		tracer:             otel.Tracer("smtp-mta-test"),
 		ctx:                context.Background(),
@@ -1902,11 +1914,13 @@ func newDataTestSession(tb testing.TB, routes inboundRouteResolver, recipients .
 		mailFrom:           "sender@example.net",
 		acceptedRecipients: append([]acceptedRecipient(nil), recipients...),
 	}
+	useTestAcceptor(sess)
+	return sess
 }
 
-func renderedMTAMessageParts(tb testing.TB, spoolPath string) ([]byte, mail.Headers, []byte) {
+func renderedMTAMessageParts(tb testing.TB, sess *session, payload *events.Payload) ([]byte, mail.Headers, []byte) {
 	tb.Helper()
-	rendered, err := os.ReadFile(spoolPath)
+	rendered, err := storedMessage(tb, sess, payload)
 	require.NoError(tb, err)
 
 	headerBlock, body, ok := bytes.Cut(rendered, []byte("\r\n\r\n"))

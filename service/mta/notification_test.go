@@ -51,7 +51,9 @@ func TestMTAAcceptanceNotificationCarriesRawAccess(t *testing.T) {
 		bodyType:                    ravenserver.Body7Bit,
 		routingDecision:             routingDecision{TerminalAction: actionRelay, UsedListenerDefault: true},
 		terminalAction:              events.TerminalActionType_TERMINAL_ACTION_TYPE_RELAY,
+		copies:                      newScratchCopies(root, "session-1", acceptedAt),
 	}
+	stored := acceptCopiesForTest(t, input.copies, &input)
 	transport := &notificationRecorder{}
 	publisher, err := mailnotify.NewPublisher(transport, func(context.Context, string, string) (bool, error) { return true, nil })
 	require.NoError(t, err)
@@ -84,14 +86,25 @@ func TestMTAAcceptanceNotificationCarriesRawAccess(t *testing.T) {
 	}
 	require.Contains(t, authenticationResults, "spf=pass smtp.mailfrom=example.test")
 
-	spoolPaths, err := filepath.Glob(filepath.Join(root, "tenants", tenantID.String(), "listeners", listenerID.String(), "*", "*", "*", "*", "*.eml"))
-	require.NoError(t, err)
-	require.Len(t, spoolPaths, 1)
-	spool, err := os.ReadFile(spoolPaths[0])
-	require.NoError(t, err)
-	digest := sha256.Sum256(spool)
+	// The raw email is the stored copy: its digest and size are the object's.
+	digest := sha256.Sum256(stored)
 	require.Equal(t, hex.EncodeToString(digest[:]), payload.RawEmail.SHA256Hex)
-	require.Equal(t, int64(len(spool)), payload.RawEmail.SizeBytes)
+	require.Equal(t, int64(len(stored)), payload.RawEmail.SizeBytes)
+}
+
+// acceptCopiesForTest prepares input's copy and stores it, as DATA does before it notifies, and
+// returns the stored bytes.
+func acceptCopiesForTest(t *testing.T, copies *scratchCopies, input *mtaTaskInput) []byte {
+	t.Helper()
+	prepared, err := input.prepareCopy()
+	require.NoError(t, err)
+	memory := &memSpool{}
+	prepared.object, err = memory.PutFile(t.Context(), "tenant/2026-10-13/"+prepared.messageID.String(), prepared.path)
+	require.NoError(t, err)
+	stored, ok := memory.get(prepared.object.Key)
+	require.True(t, ok)
+	require.Len(t, copies.pending(), 1)
+	return stored
 }
 
 func TestMTAAcceptanceNotificationRespectsDisabledListenerSetting(t *testing.T) {
@@ -114,7 +127,9 @@ func TestMTAAcceptanceNotificationRespectsDisabledListenerSetting(t *testing.T) 
 		mailFrom: "sender@example.test", recipient: acceptedRecipient{address: "recipient@example.test", route: db.InboundRoute{TenantID: tenantID}},
 		listener: db.Listener{ID: listenerID}, bodyType: ravenserver.Body7Bit, terminalAction: events.TerminalActionType_TERMINAL_ACTION_TYPE_RELAY,
 		routingDecision: routingDecision{TerminalAction: actionRelay},
+		copies:          newScratchCopies(root, "session-2", acceptedAt),
 	}
+	acceptCopiesForTest(t, input.copies, &input)
 	sess := &session{logger: slogDiscardLogger(), notifications: mailnotify.ProducerOptions{Builder: builder, Publisher: publisher}}
 	sess.publishAcceptanceNotifications(context.Background(), []mtaTaskInput{input}, acceptedAt)
 	require.Zero(t, transport.calls)

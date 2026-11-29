@@ -5,9 +5,11 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/rsa"
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/pem"
 	"errors"
 	"log/slog"
 	"math/big"
@@ -22,8 +24,11 @@ import (
 	ravendns "github.com/synqronlabs/raven/dns"
 	"google.golang.org/protobuf/proto"
 
+	"corbie.sh/accept"
 	events "corbie.sh/api/proto/gen/corbie/v1"
 	"corbie.sh/config"
+	mailledger "corbie.sh/ledger"
+	"corbie.sh/mail/srs"
 	"corbie.sh/routing/runtime/routingtest"
 	db "corbie.sh/store/postgres/gen"
 	"corbie.sh/testutil/characterize"
@@ -104,7 +109,11 @@ func runMTACharacterization(t *testing.T, tc charCase) {
 	spoolRoot, workRoot := t.TempDir(), t.TempDir()
 	recorder := &characterize.Recorder{}
 	store := &charStore{holds: tc.holds}
-	opts := []serviceOption{withAuthenticationVerifier(newAuthenticationVerifier(charDNS{}))}
+	stored := &memSpool{}
+	opts := []serviceOption{
+		withAuthenticationVerifier(newAuthenticationVerifier(charDNS{})),
+		withAcceptor(charAcceptor(t, store, recorder, stored)),
+	}
 	if tc.script != "" {
 		router := routingtest.Script(t, "mta", tc.script, map[string]string{"shared": charPoolID.String()})
 		opts = append(opts, func(o *serviceOptions) { o.scripts = router })
@@ -122,11 +131,21 @@ func runMTACharacterization(t *testing.T, tc charCase) {
 	served := make(chan error, 1)
 	go func() { served <- svc.server.Serve(ctx, listener) }()
 
-	report := characterize.NewReport(os.ReadFile)
+	report := characterize.NewReport(func(key string) ([]byte, error) {
+		if data, ok := stored.get(key); ok {
+			return data, nil
+		}
+		return nil, os.ErrNotExist
+	})
 	report.Redact(spoolRoot, "<spool>")
 	report.Redact(workRoot, "<work>")
 	report.Normalize(`with ESMTP id ([0-9a-f]+)`, "<received-id>")
 	report.Normalize(`"accepted_eml_sha256": "([^"]+)"`, "<sha256 of the accepted message, which includes the Received header>")
+	report.Normalize(`"sha256": "([^"]+)"`, "<sha256 of the stored copy, which includes the Received header>")
+	// Signatures, their timestamps, and the SRS hash and timestamp differ on every run.
+	report.Normalize(`\bb=((?:[A-Za-z0-9+/=]|\n[ \t]+)+)`, "<signature>")
+	report.Normalize(`\bt=(\d+)`, "<signed-at>")
+	report.Normalize(`SRS0=([^@]+)@`, "<hash=time=original>")
 	report.Section("smtp")
 	client := characterize.Connect(ctx, t, listener, report)
 	ehlo := tc.ehlo
@@ -227,6 +246,55 @@ func (s *charStore) UpsertMTARecipientOutcome(context.Context, db.UpsertMTARecip
 
 func (s *charStore) ClaimNextGeneratedTaskOutbox(context.Context, db.ClaimNextGeneratedTaskOutboxParams) (db.SmtpGeneratedTaskOutbox, error) {
 	return db.SmtpGeneratedTaskOutbox{}, pgx.ErrNoRows
+}
+
+// charAcceptor accepts through the real accept path and signer, into an in-memory spool.
+func charAcceptor(t *testing.T, store *charStore, pub *characterize.Recorder, stored *memSpool) *accept.Acceptor {
+	t.Helper()
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	der, err := x509.MarshalPKCS8PrivateKey(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keyPEM := string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}))
+	rewriter, err := srs.New("forward.corbie.test", []byte("characterization-srs-secret-0001"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	signer, err := accept.NewMailSigner(accept.SignerConfig{
+		Store: store, Keys: charKeys{}, SRS: rewriter,
+		Forwarding: config.SMTPForwarding{
+			Domain: "forward.corbie.test",
+			ARC:    config.SMTPForwardingARC{Selector: "arc1", AuthServID: "mx.corbie.test", PrivateKey: keyPEM},
+			DSN:    config.SMTPForwardingDSN{Selector: "dsn1", PrivateKey: keyPEM},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	acceptor, err := accept.New(mailledger.SourceSMTPMTA, stored, pub, store, signer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return acceptor
+}
+
+// charKeys has no workspace DKIM keys: no case signs as a workspace.
+type charKeys struct{}
+
+func (charKeys) GetDKIMPrivateKeys(context.Context, uuid.UUID, uuid.UUID) (map[string]string, error) {
+	return nil, errors.New("characterization: no workspace DKIM keys")
+}
+
+func (s *charStore) ListLeasedIPPoolsForStreamType(context.Context, db.ListLeasedIPPoolsForStreamTypeParams) ([]db.ListLeasedIPPoolsForStreamTypeRow, error) {
+	return nil, nil
+}
+
+func (s *charStore) UpsertForwardingSRSRef(context.Context, db.UpsertForwardingSRSRefParams) (db.ForwardingSrsRef, error) {
+	return db.ForwardingSrsRef{}, nil
 }
 
 // charDNS is the DNS the authentication checks see: sender.example publishes SPF for the client

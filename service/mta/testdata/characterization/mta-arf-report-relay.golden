@@ -47,7 +47,7 @@ type: corbie.v1.SmtpEgressTask
   "payload": {
     "size_bytes": "1203",
     "envelope": {
-      "mail_from": "alice@sender.example",
+      "mail_from": "SRS0=<hash=time=original>@forward.corbie.test",
       "rcpt_to": [
         {
           "address": "abuse@example.test"
@@ -55,7 +55,8 @@ type: corbie.v1.SmtpEgressTask
       ],
       "body_type": "BODY_TYPE_7BIT"
     },
-    "spool_key": "<spool:message-1>"
+    "spool_key": "<spool:message-1>",
+    "sha256": "<sha256 of the stored copy, which includes the Received header>"
   },
   "delivery_target": {
     "smarthost_relay": {
@@ -74,6 +75,15 @@ type: corbie.v1.SmtpEgressTask
     "source_action": "TERMINAL_ACTION_TYPE_RELAY"
   }
 }
+header_block:
+ARC-Seal: i=1; a=rsa-sha256; cv=none; d=forward.corbie.test; s=arc1;
+	t=<now-unix>; b=<signature>
+ARC-Message-Signature: i=1; a=rsa-sha256; c=relaxed/relaxed;
+	d=forward.corbie.test; s=arc1; t=<now-unix>; h=From:To:Subject:Date:
+	Message-ID:MIME-Version:Content-Type:Received; bh=bbj9INsj4XEB65moLP2+gyBWo
+	Tb5A0HBsjJohr34L7Q=; b=<signature>
+ARC-Authentication-Results: i=1; mx.corbie.test;
+	spf=pass smtp.mailfrom=sender.example; dkim=none; dmarc=none header.from=isp.example; arc=none
 spooled: message-1
 -----
 Authentication-Results: mx.corbie.test; spf=pass

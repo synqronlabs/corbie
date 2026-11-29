@@ -57,6 +57,10 @@ type mtaTaskInput struct {
 	// client can join a delivery attempt back to the acceptance. Empty for
 	// generated tasks that no acceptance produced, such as an SRS return.
 	acceptedTaskID string
+	// copies, when set, holds the transaction's prepared copies: the payload names its copy in
+	// scratch until the copy is accepted. Without it the payload is copied to the shared spool,
+	// which only the SRS return outbox still uses.
+	copies *scratchCopies
 }
 
 type mtaSMTPRelayTaskInput struct {
@@ -239,19 +243,26 @@ func (input mtaTaskInput) acceptedEventTaskID() string {
 	return input.taskID("accepted", "ACCEPTED", input.recipient.address)
 }
 
-// buildAcceptedMessage spools the copy the accepted notification event links
-// to and describes it.
-func buildAcceptedMessage(input mtaTaskInput) (*events.AcceptedMessage, error) {
+// buildAcceptedMessage describes the stored copy the accepted notification event links to, and
+// returns the copy's scratch path, which still holds its headers.
+func buildAcceptedMessage(input mtaTaskInput) (*events.AcceptedMessage, string, error) {
+	if input.copies == nil {
+		return nil, "", fmt.Errorf("accepted message has no prepared copy")
+	}
 	taskID := input.acceptedEventTaskID()
 	spooledPayload, err := input.payload(taskID)
 	if err != nil {
-		return nil, err
+		return nil, "", err
+	}
+	prepared, ok := input.copies.byPath(spooledPayload.GetSpoolKey())
+	if !ok || prepared.object.Key == "" {
+		return nil, "", fmt.Errorf("accepted message copy is not stored")
 	}
 	return &events.AcceptedMessage{
 		Metadata: input.metadata(taskID),
-		Payload:  spooledPayload,
+		Payload:  storedPayload(spooledPayload, prepared.object),
 		Verdicts: cloneMtaVerdicts(input.verdicts),
-	}, nil
+	}, prepared.path, nil
 }
 
 func buildS3StoreTask(input mtaTaskInput, raw []byte) (egressPublishTask, error) {
@@ -517,6 +528,13 @@ func (input mtaTaskInput) payload(taskID string) (*events.Payload, error) {
 	if err != nil {
 		return nil, err
 	}
+	if input.copies != nil {
+		prepared, err := input.prepareCopy()
+		if err != nil {
+			return nil, err
+		}
+		return &events.Payload{SizeBytes: prepared.size, Envelope: envelope, SpoolKey: prepared.path}, nil
+	}
 	return buildMTAPayload(
 		input.spoolRoot,
 		input.recipient.route.TenantID,
@@ -529,6 +547,13 @@ func (input mtaTaskInput) payload(taskID string) (*events.Payload, error) {
 		input.routingDecision.HeaderOperations,
 		envelope,
 	)
+}
+
+// prepareCopy prepares the copy this input's tasks carry: its message with the Authentication-Results
+// line and the routing script's header edits.
+func (input mtaTaskInput) prepareCopy() (*scratchCopy, error) {
+	return input.copies.prepare(input.recipient.route.TenantID, input.messagePath,
+		input.authenticationResultsHeader, input.routingDecision.HeaderOperations)
 }
 
 func (input mtaTaskInput) metadata(taskID string) *events.EgressMetadata {
