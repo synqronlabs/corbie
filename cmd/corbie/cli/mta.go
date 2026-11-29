@@ -7,23 +7,16 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"corbie.sh/accept"
 	"corbie.sh/bus"
 	"corbie.sh/config"
 	"corbie.sh/ledger"
-	"corbie.sh/mail/feedbacktoken"
-	"corbie.sh/mail/srs"
-	"corbie.sh/notify"
 	routingruntime "corbie.sh/routing/runtime"
 	"corbie.sh/rspamd"
-	"corbie.sh/secrets"
 	"corbie.sh/service/mta"
 	"corbie.sh/store/postgres"
 	db "corbie.sh/store/postgres/gen"
-	"corbie.sh/store/spool"
 	"corbie.sh/telemetry"
 	"corbie.sh/telemetry/probes"
 )
@@ -180,11 +173,12 @@ func (a *mtaApp) openService(ctx context.Context, cfg *config.App, boot *config.
 	if err != nil {
 		return fmt.Errorf("resolve accept config: %w", err)
 	}
-	acceptor, err := a.newAcceptor(ctx, queries, boot, cfg, acceptCfg)
+	deps := acceptorDeps{bus: a.bus, vault: a.vault, mountPath: boot.Vault.MountPath, queries: queries}
+	acceptor, err := deps.newAcceptor(ctx, ledger.SourceSMTPMTA, cfg, acceptCfg)
 	if err != nil {
 		return err
 	}
-	notifications, err := newMTANotifications(a.bus, queries, cfg.MailNotify)
+	notifications, err := newAcceptedNotifications(a.bus, queries, cfg.MailNotify)
 	if err != nil {
 		return err
 	}
@@ -210,113 +204,6 @@ func (a *mtaApp) openService(ctx context.Context, cfg *config.App, boot *config.
 	a.probeAddr = mtaCfg.Probes.Addr
 	a.probeChecks, err = mtaReadinessChecks(a.pool, a.bus, a.service, acceptCfg, mtaCfg, rspamdCfg)
 	return err
-}
-
-// newAcceptor opens the spool and builds the accept path: the signer with the platform's
-// identity and the workspaces' DKIM keys, and pool choice over Postgres.
-func (a *mtaApp) newAcceptor(ctx context.Context, queries *db.Queries, boot *config.Bootstrap, cfg *config.App, acceptCfg config.Accept) (*accept.Acceptor, error) {
-	store, err := spool.Open(ctx, a.bus.JetStream())
-	if err != nil {
-		return nil, fmt.Errorf("open spool: %w", err)
-	}
-	keys, err := secrets.NewVaultDomainKeyStore(a.vault.Client(), boot.Vault.MountPath)
-	if err != nil {
-		return nil, fmt.Errorf("open domain key store: %w", err)
-	}
-	rewriter, err := newPlatformSRSRewriter(acceptCfg.PlatformSigning)
-	if err != nil {
-		return nil, err
-	}
-	oneClick, err := newOneClickSigner(cfg)
-	if err != nil {
-		return nil, err
-	}
-	signer, err := accept.NewMailSigner(accept.SignerConfig{
-		Store: queries, Keys: keys, Forwarding: acceptCfg.PlatformSigning, SRS: rewriter, Feedback: oneClick,
-	})
-	if err != nil {
-		return nil, fmt.Errorf("configure signer: %w", err)
-	}
-	acceptor, err := accept.New(ledger.SourceSMTPMTA, store, a.bus, queries, signer)
-	if err != nil {
-		return nil, fmt.Errorf("configure accept path: %w", err)
-	}
-	return acceptor, nil
-}
-
-// newPlatformSRSRewriter builds the SRS rewriter of forwarded mail from the platform's key ring:
-// the active key signs, and every key verifies.
-func newPlatformSRSRewriter(signing config.SMTPForwarding) (*srs.Rewriter, error) {
-	var active []byte
-	verification := make([][]byte, 0, len(signing.SRS.Keys))
-	for _, key := range signing.SRS.Keys {
-		if key.KID == signing.SRS.ActiveKID {
-			active = []byte(key.Secret)
-			continue
-		}
-		verification = append(verification, []byte(key.Secret))
-	}
-	if len(active) == 0 {
-		return nil, fmt.Errorf("accept.platform_signing.srs: active kid %q is not configured", signing.SRS.ActiveKID)
-	}
-	rewriter, err := srs.New(signing.Domain, active, verification...)
-	if err != nil {
-		return nil, fmt.Errorf("configure SRS rewriter: %w", err)
-	}
-	return rewriter, nil
-}
-
-// newOneClickSigner returns the one-click unsubscribe signer when one-click is configured; without
-// it, tasks carry no feedback token and no one-click headers.
-func newOneClickSigner(cfg *config.App) (*feedbacktoken.Signer, error) {
-	feedbackCfg, enabled, err := config.ResolveSMTPFeedbackProducer(cfg.Env, cfg.SMTPFeedback)
-	if err != nil {
-		return nil, fmt.Errorf("resolve smtp feedback producer: %w", err)
-	}
-	if !enabled {
-		return nil, nil
-	}
-	oneClick := feedbackCfg.OneClick
-	keys := make([]feedbacktoken.Key, 0, len(oneClick.Signing.Keys))
-	for _, key := range oneClick.Signing.Keys {
-		keys = append(keys, feedbacktoken.Key{KID: key.KID, Secret: key.Secret})
-	}
-	signer, err := feedbacktoken.NewSigner(feedbacktoken.Options{
-		BaseURL: oneClick.BaseURL, TokenIssuer: oneClick.TokenIssuer, TokenAudience: oneClick.TokenAudience,
-		TokenTTLSeconds: oneClick.TokenTTLSeconds, ActiveKID: oneClick.Signing.ActiveKID, Keys: keys,
-	})
-	if err != nil {
-		return nil, fmt.Errorf("configure one-click signer: %w", err)
-	}
-	return signer, nil
-}
-
-// newMTANotifications builds the accepted-event producer: payloads with raw-message access, sent
-// to listeners that have notifications enabled.
-func newMTANotifications(client *bus.Client, queries *db.Queries, cfg config.MailNotify) (notify.ProducerOptions, error) {
-	resolved, err := config.ResolveMailNotify(cfg)
-	if err != nil {
-		return notify.ProducerOptions{}, fmt.Errorf("resolve mail notification config: %w", err)
-	}
-	builder, err := notify.BuilderFromConfig(resolved, "")
-	if err != nil {
-		return notify.ProducerOptions{}, fmt.Errorf("create mail notification payload builder: %w", err)
-	}
-	publisher, err := notify.NewPublisher(client, func(ctx context.Context, tenantID, listenerID string) (bool, error) {
-		tenant, err := uuid.Parse(tenantID)
-		if err != nil {
-			return false, err
-		}
-		listener, err := uuid.Parse(listenerID)
-		if err != nil {
-			return false, err
-		}
-		return queries.GetListenerNotificationsEnabled(ctx, db.GetListenerNotificationsEnabledParams{TenantID: tenant, ID: listener})
-	})
-	if err != nil {
-		return notify.ProducerOptions{}, fmt.Errorf("create mail notification publisher: %w", err)
-	}
-	return notify.ProducerOptions{Builder: builder, Publisher: publisher}, nil
 }
 
 // mtaReadinessChecks names what /readyz checks: Postgres, the bus, the scratch volume, the rate

@@ -41,7 +41,7 @@ and Kubernetes runs one image with different arguments. `corbie version` prints 
 | --- | --- | --- |
 | `corbie controlplane` | `controlplane/server` | The HTTP API and every authoritative configuration write. Sole token issuer. |
 | `corbie mta` | `service/mta` | Public inbound SMTP on port 25. Resolves each recipient to a workspace route, runs its routing script, and accepts the result through `accept`. |
-| `corbie submission` | `service/submission` | Authenticated SMTP submission on port 587. |
+| `corbie submission` | `service/submission` | Authenticated SMTP submission on port 587. Authenticates the client to one workspace listener, runs its routing script, and accepts the result through `accept`. |
 | `corbie edge` | `service/edge` | Runs on machines that hold sending IPs, outside the cluster. Pulls its pools' tasks from NATS and delivers them from its own IPs within warmup and throttles. Holds no platform credentials. |
 | `corbie outcomes` | `service/outcomes` | Turns delivery outcomes into ledger events, DSNs, suppressions, and reputation. |
 | `corbie relay` | `service/relay` | Delivers to workspace smarthosts, which need stored credentials. |

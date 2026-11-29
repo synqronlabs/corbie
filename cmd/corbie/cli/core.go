@@ -51,6 +51,7 @@ func Core() []Command {
 		migrateCommand(),
 		mtaCommand(),
 		natscalloutCommand(),
+		submissionCommand(),
 		versionCommand(),
 	}
 }
