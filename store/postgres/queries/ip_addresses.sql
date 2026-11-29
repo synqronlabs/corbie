@@ -1,33 +1,58 @@
--- name: CreateIPAddress :one
+-- IPs are reported by the edge agent that holds them; an operator assigns each one to a pool, a
+-- warmup schedule, and a status (core/docs/design/delivery.md, "IP inventory").
+
+-- name: ReportIPAddress :one
+-- Records what an agent reports about an IP. An IP reported for the first time is provisioning with
+-- no pool; a report never changes the operator's facts.
+INSERT INTO ip_addresses (
+    ip_address,
+    bind_address,
+    agent_id,
+    ptr_hostname,
+    fcrdns_checked_at,
+    last_sent_at,
+    sent_today,
+    sent_today_date
+)
+VALUES (
+    sqlc.arg('ip_address'),
+    sqlc.narg('bind_address'),
+    sqlc.arg('agent_id'),
+    sqlc.narg('ptr_hostname'),
+    sqlc.narg('fcrdns_checked_at'),
+    sqlc.narg('last_sent_at'),
+    sqlc.arg('sent_today'),
+    sqlc.narg('sent_today_date')
+)
+ON CONFLICT (ip_address) DO UPDATE
+SET bind_address = EXCLUDED.bind_address,
+    agent_id = EXCLUDED.agent_id,
+    ptr_hostname = EXCLUDED.ptr_hostname,
+    fcrdns_checked_at = EXCLUDED.fcrdns_checked_at,
+    last_sent_at = COALESCE(EXCLUDED.last_sent_at, ip_addresses.last_sent_at),
+    sent_today = EXCLUDED.sent_today,
+    sent_today_date = EXCLUDED.sent_today_date
+RETURNING *;
+
+-- name: AssignIPAddress :one
+-- Places an IP in a pool with a warmup schedule. The pool must not be draining; the IP keeps its
+-- status, so an active IP moves only between pools that can take it.
 WITH eligible_pool AS MATERIALIZED (
     SELECT pools.id
     FROM ip_pools AS pools
-    JOIN ip_pool_lifecycle AS lifecycle ON lifecycle.pool_id = pools.id
     WHERE pools.id = sqlc.arg('pool_id')
-      AND lifecycle.status IN ('provisioning', 'active')
-    FOR UPDATE OF pools, lifecycle
+      AND pools.status IN ('provisioning', 'active', 'paused')
+    FOR UPDATE
 )
-INSERT INTO ip_addresses (
-    ip_address,
-    pool_id,
-    warmup_started_at,
-    warmup_start_rate_per_day,
-    warmup_max_rate_per_day,
-    warmup_duration_seconds,
-    max_concurrency
-)
-SELECT
-    sqlc.arg('ip_address'),
-    eligible_pool.id,
-    COALESCE(sqlc.narg('warmup_started_at')::timestamptz, CURRENT_TIMESTAMP),
-    COALESCE(sqlc.narg('warmup_start_rate_per_day')::double precision, 100)::numeric(12, 3),
-    COALESCE(sqlc.narg('warmup_max_rate_per_day')::double precision, 10000)::numeric(12, 3),
-    COALESCE(sqlc.narg('warmup_duration_seconds')::bigint, 2592000),
-    COALESCE(sqlc.narg('max_concurrency')::integer, 1)
+UPDATE ip_addresses AS address
+SET pool_id = eligible_pool.id,
+    warmup_schedule_id = sqlc.narg('warmup_schedule_id'),
+    warmup_started_at = sqlc.narg('warmup_started_at')
 FROM eligible_pool
-RETURNING *;
+WHERE address.id = sqlc.arg('id')
+RETURNING address.*;
 
--- name: LockDedicatedPoolTenantsForIPAddressCreate :many
+-- name: LockDedicatedPoolTenantsForIPAddressAssign :many
 SELECT tenant.id
 FROM dedicated_ip_leases lease
 JOIN tenants tenant ON tenant.id = lease.tenant_id
@@ -35,16 +60,19 @@ WHERE lease.pool_id = $1
 ORDER BY tenant.id
 FOR UPDATE OF tenant;
 
--- name: LockIPPoolForIPAddressCreate :one
+-- name: LockIPPoolForIPAddressAssign :one
 SELECT pools.id
 FROM ip_pools pools
-JOIN ip_pool_lifecycle lifecycle ON lifecycle.pool_id = pools.id
 WHERE pools.id = $1
-FOR UPDATE OF pools, lifecycle;
+FOR UPDATE;
 
 -- name: GetIPAddress :one
 SELECT * FROM ip_addresses
 WHERE id = $1;
+
+-- name: GetIPAddressByAddress :one
+SELECT * FROM ip_addresses
+WHERE ip_address = $1;
 
 -- name: GetIPAddressByPool :one
 SELECT * FROM ip_addresses WHERE id = sqlc.arg('id') AND pool_id = sqlc.arg('pool_id');
@@ -63,28 +91,36 @@ WHERE pool_id = sqlc.arg('pool_id')
 ORDER BY id
 LIMIT sqlc.arg('limit');
 
+-- name: ListUnassignedIPAddresses :many
+SELECT * FROM ip_addresses
+WHERE pool_id IS NULL
+ORDER BY id;
+
+-- name: ListIPAddressesByAgent :many
+SELECT * FROM ip_addresses
+WHERE agent_id = $1
+ORDER BY id;
+
 -- name: CountIPAddressesByPool :one
 SELECT COUNT(*)::bigint
 FROM ip_addresses
 WHERE pool_id = $1;
 
 -- name: UpdateIPAddressStatus :one
+-- An IP becomes active only in a pool that is provisioning or active; the table's checks require
+-- its agent, PTR hostname, and FCrDNS check. A paused IP carries the reason.
 UPDATE ip_addresses AS address
-SET status = sqlc.arg('status')
-FROM ip_pool_lifecycle AS lifecycle
+SET status = sqlc.arg('status'),
+    pause_reason = CASE WHEN sqlc.arg('status')::varchar = 'paused' THEN sqlc.narg('pause_reason')::text END
+FROM ip_pools AS pools
 WHERE address.id = sqlc.arg('id')
-  AND lifecycle.pool_id = address.pool_id
-  AND (sqlc.arg('status')::varchar <> 'active' OR lifecycle.status IN ('provisioning', 'active'))
+  AND pools.id = address.pool_id
+  AND (sqlc.arg('status')::varchar <> 'active' OR pools.status IN ('provisioning', 'active'))
 RETURNING address.*;
 
--- name: UpdateIPAddressReputationScore :one
-UPDATE ip_addresses
-SET reputation_score = $2
-WHERE id = $1
-RETURNING *;
-
 -- name: DeleteIPAddress :one
+-- Only an IP that is not sending can be removed.
 DELETE FROM ip_addresses
 WHERE id = $1
-  AND status = 'paused'
+  AND status IN ('provisioning', 'paused')
 RETURNING id;

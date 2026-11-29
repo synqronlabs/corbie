@@ -1,128 +1,82 @@
 -- name: CreateIPPool :one
-INSERT INTO ip_pools (name, pool_type, stream_type)
+-- A pool starts provisioning: the scheduler activates it once its stream and consumer exist
+-- (core/docs/design/delivery.md, "Pools and queues").
+INSERT INTO ip_pools (name, stream_type, weight)
 VALUES ($1, $2, $3)
 RETURNING *;
 
 -- name: ReconcileIPPool :one
+-- Creates or updates a pool to the declared state. Allowed status changes: provisioning to active,
+-- active to paused and back, active or paused to draining, and draining back to active. A pool
+-- becomes active only with an active IP, and changes stream type only while it has no IPs and no
+-- lease. A refused change returns no row.
 WITH existing AS MATERIALIZED (
-    SELECT
-        pools.id,
-        pools.pool_type,
-        pools.stream_type,
-        lifecycle.status
+    SELECT pools.id, pools.stream_type, pools.status
     FROM ip_pools AS pools
-    JOIN ip_pool_lifecycle AS lifecycle ON lifecycle.pool_id = pools.id
     WHERE pools.id = sqlc.arg('id')
-    FOR UPDATE OF pools, lifecycle
-), reconciled_pool AS (
-    INSERT INTO ip_pools (id, name, pool_type, stream_type)
-    SELECT
-        sqlc.arg('id'),
-        sqlc.arg('name')::varchar,
-        sqlc.arg('pool_type')::varchar,
-        sqlc.arg('stream_type')::varchar
-    WHERE (
-        NOT EXISTS (SELECT 1 FROM existing)
-        AND sqlc.arg('status')::varchar = 'provisioning'
-    ) OR (
-        EXISTS (
+    FOR UPDATE
+)
+INSERT INTO ip_pools (id, name, stream_type, status, weight)
+SELECT
+    sqlc.arg('id'),
+    sqlc.arg('name')::varchar,
+    sqlc.arg('stream_type')::varchar,
+    sqlc.arg('status')::varchar,
+    sqlc.arg('weight')::integer
+WHERE (
+    NOT EXISTS (SELECT 1 FROM existing)
+    AND sqlc.arg('status')::varchar = 'provisioning'
+) OR (
+    EXISTS (
+        SELECT 1
+        FROM existing
+        WHERE existing.status = sqlc.arg('status')::varchar
+           OR (existing.status = 'provisioning' AND sqlc.arg('status')::varchar = 'active')
+           OR (existing.status = 'active' AND sqlc.arg('status')::varchar IN ('paused', 'draining'))
+           OR (existing.status = 'paused' AND sqlc.arg('status')::varchar IN ('active', 'draining'))
+           OR (existing.status = 'draining' AND sqlc.arg('status')::varchar = 'active')
+    )
+    AND (
+        sqlc.arg('status')::varchar <> 'active'
+        OR EXISTS (
             SELECT 1
-            FROM existing
-            WHERE (
-                existing.status = sqlc.arg('status')::varchar
-                OR (existing.status = 'provisioning' AND sqlc.arg('status')::varchar IN ('active', 'retired'))
-                OR (existing.status = 'active' AND sqlc.arg('status')::varchar = 'draining')
-                OR (existing.status = 'draining' AND sqlc.arg('status')::varchar IN ('active', 'retired'))
-            )
-        )
-        AND (
-            sqlc.arg('status')::varchar <> 'active'
-            OR EXISTS (
-                SELECT 1
-                FROM ip_addresses
-                WHERE pool_id = sqlc.arg('id')
-                  AND status = 'active'
-            )
-        )
-        AND (
-            EXISTS (
-                SELECT 1
-                FROM existing
-                WHERE pool_type = sqlc.arg('pool_type')::varchar
-                  AND stream_type = sqlc.arg('stream_type')::varchar
-            )
-            OR (
-                NOT EXISTS (SELECT 1 FROM ip_addresses WHERE pool_id = sqlc.arg('id'))
-                AND NOT EXISTS (SELECT 1 FROM dedicated_ip_leases WHERE pool_id = sqlc.arg('id'))
-            )
+            FROM ip_addresses
+            WHERE pool_id = sqlc.arg('id')
+              AND status = 'active'
         )
     )
-    ON CONFLICT (id) DO UPDATE
-    SET name = EXCLUDED.name,
-        pool_type = EXCLUDED.pool_type,
-        stream_type = EXCLUDED.stream_type
-    WHERE EXISTS (SELECT 1 FROM existing)
-    RETURNING ip_pools.id, ip_pools.name, ip_pools.pool_type, ip_pools.stream_type
-), updated_lifecycle AS (
-    UPDATE ip_pool_lifecycle AS lifecycle
-    SET status = sqlc.arg('status')::varchar
-    FROM reconciled_pool
-    WHERE lifecycle.pool_id = reconciled_pool.id
-      AND EXISTS (SELECT 1 FROM existing)
-    RETURNING lifecycle.status
+    AND (
+        EXISTS (SELECT 1 FROM existing WHERE stream_type = sqlc.arg('stream_type')::varchar)
+        OR (
+            NOT EXISTS (SELECT 1 FROM ip_addresses WHERE pool_id = sqlc.arg('id'))
+            AND NOT EXISTS (SELECT 1 FROM dedicated_ip_leases WHERE pool_id = sqlc.arg('id'))
+        )
+    )
 )
-SELECT
-    reconciled_pool.id,
-    reconciled_pool.name,
-    reconciled_pool.pool_type,
-    reconciled_pool.stream_type,
-    CASE
-        WHEN EXISTS (SELECT 1 FROM existing) THEN (SELECT status FROM updated_lifecycle)
-        ELSE 'provisioning'::varchar
-    END AS status
-FROM reconciled_pool;
+ON CONFLICT (id) DO UPDATE
+SET name = EXCLUDED.name,
+    stream_type = EXCLUDED.stream_type,
+    status = EXCLUDED.status,
+    weight = EXCLUDED.weight
+WHERE EXISTS (SELECT 1 FROM existing)
+RETURNING *;
 
 -- name: GetIPPool :one
 SELECT * FROM ip_pools
 WHERE id = $1;
 
--- name: GetIPPoolWithLifecycle :one
-SELECT
-    pools.id,
-    pools.name,
-    pools.pool_type,
-    pools.stream_type,
-    lifecycle.status
-FROM ip_pools AS pools
-JOIN ip_pool_lifecycle AS lifecycle ON lifecycle.pool_id = pools.id
-WHERE pools.id = $1;
-
--- name: GetIPPoolLifecycle :one
-SELECT status
-FROM ip_pool_lifecycle
-WHERE pool_id = $1;
-
 -- name: GetIPPoolByName :one
 SELECT * FROM ip_pools
 WHERE name = $1;
 
--- name: ListIPPoolsWithLifecycle :many
-SELECT
-    pools.id,
-    pools.name,
-    pools.pool_type,
-    pools.stream_type,
-    lifecycle.status
-FROM ip_pools AS pools
-JOIN ip_pool_lifecycle AS lifecycle ON lifecycle.pool_id = pools.id
-ORDER BY pools.name, pools.id
+-- name: ListIPPools :many
+SELECT * FROM ip_pools
+ORDER BY name, id
 LIMIT sqlc.arg('limit')
 OFFSET sqlc.arg('offset');
 
--- name: ListIPPoolsWithLifecycleV2 :many
-SELECT pools.id, pools.name, pools.pool_type, pools.stream_type, lifecycle.status
-FROM ip_pools AS pools
-JOIN ip_pool_lifecycle AS lifecycle ON lifecycle.pool_id = pools.id
+-- name: ListIPPoolsV2 :many
+SELECT * FROM ip_pools AS pools
 WHERE NOT sqlc.arg('has_cursor')::boolean
    OR lower(pools.name) > lower(sqlc.arg('after_name')::text)
    OR (lower(pools.name) = lower(sqlc.arg('after_name')::text) AND pools.id > sqlc.arg('after_id')::uuid)
@@ -130,12 +84,15 @@ ORDER BY lower(pools.name), pools.id
 LIMIT sqlc.arg('limit');
 
 -- name: ListIPPoolsByStreamType :many
+-- The shared pools eligible for a stream type: active, not leased to a workspace, and holding at
+-- least one active IP. The caller spreads recipients across them by weight.
 SELECT pools.*
 FROM ip_pools AS pools
-JOIN ip_pool_lifecycle AS lifecycle ON lifecycle.pool_id = pools.id
 WHERE pools.stream_type = $1
-  AND pools.pool_type = 'shared'
-  AND lifecycle.status = 'active'
+  AND pools.status = 'active'
+  AND NOT EXISTS (
+      SELECT 1 FROM dedicated_ip_leases AS lease WHERE lease.pool_id = pools.id
+  )
   AND EXISTS (
       SELECT 1
       FROM ip_addresses
@@ -145,11 +102,10 @@ WHERE pools.stream_type = $1
 ORDER BY pools.id ASC;
 
 -- name: DeleteIPPool :one
+-- Retiring a drained pool deletes it; the scheduler then removes its stream and consumer.
 DELETE FROM ip_pools AS pools
-USING ip_pool_lifecycle AS lifecycle
 WHERE pools.id = $1
-  AND lifecycle.pool_id = pools.id
-  AND lifecycle.status = 'retired'
+  AND pools.status = 'draining'
   AND NOT EXISTS (
       SELECT 1 FROM ip_addresses WHERE pool_id = pools.id
   )
