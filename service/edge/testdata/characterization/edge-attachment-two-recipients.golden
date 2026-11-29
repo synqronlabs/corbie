@@ -1,0 +1,250 @@
+== task
+subject: smtp.egress.pool.<uuid-1>
+delivery count: 1
+
+== remote mx received (1 sessions)
+-- session 1
+S: 220 mx.remote.example ESMTP
+C: EHLO edge.corbie.test
+S: 250-mx.remote.example
+S: 250-ENHANCEDSTATUSCODES
+S: 250 PIPELINING
+C: MAIL FROM:<alice@sender.example>
+S: 250 2.1.0 Ok
+C: RCPT TO:<bob@remote.example>
+S: 250 2.1.5 Ok
+C: RCPT TO:<dave@remote.example>
+S: 250 2.1.5 Ok
+C: DATA
+S: 354 End data with <CR><LF>.<CR><LF>
+D: DKIM-Signature: v=1; d=sender.example; s=corbie1; a=ed25519-sha256;
+D: 	c=relaxed/relaxed; t=<now-unix>; h=From:To:Cc:Subject:Date:Message-ID:
+D: 	In-Reply-To:References:MIME-Version:Content-Type:From:To:Cc:Subject:Date:
+D: 	Message-ID:In-Reply-To:References:MIME-Version:Content-Type;
+D: 	bh=+kQF3jZlnam5na5UZO5CJHZOu7G2h2Vx+aK1c8lnhtY=; b=<signature>
+D: Date: Thu, 05 Nov 2026 11:02:45 -0500
+D: From: Carol <carol@sender.example>
+D: To: bob@example.test, dave@example.test
+D: Cc: erin@elsewhere.example
+D: Subject: Signed contract
+D: Message-ID: <CAF8x+contract.77@mail.sender.example>
+D: In-Reply-To: <thread-1@example.test>
+D: References: <thread-1@example.test>
+D: MIME-Version: 1.0
+D: Content-Type: multipart/mixed; boundary="mixed-b1"
+D: 
+D: --mixed-b1
+D: Content-Type: text/plain; charset=us-ascii
+D: 
+D: Signed copy attached.
+D: 
+D: --mixed-b1
+D: Content-Type: application/pdf; name="contract.pdf"
+D: Content-Disposition: attachment; filename="contract.pdf"
+D: Content-Transfer-Encoding: base64
+D: 
+D: JVBERi0xLjQKJcfsj6IKMSAwIG9iago8PCAvVHlwZSAvQ2F0YWxvZyAvUGFnZXMgMiAwIFIgPj4K
+D: ZW5kb2JqCjIgMCBvYmoKPDwgL1R5cGUgL1BhZ2VzIC9LaWRzIFtdIC9Db3VudCAwID4+CmVuZG9i
+D: agp0cmFpbGVyCjw8IC9Sb290IDEgMCBSID4+CiUlRU9GCg==
+D: 
+D: --mixed-b1--
+S: 250 2.0.0 Ok: queued
+C: QUIT
+S: 221 2.0.0 Bye
+
+== jetstream
+ack
+
+== published (5)
+subject: outcomes.<uuid-2>
+type: corbie.v1.DeliveryOutcome
+{
+  "outcome_id": "<uuid-3>",
+  "occurred_at_unix_ms": "1799139660000",
+  "metadata": {
+    "task_id": "<uuid-4>",
+    "tenant_id": "<uuid-5>",
+    "listener_id": "<uuid-6>",
+    "accepted_at_utc": "1799139600",
+    "mail_direction": "MAIL_DIRECTION_OUTBOUND",
+    "mail_stream_type": "MAIL_STREAM_TYPE_TRANSACTIONAL",
+    "message_ref": "<uuid-7>",
+    "accepted_task_id": "<uuid-8>"
+  },
+  "payload": {
+    "size_bytes": "835",
+    "envelope": {
+      "mail_from": "alice@sender.example",
+      "rcpt_to": [
+        {
+          "address": "bob@remote.example"
+        },
+        {
+          "address": "dave@remote.example"
+        }
+      ],
+      "body_type": "BODY_TYPE_7BIT"
+    },
+    "spool_key": "<spool:message-1>",
+    "sha256": "hnV2VscG7OYV3M/1NS/2qa53AKBug9ZeGrQGIG37cq0="
+  },
+  "recipient": "bob@remote.example",
+  "result": "DELIVERY_RESULT_DELIVERED",
+  "attempt": 1,
+  "smtp_status_code": 250,
+  "enhanced_status_code": "2.0.0",
+  "diagnostic": "2.0.0 Ok: queued",
+  "remote_host": "mx.remote.example",
+  "agent_id": "<uuid-2>",
+  "pool_id": "<uuid-1>",
+  "source_ip": "192.0.2.10",
+  "rendered_sha256": "<rendered-sha256>",
+  "reason": "delivered",
+  "attempted": true
+}
+header_block:
+DKIM-Signature: v=1; d=sender.example; s=corbie1; a=ed25519-sha256;
+	c=relaxed/relaxed; t=<now-unix>; h=From:To:Cc:Subject:Date:Message-ID:
+	In-Reply-To:References:MIME-Version:Content-Type:From:To:Cc:Subject:Date:
+	Message-ID:In-Reply-To:References:MIME-Version:Content-Type;
+	bh=+kQF3jZlnam5na5UZO5CJHZOu7G2h2Vx+aK1c8lnhtY=; b=<signature>
+spooled: message-1
+-----
+Date: Thu, 05 Nov 2026 11:02:45 -0500
+From: Carol <carol@sender.example>
+To: bob@example.test, dave@example.test
+Cc: erin@elsewhere.example
+Subject: Signed contract
+Message-ID: <CAF8x+contract.77@mail.sender.example>
+In-Reply-To: <thread-1@example.test>
+References: <thread-1@example.test>
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="mixed-b1"
+
+--mixed-b1
+Content-Type: text/plain; charset=us-ascii
+
+Signed copy attached.
+
+--mixed-b1
+Content-Type: application/pdf; name="contract.pdf"
+Content-Disposition: attachment; filename="contract.pdf"
+Content-Transfer-Encoding: base64
+
+JVBERi0xLjQKJcfsj6IKMSAwIG9iago8PCAvVHlwZSAvQ2F0YWxvZyAvUGFnZXMgMiAwIFIgPj4K
+ZW5kb2JqCjIgMCBvYmoKPDwgL1R5cGUgL1BhZ2VzIC9LaWRzIFtdIC9Db3VudCAwID4+CmVuZG9i
+agp0cmFpbGVyCjw8IC9Sb290IDEgMCBSID4+CiUlRU9GCg==
+
+--mixed-b1--
+-----
+subject: smtp.egress.pool.<uuid-1>
+type: corbie.v1.SmtpEgressTask
+{
+  "metadata": {
+    "task_id": "<uuid-4>",
+    "tenant_id": "<uuid-5>",
+    "listener_id": "<uuid-6>",
+    "accepted_at_utc": "1799139600",
+    "mail_direction": "MAIL_DIRECTION_OUTBOUND",
+    "mail_stream_type": "MAIL_STREAM_TYPE_TRANSACTIONAL",
+    "message_ref": "<uuid-7>",
+    "accepted_task_id": "<uuid-8>"
+  },
+  "payload": {
+    "size_bytes": "835",
+    "envelope": {
+      "mail_from": "alice@sender.example",
+      "rcpt_to": [
+        {
+          "address": "bob@remote.example"
+        },
+        {
+          "address": "dave@remote.example"
+        }
+      ],
+      "body_type": "BODY_TYPE_7BIT"
+    },
+    "spool_key": "<spool:message-1>",
+    "sha256": "hnV2VscG7OYV3M/1NS/2qa53AKBug9ZeGrQGIG37cq0="
+  },
+  "delivery_target": {
+    "direct_mx": {}
+  },
+  "signing_policy": "SMTP_SIGNING_POLICY_STANDARD"
+}
+header_block:
+DKIM-Signature: v=1; d=sender.example; s=corbie1; a=ed25519-sha256;
+	c=relaxed/relaxed; t=<now-unix>; h=From:To:Cc:Subject:Date:Message-ID:
+	In-Reply-To:References:MIME-Version:Content-Type:From:To:Cc:Subject:Date:
+	Message-ID:In-Reply-To:References:MIME-Version:Content-Type;
+	bh=+kQF3jZlnam5na5UZO5CJHZOu7G2h2Vx+aK1c8lnhtY=; b=<signature>
+spooled: message-1 (above)
+subject: mail.events.v1
+type: corbie.v1.MailEvent
+{
+  "event_id": "<uuid-9>",
+  "occurred_at_unix_ms": "1799139600000",
+  "schema_version": 2,
+  "event_type": "MAIL_EVENT_TYPE_EGRESS_TASK_CREATED",
+  "source_service": "smtp-submission",
+  "tenant_id": "<uuid-5>",
+  "listener_id": "<uuid-6>",
+  "direction": "MAIL_DIRECTION_OUTBOUND",
+  "stream_type": "MAIL_STREAM_TYPE_TRANSACTIONAL",
+  "message_ref": "<uuid-7>",
+  "task_id": "<uuid-4>",
+  "sender_domain": "sender.example",
+  "recipient_domain": "remote.example",
+  "size_bytes": "835",
+  "usage_metric": "egress_task.smtp",
+  "usage_units": "1",
+  "delivery_channel": "MAIL_DELIVERY_CHANNEL_SMTP",
+  "task_originated_at_unix_ms": "1799139600000",
+  "task_class": "MAIL_TASK_CLASS_CUSTOMER_ACTION"
+}
+subject: mail.events.v1
+type: corbie.v1.MailEvent
+{
+  "event_id": "<uuid-10>",
+  "occurred_at_unix_ms": "1799139660000",
+  "schema_version": 2,
+  "event_type": "MAIL_EVENT_TYPE_EGRESS_DELIVERY_ATTEMPTED",
+  "source_service": "smtp-egress",
+  "tenant_id": "<uuid-5>",
+  "listener_id": "<uuid-6>",
+  "direction": "MAIL_DIRECTION_OUTBOUND",
+  "stream_type": "MAIL_STREAM_TYPE_TRANSACTIONAL",
+  "message_ref": "<uuid-7>",
+  "task_id": "<uuid-4>",
+  "sender_domain": "sender.example",
+  "recipient_domain": "remote.example",
+  "size_bytes": "835",
+  "delivery_channel": "MAIL_DELIVERY_CHANNEL_SMTP",
+  "attempt": "1",
+  "task_originated_at_unix_ms": "1799139600000",
+  "task_class": "MAIL_TASK_CLASS_CUSTOMER_ACTION"
+}
+subject: mail.events.v1
+type: corbie.v1.MailEvent
+{
+  "event_id": "<uuid-11>",
+  "occurred_at_unix_ms": "1799139660000",
+  "schema_version": 2,
+  "event_type": "MAIL_EVENT_TYPE_EGRESS_DELIVERY_SUCCEEDED",
+  "source_service": "smtp-egress",
+  "tenant_id": "<uuid-5>",
+  "listener_id": "<uuid-6>",
+  "direction": "MAIL_DIRECTION_OUTBOUND",
+  "stream_type": "MAIL_STREAM_TYPE_TRANSACTIONAL",
+  "message_ref": "<uuid-7>",
+  "task_id": "<uuid-4>",
+  "sender_domain": "sender.example",
+  "recipient_domain": "remote.example",
+  "size_bytes": "835",
+  "smtp_status_code": 250,
+  "enhanced_status_code": "2.0.0",
+  "delivery_channel": "MAIL_DELIVERY_CHANNEL_SMTP",
+  "attempt": "1",
+  "task_originated_at_unix_ms": "1799139600000",
+  "task_class": "MAIL_TASK_CLASS_CUSTOMER_ACTION"
+}

@@ -1,0 +1,238 @@
+== task
+subject: smtp.egress.pool.<uuid-1>
+delivery count: 1
+
+== remote mx received (1 sessions)
+-- session 1
+S: 220 mx.remote.example ESMTP
+C: EHLO edge.corbie.test
+S: 250-mx.remote.example
+S: 250-ENHANCEDSTATUSCODES
+S: 250 PIPELINING
+C: MAIL FROM:<>
+S: 250 2.1.0 Ok
+C: RCPT TO:<bob@remote.example>
+S: 250 2.1.5 Ok
+C: DATA
+S: 354 End data with <CR><LF>.<CR><LF>
+D: Date: Sat, 07 Nov 2026 02:31:09 +0000
+D: From: Mail Delivery System <MAILER-DAEMON@mx.elsewhere.example>
+D: To: bob@example.test
+D: Subject: Undelivered Mail Returned to Sender
+D: Message-ID: <20261107023109.B12@mx.elsewhere.example>
+D: Auto-Submitted: auto-replied
+D: MIME-Version: 1.0
+D: Content-Type: multipart/report; report-type=delivery-status; boundary="dsn-b"
+D: 
+D: --dsn-b
+D: Content-Type: text/plain; charset=us-ascii
+D: 
+D: Your message could not be delivered to one recipient.
+D: 
+D: --dsn-b
+D: Content-Type: message/delivery-status
+D: 
+D: Reporting-MTA: dns; mx.elsewhere.example
+D: Arrival-Date: Sat, 07 Nov 2026 02:31:08 +0000
+D: 
+D: Final-Recipient: rfc822; nobody@elsewhere.example
+D: Action: failed
+D: Status: 5.1.1
+D: Remote-MTA: dns; inbound.elsewhere.example
+D: Diagnostic-Code: smtp; 550 5.1.1 <nobody@elsewhere.example>: user unknown
+D: 
+D: --dsn-b
+D: Content-Type: text/rfc822-headers
+D: 
+D: From: bob@example.test
+D: To: nobody@elsewhere.example
+D: Subject: Hello
+D: Message-ID: <orig-1@example.test>
+D: 
+D: --dsn-b--
+S: 250 2.0.0 Ok: queued
+C: QUIT
+S: 221 2.0.0 Bye
+
+== jetstream
+ack
+
+== published (5)
+subject: outcomes.<uuid-2>
+type: corbie.v1.DeliveryOutcome
+{
+  "outcome_id": "<uuid-3>",
+  "occurred_at_unix_ms": "1799139660000",
+  "metadata": {
+    "task_id": "<uuid-4>",
+    "tenant_id": "<uuid-5>",
+    "listener_id": "<uuid-6>",
+    "accepted_at_utc": "1799139600",
+    "mail_direction": "MAIL_DIRECTION_OUTBOUND",
+    "mail_stream_type": "MAIL_STREAM_TYPE_TRANSACTIONAL",
+    "message_ref": "<uuid-7>",
+    "accepted_task_id": "<uuid-8>"
+  },
+  "payload": {
+    "size_bytes": "977",
+    "envelope": {
+      "rcpt_to": [
+        {
+          "address": "bob@remote.example"
+        }
+      ],
+      "body_type": "BODY_TYPE_7BIT"
+    },
+    "spool_key": "<spool:message-1>",
+    "sha256": "GBk94ndE3G4YbrDwozfiEMTxRNlp0uaCt0nNjsP6xNM="
+  },
+  "recipient": "bob@remote.example",
+  "result": "DELIVERY_RESULT_DELIVERED",
+  "attempt": 1,
+  "smtp_status_code": 250,
+  "enhanced_status_code": "2.0.0",
+  "diagnostic": "2.0.0 Ok: queued",
+  "remote_host": "mx.remote.example",
+  "agent_id": "<uuid-2>",
+  "pool_id": "<uuid-1>",
+  "source_ip": "192.0.2.10",
+  "rendered_sha256": "<rendered-sha256>",
+  "reason": "delivered",
+  "attempted": true
+}
+spooled: message-1
+-----
+Date: Sat, 07 Nov 2026 02:31:09 +0000
+From: Mail Delivery System <MAILER-DAEMON@mx.elsewhere.example>
+To: bob@example.test
+Subject: Undelivered Mail Returned to Sender
+Message-ID: <20261107023109.B12@mx.elsewhere.example>
+Auto-Submitted: auto-replied
+MIME-Version: 1.0
+Content-Type: multipart/report; report-type=delivery-status; boundary="dsn-b"
+
+--dsn-b
+Content-Type: text/plain; charset=us-ascii
+
+Your message could not be delivered to one recipient.
+
+--dsn-b
+Content-Type: message/delivery-status
+
+Reporting-MTA: dns; mx.elsewhere.example
+Arrival-Date: Sat, 07 Nov 2026 02:31:08 +0000
+
+Final-Recipient: rfc822; nobody@elsewhere.example
+Action: failed
+Status: 5.1.1
+Remote-MTA: dns; inbound.elsewhere.example
+Diagnostic-Code: smtp; 550 5.1.1 <nobody@elsewhere.example>: user unknown
+
+--dsn-b
+Content-Type: text/rfc822-headers
+
+From: bob@example.test
+To: nobody@elsewhere.example
+Subject: Hello
+Message-ID: <orig-1@example.test>
+
+--dsn-b--
+-----
+subject: smtp.egress.pool.<uuid-1>
+type: corbie.v1.SmtpEgressTask
+{
+  "metadata": {
+    "task_id": "<uuid-4>",
+    "tenant_id": "<uuid-5>",
+    "listener_id": "<uuid-6>",
+    "accepted_at_utc": "1799139600",
+    "mail_direction": "MAIL_DIRECTION_OUTBOUND",
+    "mail_stream_type": "MAIL_STREAM_TYPE_TRANSACTIONAL",
+    "message_ref": "<uuid-7>",
+    "accepted_task_id": "<uuid-8>"
+  },
+  "payload": {
+    "size_bytes": "977",
+    "envelope": {
+      "rcpt_to": [
+        {
+          "address": "bob@remote.example"
+        }
+      ],
+      "body_type": "BODY_TYPE_7BIT"
+    },
+    "spool_key": "<spool:message-1>",
+    "sha256": "GBk94ndE3G4YbrDwozfiEMTxRNlp0uaCt0nNjsP6xNM="
+  },
+  "delivery_target": {
+    "direct_mx": {}
+  },
+  "signing_policy": "SMTP_SIGNING_POLICY_PASSTHROUGH"
+}
+spooled: message-1 (above)
+subject: mail.events.v1
+type: corbie.v1.MailEvent
+{
+  "event_id": "<uuid-9>",
+  "occurred_at_unix_ms": "1799139600000",
+  "schema_version": 2,
+  "event_type": "MAIL_EVENT_TYPE_EGRESS_TASK_CREATED",
+  "source_service": "smtp-submission",
+  "tenant_id": "<uuid-5>",
+  "listener_id": "<uuid-6>",
+  "direction": "MAIL_DIRECTION_OUTBOUND",
+  "stream_type": "MAIL_STREAM_TYPE_TRANSACTIONAL",
+  "message_ref": "<uuid-7>",
+  "task_id": "<uuid-4>",
+  "recipient_domain": "remote.example",
+  "size_bytes": "977",
+  "usage_metric": "egress_task.smtp",
+  "usage_units": "1",
+  "delivery_channel": "MAIL_DELIVERY_CHANNEL_SMTP",
+  "task_originated_at_unix_ms": "1799139600000",
+  "task_class": "MAIL_TASK_CLASS_CUSTOMER_ACTION"
+}
+subject: mail.events.v1
+type: corbie.v1.MailEvent
+{
+  "event_id": "<uuid-10>",
+  "occurred_at_unix_ms": "1799139660000",
+  "schema_version": 2,
+  "event_type": "MAIL_EVENT_TYPE_EGRESS_DELIVERY_ATTEMPTED",
+  "source_service": "smtp-egress",
+  "tenant_id": "<uuid-5>",
+  "listener_id": "<uuid-6>",
+  "direction": "MAIL_DIRECTION_OUTBOUND",
+  "stream_type": "MAIL_STREAM_TYPE_TRANSACTIONAL",
+  "message_ref": "<uuid-7>",
+  "task_id": "<uuid-4>",
+  "recipient_domain": "remote.example",
+  "size_bytes": "977",
+  "delivery_channel": "MAIL_DELIVERY_CHANNEL_SMTP",
+  "attempt": "1",
+  "task_originated_at_unix_ms": "1799139600000",
+  "task_class": "MAIL_TASK_CLASS_CUSTOMER_ACTION"
+}
+subject: mail.events.v1
+type: corbie.v1.MailEvent
+{
+  "event_id": "<uuid-11>",
+  "occurred_at_unix_ms": "1799139660000",
+  "schema_version": 2,
+  "event_type": "MAIL_EVENT_TYPE_EGRESS_DELIVERY_SUCCEEDED",
+  "source_service": "smtp-egress",
+  "tenant_id": "<uuid-5>",
+  "listener_id": "<uuid-6>",
+  "direction": "MAIL_DIRECTION_OUTBOUND",
+  "stream_type": "MAIL_STREAM_TYPE_TRANSACTIONAL",
+  "message_ref": "<uuid-7>",
+  "task_id": "<uuid-4>",
+  "recipient_domain": "remote.example",
+  "size_bytes": "977",
+  "smtp_status_code": 250,
+  "enhanced_status_code": "2.0.0",
+  "delivery_channel": "MAIL_DELIVERY_CHANNEL_SMTP",
+  "attempt": "1",
+  "task_originated_at_unix_ms": "1799139600000",
+  "task_class": "MAIL_TASK_CLASS_CUSTOMER_ACTION"
+}
