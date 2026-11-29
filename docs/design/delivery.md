@@ -30,7 +30,7 @@ internet --25--> mta --------+  2. choose pool, sign, build per-recipient header
 
 ## Placement
 
-- **Compute** runs in Kubernetes: `mta`, `submission`, `relay`, `archive`, `outcomes`, `feedback`,
+- **Compute** runs in Kubernetes: `mta`, `submission`, `archive`, `outcomes`, `feedback`,
   `ledgerwriter`, `rawmessage`, `natscallout`, `scheduler`, and the control plane.
 - **The bus is its own Kubernetes cluster.** Edge agents and client SDKs connect to it from the
   internet, and the spool is I/O-bound in a way application nodes are not. It holds the `SPOOL`
@@ -67,12 +67,11 @@ Each service does one thing.
 | --- | --- |
 | `mta` | Accept inbound mail and turn it into a stored message plus tasks |
 | `submission` | The same, for authenticated clients |
-| `edge` | Deliver its pools' tasks from its own IPs, as fast as warmup and throttles allow |
+| `edge` | Deliver its pools' tasks from its own IPs, to recipients' MX hosts and to workspace smarthosts, as fast as warmup and throttles allow |
 | `outcomes` | Turn delivery results into ledger entries, DSNs, suppressions, and reputation |
-| `relay` | Deliver to workspace smarthosts, which need stored credentials |
 | `archive` | Copy messages to workspace buckets |
 | `feedback` | Inbound DSN and ARF reports and one-click unsubscribe requests |
-| `controlplane` | Configuration, the API, pools, holds, and the IP inventory |
+| `controlplane` | Configuration, the API, pools, holds, the IP inventory, and the smarthost credentials agents fetch |
 
 Client notifications are a publisher library, not a service: `mta` and `submission` publish the
 accepted event, `outcomes` publishes delivery status, and the client tier fans them out.
@@ -86,7 +85,8 @@ accepted event, `outcomes` publishes delivery status, and the client tier fans t
 2. **Decide.** Routing script, Rspamd where enabled, suppression, the workspace's holds (`access`,
    `outbound`), and rate limits, all from the existing in-memory caches backed by Postgres.
 3. **Choose the pool** for each outbound task: the workspace's dedicated pool if it leases one,
-   otherwise a shared pool for the message's stream type (transactional, marketing, system),
+   otherwise a shared pool for the message's stream type (transactional, marketing, system, or
+   relay for a task to a workspace smarthost),
    spreading recipients across eligible pools by weighted hash. An eligible pool is `active` and
    holds at least one `active` IP. A workspace's mail never leaves its leased pools: when it leases
    pools for the stream type and none is eligible, the message is refused with a temporary failure
@@ -233,10 +233,12 @@ binary. It depends on NATS only.
   for mail that was never attempted, and deliver a backlog the moment the hold lifts.
 - **Reports.** Every minute, and when anything changes: its IPs (bind and public address), FCrDNS
   results, capacity, version, and each IP's sent count for today.
-- **Holds no platform credentials.** No database access, no DKIM keys, no workspace credentials, no
-  API tokens. It does read stored messages for every workspace and keeps a connection to the bus, so
-  an edge host is inside the trust boundary: the fleet is operator-run on providers we pay for, hosts
-  are drained and decommissioned by an operator, and no third party gets access to one.
+- **Holds no platform credentials.** No database access, no DKIM keys, no API tokens, and no stored
+  workspace credentials: a smarthost's credentials are fetched for one delivery and discarded
+  ("Smarthost relays"). It does read stored messages for every workspace and keeps a connection to
+  the bus, so an edge host is inside the trust boundary: the fleet is operator-run on providers we
+  pay for, hosts are drained and decommissioned by an operator, and no third party gets access to
+  one.
 
 ### Agent permissions
 
@@ -251,6 +253,7 @@ Permission is deny by default: the table is the whole grant, and everything else
 | Watch held workspaces | the same on the hold key-value stream, filtered to `holds.>` |
 | Read suppression on retry | message-get on the suppression key-value stream |
 | Publish results | the `OUTCOMES` stream on `outcomes.<agent_id>`, and `EDGE_REPORTS` on `edge.reports.<agent_id>` |
+| Fetch a smarthost credential | request on `relay.credentials.<agent_id>`, answered by the control plane |
 | Use its inbox | `_INBOX.corbie.edge.<agent_id>.>` |
 
 It may not create, update, delete, or purge a stream, create a consumer outside those four streams, read
@@ -337,7 +340,7 @@ Rules:
 
 ## Outcomes
 
-Edge agents, and `relay` on `outcomes.relay`, publish one outcome per attempt to the `OUTCOMES`
+Edge agents publish one outcome per attempt to the `OUTCOMES`
 stream before they acknowledge the task, and know nothing about what happens next. An outcome
 carries the spool key, size and digest, the envelope, and the task's per-recipient header block, so
 a consumer that runs after the task was acknowledged still sees the message as it was delivered.
@@ -354,10 +357,26 @@ consumers, such as the hosted product's outbound scanner, subscribe to the same 
 
 ## Smarthost relays
 
-Delivery to a workspace's smarthost needs stored credentials, which edge agents never hold. The
-`relay` service in compute delivers those from its own stream, `RELAY` on `relay.smarthost`. Relays usually listen on 587 or 465,
-which providers do not block. Sending relay traffic from a dedicated pool's IPs is not supported at
-launch.
+Every outbound SMTP connection leaves from an edge agent, so delivery to a workspace's smarthost is a
+pool task like any other, with a smarthost target. Decided with the operator on 2026-11-30, replacing
+a `relay` service in compute that could not send from a dedicated pool's IPs.
+
+- **Which pool.** A relay the routing script binds to a dedicated pool goes to that pool, once accept
+  has verified the lease. Any other relay goes to a pool of the `relay` stream type, chosen by the same
+  weighted hash. Relay pools need no warmup: smarthosts do not judge the sending IP's reputation, so
+  an operator gives a relay pool's IPs no warmup schedule, and relay traffic spends no other pool's
+  daily caps.
+- **The grant.** At acceptance, accept puts a grant in each relay task: the workspace, the relay
+  reference, the task ID, and an expiry at the task's deadline, signed with the platform key ring.
+  It is the only way to a credential, so an agent can fetch one only for a task it holds.
+- **The fetch.** Before it sends, the agent requests the smarthost's host, port, and credentials on
+  `relay.credentials.<agent_id>`, carrying the grant and the pool it fetched the task from. The control
+  plane answers only for a valid, unexpired grant, a relay that is active, and an agent holding an IP
+  in that pool, where the pool is the workspace's dedicated pool or a relay pool. It reads the
+  credentials from OpenBao. The agent uses them for that delivery and keeps them nowhere, and a
+  refused or failed fetch defers the task.
+- Relays usually listen on 587 or 465, which providers do not block, and are delivered with TLS when
+  the smarthost offers it.
 
 ## Inbound
 

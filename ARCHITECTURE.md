@@ -42,9 +42,8 @@ and Kubernetes runs one image with different arguments. `corbie version` prints 
 | `corbie controlplane` | `controlplane/server` | The HTTP API and every authoritative configuration write. Sole token issuer. |
 | `corbie mta` | `service/mta` | Public inbound SMTP on port 25. Resolves each recipient to a workspace route, runs its routing script, and accepts the result through `accept`. |
 | `corbie submission` | `service/submission` | Authenticated SMTP submission on port 587. Authenticates the client to one workspace listener, runs its routing script, and accepts the result through `accept`. |
-| `corbie edge` | `service/edge` | Runs on machines that hold sending IPs, outside the cluster. Pulls its pools' tasks from NATS and delivers them from its own IPs within warmup and throttles. Holds no platform credentials. |
+| `corbie edge` | `service/edge` | Runs on machines that hold sending IPs, outside the cluster. Pulls its pools' tasks from NATS and delivers them from its own IPs, to remote MX hosts and to workspace smarthosts, within warmup and throttles. Holds no platform credentials, and fetches a smarthost's for one delivery from the control plane. |
 | `corbie outcomes` | `service/outcomes` | Turns delivery outcomes into ledger events, DSNs, suppressions, and reputation. |
-| `corbie relay` | `service/relay` | Delivers to workspace smarthosts, which need stored credentials. |
 | `corbie archive` | `service/archive` | Copies accepted messages from the spool to workspace object storage. |
 | `corbie feedback` | `service/feedback` | Ingests DSN and ARF reports and one-click unsubscribes; applies suppression. |
 | `corbie ledgerwriter` | `service/ledgerwriter` | Persists mail ledger events into ClickHouse. |
@@ -71,9 +70,9 @@ switched per workspace, is also core.
 internet --25--> mta --------+--> SPOOL (JetStream object store) <--------- read ----------+
                              |                                                             |
 client --587--> submission --+--> EGRESS_<pool> (one stream per pool) <-- pull -- edge (where IPs live) --25--> remote MX
+                             |                                                    |                     --587--> workspace smarthosts
                              |   (routing script decides the tasks;               |
                              |    signing happens here, before 250)               +--> OUTCOMES --> outcomes --> ledger, DSNs, suppression
-                             +--> relay --> workspace smarthosts
                              +--> archive --> workspace object storage
                              +--> notify --> client NATS tier
                              +--> ledger events --> ledgerwriter --> ClickHouse
@@ -117,7 +116,7 @@ accept/            the shared accept path: build, sign, spool, publish, then ans
                      the spool content contract, and the pod's session and scratch caps
 egresspool/        choosing the pool for an outbound task at acceptance
 delivery/          the retry policy of the services that deliver to a remote server (edge, archive)
-  smtp/            the SMTP delivery core of edge and relay: task envelope and deadline, pooled
+  smtp/            the SMTP delivery core of edge: task envelope and deadline, pooled
                      raven transport, destination throttles, result classification
 jobs/              scheduler job types, subjects, and dedupe keys shared with the control plane
 systemmail/        mail Corbie sends to its own users: invites, security notices
