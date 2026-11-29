@@ -46,6 +46,13 @@ func TestIntegrationChooseAgainstTheSchema(t *testing.T) {
 
 	got, err = egresspool.Choose(ctx, q, leasing, egresspool.StreamTypeMarketing, "r@example.test")
 	require.ErrorIs(t, err, egresspool.ErrNoEligibleIPPools, "no marketing pool exists: %v", got)
+
+	relay := insertID(t, pool, `INSERT INTO ip_pools (name, stream_type, status) VALUES ('relay', 'relay', 'active') RETURNING id`)
+	insertID(t, pool, `INSERT INTO ip_addresses (ip_address, pool_id, agent_id, ptr_hostname, fcrdns_checked_at, status)
+		VALUES ('198.51.100.7', $1, $2, 'relay.mail.example.test', now(), 'active') RETURNING id`, relay, agent)
+	got, err = egresspool.Choose(ctx, q, other, egresspool.StreamTypeRelay, "r@example.test")
+	require.NoError(t, err)
+	assert.Equal(t, relay, got.ID, "a relay goes to a relay pool")
 }
 
 func insertID(t *testing.T, pool *pgxpool.Pool, sql string, args ...any) uuid.UUID {

@@ -12,11 +12,14 @@ import (
 )
 
 // Mail stream types eligible for IP pool selection. Callers prefilter pools
-// for the requested stream type before selection.
+// for the requested stream type before selection. Relay is a pool's stream
+// type only: it carries tasks to workspace smarthosts, whatever their
+// message's own stream type.
 const (
 	StreamTypeTransactional = "transactional"
 	StreamTypeMarketing     = "marketing"
 	StreamTypeSystem        = "system"
+	StreamTypeRelay         = "relay"
 )
 
 var (
@@ -103,7 +106,7 @@ func normalizeRecipientAddress(value string) string {
 
 func normalizeStreamType(value string) (string, error) {
 	switch normalized := strings.ToLower(strings.TrimSpace(value)); normalized {
-	case StreamTypeTransactional, StreamTypeMarketing, StreamTypeSystem:
+	case StreamTypeTransactional, StreamTypeMarketing, StreamTypeSystem, StreamTypeRelay:
 		return normalized, nil
 	default:
 		return "", fmt.Errorf("%w %q", ErrInvalidStreamType, value)
