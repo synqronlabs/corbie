@@ -167,6 +167,9 @@ const (
 	DefaultControlPlaneRateLimitValkeyKeyPrefix     = "mxraven:control-plane:rate-limit"
 	DefaultControlPlaneRateLimitValkeyConnect       = 5
 	DefaultSchedulerWorkflowLease                   = 900
+	DefaultEdgeProbeAddr                            = ":8091"
+	DefaultOutcomesProbeAddr                        = ":8092"
+	DefaultRelayProbeAddr                           = ":8093"
 	DefaultSchedulerProbeAddr                       = ":8082"
 )
 
@@ -176,7 +179,9 @@ var bootstrapDefaults = map[string]any{
 	"vault.mount_path": "secret",
 }
 
-var appDefaults = map[string]any{
+// appDefaults are every section's defaults; the edge and relay sections add their delivery
+// settings'.
+var appDefaults = withSectionDefaults(map[string]any{
 	"db.max_open_conns":                                                  25,
 	"db.max_idle_conns":                                                  5,
 	"db.conn_max_lifetime_seconds":                                       300,
@@ -379,4 +384,14 @@ var appDefaults = map[string]any{
 	"control_plane.dns.record_ttl_seconds":                               300,
 	"scheduler.workflow.lease_timeout_seconds":                           DefaultSchedulerWorkflowLease,
 	"scheduler.probes.addr":                                              DefaultSchedulerProbeAddr,
+})
+
+// withSectionDefaults adds the defaults of the sections that build theirs to defaults.
+func withSectionDefaults(defaults map[string]any) map[string]any {
+	for _, section := range []map[string]any{edgeDefaults(), relayDefaults()} {
+		for key, value := range section {
+			defaults[key] = value
+		}
+	}
+	return defaults
 }

@@ -253,7 +253,7 @@ func charTask(tc charCase) *events.SmtpEgressTask {
 
 // charTransport is the raven transport pointed at the recording server.
 func charTransport(mx *characterize.MX) *smtp.RavenTransport {
-	cfg := config.SMTPEgress{
+	cfg := config.Delivery{
 		EHLOHostname: "edge.corbie.test", DirectMXPort: mx.Port(),
 		ConnectTimeoutSeconds: 5, ReadTimeoutSeconds: 5, WriteTimeoutSeconds: 5,
 		ConnectionPoolSize: 1, MaxMessagesPerConnection: 10, MaxConnectionIdleSeconds: 60, BDATChunkBytes: 65536,

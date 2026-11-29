@@ -122,7 +122,7 @@ type relaySecretStore interface {
 // connections, per-destination limits, and TLS. Use NewRavenTransport to
 // construct; Close drains pooled connections.
 type RavenTransport struct {
-	cfg       config.SMTPEgress
+	cfg       config.Delivery
 	resolver  MXResolver
 	queries   relayQuerier
 	secrets   relaySecretStore
@@ -159,7 +159,7 @@ func (netMXResolver) LookupNetIP(ctx context.Context, network, host string) ([]n
 
 // NewRavenTransport builds a transport with default DNS resolution,
 // per-destination limits, and lazy connection pools per dial target.
-func NewRavenTransport(cfg config.SMTPEgress, queries relayQuerier, secrets relaySecretStore) *RavenTransport {
+func NewRavenTransport(cfg config.Delivery, queries relayQuerier, secrets relaySecretStore) *RavenTransport {
 	return &RavenTransport{
 		cfg:       cfg,
 		resolver:  netMXResolver{},

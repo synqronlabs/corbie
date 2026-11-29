@@ -484,7 +484,7 @@ func integrationTask(t *testing.T, accepted time.Time, opts integrationEnvelope)
 }
 
 func newFixtureTransport(server *smtpFixture) *RavenTransport {
-	cfg := config.SMTPEgress{
+	cfg := config.Delivery{
 		EHLOHostname:             "mxraven.test",
 		DirectMXPort:             server.port(),
 		ConnectTimeoutSeconds:    5,
