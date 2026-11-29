@@ -15,3 +15,4 @@ ledger/publisher.go | upgrade | A comment about rolling upgrades, a deployment, 
 service/egress/** | allowance | Warmup send-rate capacity, not a commercial entitlement.
 service/submission/service.go | zitadel | A comment naming an identity provider as an example SMTP client whose headers need repair; not a commercial feature.
 service/ledgerwriter/doc.go | billing | A comment naming who reads the ledger facts: cloud prices the usage units core records (ARCHITECTURE.md, extension point 4); core does not bill.
+service/natscallout/doc.go | subscription | A NATS subscription on the authorization callout subject; nothing is bought.

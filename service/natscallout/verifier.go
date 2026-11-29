@@ -1,0 +1,250 @@
+package natscallout
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"strings"
+	"sync"
+	"time"
+
+	"corbie.sh/apikeys"
+)
+
+// Listener types that may carry an API key. They mirror the control-plane
+// listener types: submission listeners are outbound, MTA listeners are inbound.
+const (
+	// ListenerTypeSubmission is an outbound submission listener.
+	ListenerTypeSubmission = "submission"
+	// ListenerTypeMTA is an inbound MTA listener.
+	ListenerTypeMTA = "mta"
+)
+
+// Verification refusals. They are intentionally coarse: the response sent back
+// to the server must not tell a caller whether the prefix, the secret, or the
+// listener setting was wrong.
+var (
+	// ErrInvalidCredentials means the presented key matched no API key.
+	ErrInvalidCredentials = errors.New("invalid credentials")
+	// ErrAmbiguousCredentials means the prefix matched more than one verifiable key.
+	ErrAmbiguousCredentials = errors.New("ambiguous credentials")
+	// ErrNotificationsDisabled means the listener has no enabled notification channel.
+	ErrNotificationsDisabled = errors.New("notifications are not enabled for this listener")
+	// ErrCredentialLocked means the shared failure budget has locked the credential.
+	ErrCredentialLocked = errors.New("credential temporarily locked after authentication failures")
+)
+
+// APIKeyCandidate is one API key row as the store sees it, reduced to the fields
+// the authorization decision depends on.
+type APIKeyCandidate struct {
+	// KeyHash is the encoded hash of the key secret.
+	KeyHash string
+	// TenantID and ListenerID identify the listener the key authenticates.
+	TenantID   string
+	ListenerID string
+	// ListenerType is ListenerTypeSubmission or ListenerTypeMTA.
+	ListenerType string
+	// NotificationsEnabled reports whether the listener's notification
+	// integration is on. A key whose listener has it off is refused.
+	NotificationsEnabled bool
+}
+
+// Store reads API-key candidates. It is deliberately narrow: the authorization
+// decision lives in this package so both the database-backed store and the test
+// double exercise the same rules.
+type Store interface {
+	// ListAPIKeysByPrefix returns every key row registered under a prefix.
+	ListAPIKeysByPrefix(ctx context.Context, prefix string) ([]APIKeyCandidate, error)
+}
+
+// VerifierConfig bounds the verification cache. Both values are security
+// parameters: the cache TTL is one of the two bounds on revocation latency.
+type VerifierConfig struct {
+	// CacheTTL is how long a successful verification may be reused. It must not
+	// exceed the issued user-JWT lifetime.
+	CacheTTL time.Duration
+	// CacheEntries bounds the cache so a large key population cannot grow
+	// process memory without limit.
+	CacheEntries int
+}
+
+// Credential is one authentication attempt from a connecting client.
+type Credential struct {
+	// Prefix is the API key prefix the client presented as its username. It is
+	// also the failure budget's identity: the credential is what is being guessed
+	// at, and a client cannot present another tenant's prefix to lock them out.
+	Prefix string
+	// Secret is the API key secret the client presented as its password.
+	Secret string
+}
+
+// Verifier resolves a presented API key to exactly one listener grant.
+type Verifier struct {
+	store    Store
+	lockouts Lockouts
+	config   VerifierConfig
+	verify   func(secret, encodedHash string) (bool, error)
+	now      func() time.Time
+
+	mu    sync.Mutex
+	cache map[string]cacheEntry
+}
+
+// cacheEntry is one cached successful verification.
+type cacheEntry struct {
+	grant     Grant
+	expiresAt time.Time
+}
+
+// NewVerifier returns a verifier with the given store and optional shared
+// budget. A nil budget disables lockout checks and is only for development.
+func NewVerifier(store Store, lockouts Lockouts, config VerifierConfig) (*Verifier, error) {
+	if store == nil {
+		return nil, fmt.Errorf("nats auth callout: store is required")
+	}
+	if config.CacheTTL <= 0 {
+		return nil, fmt.Errorf("nats auth callout: cache ttl must be positive")
+	}
+	if config.CacheEntries <= 0 {
+		return nil, fmt.Errorf("nats auth callout: cache entries must be positive")
+	}
+	return &Verifier{
+		store:    store,
+		lockouts: lockouts,
+		config:   config,
+		verify:   apikeys.Verify,
+		now:      time.Now,
+		cache:    make(map[string]cacheEntry),
+	}, nil
+}
+
+// Verify resolves a credential to a grant. Every refusal is recorded against
+// the shared failure budget for that API key prefix; a successful verification
+// is cached for CacheTTL.
+func (v *Verifier) Verify(ctx context.Context, cred Credential) (Grant, error) {
+	prefix := strings.TrimSpace(cred.Prefix)
+	if prefix == "" || cred.Secret == "" {
+		return Grant{}, v.refuse(ctx, prefix, ErrInvalidCredentials)
+	}
+
+	if v.lockouts != nil {
+		locked, err := v.lockouts.Locked(ctx, prefix)
+		if err != nil {
+			return Grant{}, fmt.Errorf("nats auth callout: check credential lock: %w", err)
+		}
+		if locked {
+			return Grant{}, ErrCredentialLocked
+		}
+	}
+
+	if grant, ok := v.cached(prefix, cred.Secret); ok {
+		return grant, nil
+	}
+
+	candidates, err := v.store.ListAPIKeysByPrefix(ctx, prefix)
+	if err != nil {
+		return Grant{}, fmt.Errorf("nats auth callout: list api keys for prefix: %w", err)
+	}
+
+	var matched *APIKeyCandidate
+	matches := 0
+	var verifyErr error
+	for i := range candidates {
+		ok, err := v.verify(cred.Secret, candidates[i].KeyHash)
+		if err != nil {
+			if verifyErr == nil {
+				verifyErr = fmt.Errorf("nats auth callout: verify api key hash: %w", err)
+			}
+			continue
+		}
+		if ok {
+			matches++
+			matched = &candidates[i]
+		}
+	}
+
+	switch {
+	case matches == 0:
+		if verifyErr != nil {
+			return Grant{}, verifyErr
+		}
+		return Grant{}, v.refuse(ctx, prefix, ErrInvalidCredentials)
+	case matches > 1:
+		return Grant{}, v.refuse(ctx, prefix, ErrAmbiguousCredentials)
+	case !matched.NotificationsEnabled:
+		return Grant{}, v.refuse(ctx, prefix, ErrNotificationsDisabled)
+	case matched.TenantID == "" || matched.ListenerID == "":
+		return Grant{}, fmt.Errorf("nats auth callout: api key for listener %q has no tenant binding", matched.ListenerID)
+	}
+
+	grant := Grant{TenantID: matched.TenantID, ListenerID: matched.ListenerID}
+	v.remember(prefix, cred.Secret, grant)
+	return grant, nil
+}
+
+// refuse records a failed attempt against the shared budget for the credential
+// and returns the refusal, so a caller cannot forget the accounting. A budget
+// outage fails closed: the attempt is refused as an unavailable decision rather
+// than being allowed.
+func (v *Verifier) refuse(ctx context.Context, keyPrefix string, reason error) error {
+	if v.lockouts == nil {
+		return reason
+	}
+	locked, err := v.lockouts.RecordFailure(ctx, keyPrefix)
+	if err != nil {
+		return err
+	}
+	if locked {
+		return ErrCredentialLocked
+	}
+	return reason
+}
+
+// cached returns a live cached grant for the credential.
+func (v *Verifier) cached(prefix, secret string) (Grant, bool) {
+	key := cacheKey(prefix, secret)
+	now := v.now()
+
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	entry, ok := v.cache[key]
+	if !ok {
+		return Grant{}, false
+	}
+	if !now.Before(entry.expiresAt) {
+		delete(v.cache, key)
+		return Grant{}, false
+	}
+	return entry.grant, true
+}
+
+// remember caches a successful verification, evicting the nearest-expiring
+// entry when the cache is full. Failures are never cached, so a revoked key
+// cannot be admitted from a stale entry beyond CacheTTL.
+func (v *Verifier) remember(prefix, secret string, grant Grant) {
+	key := cacheKey(prefix, secret)
+	expiresAt := v.now().Add(v.config.CacheTTL)
+
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if len(v.cache) >= v.config.CacheEntries {
+		var oldestKey string
+		var oldest time.Time
+		for candidate, entry := range v.cache {
+			if oldestKey == "" || entry.expiresAt.Before(oldest) {
+				oldestKey, oldest = candidate, entry.expiresAt
+			}
+		}
+		delete(v.cache, oldestKey)
+	}
+	v.cache[key] = cacheEntry{grant: grant, expiresAt: expiresAt}
+}
+
+// cacheKey derives the cache key from the prefix and a digest of the secret, so
+// the secret itself is never held as a map key.
+func cacheKey(prefix, secret string) string {
+	digest := sha256.Sum256([]byte(secret))
+	return prefix + "\x00" + hex.EncodeToString(digest[:])
+}

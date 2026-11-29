@@ -135,3 +135,5 @@ service/ledgerwriter/types.go | mapMailEvent | gocyclo
 service/feedback/service.go | Service.applyGlobalSuppression | revive:argument-limit
 service/feedback/service.go | Service.applyTenantSuppression | revive:argument-limit
 service/feedback/service.go | Service.publishSuppressionLedger | revive:argument-limit
+service/natscallout/verifier.go | Verifier.Verify | gocognit
+service/natscallout/verifier.go | Verifier.Verify | gocyclo
