@@ -1,0 +1,23 @@
+{{define "subject"}}Outbound sending is paused for {{.WorkspaceName}}{{end}}
+{{define "preheader"}}Our abuse controls paused sending on {{.PausedOn}}. New submissions are being rejected now.{{end}}
+{{define "content"}}
+{{template "status" .Status}}
+<h1 class="mrx-heading" style="margin:0 0 16px 0;font-family:'IBM Plex Sans',-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:20px;line-height:28px;font-weight:600;color:#25272d;">Outbound sending is paused</h1>
+<p style="margin:0 0 16px 0;font-family:'IBM Plex Sans',-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:24px;color:#4d545a;">mxRaven paused outbound sending for {{.WorkspaceName}} on {{.PausedOn}}. Submission from your systems now fails with a permanent SMTP error (554 5.7.1), and queued deliveries that had not left are suppressed rather than retried. The pause does not lift on its own.</p>
+{{with .Note}}{{template "callout" .}}{{end}}
+{{with .Facts}}{{template "facts" .}}{{end}}
+<p style="margin:0 0 8px 0;font-family:'IBM Plex Sans',-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:24px;font-weight:600;color:#25272d;">What still works</p>
+<ul style="margin:0 0 20px 0;padding:0 0 0 20px;font-family:'IBM Plex Sans',-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:24px;color:#4d545a;">
+<li style="margin:0 0 8px 0;">Inbound mail is unaffected.</li>
+<li style="margin:0 0 8px 0;">You can still sign in and read your dashboard.</li>
+<li style="margin:0;">Nothing has been deleted; the pause affects sending, not stored data.</li>
+</ul>
+<p style="margin:0 0 8px 0;font-family:'IBM Plex Sans',-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:24px;font-weight:600;color:#25272d;">To get sending resumed</p>
+<ul style="margin:0 0 20px 0;padding:0 0 0 20px;font-family:'IBM Plex Sans',-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:24px;color:#4d545a;">
+<li style="margin:0 0 8px 0;">Open deliverability in your dashboard and look at the addresses behind this signal: bounces, complaints, and unsubscribes are listed per recipient.</li>
+<li style="margin:0 0 8px 0;">Stop sending to addresses that hard-bounced or complained, and fix whatever produced the complaints.</li>
+<li style="margin:0;">Reply to this message with what you changed.</li>
+</ul>
+{{with .CTA}}{{template "button" .}}{{end}}
+<p style="margin:0;font-family:'IBM Plex Sans',-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:13px;line-height:21px;color:#4d545a;">A person reviews every pause, and we email you the moment this one is lifted.</p>
+{{end}}

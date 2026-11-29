@@ -1,0 +1,27 @@
+Deletion started for {{.WorkspaceName}}
+
+We received and accepted a request to delete the workspace {{.WorkspaceName}}. Deletion starts immediately, so it may already have finished by the time you read this.
+
+It cannot be cancelled from the dashboard. If you did not request this, reply
+to this message straight away: a workspace that has finished deleting cannot be
+restored, but one that is still being deleted can sometimes be stopped.
+{{if .Facts}}
+{{range .Facts}}{{.Label}}: {{.Value}}
+{{end}}{{end}}
+What this removes
+
+- Inbound mail for the workspace's domains stops being accepted.
+- Listeners, routing rules, API keys, integrations, and stored secrets are
+  removed.
+- Stored messages and spooled copies are removed on the retention schedule of
+  your plan.
+- Billing records stay with Paddle, our merchant of record, because they are
+  legal invoices.
+
+You can create a new workspace with the same domains afterwards, but the
+deleted configuration will not come back.
+
+--
+This is a service notice about your mxRaven account. It is not marketing.
+Questions? Email {{.SupportEmail}}.
+Sent by mxRaven.

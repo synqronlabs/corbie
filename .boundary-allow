@@ -11,3 +11,24 @@ bus/natskeys/keys.go | checkout | A comment about a git checkout of the reposito
 routing/luabox/engine.go | checkout | Takes a sandbox instance from the pool; not a purchase.
 routing/luabox/guest.go | checkout | A comment about a git checkout of the repository.
 routing/policy/policy_test.go | invoice | Sample customer mail a routing script classifies and an attachment name in it; not billing.
+systemmail/data.go | allowance | temporary: moves to cloud/systemmail in the next commits.
+systemmail/data.go | billable | temporary: moves to cloud/systemmail in the next commits.
+systemmail/data.go | billing | temporary: moves to cloud/systemmail in the next commits.
+systemmail/data.go | customer account | temporary: moves to cloud/systemmail in the next commits.
+systemmail/data.go | paddle | temporary: moves to cloud/systemmail in the next commits.
+systemmail/data.go | price | temporary: moves to cloud/systemmail in the next commits.
+systemmail/data.go | subscription | temporary: moves to cloud/systemmail in the next commits.
+systemmail/data.go | zitadel | temporary: the ZITADEL provisioning type and comment are removed in a later commit.
+systemmail/labels.go | allowance | temporary: moves to cloud/systemmail in the next commits.
+systemmail/labels.go | pricing | temporary: moves to cloud/systemmail in the next commits.
+systemmail/preview_test.go | allowance | temporary: moves to cloud/systemmail in the next commits.
+systemmail/preview_test.go | billable | temporary: moves to cloud/systemmail in the next commits.
+systemmail/render.go | allowance | temporary: moves to cloud/systemmail in the next commits.
+systemmail/render.go | billing | temporary: moves to cloud/systemmail in the next commits.
+systemmail/render.go | customer account | temporary: moves to cloud/systemmail in the next commits.
+systemmail/render.go | paddle | temporary: moves to cloud/systemmail in the next commits.
+systemmail/render.go | subscription | temporary: moves to cloud/systemmail in the next commits.
+systemmail/render_test.go | allowance | temporary: moves to cloud/systemmail in the next commits.
+systemmail/render_test.go | billing | temporary: moves to cloud/systemmail in the next commits.
+systemmail/render_test.go | paddle | temporary: moves to cloud/systemmail in the next commits.
+systemmail/render_test.go | subscription | temporary: moves to cloud/systemmail in the next commits.

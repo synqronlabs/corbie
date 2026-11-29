@@ -1,0 +1,21 @@
+{{.DomainName}} is no longer verified
+
+Mail from {{.DomainName}} is being rejected, not queued. Receiving is not affected.
+{{if .Note.Body}}
+{{.Note.Title}}{{if .Note.Title}}: {{end}}{{.Note.Body}}
+{{end}}{{if .Facts}}
+{{range .Facts}}{{.Label}}: {{.Value}}
+{{end}}{{end}}
+To restore it
+
+Put the records back as the DNS panel in your dashboard shows them. mxRaven
+rechecks on a schedule, so there is nothing to click, and we email you when the
+domain verifies again.
+{{if .CTA}}
+{{.CTA.Label}}:
+{{.CTA.URL}}
+{{end}}
+--
+This is a service notice about your mxRaven account. It is not marketing.
+Questions? Email {{.SupportEmail}}.
+Sent by mxRaven.

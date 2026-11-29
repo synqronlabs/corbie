@@ -1,0 +1,24 @@
+{{.WorkspaceName}} has been deleted
+
+Hi there,
+
+The workspace {{.WorkspaceName}} was deleted on {{.DeletedOn}}. Inbound mail
+for its domains is no longer accepted, and its listeners, rules, API keys,
+integrations, and stored secrets have been removed.
+
+Your mxRaven account and any other workspaces on it are unaffected. Nothing
+else needs to be done.
+
+Billing records stay with Paddle, our merchant of record, because they are
+legal invoices. mxRaven has removed the records it published in its own zone
+for these domains; the MX and DKIM CNAME records you added at your DNS provider
+are yours to remove.
+
+If you expected this workspace to keep existing, reply to this message or email
+{{.SupportEmail}} straight away and we will tell you what, if anything, is
+still recoverable.
+
+--
+This is a service notice about your mxRaven account. It is not marketing.
+Questions? Email {{.SupportEmail}}.
+Sent by mxRaven.

@@ -1,0 +1,12 @@
+{{define "subject"}}Sending is paused for {{.WorkspaceName}}{{end}}
+{{define "preheader"}}Our team suspended this workspace on {{.SuspendedOn}}. Here is the reason and what to do next.{{end}}
+{{define "content"}}
+{{template "status" .Status}}
+<h1 class="mrx-heading" style="margin:0 0 16px 0;font-family:'IBM Plex Sans',-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:20px;line-height:28px;font-weight:600;color:#25272d;">{{.WorkspaceName}} is suspended</h1>
+<p style="margin:0 0 16px 0;font-family:'IBM Plex Sans',-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:24px;color:#4d545a;">mxRaven suspended the workspace {{.WorkspaceName}} on {{.SuspendedOn}}. While a workspace is suspended its listeners reject mail, and nobody on your team can sign in to it.</p>
+{{with .Note}}{{template "callout" .}}{{end}}
+{{with .Facts}}{{template "facts" .}}{{end}}
+<p style="margin:0 0 16px 0;font-family:'IBM Plex Sans',-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:24px;color:#4d545a;">A suspension is not a deletion: your domains, rules, API keys, and stored data stay where they are.</p>
+<p style="margin:0 0 8px 0;font-family:'IBM Plex Sans',-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:24px;font-weight:600;color:#25272d;">To resolve it</p>
+<p style="margin:0 0 16px 0;font-family:'IBM Plex Sans',-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:24px;color:#4d545a;">Reply to this message, quoting the workspace name. A person reviews every suspension, so we cannot promise a resolution time, and we email you the moment it is lifted.</p>
+{{end}}

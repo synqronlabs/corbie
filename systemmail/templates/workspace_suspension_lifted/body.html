@@ -1,0 +1,11 @@
+{{define "subject"}}{{.WorkspaceName}} is active again{{end}}
+{{define "preheader"}}The suspension ended. Sending resumed and your team can sign in again.{{end}}
+{{define "content"}}
+{{template "status" .Status}}
+<h1 class="mrx-heading" style="margin:0 0 16px 0;font-family:'IBM Plex Sans',-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:20px;line-height:28px;font-weight:600;color:#25272d;">{{.WorkspaceName}} is active again</h1>
+<p style="margin:0 0 16px 0;font-family:'IBM Plex Sans',-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:24px;color:#4d545a;">Hi there, we lifted the suspension on {{.WorkspaceName}}. Sending resumed and your team can sign in again.</p>
+<p style="margin:0 0 16px 0;font-family:'IBM Plex Sans',-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:24px;color:#4d545a;">Nothing was deleted while the suspension was in force. Domains, rules, API keys, and stored secrets are unchanged.</p>
+<p style="margin:0 0 8px 0;font-family:'IBM Plex Sans',-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:24px;font-weight:600;color:#25272d;">Check this before you carry on:</p>
+<p style="margin:0 0 20px 0;font-family:'IBM Plex Sans',-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:24px;color:#4d545a;">Mail your systems submitted during the suspension was rejected at submission. It was not queued, so it will not arrive on its own. Resend anything that still matters and reconcile against your own send log.</p>
+{{with .CTA}}{{template "button" .}}{{end}}
+{{end}}

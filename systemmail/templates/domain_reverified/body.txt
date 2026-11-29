@@ -1,0 +1,21 @@
+{{.DomainName}} is verified again
+
+Hi there,
+
+Every DNS check passes for {{.DomainName}} again, so mail from this domain is
+accepted and signed.
+{{if .Facts}}
+{{range .Facts}}{{.Label}}: {{.Value}}
+{{end}}{{end}}
+Resend anything that matters
+
+Mail rejected while the domain was suspended was not queued, so it will not
+arrive on its own.
+{{if .CTA}}
+{{.CTA.Label}}:
+{{.CTA.URL}}
+{{end}}
+--
+This is a service notice about your mxRaven account. It is not marketing.
+Questions? Email {{.SupportEmail}}.
+Sent by mxRaven.

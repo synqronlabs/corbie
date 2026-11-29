@@ -1,0 +1,13 @@
+{{define "subject"}}Confirm your mxRaven forwarding destination{{end}}
+{{define "preheader"}}Confirm {{.EmailAddress}} within {{.ExpiresIn}} to start receiving forwarded mail.{{end}}
+{{define "content"}}
+{{template "status" .Status}}
+<h1 class="mrx-heading" style="margin:0 0 16px 0;font-family:'IBM Plex Sans',-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:20px;line-height:28px;font-weight:600;color:#25272d;">Confirm {{.EmailAddress}}</h1>
+<p style="margin:0 0 16px 0;font-family:'IBM Plex Sans',-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:24px;color:#4d545a;">Hello, someone set up {{.EmailAddress}} as a forwarding destination on mxRaven, an email platform. We send this message so the owner of the address can agree before any mail is forwarded to it.</p>
+<p style="margin:0 0 20px 0;font-family:'IBM Plex Sans',-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:24px;color:#4d545a;">Select the button below to confirm. The link works once, expires in {{.ExpiresIn}}, and needs no account or password.</p>
+{{with .CTA}}{{template "button" .}}{{end}}
+<p style="margin:0 0 6px 0;font-family:'IBM Plex Sans',-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:13px;line-height:21px;color:#4d545a;">If the button does not work, paste this link into your browser:</p>
+<p style="margin:0 0 20px 0;font-family:'IBM Plex Sans',-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:13px;line-height:21px;word-break:break-all;color:#25272d;"><a href="{{.ConfirmURL}}" style="color:#1055c9;text-decoration:underline;">{{.ConfirmURL}}</a></p>
+<p style="margin:0 0 16px 0;font-family:'IBM Plex Sans',-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:24px;color:#4d545a;">If you did not expect this, ignore the message and nothing happens. No mail is forwarded to an address that has not been confirmed.</p>
+<p style="margin:0;font-family:'IBM Plex Sans',-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:13px;line-height:21px;color:#4d545a;">Questions or concerns: <a href="mailto:{{.ReplyToSupport}}" style="color:#1055c9;text-decoration:underline;">{{.ReplyToSupport}}</a>. Reference {{.Reference}}.</p>
+{{end}}

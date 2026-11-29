@@ -1,0 +1,25 @@
+Outbound sending has resumed
+
+Hi there,
+
+We lifted the pause on outbound sending for {{.WorkspaceName}} on
+{{.ReleasedOn}}. New submissions are accepted again.
+{{if .Facts}}
+{{range .Facts}}{{.Label}}: {{.Value}}
+{{end}}{{end}}
+Before you assume nothing was lost
+
+Messages submitted while the pause was in force were rejected at submission,
+and queued deliveries were suppressed. Neither is retried automatically, so
+resend anything that still matters and reconcile against your own send log.
+
+Watch your bounce and complaint rates for the next few days. A second pause is
+harder to lift, and we would rather help you before it happens.
+{{if .CTA}}
+{{.CTA.Label}}:
+{{.CTA.URL}}
+{{end}}
+--
+This is a service notice about your mxRaven account. It is not marketing.
+Questions? Email {{.SupportEmail}}.
+Sent by mxRaven.

@@ -1,0 +1,39 @@
+Welcome to {{.WorkspaceName}}
+
+The workspace {{.WorkspaceName}} under {{.AccountName}} is ready for its first message.
+{{if .Facts}}
+{{range .Facts}}{{.Label}}: {{.Value}}
+{{end}}{{end}}
+Steps to get started
+
+1. Add the domain you send from. Publish the SPF, DKIM, and DMARC records we generate; mxRaven verifies them as soon as they resolve.
+   {{.SiteURL}}/docs/concepts/domains/introduction/
+
+2. Create a listener. A listener is the endpoint your application submits to, and it carries its own sending policy and API keys.
+   {{.SiteURL}}/docs/concepts/sending-and-receiving/introduction/
+
+3. Send a test message. The Go SDK covers submission, webhook verification, and the notification stream.
+   {{.SiteURL}}/docs/concepts/start-here/quickstart/
+
+Useful reading
+
+- How email works at mxRaven:
+  {{.SiteURL}}/docs/concepts/start-here/how-email-works/
+- Workspaces and accounts:
+  {{.SiteURL}}/docs/concepts/account/workspaces/
+- Quotas, guardrails, and abuse control:
+  {{.SiteURL}}/docs/concepts/deliverability/quotas-and-guardrails/
+- Analytics:
+  {{.SiteURL}}/docs/concepts/deliverability/analytics/
+{{if .CTA}}
+{{.CTA.Label}}:
+{{.CTA.URL}}
+{{end}}
+Stuck at any point? Reply to this email and a person will answer. This is the
+only setup message you get for this workspace; after this we write to you only
+when something needs your attention.
+
+--
+This is a service notice about your mxRaven account. It is not marketing.
+Questions? Email {{.SupportEmail}}.
+Sent by mxRaven.

@@ -1,0 +1,11 @@
+{{define "subject"}}{{.DomainName}} is verified again{{end}}
+{{define "preheader"}}Sending resumed for this domain. Resend anything that was rejected.{{end}}
+{{define "content"}}
+{{template "status" .Status}}
+<h1 class="mrx-heading" style="margin:0 0 16px 0;font-family:'IBM Plex Sans',-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:20px;line-height:28px;font-weight:600;color:#25272d;">{{.DomainName}} is verified again</h1>
+<p style="margin:0 0 16px 0;font-family:'IBM Plex Sans',-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:24px;color:#4d545a;">Hi there, every DNS check passes for {{.DomainName}} again, so mail from this domain is accepted and signed.</p>
+{{with .Facts}}{{template "facts" .}}{{end}}
+<p style="margin:0 0 8px 0;font-family:'IBM Plex Sans',-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:24px;font-weight:600;color:#25272d;">Resend anything that matters</p>
+<p style="margin:0 0 20px 0;font-family:'IBM Plex Sans',-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:24px;color:#4d545a;">Mail rejected while the domain was suspended was not queued, so it will not arrive on its own.</p>
+{{with .CTA}}{{template "button" .}}{{end}}
+{{end}}

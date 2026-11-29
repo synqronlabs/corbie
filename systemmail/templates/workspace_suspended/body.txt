@@ -1,0 +1,21 @@
+{{.WorkspaceName}} is suspended
+
+mxRaven suspended the workspace {{.WorkspaceName}} on {{.SuspendedOn}}: its listeners reject mail, and nobody on your team can sign in to it.
+{{if .Note.Body}}
+{{.Note.Title}}{{if .Note.Title}}: {{end}}{{.Note.Body}}
+{{end}}{{if .Facts}}
+{{range .Facts}}{{.Label}}: {{.Value}}
+{{end}}{{end}}
+A suspension is not a deletion: your domains, rules, API keys, and stored data
+stay where they are.
+
+To resolve it
+
+Reply to this message, quoting the workspace name. A person reviews every
+suspension, so we cannot promise a resolution time, and we email you the moment
+it is lifted.
+
+--
+This is a service notice about your mxRaven account. It is not marketing.
+Questions? Email {{.SupportEmail}}.
+Sent by mxRaven.

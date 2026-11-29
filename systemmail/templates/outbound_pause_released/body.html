@@ -1,0 +1,12 @@
+{{define "subject"}}Outbound sending has resumed for {{.WorkspaceName}}{{end}}
+{{define "preheader"}}The pause was lifted on {{.ReleasedOn}}. Check what was rejected before you resend.{{end}}
+{{define "content"}}
+{{template "status" .Status}}
+<h1 class="mrx-heading" style="margin:0 0 16px 0;font-family:'IBM Plex Sans',-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:20px;line-height:28px;font-weight:600;color:#25272d;">Outbound sending has resumed</h1>
+<p style="margin:0 0 16px 0;font-family:'IBM Plex Sans',-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:24px;color:#4d545a;">Hi there, we lifted the pause on outbound sending for {{.WorkspaceName}} on {{.ReleasedOn}}. New submissions are accepted again.</p>
+{{with .Facts}}{{template "facts" .}}{{end}}
+<p style="margin:0 0 8px 0;font-family:'IBM Plex Sans',-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:24px;font-weight:600;color:#25272d;">Before you assume nothing was lost</p>
+<p style="margin:0 0 16px 0;font-family:'IBM Plex Sans',-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:24px;color:#4d545a;">Messages submitted while the pause was in force were rejected at submission, and queued deliveries were suppressed. Neither is retried automatically, so resend anything that still matters and reconcile against your own send log.</p>
+<p style="margin:0 0 20px 0;font-family:'IBM Plex Sans',-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:24px;color:#4d545a;">Watch your bounce and complaint rates for the next few days. A second pause is harder to lift, and we would rather help you before it happens.</p>
+{{with .CTA}}{{template "button" .}}{{end}}
+{{end}}

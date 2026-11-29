@@ -1,0 +1,11 @@
+{{define "subject"}}{{.DomainName}} is verified{{end}}
+{{define "preheader"}}SPF, DKIM, and DMARC all pass. This domain can send and receive.{{end}}
+{{define "content"}}
+{{template "status" .Status}}
+<h1 class="mrx-heading" style="margin:0 0 16px 0;font-family:'IBM Plex Sans',-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:20px;line-height:28px;font-weight:600;color:#25272d;">{{.DomainName}} is verified</h1>
+<p style="margin:0 0 16px 0;font-family:'IBM Plex Sans',-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:24px;color:#4d545a;">Hi there, every DNS check passes for {{.DomainName}}. SPF, DKIM, and DMARC all resolve to the values mxRaven expects, so mail from this domain is accepted and signed.</p>
+{{with .Facts}}{{template "facts" .}}{{end}}
+<p style="margin:0 0 16px 0;font-family:'IBM Plex Sans',-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:24px;color:#4d545a;">Leave these records in place. If one is removed or changed, mxRaven suspends the domain rather than send unsigned, and it emails you when that happens.</p>
+<p style="margin:0 0 20px 0;font-family:'IBM Plex Sans',-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:24px;color:#4d545a;">You do not need to verify again. mxRaven rechecks DNS on a schedule and tells you if the result changes.</p>
+{{with .CTA}}{{template "button" .}}{{end}}
+{{end}}

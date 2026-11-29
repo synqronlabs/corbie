@@ -1,0 +1,34 @@
+Outbound sending is paused
+
+mxRaven paused outbound sending for {{.WorkspaceName}} on {{.PausedOn}}.
+Submission from your systems now fails with a permanent SMTP error
+(554 5.7.1), and queued deliveries that had not left are suppressed rather
+than retried. The pause does not lift on its own.
+{{if .Note.Body}}
+{{.Note.Title}}{{if .Note.Title}}: {{end}}{{.Note.Body}}
+{{end}}{{if .Facts}}
+{{range .Facts}}{{.Label}}: {{.Value}}
+{{end}}{{end}}
+What still works
+
+- Inbound mail is unaffected.
+- You can still sign in and read your dashboard.
+- Nothing has been deleted; the pause affects sending, not stored data.
+
+To get sending resumed
+
+- Open deliverability in your dashboard and look at the addresses behind this
+  signal: bounces, complaints, and unsubscribes are listed per recipient.
+- Stop sending to addresses that hard-bounced or complained, and fix whatever
+  produced the complaints.
+- Reply to this message with what you changed.
+{{if .CTA}}
+{{.CTA.Label}}:
+{{.CTA.URL}}
+{{end}}
+A person reviews every pause, and we email you the moment this one is lifted.
+
+--
+This is a service notice about your mxRaven account. It is not marketing.
+Questions? Email {{.SupportEmail}}.
+Sent by mxRaven.

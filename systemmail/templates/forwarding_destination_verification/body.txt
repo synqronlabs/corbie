@@ -1,0 +1,23 @@
+Confirm {{.EmailAddress}}
+
+Hello,
+
+Someone set up {{.EmailAddress}} as a forwarding destination on mxRaven, an
+email platform. We send this message so the owner of the address can agree
+before any mail is forwarded to it.
+
+Open this link to confirm. It works once, expires in {{.ExpiresIn}}, and needs
+no account or password:
+
+{{.ConfirmURL}}
+
+If you did not expect this, ignore the message and nothing happens. No mail
+is forwarded to an address that has not been confirmed.
+
+Questions or concerns: {{.ReplyToSupport}}
+Reference {{.Reference}}.
+
+--
+This is a service notice about your mxRaven account. It is not marketing.
+Questions? Email {{.SupportEmail}}.
+Sent by mxRaven.

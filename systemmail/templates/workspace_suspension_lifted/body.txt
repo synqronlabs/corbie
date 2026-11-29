@@ -1,0 +1,23 @@
+{{.WorkspaceName}} is active again
+
+Hi there,
+
+We lifted the suspension on {{.WorkspaceName}}. Sending resumed, and your team
+can sign in to the workspace again.
+
+Nothing was deleted while the suspension was in force. Domains, rules, API
+keys, and stored secrets are unchanged.
+
+Check this before you carry on:
+
+Mail your systems submitted during the suspension was rejected at submission.
+It was not queued, so it will not arrive on its own. Resend anything that
+still matters and reconcile against your own send log.
+{{if .CTA}}
+{{.CTA.Label}}:
+{{.CTA.URL}}
+{{end}}
+--
+This is a service notice about your mxRaven account. It is not marketing.
+Questions? Email {{.SupportEmail}}.
+Sent by mxRaven.
