@@ -5,10 +5,12 @@ import (
 	"os"
 	"testing"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
 	"corbie.sh/accept"
 	events "corbie.sh/api/proto/gen/corbie/v1"
+	"corbie.sh/bus"
 	mailledger "corbie.sh/ledger"
 	db "corbie.sh/store/postgres/gen"
 	"corbie.sh/store/spool"
@@ -30,7 +32,16 @@ func (sharedPoolsOnly) ListLeasedIPPoolsForStreamType(context.Context, db.ListLe
 	return nil, nil
 }
 
+// testRelayPoolID is the relay pool every relay without a dedicated pool goes to in these tests.
+var testRelayPoolID = uuid.MustParse("00000000-0000-4000-8000-0000000c0a11")
+
+// testRelayPoolSubject is the relay pool's subject.
+var testRelayPoolSubject = bus.PoolSubject(testRelayPoolID)
+
 func (p sharedPoolsOnly) ListIPPoolsByStreamType(ctx context.Context, streamType string) ([]db.IpPool, error) {
+	if streamType == "relay" {
+		return []db.IpPool{{ID: testRelayPoolID, Name: "relay", StreamType: "relay", Status: "active", Weight: 1}}, nil
+	}
 	return p.routes.ListIPPoolsByStreamType(ctx, streamType)
 }
 

@@ -9,7 +9,6 @@ import (
 
 const (
 	smtpEgressPoolSubjectPrefix = bus.SMTPEgressSubjectPrefix
-	smtpEgressSmarthostSubject  = bus.RelaySubject
 	s3EgressSubject             = "s3.egress"
 )
 

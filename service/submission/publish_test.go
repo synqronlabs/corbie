@@ -194,7 +194,7 @@ func TestSmarthostRelayPublicationWithPoolUsesPoolSubject(t *testing.T) {
 	assert.Nil(t, tasks[0].Outbound, "a pool-bound relay does not choose a pool")
 }
 
-func TestSmarthostRelayPublicationWithoutPoolUsesSmarthostSubject(t *testing.T) {
+func TestSmarthostRelayPublicationWithoutPoolGoesToARelayPool(t *testing.T) {
 	publisher := &recordingSubmissionPublisher{}
 	task := submissionDedupeTask("task-a", "user@example.test")
 	task.Metadata.AcceptedAtUtc = time.Now().UTC().Unix()
@@ -209,7 +209,8 @@ func TestSmarthostRelayPublicationWithoutPoolUsesSmarthostSubject(t *testing.T) 
 
 	require.NoError(t, err)
 	require.Len(t, tasks, 1)
-	assert.Equal(t, messaging.RelaySubject, tasks[0].Subject)
+	assert.Empty(t, tasks[0].Subject, "accept chooses the pool")
+	assert.Equal(t, &accept.Outbound{StreamType: "relay", Recipient: "user@example.test"}, tasks[0].Outbound)
 }
 
 type staticPublicationPoolResolver struct {

@@ -25,24 +25,24 @@ C: QUIT
 S: 221 2.0.0 mx.corbie.test closing connection
 
 == published (3)
-subject: relay.smarthost
+subject: smtp.egress.pool.<uuid-2>
 type: corbie.v1.SmtpEgressTask
 {
   "metadata": {
-    "task_id": "<uuid-2>",
-    "tenant_id": "<uuid-3>",
-    "listener_id": "<uuid-4>",
+    "task_id": "<uuid-3>",
+    "tenant_id": "<uuid-4>",
+    "listener_id": "<uuid-5>",
     "accepted_at_utc": "<now-unix>",
     "routing_decision": {
       "terminal_action": "TERMINAL_ACTION_TYPE_RELAY",
-      "script_revision_id": "<uuid-5>",
+      "script_revision_id": "<uuid-6>",
       "script_revision": 1
     },
     "mail_direction": "MAIL_DIRECTION_INBOUND",
     "mail_stream_type": "MAIL_STREAM_TYPE_TRANSACTIONAL",
     "message_ref": "<uuid-1>",
     "task_originated_at_unix_ms": "<now-unix-ms>",
-    "accepted_task_id": "<uuid-6>"
+    "accepted_task_id": "<uuid-7>"
   },
   "payload": {
     "size_bytes": "1203",
@@ -135,17 +135,17 @@ Message-ID: <nl-2026-45.someone@sender.example>
 subject: mail.events.v1
 type: corbie.v1.MailEvent
 {
-  "event_id": "<uuid-7>",
+  "event_id": "<uuid-8>",
   "occurred_at_unix_ms": "<now-unix-ms>",
   "schema_version": 2,
   "event_type": "MAIL_EVENT_TYPE_EGRESS_TASK_CREATED",
   "source_service": "smtp-mta",
-  "tenant_id": "<uuid-3>",
-  "listener_id": "<uuid-4>",
+  "tenant_id": "<uuid-4>",
+  "listener_id": "<uuid-5>",
   "direction": "MAIL_DIRECTION_INBOUND",
   "stream_type": "MAIL_STREAM_TYPE_TRANSACTIONAL",
   "message_ref": "<uuid-1>",
-  "task_id": "<uuid-2>",
+  "task_id": "<uuid-3>",
   "sender_domain": "sender.example",
   "recipient_domain": "example.test",
   "size_bytes": "1203",
@@ -161,13 +161,13 @@ type: corbie.v1.MailEventBatch
   "batch_id": "<uuid-1>",
   "events": [
     {
-      "event_id": "<uuid-8>",
+      "event_id": "<uuid-9>",
       "occurred_at_unix_ms": "<now-unix-ms>",
       "schema_version": 2,
       "event_type": "MAIL_EVENT_TYPE_MESSAGE_MTA_ACCEPTED",
       "source_service": "smtp-mta",
-      "tenant_id": "<uuid-3>",
-      "listener_id": "<uuid-4>",
+      "tenant_id": "<uuid-4>",
+      "listener_id": "<uuid-5>",
       "direction": "MAIL_DIRECTION_INBOUND",
       "stream_type": "MAIL_STREAM_TYPE_TRANSACTIONAL",
       "message_ref": "<uuid-1>",

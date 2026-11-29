@@ -15,7 +15,7 @@ import (
 
 	"corbie.sh/accept"
 	events "corbie.sh/api/proto/gen/corbie/v1"
-	messaging "corbie.sh/bus"
+	"corbie.sh/egresspool"
 	"corbie.sh/store/spool"
 )
 
@@ -106,7 +106,7 @@ func (c *scratchCopy) storedPayload(payload *events.Payload) *events.Payload {
 
 // acceptTasks routes the tasks as their terminal action says: a shared or leased pool that accept
 // chooses per recipient for DELIVER, the dedicated pool for DELIVER_DEDICATED and a pool-bound
-// relay once its lease is verified, and the smarthost stream otherwise. Every check runs before
+// relay once its lease is verified, and a relay pool accept chooses for any other relay. Every check runs before
 // anything is stored, so a refusal publishes nothing.
 func (e *egressTaskPublisher) acceptTasks(ctx context.Context, tasks []*events.SmtpEgressTask, delivery *smtpDelivery, streamType, sourceMessageID string) ([]*accept.Task, error) {
 	if delivery == nil {
@@ -115,6 +115,11 @@ func (e *egressTaskPublisher) acceptTasks(ctx context.Context, tasks []*events.S
 	subject, err := e.fixedSubject(ctx, tasks, delivery)
 	if err != nil {
 		return nil, err
+	}
+	// A relay no dedicated pool carries goes to a relay pool's agents (core/docs/design/delivery.md,
+	// "Smarthost relays").
+	if delivery.terminalActionType == events.TerminalActionType_TERMINAL_ACTION_TYPE_SMARTHOST_RELAY {
+		streamType = egresspool.StreamTypeRelay
 	}
 	out := make([]*accept.Task, len(tasks))
 	for i, task := range tasks {
@@ -142,7 +147,7 @@ func (e *egressTaskPublisher) fixedSubject(ctx context.Context, tasks []*events.
 		if strings.TrimSpace(delivery.poolID) != "" {
 			return e.dedicatedPoolSubject(ctx, tasks, delivery.poolID)
 		}
-		return messaging.RelaySubject, nil
+		return "", nil
 	default:
 		return "", fmt.Errorf("no subject routing for terminal action type %v", delivery.terminalActionType)
 	}

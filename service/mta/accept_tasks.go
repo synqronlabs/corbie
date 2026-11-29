@@ -15,6 +15,7 @@ import (
 	"corbie.sh/accept"
 	events "corbie.sh/api/proto/gen/corbie/v1"
 	messaging "corbie.sh/bus"
+	"corbie.sh/egresspool"
 	"corbie.sh/store/spool"
 )
 
@@ -123,7 +124,9 @@ func routeSMTPTask(out *accept.Task, task egressPublishTask, msg *events.SmtpEgr
 			out.Subject = messaging.SMTPEgressSubjectPrefix + parsed.String()
 			return nil
 		}
-		out.Subject = messaging.RelaySubject
+		// Any other relay goes to a relay pool's agents (core/docs/design/delivery.md, "Smarthost
+		// relays").
+		out.Outbound = &accept.Outbound{StreamType: egresspool.StreamTypeRelay, Recipient: egressTaskRecipient(msg)}
 		return nil
 	case events.TerminalActionType_TERMINAL_ACTION_TYPE_SMTP_FORWARD,
 		events.TerminalActionType_TERMINAL_ACTION_TYPE_AUTO_REPLY,

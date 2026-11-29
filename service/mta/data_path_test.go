@@ -592,7 +592,7 @@ func TestSessionDataKeeps8BitMIMEBodyTypeFor8BitBody(t *testing.T) {
 	}, nil).Once()
 
 	var publishedTask *events.SmtpEgressTask
-	publisher.EXPECT().Publish(mock.Anything, smtpEgressSmarthostSubject, mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, _ string, msg protoreflect.ProtoMessage, _ ...messaging.PublishOption) error {
+	publisher.EXPECT().Publish(mock.Anything, testRelayPoolSubject, mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, _ string, msg protoreflect.ProtoMessage, _ ...messaging.PublishOption) error {
 		task, ok := msg.(*events.SmtpEgressTask)
 		require.True(t, ok)
 		publishedTask = task
@@ -631,8 +631,8 @@ func TestSessionDataPublishesSMTPRelayTask(t *testing.T) {
 	}, nil).Once()
 
 	var publishedTask *events.SmtpEgressTask
-	publisher.EXPECT().Publish(mock.Anything, smtpEgressSmarthostSubject, mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, subject string, msg protoreflect.ProtoMessage, _ ...messaging.PublishOption) error {
-		assert.Equal(t, smtpEgressSmarthostSubject, subject)
+	publisher.EXPECT().Publish(mock.Anything, testRelayPoolSubject, mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, subject string, msg protoreflect.ProtoMessage, _ ...messaging.PublishOption) error {
+		assert.Equal(t, testRelayPoolSubject, subject)
 		task, ok := msg.(*events.SmtpEgressTask)
 		require.True(t, ok)
 		publishedTask = task
@@ -755,8 +755,8 @@ func TestSessionDataWritesOnlyScratchAndStoresTheMessage(t *testing.T) {
 	}, nil).Once()
 
 	var publishedTask *events.SmtpEgressTask
-	publisher.EXPECT().Publish(mock.Anything, smtpEgressSmarthostSubject, mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, subject string, msg protoreflect.ProtoMessage, _ ...messaging.PublishOption) error {
-		assert.Equal(t, smtpEgressSmarthostSubject, subject)
+	publisher.EXPECT().Publish(mock.Anything, testRelayPoolSubject, mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, subject string, msg protoreflect.ProtoMessage, _ ...messaging.PublishOption) error {
+		assert.Equal(t, testRelayPoolSubject, subject)
 		task, ok := msg.(*events.SmtpEgressTask)
 		require.True(t, ok)
 		publishedTask = task
@@ -977,7 +977,7 @@ func TestSessionDataReturnsTemporaryErrorWhenSMTPRelayPublishFails(t *testing.T)
 	}, nil).Once()
 
 	var publishedTask *events.SmtpEgressTask
-	publisher.EXPECT().Publish(mock.Anything, smtpEgressSmarthostSubject, mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, _ string, msg protoreflect.ProtoMessage, _ ...messaging.PublishOption) error {
+	publisher.EXPECT().Publish(mock.Anything, testRelayPoolSubject, mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, _ string, msg protoreflect.ProtoMessage, _ ...messaging.PublishOption) error {
 		task, ok := msg.(*events.SmtpEgressTask)
 		require.True(t, ok)
 		publishedTask = task
@@ -1021,13 +1021,13 @@ func TestSessionDataStoresOneObjectForIdenticalCopies(t *testing.T) {
 
 	var firstTask *events.SmtpEgressTask
 	var secondTask *events.SmtpEgressTask
-	publisher.EXPECT().Publish(mock.Anything, smtpEgressSmarthostSubject, mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, _ string, msg protoreflect.ProtoMessage, _ ...messaging.PublishOption) error {
+	publisher.EXPECT().Publish(mock.Anything, testRelayPoolSubject, mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, _ string, msg protoreflect.ProtoMessage, _ ...messaging.PublishOption) error {
 		task, ok := msg.(*events.SmtpEgressTask)
 		require.True(t, ok)
 		firstTask = task
 		return nil
 	}).Once()
-	publisher.EXPECT().Publish(mock.Anything, smtpEgressSmarthostSubject, mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, _ string, msg protoreflect.ProtoMessage, _ ...messaging.PublishOption) error {
+	publisher.EXPECT().Publish(mock.Anything, testRelayPoolSubject, mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, _ string, msg protoreflect.ProtoMessage, _ ...messaging.PublishOption) error {
 		task, ok := msg.(*events.SmtpEgressTask)
 		require.True(t, ok)
 		secondTask = task
@@ -1394,8 +1394,8 @@ func TestSessionDataPublishesSMTPRelayAfterSMTPForwardToOriginalRecipient(t *tes
 		publishedForwardTask = task
 		return nil
 	}).Once()
-	publisher.EXPECT().Publish(mock.Anything, smtpEgressSmarthostSubject, mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, subject string, msg protoreflect.ProtoMessage, _ ...messaging.PublishOption) error {
-		assert.Equal(t, smtpEgressSmarthostSubject, subject)
+	publisher.EXPECT().Publish(mock.Anything, testRelayPoolSubject, mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, subject string, msg protoreflect.ProtoMessage, _ ...messaging.PublishOption) error {
+		assert.Equal(t, testRelayPoolSubject, subject)
 		task, ok := msg.(*events.SmtpEgressTask)
 		require.True(t, ok)
 		publishedRelayTask = task
