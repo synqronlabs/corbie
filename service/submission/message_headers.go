@@ -268,6 +268,28 @@ func (p headerPlan) buildTaskHeaderBlock(domain string) ([]byte, string, error) 
 	return headerBlock, messageID, nil
 }
 
+// recipientHeaders returns the headers one recipient's copy adds to the shared copy: its own
+// Message-ID when the message has several recipients, or nothing, because a message with one
+// recipient carries its Message-ID in the shared copy. The result is complete header lines.
+func (p headerPlan) recipientHeaders(domain string) (string, error) {
+	if len(p.headerBlock) == 0 {
+		return "", fmt.Errorf("submission header block is empty")
+	}
+	if !p.multipleRecipients {
+		return "", nil
+	}
+	messageID, err := generateMessageID(domain)
+	if err != nil {
+		return "", err
+	}
+	line := messageIDHeader + ": " + messageID + "\r\n"
+	headerBlock := append(append([]byte(nil), p.headerBlock...), line...)
+	if err := validateSubmissionHeaders(mail.ParseHeaders(headerBlock)); err != nil {
+		return "", err
+	}
+	return line, nil
+}
+
 func filterIdentityHeaders(headers mail.Headers) (mail.Headers, string) {
 	filteredHeaders := make(mail.Headers, 0, len(headers)+2)
 	originalMessageID := ""

@@ -66,9 +66,7 @@ service/egress/transport.go | classifySendError | gocyclo
 service/egress/transport.go | RavenTransport.send | revive:argument-limit
 service/submission/egress_tasks.go | buildEgressTasks | funlen
 service/submission/egress_tasks.go | buildEgressTasks | gocyclo
-service/submission/egress_tasks.go | buildPayload | revive:argument-limit
 service/submission/message_storage.go | writeRenderedMessageFromFile | gocyclo
-service/submission/publish.go | egressTaskPublisher.publish | gocognit
 service/submission/service.go | New | funlen
 service/submission/service.go | New | gocyclo
 service/submission/service.go | New | revive:argument-limit

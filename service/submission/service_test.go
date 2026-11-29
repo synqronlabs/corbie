@@ -255,7 +255,8 @@ func TestSessionMailRejectsSuspendedTenant(t *testing.T) {
 	require.Error(t, err)
 	var smtpErr *ravenserver.SMTPError
 	require.ErrorAs(t, err, &smtpErr)
-	assert.Equal(t, 554, smtpErr.Code)
+	assert.Equal(t, 550, smtpErr.Code)
+	assert.Equal(t, ravenserver.EnhancedCode{5, 7, 1}, smtpErr.EnhancedCode)
 	assert.Equal(t, "tenant suspended", smtpErr.Message)
 }
 
@@ -299,6 +300,28 @@ func TestSessionMailDefersWhenAbusePauseCheckFails(t *testing.T) {
 	require.ErrorAs(t, err, &smtpErr)
 	assert.Equal(t, 451, smtpErr.Code)
 	assert.Equal(t, "unable to verify outbound sending state", smtpErr.Message)
+}
+
+// An outbound hold defers with 451 4.7.1, so a client does not bounce its queue over a short hold
+// (core/docs/design/delivery.md).
+func TestSessionMailDefersWhileOutboundHeld(t *testing.T) {
+	tenantID := uuid.New()
+	conn, cleanupConn := newAuthenticatedSubmissionTestConn(t)
+	defer cleanupConn()
+	_, span := sdktrace.NewTracerProvider().Tracer("smtp-submission-test").Start(context.Background(), "session")
+
+	session := &session{
+		ctx: context.Background(), span: span, conn: conn, tenantID: tenantID,
+		listener:      db.Listener{ID: uuid.New(), TenantID: tenantID, ListenerType: listenerType},
+		abuseControls: staticAbuseControlStore{paused: true}, stateChecksRequired: true,
+	}
+	err := session.Mail("sender@example.test", nil)
+	require.Error(t, err)
+	var smtpErr *ravenserver.SMTPError
+	require.ErrorAs(t, err, &smtpErr)
+	assert.Equal(t, 451, smtpErr.Code)
+	assert.Equal(t, ravenserver.EnhancedCode{4, 7, 1}, smtpErr.EnhancedCode)
+	assert.Equal(t, "outbound sending paused", smtpErr.Message)
 }
 
 func TestSessionMailDefersWhenSendingDomainPolicyLookupFails(t *testing.T) {

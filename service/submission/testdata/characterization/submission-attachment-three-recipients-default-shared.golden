@@ -62,7 +62,7 @@ type: corbie.v1.SmtpEgressTask
     "task_originated_at_unix_ms": "<now-unix-ms>"
   },
   "payload": {
-    "size_bytes": "1136",
+    "size_bytes": "1064",
     "envelope": {
       "mail_from": "alice@sender.example",
       "rcpt_to": [
@@ -72,13 +72,21 @@ type: corbie.v1.SmtpEgressTask
       ],
       "body_type": "BODY_TYPE_7BIT"
     },
-    "spool_key": "<spool:message-1>"
+    "spool_key": "<spool:message-1>",
+    "sha256": "<sha256 of the stored copy, which includes the Received header>"
   },
   "delivery_target": {
     "direct_mx": {}
   },
   "signing_policy": "SMTP_SIGNING_POLICY_STANDARD"
 }
+header_block:
+DKIM-Signature: v=1; d=sender.example; s=mxr1; a=rsa-sha256;
+	c=relaxed/relaxed; t=<now-unix>; h=From:To:Cc:Subject:Date:Message-ID:
+	In-Reply-To:References:MIME-Version:Content-Type:From:To:Cc:Subject:Date:
+	Message-ID:In-Reply-To:References:MIME-Version:Content-Type;
+	bh=+kQF3jZlnam5na5UZO5CJHZOu7G2h2Vx+aK1c8lnhtY=; b=<signature>
+Message-ID: <<uuid-6>@submit.example.test>
 spooled: message-1
 -----
 Received: from laptop.sender.example (203.0.113.7) by submit.example.test
@@ -92,9 +100,8 @@ In-Reply-To: <thread-1@example.test>
 References: <thread-1@example.test>
 MIME-Version: 1.0
 Content-Type: multipart/mixed; boundary="mixed-b1"
-X-MXR-ID: <<uuid-6>@submit.example.test>
+X-MXR-ID: <<uuid-7>@submit.example.test>
 X-MXR-Original-Message-ID: <CAF8x+contract.77@mail.sender.example>
-Message-ID: <<uuid-7>@submit.example.test>
 
 --mixed-b1
 Content-Type: text/plain; charset=us-ascii
@@ -130,7 +137,7 @@ type: corbie.v1.SmtpEgressTask
     "task_originated_at_unix_ms": "<now-unix-ms>"
   },
   "payload": {
-    "size_bytes": "1136",
+    "size_bytes": "1064",
     "envelope": {
       "mail_from": "alice@sender.example",
       "rcpt_to": [
@@ -140,46 +147,22 @@ type: corbie.v1.SmtpEgressTask
       ],
       "body_type": "BODY_TYPE_7BIT"
     },
-    "spool_key": "<spool:message-2>"
+    "spool_key": "<spool:message-1>",
+    "sha256": "<sha256 of the stored copy, which includes the Received header>"
   },
   "delivery_target": {
     "direct_mx": {}
   },
   "signing_policy": "SMTP_SIGNING_POLICY_STANDARD"
 }
-spooled: message-2
------
-Received: from laptop.sender.example (203.0.113.7) by submit.example.test
- with ESMTPSA id <received-id> ; <now>
-Date: Thu, 05 Nov 2026 11:02:45 -0500
-From: Carol <carol@sender.example>
-To: bob@example.test, dave@example.test
-Cc: erin@elsewhere.example
-Subject: Signed contract
-In-Reply-To: <thread-1@example.test>
-References: <thread-1@example.test>
-MIME-Version: 1.0
-Content-Type: multipart/mixed; boundary="mixed-b1"
-X-MXR-ID: <<uuid-6>@submit.example.test>
-X-MXR-Original-Message-ID: <CAF8x+contract.77@mail.sender.example>
+header_block:
+DKIM-Signature: v=1; d=sender.example; s=mxr1; a=rsa-sha256;
+	c=relaxed/relaxed; t=<now-unix>; h=From:To:Cc:Subject:Date:Message-ID:
+	In-Reply-To:References:MIME-Version:Content-Type:From:To:Cc:Subject:Date:
+	Message-ID:In-Reply-To:References:MIME-Version:Content-Type;
+	bh=+kQF3jZlnam5na5UZO5CJHZOu7G2h2Vx+aK1c8lnhtY=; b=<signature>
 Message-ID: <<uuid-9>@submit.example.test>
-
---mixed-b1
-Content-Type: text/plain; charset=us-ascii
-
-Signed copy attached.
-
---mixed-b1
-Content-Type: application/pdf; name="contract.pdf"
-Content-Disposition: attachment; filename="contract.pdf"
-Content-Transfer-Encoding: base64
-
-JVBERi0xLjQKJcfsj6IKMSAwIG9iago8PCAvVHlwZSAvQ2F0YWxvZyAvUGFnZXMgMiAwIFIgPj4K
-ZW5kb2JqCjIgMCBvYmoKPDwgL1R5cGUgL1BhZ2VzIC9LaWRzIFtdIC9Db3VudCAwID4+CmVuZG9i
-agp0cmFpbGVyCjw8IC9Sb290IDEgMCBSID4+CiUlRU9GCg==
-
---mixed-b1--
------
+spooled: message-1 (above)
 subject: smtp.egress.pool.<uuid-2>
 type: corbie.v1.SmtpEgressTask
 {
@@ -198,7 +181,7 @@ type: corbie.v1.SmtpEgressTask
     "task_originated_at_unix_ms": "<now-unix-ms>"
   },
   "payload": {
-    "size_bytes": "1136",
+    "size_bytes": "1064",
     "envelope": {
       "mail_from": "alice@sender.example",
       "rcpt_to": [
@@ -208,46 +191,22 @@ type: corbie.v1.SmtpEgressTask
       ],
       "body_type": "BODY_TYPE_7BIT"
     },
-    "spool_key": "<spool:message-3>"
+    "spool_key": "<spool:message-1>",
+    "sha256": "<sha256 of the stored copy, which includes the Received header>"
   },
   "delivery_target": {
     "direct_mx": {}
   },
   "signing_policy": "SMTP_SIGNING_POLICY_STANDARD"
 }
-spooled: message-3
------
-Received: from laptop.sender.example (203.0.113.7) by submit.example.test
- with ESMTPSA id <received-id> ; <now>
-Date: Thu, 05 Nov 2026 11:02:45 -0500
-From: Carol <carol@sender.example>
-To: bob@example.test, dave@example.test
-Cc: erin@elsewhere.example
-Subject: Signed contract
-In-Reply-To: <thread-1@example.test>
-References: <thread-1@example.test>
-MIME-Version: 1.0
-Content-Type: multipart/mixed; boundary="mixed-b1"
-X-MXR-ID: <<uuid-6>@submit.example.test>
-X-MXR-Original-Message-ID: <CAF8x+contract.77@mail.sender.example>
+header_block:
+DKIM-Signature: v=1; d=sender.example; s=mxr1; a=rsa-sha256;
+	c=relaxed/relaxed; t=<now-unix>; h=From:To:Cc:Subject:Date:Message-ID:
+	In-Reply-To:References:MIME-Version:Content-Type:From:To:Cc:Subject:Date:
+	Message-ID:In-Reply-To:References:MIME-Version:Content-Type;
+	bh=+kQF3jZlnam5na5UZO5CJHZOu7G2h2Vx+aK1c8lnhtY=; b=<signature>
 Message-ID: <<uuid-11>@submit.example.test>
-
---mixed-b1
-Content-Type: text/plain; charset=us-ascii
-
-Signed copy attached.
-
---mixed-b1
-Content-Type: application/pdf; name="contract.pdf"
-Content-Disposition: attachment; filename="contract.pdf"
-Content-Transfer-Encoding: base64
-
-JVBERi0xLjQKJcfsj6IKMSAwIG9iago8PCAvVHlwZSAvQ2F0YWxvZyAvUGFnZXMgMiAwIFIgPj4K
-ZW5kb2JqCjIgMCBvYmoKPDwgL1R5cGUgL1BhZ2VzIC9LaWRzIFtdIC9Db3VudCAwID4+CmVuZG9i
-agp0cmFpbGVyCjw8IC9Sb290IDEgMCBSID4+CiUlRU9GCg==
-
---mixed-b1--
------
+spooled: message-1 (above)
 subject: mail.events.v1
 type: corbie.v1.MailEvent
 {
@@ -264,7 +223,7 @@ type: corbie.v1.MailEvent
   "task_id": "<uuid-3>",
   "sender_domain": "sender.example",
   "recipient_domain": "example.test",
-  "size_bytes": "1136",
+  "size_bytes": "1064",
   "usage_metric": "egress_task.smtp",
   "usage_units": "1",
   "delivery_channel": "MAIL_DELIVERY_CHANNEL_SMTP",
@@ -287,7 +246,7 @@ type: corbie.v1.MailEvent
   "task_id": "<uuid-8>",
   "sender_domain": "sender.example",
   "recipient_domain": "example.test",
-  "size_bytes": "1136",
+  "size_bytes": "1064",
   "usage_metric": "egress_task.smtp",
   "usage_units": "1",
   "delivery_channel": "MAIL_DELIVERY_CHANNEL_SMTP",
@@ -310,7 +269,7 @@ type: corbie.v1.MailEvent
   "task_id": "<uuid-10>",
   "sender_domain": "sender.example",
   "recipient_domain": "elsewhere.example",
-  "size_bytes": "1136",
+  "size_bytes": "1064",
   "usage_metric": "egress_task.smtp",
   "usage_units": "1",
   "delivery_channel": "MAIL_DELIVERY_CHANNEL_SMTP",

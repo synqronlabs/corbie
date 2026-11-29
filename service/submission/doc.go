@@ -1,8 +1,9 @@
 // Package submission authenticates SMTP clients, resolves one
 // tenant-owned listener, validates submitted mail, evaluates its rules, and
-// publishes accepted per-recipient tasks to the SMTP_EGRESS stream on
-// smtp.egress.pool.<pool_id> or smtp.egress.smarthost, plus facts to the
-// MAIL_LEDGER stream. JetStream owns downstream task retry; publication is
+// accepts the result through the accept package: the message is signed per
+// recipient, stored once in the spool, and published as per-recipient tasks to
+// the SMTP_EGRESS stream on smtp.egress.pool.<pool_id> or
+// smtp.egress.smarthost, plus facts to the MAIL_LEDGER stream. JetStream owns downstream task retry; publication is
 // completed before SMTP success is returned. A scoped
 // client Message-ID may derive the Nats-Msg-Id from tenant, listener, and
 // recipient to suppress duplicate publication within JetStream's window, but
@@ -62,7 +63,8 @@
 // spam/virus verdict headers, keeping only the first Received), canonicalizes
 // Bcc into the envelope, evaluates rules, applies non-terminal actions,
 // resolves the terminal action, stamps X-MXR-ID/Message-ID/
-// X-MXR-Original-Message-ID, spools the body, validates MIME, and builds tasks.
+// X-MXR-Original-Message-ID, writes the body to the pod's scratch volume,
+// validates MIME, and builds tasks.
 // Header syntax is validated before and after mutations, and the deduplicated
 // envelope is capped at 100 recipients across RCPT TO, Bcc, and ADD_RECIPIENT.
 // A body carrying 8-bit bytes while the envelope declared 7BIT (or omitted
@@ -80,21 +82,28 @@
 //
 // # Fanout and durability
 //
-// One SmtpEgressTask is built per recipient and published only after the
-// canonical message is rendered to durable spool files. Dedicated-pool tasks
-// publish to smtp.egress.pool.<pool_id>; shared-pool routing is selected per
-// recipient through internal/egress.SelectIPPool; smarthost relay publishes to
-// smtp.egress.smarthost or a pool-bound subject. Before a message's
+// One SmtpEgressTask is built per recipient over one copy of the message in
+// scratch: the headers every recipient shares, then the body. A message with
+// several recipients gives each its own Message-ID, which travels in the
+// task's header block below the DKIM signature that covers it. The copy is
+// stored once, and the tasks are published only after it is
+// (core/docs/design/delivery.md). Dedicated-pool tasks publish to
+// smtp.egress.pool.<pool_id>; for the shared deliver action, accept chooses
+// each recipient's pool among the workspace's leased pools, or the shared pools
+// when it leases none; smarthost relay publishes to smtp.egress.smarthost or a
+// pool-bound subject. Before a message's
 // dedicated-pool tasks are published, the pool must still be active and leased
 // to each task tenant (checked once per message), so deleted or reassigned
 // leases fail closed even with a cached script revision. Every subject is
 // resolved before the first publish, and the tasks then publish concurrently
 // (at most messaging.MaxConcurrentPublishes in flight), so a multi-recipient
 // message waits about one JetStream acknowledgement rather than one per task.
-// If publication fails partway through, spool files are kept because some
+// If publication fails partway through, the stored copy is kept because some
 // tasks may already be queued, and the transaction receives a transient failure
 // rather than an acceptance; deterministic task IDs make the sender's retry
-// safe.
+// safe. A held workspace queues nothing: an access hold is refused at MAIL with
+// 550 5.7.1, and an outbound hold with 451 4.7.1, so a short hold does not make
+// a client bounce its queue.
 //
 // # Caches
 //

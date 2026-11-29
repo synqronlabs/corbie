@@ -1,0 +1,59 @@
+package submission
+
+import (
+	"bytes"
+	"context"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+	"github.com/synqronlabs/raven/mail"
+
+	"corbie.sh/accept"
+	events "corbie.sh/api/proto/gen/corbie/v1"
+	mailledger "corbie.sh/ledger"
+	db "corbie.sh/store/postgres/gen"
+	"corbie.sh/testutil/spooltest"
+)
+
+// noopSigner adds nothing to a task's header block: these tests are about what submission builds,
+// and accept's own tests cover signing.
+type noopSigner struct{}
+
+func (noopSigner) Sign(context.Context, accept.Message, *accept.Task) error { return nil }
+
+// sharedPoolsOnly chooses among the shared pools the querier lists, for a workspace without leases.
+type sharedPoolsOnly struct {
+	pools ipPoolQuerier
+}
+
+func (sharedPoolsOnly) ListLeasedIPPoolsForStreamType(context.Context, db.ListLeasedIPPoolsForStreamTypeParams) ([]db.ListLeasedIPPoolsForStreamTypeRow, error) {
+	return nil, nil
+}
+
+func (p sharedPoolsOnly) ListIPPoolsByStreamType(ctx context.Context, streamType string) ([]db.IpPool, error) {
+	return p.pools.ListIPPoolsByStreamType(ctx, streamType)
+}
+
+// testEgressPublisher returns an egress publisher that accepts into an in-memory spool, and the
+// spool.
+func testEgressPublisher(t *testing.T, pub publisher, pools ipPoolQuerier) (*egressTaskPublisher, *spooltest.Spool) {
+	t.Helper()
+	stored := &spooltest.Spool{}
+	acceptor, err := accept.New(mailledger.SourceSMTPSubmission, stored, pub, sharedPoolsOnly{pools}, noopSigner{})
+	require.NoError(t, err)
+	return newEgressTaskPublisher(pub, pools, acceptor), stored
+}
+
+// storedMessageParts returns the message as a published task's recipient gets it: the task's own
+// headers, then the stored copy.
+func storedMessageParts(t *testing.T, stored *spooltest.Spool, task *events.SmtpEgressTask) (mail.Headers, []byte) {
+	t.Helper()
+	data, ok := stored.Get(task.GetPayload().GetSpoolKey())
+	require.True(t, ok, "the task names a stored copy")
+	rendered := append(append([]byte(nil), task.GetHeaderBlock()...), data...)
+	headerBlock, body, ok := bytes.Cut(rendered, []byte("\r\n\r\n"))
+	require.True(t, ok)
+	headers := mail.ParseHeaders(headerBlock)
+	require.NoError(t, headers.Validate())
+	return headers, append([]byte(nil), body...)
+}

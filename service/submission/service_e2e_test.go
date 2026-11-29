@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"corbie.sh/routing/runtime/routingtest"
+	"corbie.sh/testutil/spooltest"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -34,8 +35,9 @@ func TestSMTPSubmissionE2EAcceptsMessageWithDevelopmentFixtures(t *testing.T) {
 	options := DefaultDevelopmentOptions()
 	options.OutputDir = t.TempDir()
 
-	sink, address, cleanup := startDevelopmentSubmissionServer(t, options)
-	defer cleanup()
+	server := startDevelopmentSubmission(t, options, nil)
+	sink, address := server.sink, server.address
+	defer server.cleanup()
 
 	client := newSubmissionSMTPClient(t, address, options)
 	clientClosed := false
@@ -74,14 +76,15 @@ func TestSMTPSubmissionE2EAcceptsMessageWithDevelopmentFixtures(t *testing.T) {
 	assert.Equal(t, "recipient@example.test", task.GetPayload().GetEnvelope().GetRcptTo()[0].GetAddress())
 	assert.NotEmpty(t, task.GetPayload().GetSpoolKey())
 
-	rendered, headers, body := renderedMessageParts(t, task.GetPayload().GetSpoolKey())
+	headers, body := storedMessageParts(t, server.stored, task)
 	assert.Equal(t, "sender@example.test", headers.Get("From"))
 	assert.NotEmpty(t, headers.Get(messageIDHeader))
 	assert.NotEmpty(t, headers.Get(submissionMessageIDHdr))
 	assert.Equal(t, 1, headers.Count(messageIDHeader))
 	assert.Equal(t, 1, headers.Count(submissionMessageIDHdr))
 	assert.Contains(t, string(body), "hello from e2e")
-	assert.EqualValues(t, len(rendered), task.GetPayload().GetSizeBytes())
+	stored, _ := server.stored.Get(task.GetPayload().GetSpoolKey())
+	assert.EqualValues(t, len(stored), task.GetPayload().GetSizeBytes())
 	assert.Positive(t, proto.Size(task))
 }
 
@@ -408,6 +411,20 @@ func startDevelopmentSubmissionServer(t *testing.T, opts DevelopmentOptions) (*d
 
 func startDevelopmentSubmissionServerWithSourceAbuse(t *testing.T, opts DevelopmentOptions, sourceAbuse *sourceAbuseControls) (*developmentSink, string, func()) {
 	t.Helper()
+	server := startDevelopmentSubmission(t, opts, sourceAbuse)
+	return server.sink, server.address, server.cleanup
+}
+
+// e2eServer is a running development submission server, and the spool it accepts into.
+type e2eServer struct {
+	sink    *developmentSink
+	stored  *spooltest.Spool
+	address string
+	cleanup func()
+}
+
+func startDevelopmentSubmission(t *testing.T, opts DevelopmentOptions, sourceAbuse *sourceAbuseControls) e2eServer {
+	t.Helper()
 
 	resolved, err := ResolveDevelopmentOptions(opts)
 	require.NoError(t, err)
@@ -421,16 +438,16 @@ func startDevelopmentSubmissionServerWithSourceAbuse(t *testing.T, opts Developm
 	queryStore := newDevelopmentQueryStore(resolved, passwordHash)
 	tlsConfig, err := newDevelopmentTLSConfig(resolved.Domain)
 	require.NoError(t, err)
+	egressPublisher, stored := testEgressPublisher(t, sink, queryStore)
 
 	service, err := newService(
 		slog.New(slog.DiscardHandler).With("component", "smtp_submission"),
 		config.SMTPSubmission{Domain: resolved.Domain, Addr: resolved.Addr},
 		tlsConfig,
 		newAuthVerifier(queryStore),
-		filepath.Join(resolved.OutputDir, "spool"),
-		filepath.Join(resolved.OutputDir, "work"),
+		scratchSpace{dir: filepath.Join(resolved.OutputDir, "scratch")},
 		queryStore,
-		newEgressTaskPublisher(sink, queryStore),
+		egressPublisher,
 		sourceAbuse,
 		nil,
 		otel.Tracer("smtp-submission-e2e"),
@@ -464,7 +481,7 @@ func startDevelopmentSubmissionServerWithSourceAbuse(t *testing.T, opts Developm
 		}
 	}
 
-	return sink, listener.Addr().String(), cleanup
+	return e2eServer{sink: sink, stored: stored, address: listener.Addr().String(), cleanup: cleanup}
 }
 
 func dialSubmissionConnection(t *testing.T, address string, expectedCode int) net.Conn {

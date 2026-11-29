@@ -18,6 +18,7 @@ import (
 	"time"
 	"unsafe"
 
+	"corbie.sh/accept"
 	"corbie.sh/routing/runtime/routingtest"
 
 	"github.com/google/uuid"
@@ -67,17 +68,17 @@ func TestSessionDataRejectsWhenEgressTaskBuildFails(t *testing.T) {
 	logger, err := telemetry.NewLogger(&logs, "smtp-submission-test", "test", "info")
 	require.NoError(t, err)
 	session := &session{
-		logger:    logger,
-		tracer:    tracer,
-		ctx:       ctx,
-		span:      span,
-		sessionID: uuid.NewString(),
-		domain:    "submit.example.test",
-		conn:      conn,
-		spoolRoot: spoolRoot,
-		rules:     queries,
-		evaluator: routingtest.Default{},
-		tenantID:  tenantID,
+		logger:     logger,
+		tracer:     tracer,
+		ctx:        ctx,
+		span:       span,
+		sessionID:  uuid.NewString(),
+		domain:     "submit.example.test",
+		conn:       conn,
+		scratchDir: spoolRoot,
+		rules:      queries,
+		evaluator:  routingtest.Default{},
+		tenantID:   tenantID,
 		listener: db.Listener{
 			ID:           listenerID,
 			TenantID:     tenantID,
@@ -169,24 +170,25 @@ func TestSessionDataAddRecipientPublishesExpandedEnvelope(t *testing.T) {
 
 	spoolRoot := t.TempDir()
 	publisher := &recordingSubmissionPublisher{}
+	egressPublisher, stored := testEgressPublisher(t, publisher, queries)
 	metrics, err := newMetrics(otel.Meter("smtp-submission-test"))
 	require.NoError(t, err)
 	session := &session{
-		logger:    slog.New(slog.DiscardHandler),
-		tracer:    tracer,
-		ctx:       ctx,
-		span:      span,
-		sessionID: uuid.NewString(),
-		domain:    "submit.example.test",
-		conn:      conn,
-		spoolRoot: spoolRoot,
-		rules:     queries,
+		logger:     slog.New(slog.DiscardHandler),
+		tracer:     tracer,
+		ctx:        ctx,
+		span:       span,
+		sessionID:  uuid.NewString(),
+		domain:     "submit.example.test",
+		conn:       conn,
+		scratchDir: spoolRoot,
+		rules:      queries,
 		evaluator: routingtest.Script(t, listenerType, `local deps = { pool = { "dev-pool" } }
 function handle(mail, mx)
   mx.recipients:add("audit@example.test")
   return mx.deliver:dedicated{ pool = "dev-pool" }
 end`, map[string]string{"dev-pool": poolID.String()}),
-		egressPublisher: newEgressTaskPublisher(publisher, queries),
+		egressPublisher: egressPublisher,
 		metrics:         metrics,
 		tenantID:        tenantID,
 		listener: db.Listener{
@@ -232,14 +234,14 @@ end`, map[string]string{"dev-pool": poolID.String()}),
 	assert.Equal(t, batch.GetBatchId(), publisher.tasks[1].GetMetadata().GetMessageRef())
 	assert.Equal(t, "message_ref="+batch.GetBatchId(), session.DataSuccessResponse())
 
-	_, firstHeaders, firstBody := renderedMessageParts(t, publisher.tasks[0].GetPayload().GetSpoolKey())
-	_, secondHeaders, secondBody := renderedMessageParts(t, publisher.tasks[1].GetPayload().GetSpoolKey())
+	firstHeaders, firstBody := storedMessageParts(t, stored, publisher.tasks[0])
+	secondHeaders, secondBody := storedMessageParts(t, stored, publisher.tasks[1])
 	assert.Equal(t, 1, firstHeaders.Count(messageIDHeader))
 	assert.Equal(t, 1, secondHeaders.Count(messageIDHeader))
 	assert.NotEqual(t, firstHeaders.Get(messageIDHeader), secondHeaders.Get(messageIDHeader))
 	assert.Equal(t, firstHeaders.Get(submissionMessageIDHdr), secondHeaders.Get(submissionMessageIDHdr))
-	assert.Contains(t, publisher.tasks[0].GetPayload().GetSpoolKey(), sanitizeSpoolToken(firstHeaders.Get(submissionMessageIDHdr)))
-	assert.NotEqual(t, publisher.tasks[0].GetPayload().GetSpoolKey(), publisher.tasks[1].GetPayload().GetSpoolKey())
+	assert.Equal(t, publisher.tasks[0].GetPayload().GetSpoolKey(), publisher.tasks[1].GetPayload().GetSpoolKey(), "both recipients share one stored copy")
+	assert.Equal(t, 1, stored.Len())
 	assert.Equal(t, []byte(body), firstBody)
 	assert.Equal(t, []byte(body), secondBody)
 	// The client declared BODY=8BITMIME, but the accepted body is ASCII, so the
@@ -250,7 +252,7 @@ end`, map[string]string{"dev-pool": poolID.String()}),
 	queries.AssertExpectations(t)
 }
 
-func TestSessionDataUsesWorkRootForScratchAndSharedRootForPublishedTasks(t *testing.T) {
+func TestSessionDataStoresTheCopyAndClearsScratch(t *testing.T) {
 	tenantID := uuid.New()
 	listenerID := uuid.New()
 	poolID := uuid.New()
@@ -274,27 +276,27 @@ func TestSessionDataUsesWorkRootForScratchAndSharedRootForPublishedTasks(t *test
 	ctx, span := tracer.Start(context.Background(), "smtp.submission.test-session")
 	defer span.End()
 
-	sharedRoot := t.TempDir()
-	workRoot := t.TempDir()
+	scratchDir := t.TempDir()
 	publisher := &recordingSubmissionPublisher{}
+	egressPublisher, stored := testEgressPublisher(t, publisher, queries)
 	metrics, err := newMetrics(otel.Meter("smtp-submission-test"))
 	require.NoError(t, err)
 	session := &session{
-		logger:    slog.New(slog.DiscardHandler),
-		tracer:    tracer,
-		ctx:       ctx,
-		span:      span,
-		sessionID: uuid.NewString(),
-		domain:    "submit.example.test",
-		conn:      conn,
-		spoolRoot: sharedRoot,
-		workRoot:  workRoot,
-		rules:     queries,
+		logger:     slog.New(slog.DiscardHandler),
+		tracer:     tracer,
+		ctx:        ctx,
+		span:       span,
+		sessionID:  uuid.NewString(),
+		domain:     "submit.example.test",
+		conn:       conn,
+		scratchDir: scratchDir,
+		capacity:   accept.NewCapacity(10, 1<<30),
+		rules:      queries,
 		evaluator: routingtest.Script(t, listenerType, `local deps = { pool = { "dev-pool" } }
 function handle(mail, mx)
   return mx.deliver:dedicated{ pool = "dev-pool" }
 end`, map[string]string{"dev-pool": poolID.String()}),
-		egressPublisher: newEgressTaskPublisher(publisher, queries),
+		egressPublisher: egressPublisher,
 		metrics:         metrics,
 		tenantID:        tenantID,
 		listener: db.Listener{
@@ -321,16 +323,22 @@ end`, map[string]string{"dev-pool": poolID.String()}),
 	require.NoError(t, err)
 	require.Len(t, publisher.tasks, 1)
 
-	publishedPath := filepath.Clean(publisher.tasks[0].GetPayload().GetSpoolKey())
-	assert.True(t, strings.HasPrefix(publishedPath, filepath.Clean(sharedRoot)+string(os.PathSeparator)))
-
-	workEntries, readErr := os.ReadDir(workRoot)
-	require.NoError(t, readErr)
-	assert.NotEmpty(t, workEntries)
+	_, ok := stored.Get(publisher.tasks[0].GetPayload().GetSpoolKey())
+	assert.True(t, ok, "the task names the stored copy, not a scratch path")
+	assert.NotEmpty(t, publisher.tasks[0].GetPayload().GetSha256())
+	var left []string
+	require.NoError(t, filepath.WalkDir(scratchDir, func(path string, entry os.DirEntry, err error) error {
+		if err == nil && !entry.IsDir() {
+			left = append(left, path)
+		}
+		return err
+	}))
+	assert.Empty(t, left, "scratch is cleared once the message is accepted")
+	assert.Zero(t, session.capacity.ScratchBytes(), "the transaction gives back every scratch byte it counted")
 	queries.AssertExpectations(t)
 }
 
-func TestSessionDataPreservesSpoolFilesWhenPublishFails(t *testing.T) {
+func TestSessionDataDefersWhenPublishFails(t *testing.T) {
 	tenantID := uuid.New()
 	listenerID := uuid.New()
 	poolID := uuid.New()
@@ -356,23 +364,24 @@ func TestSessionDataPreservesSpoolFilesWhenPublishFails(t *testing.T) {
 
 	spoolRoot := t.TempDir()
 	publisher := &recordingSubmissionPublisher{failOnCall: 3, err: errors.New("jetstream unavailable")}
+	egressPublisher, stored := testEgressPublisher(t, publisher, queries)
 	metrics, err := newMetrics(otel.Meter("smtp-submission-test"))
 	require.NoError(t, err)
 	session := &session{
-		logger:    slog.New(slog.DiscardHandler),
-		tracer:    tracer,
-		ctx:       ctx,
-		span:      span,
-		sessionID: uuid.NewString(),
-		domain:    "submit.example.test",
-		conn:      conn,
-		spoolRoot: spoolRoot,
-		rules:     queries,
+		logger:     slog.New(slog.DiscardHandler),
+		tracer:     tracer,
+		ctx:        ctx,
+		span:       span,
+		sessionID:  uuid.NewString(),
+		domain:     "submit.example.test",
+		conn:       conn,
+		scratchDir: spoolRoot,
+		rules:      queries,
 		evaluator: routingtest.Script(t, listenerType, `local deps = { pool = { "dev-pool" } }
 function handle(mail, mx)
   return mx.deliver:dedicated{ pool = "dev-pool" }
 end`, map[string]string{"dev-pool": poolID.String()}),
-		egressPublisher: newEgressTaskPublisher(publisher, queries),
+		egressPublisher: egressPublisher,
 		metrics:         metrics,
 		tenantID:        tenantID,
 		listener: db.Listener{
@@ -404,12 +413,11 @@ end`, map[string]string{"dev-pool": poolID.String()}),
 	assert.Equal(t, ravenserver.EnhancedCode{4, 3, 0}, smtpErr.EnhancedCode)
 	assert.Equal(t, "unable to publish egress tasks; support_ref="+session.transactionRef, smtpErr.Message)
 	assert.Zero(t, session.acceptedMessages)
-	require.Len(t, publisher.tasks, 2)
-
-	_, statErr := os.Stat(publisher.tasks[0].GetPayload().GetSpoolKey())
-	require.NoError(t, statErr)
-	_, statErr = os.Stat(publisher.tasks[1].GetPayload().GetSpoolKey())
-	require.NoError(t, statErr)
+	require.NotEmpty(t, publisher.tasks)
+	// The stored copy stays: a task that was published still names it, and the retry stores the
+	// same key again.
+	_, ok := stored.Get(publisher.tasks[0].GetPayload().GetSpoolKey())
+	assert.True(t, ok)
 	queries.AssertExpectations(t)
 }
 
@@ -523,18 +531,17 @@ func TestSessionDataClassifiesBodyReadFailures(t *testing.T) {
 			defer span.End()
 
 			session := &session{
-				logger:    slog.New(slog.DiscardHandler),
-				tracer:    tracer,
-				ctx:       ctx,
-				span:      span,
-				sessionID: uuid.NewString(),
-				domain:    "submit.example.test",
-				conn:      conn,
-				spoolRoot: t.TempDir(),
-				workRoot:  t.TempDir(),
-				rules:     queries,
-				evaluator: routingtest.Default{},
-				tenantID:  tenantID,
+				logger:     slog.New(slog.DiscardHandler),
+				tracer:     tracer,
+				ctx:        ctx,
+				span:       span,
+				sessionID:  uuid.NewString(),
+				domain:     "submit.example.test",
+				conn:       conn,
+				scratchDir: t.TempDir(),
+				rules:      queries,
+				evaluator:  routingtest.Default{},
+				tenantID:   tenantID,
 				listener: db.Listener{
 					ID:           listenerID,
 					TenantID:     tenantID,

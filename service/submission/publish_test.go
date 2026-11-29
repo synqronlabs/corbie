@@ -3,20 +3,16 @@ package submission
 import (
 	"context"
 	"errors"
-	"os"
-	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/nats-io/nats.go/jetstream"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"google.golang.org/protobuf/proto"
 
+	"corbie.sh/accept"
 	events "corbie.sh/api/proto/gen/corbie/v1"
 	messaging "corbie.sh/bus"
-	"corbie.sh/config"
 	db "corbie.sh/store/postgres/gen"
 )
 
@@ -117,13 +113,13 @@ func TestDedicatedPoolPublicationRequiresActiveLifecycle(t *testing.T) {
 		poolID:             poolID.String(),
 	}
 
-	published, err := newEgressTaskPublisher(publisher, resolver).publish(
+	tasks, err := newEgressTaskPublisher(publisher, resolver, nil).acceptTasks(
 		context.Background(), []*events.SmtpEgressTask{task}, delivery, "transactional", "message-a",
 	)
 
 	require.Error(t, err)
 	require.ErrorContains(t, err, "is not active")
-	assert.Zero(t, published)
+	assert.Empty(t, tasks)
 	assert.Empty(t, publisher.subjects)
 }
 
@@ -139,13 +135,13 @@ func TestDedicatedPoolPublicationRequiresCurrentTenantLease(t *testing.T) {
 		poolID:             poolID.String(),
 	}
 
-	published, err := newEgressTaskPublisher(publisher, resolver).publish(
+	tasks, err := newEgressTaskPublisher(publisher, resolver, nil).acceptTasks(
 		context.Background(), []*events.SmtpEgressTask{task}, delivery, "transactional", "message-a",
 	)
 
 	require.Error(t, err)
 	require.ErrorContains(t, err, "verify dedicated pool")
-	assert.Zero(t, published)
+	assert.Empty(t, tasks)
 	assert.Empty(t, publisher.subjects)
 }
 
@@ -164,13 +160,13 @@ func TestDedicatedPoolPublicationRejectsReassignedLease(t *testing.T) {
 		poolID:             poolID.String(),
 	}
 
-	published, err := newEgressTaskPublisher(publisher, resolver).publish(
+	tasks, err := newEgressTaskPublisher(publisher, resolver, nil).acceptTasks(
 		context.Background(), []*events.SmtpEgressTask{task}, delivery, "transactional", "message-a",
 	)
 
 	require.Error(t, err)
 	require.ErrorContains(t, err, "is not leased to task tenant")
-	assert.Zero(t, published)
+	assert.Empty(t, tasks)
 	assert.Empty(t, publisher.subjects)
 }
 
@@ -179,7 +175,7 @@ func TestSmarthostRelayPublicationWithPoolUsesPoolSubject(t *testing.T) {
 	poolID := uuid.New()
 	publisher := &recordingSubmissionPublisher{}
 	resolver := &staticPublicationPoolResolver{status: "active"}
-	task := withSubmissionSpool(t, submissionDedupeTask("task-a", "user@example.test"))
+	task := submissionDedupeTask("task-a", "user@example.test")
 	task.Metadata.TenantId = tenantID.String()
 	task.Metadata.AcceptedAtUtc = time.Now().UTC().Unix()
 	delivery := &smtpDelivery{
@@ -188,33 +184,32 @@ func TestSmarthostRelayPublicationWithPoolUsesPoolSubject(t *testing.T) {
 		poolID:             poolID.String(),
 	}
 
-	published, err := newEgressTaskPublisher(publisher, resolver).publish(
+	tasks, err := newEgressTaskPublisher(publisher, resolver, nil).acceptTasks(
 		context.Background(), []*events.SmtpEgressTask{task}, delivery, "transactional", "message-a",
 	)
 
 	require.NoError(t, err)
-	assert.Equal(t, 1, published)
-	require.Len(t, publisher.subjects, 1)
-	assert.Equal(t, smtpEgressPoolSubjectPrefix+poolID.String(), publisher.subjects[0])
+	require.Len(t, tasks, 1)
+	assert.Equal(t, messaging.SMTPEgressSubjectPrefix+poolID.String(), tasks[0].Subject)
+	assert.Nil(t, tasks[0].Outbound, "a pool-bound relay does not choose a pool")
 }
 
 func TestSmarthostRelayPublicationWithoutPoolUsesSmarthostSubject(t *testing.T) {
 	publisher := &recordingSubmissionPublisher{}
-	task := withSubmissionSpool(t, submissionDedupeTask("task-a", "user@example.test"))
+	task := submissionDedupeTask("task-a", "user@example.test")
 	task.Metadata.AcceptedAtUtc = time.Now().UTC().Unix()
 	delivery := &smtpDelivery{
 		terminalActionType: events.TerminalActionType_TERMINAL_ACTION_TYPE_SMARTHOST_RELAY,
 		relayRef:           "default",
 	}
 
-	published, err := newEgressTaskPublisher(publisher, nil).publish(
+	tasks, err := newEgressTaskPublisher(publisher, nil, nil).acceptTasks(
 		context.Background(), []*events.SmtpEgressTask{task}, delivery, "transactional", "message-a",
 	)
 
 	require.NoError(t, err)
-	assert.Equal(t, 1, published)
-	require.Len(t, publisher.subjects, 1)
-	assert.Equal(t, smtpEgressSmarthostSubject, publisher.subjects[0])
+	require.Len(t, tasks, 1)
+	assert.Equal(t, messaging.SMTPEgressSmarthostSubject, tasks[0].Subject)
 }
 
 type staticPublicationPoolResolver struct {
@@ -241,16 +236,6 @@ func (r *staticPublicationPoolResolver) ListIPPoolsByStreamType(context.Context,
 	return nil, nil
 }
 
-func withSubmissionSpool(t *testing.T, task *events.SmtpEgressTask) *events.SmtpEgressTask {
-	t.Helper()
-	message := []byte("Subject: test\r\n\r\nx")
-	path := filepath.Join(t.TempDir(), "message.eml")
-	require.NoError(t, os.WriteFile(path, message, 0o600))
-	task.Payload.SpoolKey = path
-	task.Payload.SizeBytes = int64(len(message))
-	return task
-}
-
 func submissionDedupeTask(taskID, recipient string) *events.SmtpEgressTask {
 	return &events.SmtpEgressTask{
 		Metadata: &events.EgressMetadata{
@@ -269,47 +254,17 @@ func submissionDedupeTask(taskID, recipient string) *events.SmtpEgressTask {
 	}
 }
 
-func TestPublishSMTPEgressTaskTreatsDuplicateConflictAsSuccess(t *testing.T) {
-	pub := &taskConflictPublisher{}
-	publisher := newEgressTaskPublisher(pub, nil)
-	spool := filepath.Join(t.TempDir(), "message.eml")
-	require.NoError(t, os.WriteFile(spool, []byte("Subject: test\r\n\r\nhello"), 0o600))
-	task := &events.SmtpEgressTask{
-		Metadata: &events.EgressMetadata{
-			TaskId:          uuid.NewString(),
-			TenantId:        uuid.NewString(),
-			ListenerId:      uuid.NewString(),
-			AcceptedAtUtc:   time.Now().Unix(),
-			MailDirection:   events.MailDirection_MAIL_DIRECTION_OUTBOUND,
-			MailStreamType:  events.MailStreamType_MAIL_STREAM_TYPE_TRANSACTIONAL,
-			RoutingDecision: &events.RoutingDecision{TerminalAction: events.TerminalActionType_TERMINAL_ACTION_TYPE_RELAY},
-		},
-		Payload: &events.Payload{
-			SizeBytes: 25,
-			SpoolKey:  spool,
-			Envelope: &events.Envelope{
-				MailFrom: "sender@example.test",
-				RcptTo:   []*events.Recipient{{Address: "rcpt@example.test"}},
-			},
-		},
-	}
+func TestDeliverTasksLetAcceptChooseAPoolPerRecipient(t *testing.T) {
+	task := submissionDedupeTask("task-a", "user@example.test")
+	delivery := &smtpDelivery{terminalActionType: events.TerminalActionType_TERMINAL_ACTION_TYPE_DELIVER}
 
-	err := publisher.publishSMTPEgressTask(context.Background(), smtpEgressSmarthostSubject, task, "source-message")
+	tasks, err := newEgressTaskPublisher(&recordingSubmissionPublisher{}, nil, nil).acceptTasks(
+		context.Background(), []*events.SmtpEgressTask{task}, delivery, "transactional", "message-a",
+	)
 
 	require.NoError(t, err)
-	assert.Equal(t, []string{smtpEgressSmarthostSubject, config.DefaultLedgerWriterSubject}, pub.subjects)
-}
-
-// taskConflictPublisher accepts ledger publishes and reports the JetStream
-// duplicate-message conflict for egress task publishes.
-type taskConflictPublisher struct {
-	subjects []string
-}
-
-func (p *taskConflictPublisher) Publish(_ context.Context, subject string, _ proto.Message, _ ...messaging.PublishOption) error {
-	p.subjects = append(p.subjects, subject)
-	if subject == config.DefaultLedgerWriterSubject {
-		return nil
-	}
-	return &jetstream.APIError{Code: 409, ErrorCode: 10158, Description: "duplicate message id is in process"}
+	require.Len(t, tasks, 1)
+	assert.Empty(t, tasks[0].Subject)
+	assert.Equal(t, &accept.Outbound{StreamType: "transactional", Recipient: "user@example.test"}, tasks[0].Outbound)
+	assert.Equal(t, submissionPublishDedupeID("message-a", task), tasks[0].DedupeID)
 }

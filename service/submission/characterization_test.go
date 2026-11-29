@@ -2,22 +2,31 @@ package submission
 
 import (
 	"context"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/x509"
 	"encoding/base64"
+	"encoding/pem"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net"
-	"os"
 	"path/filepath"
 	"testing"
 
 	"github.com/google/uuid"
 	"google.golang.org/protobuf/proto"
 
+	"corbie.sh/accept"
 	events "corbie.sh/api/proto/gen/corbie/v1"
 	"corbie.sh/apikeys"
 	"corbie.sh/config"
+	mailledger "corbie.sh/ledger"
+	"corbie.sh/mail/srs"
 	"corbie.sh/routing/runtime/routingtest"
+	db "corbie.sh/store/postgres/gen"
 	"corbie.sh/testutil/characterize"
+	"corbie.sh/testutil/spooltest"
 )
 
 // The characterization tests (T16) pin what submission does with real messages: the SMTP replies,
@@ -98,9 +107,11 @@ func runSubmissionCharacterization(t *testing.T, tc charCase) {
 		router = routingtest.Script(t, listenerType, tc.script, developmentRoutingPools())
 	}
 	recorder := &characterize.Recorder{}
-	spoolRoot, workRoot := filepath.Join(opts.OutputDir, "spool"), filepath.Join(opts.OutputDir, "work")
+	stored := &spooltest.Spool{}
+	scratchDir := filepath.Join(opts.OutputDir, "scratch")
 	svc, err := newService(slog.New(slog.DiscardHandler), config.SMTPSubmission{Domain: opts.Domain, Addr: opts.Addr},
-		tlsConfig, newAuthVerifier(store), spoolRoot, workRoot, store, newEgressTaskPublisher(recorder, store),
+		tlsConfig, newAuthVerifier(store), scratchSpace{dir: scratchDir}, store,
+		newEgressTaskPublisher(recorder, store, charAcceptor(t, store, recorder, stored)),
 		nil, nil, nil, router)
 	if err != nil {
 		t.Fatal(err)
@@ -112,10 +123,19 @@ func runSubmissionCharacterization(t *testing.T, tc charCase) {
 	served := make(chan error, 1)
 	go func() { served <- svc.server.Serve(ctx, listener) }()
 
-	report := characterize.NewReport(os.ReadFile)
+	report := characterize.NewReport(func(key string) ([]byte, error) {
+		data, ok := stored.Get(key)
+		if !ok {
+			return nil, fmt.Errorf("no stored copy %q", key)
+		}
+		return data, nil
+	})
 	report.Redact(opts.OutputDir, "<output>")
 	report.Normalize(`with ESMTPS?A? id ([0-9a-f]+)`, "<received-id>")
 	report.Normalize(`"(?:accepted|submitted)_eml_sha256": "([^"]+)"`, "<sha256 of the accepted message, which includes the Received header>")
+	report.Normalize(`"sha256": "([^"]+)"`, "<sha256 of the stored copy, which includes the Received header>")
+	report.Normalize(`\bb=((?:[A-Za-z0-9+/=]|\n[ \t]+)+)`, "<signature>")
+	report.Normalize(`\bt=(\d+)`, "<signed-at>")
 	report.Section("smtp")
 	client := characterize.Connect(ctx, t, listener, report)
 	client.Cmd("EHLO laptop.sender.example")
@@ -179,4 +199,57 @@ func (s *charStore) IsTenantSuspended(context.Context, uuid.UUID) (bool, error) 
 // IsTenantOutboundAbusePaused reports the case's outbound hold.
 func (s *charStore) IsTenantOutboundAbusePaused(context.Context, uuid.UUID) (bool, error) {
 	return s.paused, nil
+}
+
+func (s *charStore) ListLeasedIPPoolsForStreamType(context.Context, db.ListLeasedIPPoolsForStreamTypeParams) ([]db.ListLeasedIPPoolsForStreamTypeRow, error) {
+	return nil, nil
+}
+
+func (s *charStore) InsertFeedbackDeliveryRef(context.Context, db.InsertFeedbackDeliveryRefParams) (db.FeedbackDeliveryRef, error) {
+	return db.FeedbackDeliveryRef{}, errors.New("characterization: submission issues no feedback tokens here")
+}
+
+func (s *charStore) UpsertForwardingSRSRef(context.Context, db.UpsertForwardingSRSRefParams) (db.ForwardingSrsRef, error) {
+	return db.ForwardingSrsRef{}, errors.New("characterization: submission forwards nothing")
+}
+
+// charAcceptor accepts through the real accept path and signer, into an in-memory spool.
+func charAcceptor(t *testing.T, store *charStore, pub *characterize.Recorder, stored *spooltest.Spool) *accept.Acceptor {
+	t.Helper()
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	der, err := x509.MarshalPKCS8PrivateKey(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keyPEM := string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}))
+	rewriter, err := srs.New("forward.corbie.test", []byte("characterization-srs-secret-0001"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	signer, err := accept.NewMailSigner(accept.SignerConfig{
+		Store: store, Keys: charKeys{"mxr1_private_key": keyPEM}, SRS: rewriter,
+		Forwarding: config.SMTPForwarding{
+			Domain: "forward.corbie.test",
+			ARC:    config.SMTPForwardingARC{Selector: "arc1", AuthServID: "mx.corbie.test", PrivateKey: keyPEM},
+			DSN:    config.SMTPForwardingDSN{Selector: "dsn1", PrivateKey: keyPEM},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	acceptor, err := accept.New(mailledger.SourceSMTPSubmission, stored, pub, store, signer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return acceptor
+}
+
+// charKeys is the workspace's DKIM keys, by selector field, for every sending domain.
+type charKeys map[string]string
+
+func (k charKeys) GetDKIMPrivateKeys(context.Context, uuid.UUID, uuid.UUID) (map[string]string, error) {
+	return k, nil
 }

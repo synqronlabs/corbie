@@ -29,7 +29,7 @@ S: 250 AUTH PLAIN LOGIN
 C: AUTH PLAIN <credentials>
 S: 235 2.7.0 Authentication successful
 C: MAIL FROM:<alice@sender.example>
-S: 554 5.7.1 outbound sending paused
+S: 451 4.7.1 outbound sending paused
 C: QUIT
 S: 221 2.0.0 submit.example.test closing connection
 

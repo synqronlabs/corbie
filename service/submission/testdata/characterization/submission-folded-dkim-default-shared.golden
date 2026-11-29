@@ -68,13 +68,19 @@ type: corbie.v1.SmtpEgressTask
       ],
       "body_type": "BODY_TYPE_7BIT"
     },
-    "spool_key": "<spool:message-1>"
+    "spool_key": "<spool:message-1>",
+    "sha256": "<sha256 of the stored copy, which includes the Received header>"
   },
   "delivery_target": {
     "direct_mx": {}
   },
   "signing_policy": "SMTP_SIGNING_POLICY_STANDARD"
 }
+header_block:
+DKIM-Signature: v=1; d=sender.example; s=mxr1; a=rsa-sha256;
+	c=relaxed/relaxed; t=<now-unix>; h=From:To:Subject:Date:Message-ID:
+	MIME-Version:Content-Type:From:To:Subject:Date:Message-ID:MIME-Version:
+	Content-Type; bh=u2o1uE9C+ZUfiGTp2DSl150VBAtuvQzdI0XPOk/ZZrM=; b=<signature>
 spooled: message-1
 -----
 Received: from laptop.sender.example (203.0.113.7) by submit.example.test

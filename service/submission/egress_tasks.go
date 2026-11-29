@@ -16,11 +16,12 @@ import (
 )
 
 type egressTaskInput struct {
-	tenantID        uuid.UUID
-	listenerID      uuid.UUID
-	domain          string
-	acceptedAt      time.Time
-	spoolRoot       string
+	tenantID   uuid.UUID
+	listenerID uuid.UUID
+	domain     string
+	acceptedAt time.Time
+	// copy is the transaction's copy of the message in scratch, which every task carries.
+	copy            *scratchCopy
 	mailFrom        string
 	recipients      []string
 	bodyType        ravenserver.BodyType
@@ -47,8 +48,8 @@ func buildEgressTasks(input egressTaskInput, delivery *smtpDelivery) ([]*events.
 	if input.acceptedAt.IsZero() {
 		return nil, fmt.Errorf("submission accepted time is not set")
 	}
-	if strings.TrimSpace(input.spoolRoot) == "" {
-		return nil, fmt.Errorf("submission spool root is empty")
+	if input.copy == nil {
+		return nil, fmt.Errorf("submission message copy is missing")
 	}
 	if len(input.recipients) == 0 {
 		return nil, fmt.Errorf("submission recipients are empty")
@@ -76,17 +77,14 @@ func buildEgressTasks(input egressTaskInput, delivery *smtpDelivery) ([]*events.
 	originatedAtUnixMS := input.acceptedAt.UTC().UnixMilli()
 
 	tasks := make([]*events.SmtpEgressTask, 0, len(input.recipients))
-	createdSpoolPaths := make([]string, 0, len(input.recipients))
 	for index, recipient := range input.recipients {
 		recipient = strings.TrimSpace(recipient)
 		if recipient == "" {
-			removeSpoolFiles(createdSpoolPaths)
 			return nil, fmt.Errorf("submission recipient at index %d is empty", index)
 		}
 
 		deliveryBy, err := toEgressDeliveryBy(input.deliveryBy)
 		if err != nil {
-			removeSpoolFiles(createdSpoolPaths)
 			return nil, err
 		}
 
@@ -108,34 +106,24 @@ func buildEgressTasks(input egressTaskInput, delivery *smtpDelivery) ([]*events.
 			MessageRef:             input.transactionRef,
 		}
 
-		payload, err := buildPayload(
-			input.domain,
-			input.spoolRoot,
-			input.tenantID,
-			input.listenerID,
-			input.acceptedAt,
-			input.headerPlan,
-			input.bodyPath,
-			&events.Envelope{
+		recipientHeaders, err := input.headerPlan.recipientHeaders(input.domain)
+		if err != nil {
+			return nil, fmt.Errorf("build smtp egress headers for recipient %q: %w", recipient, err)
+		}
+
+		tasks = append(tasks, &events.SmtpEgressTask{
+			Metadata: metadata,
+			Payload: input.copy.payload(&events.Envelope{
 				MailFrom:         input.mailFrom,
 				RcptTo:           []*events.Recipient{{Address: recipient}},
 				BodyType:         bodyType,
 				RequiresSmtputf8: requiresSMTPUTF8,
 				RequireTls:       input.requireTLS,
 				DeliveryBy:       deliveryBy,
-			},
-		)
-		if err != nil {
-			removeSpoolFiles(createdSpoolPaths)
-			return nil, fmt.Errorf("build smtp egress payload for recipient %q: %w", recipient, err)
-		}
-		createdSpoolPaths = append(createdSpoolPaths, payload.GetSpoolKey())
-
-		tasks = append(tasks, &events.SmtpEgressTask{
-			Metadata:       metadata,
-			Payload:        payload,
+			}),
 			DeliveryTarget: delivery.deliveryTargetOrClone(deliveryTarget),
 			SigningPolicy:  events.SmtpSigningPolicy_SMTP_SIGNING_POLICY_STANDARD,
+			HeaderBlock:    []byte(recipientHeaders),
 		})
 	}
 
@@ -156,15 +144,15 @@ func buildDroppedAcceptanceTask(input egressTaskInput) (*events.SmtpEgressTask, 
 	}
 	recipient := strings.TrimSpace(input.recipients[0])
 	taskID := mailledger.DeterministicTaskID(input.transactionRef, "smtp-notification", recipient, "accepted")
-	payload, err := buildPayload(input.domain, input.spoolRoot, input.tenantID, input.listenerID, input.acceptedAt, input.headerPlan, input.bodyPath, &events.Envelope{
+	if input.copy == nil {
+		return nil, fmt.Errorf("submission message copy is missing")
+	}
+	payload := input.copy.payload(&events.Envelope{
 		MailFrom: input.mailFrom,
 		RcptTo:   []*events.Recipient{{Address: recipient}},
 		BodyType: bodyType, RequiresSmtputf8: smtputf8.Requires(input.mailFrom, input.recipients, input.headerPlan.headerBlock),
 		RequireTls: input.requireTLS, DeliveryBy: deliveryBy,
 	})
-	if err != nil {
-		return nil, fmt.Errorf("build dropped-message notification payload: %w", err)
-	}
 	acceptedAtUnix := input.acceptedAt.UTC().Unix()
 	originatedAtUnixMS := input.acceptedAt.UTC().UnixMilli()
 	metadata := &events.EgressMetadata{
@@ -175,29 +163,6 @@ func buildDroppedAcceptanceTask(input egressTaskInput) (*events.SmtpEgressTask, 
 		MailStreamType:  toEgressMailStreamType(input.streamType), MessageRef: input.transactionRef,
 	}
 	return &events.SmtpEgressTask{Metadata: metadata, Payload: payload}, nil
-}
-
-func buildPayload(domain, spoolRoot string, tenantID, listenerID uuid.UUID, acceptedAt time.Time, plan headerPlan, bodyPath string, envelope *events.Envelope) (*events.Payload, error) {
-	headerBlock, taskMessageID, err := plan.buildTaskHeaderBlock(domain)
-	if err != nil {
-		return nil, err
-	}
-	spoolPath, totalBytes, err := writeRenderedMessageFromFile(
-		spoolRoot,
-		messageSpoolRelativePath(tenantID, listenerID, plan.submissionMessageID, taskMessageID, acceptedAt),
-		headerBlock,
-		bodyPath,
-	)
-	if err != nil {
-		return nil, err
-	}
-
-	payload := &events.Payload{
-		SizeBytes: totalBytes,
-		Envelope:  envelope,
-		SpoolKey:  spoolPath,
-	}
-	return payload, nil
 }
 
 func toEgressMailStreamType(streamType string) events.MailStreamType {

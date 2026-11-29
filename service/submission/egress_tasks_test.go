@@ -113,7 +113,7 @@ func TestBuildSubmissionEgressTasksCreatesOneTaskPerRecipient(t *testing.T) {
 		listenerID:     listenerID,
 		domain:         "submit.example.test",
 		acceptedAt:     acceptedAt,
-		spoolRoot:      spoolRoot,
+		copy:           testCopy(t, spoolRoot, headerPlan, bodyPath),
 		mailFrom:       "sender@example.test",
 		recipients:     []string{"first@example.test", "second@example.test"},
 		bodyType:       ravenserver.Body8BitMIME,
@@ -166,19 +166,19 @@ func TestBuildSubmissionEgressTasksCreatesOneTaskPerRecipient(t *testing.T) {
 		assert.Equal(t, events.DeliveryByMode_DELIVERY_BY_MODE_RETURN, task.GetPayload().GetEnvelope().GetDeliveryBy().GetMode())
 		assert.True(t, task.GetPayload().GetEnvelope().GetDeliveryBy().GetTrace())
 
-		rendered, taskHeaders, renderedBody := renderedMessageParts(t, task.GetPayload().GetSpoolKey())
+		rendered, taskHeaders, renderedBody := renderedMessageParts(t, task)
 		assert.Equal(t, headerPlan.submissionMessageID, taskHeaders.Get(submissionMessageIDHdr))
 		assert.Equal(t, "<original@example.test>", taskHeaders.Get(originalMessageIDHdr))
 		assert.Equal(t, 1, taskHeaders.Count(messageIDHeader))
 		assertSubmissionMessageID(t, taskHeaders.Get(messageIDHeader))
 		assert.Equal(t, body, renderedBody)
-		assert.EqualValues(t, len(rendered), task.GetPayload().GetSizeBytes())
+		assert.EqualValues(t, len(rendered)-len(task.GetHeaderBlock()), task.GetPayload().GetSizeBytes(), "the size is the shared copy's")
 	}
 	assert.NotEqual(t, tasks[0].GetMetadata().GetTaskId(), tasks[1].GetMetadata().GetTaskId())
-	_, firstHeaders, _ := renderedMessageParts(t, tasks[0].GetPayload().GetSpoolKey())
-	_, secondHeaders, _ := renderedMessageParts(t, tasks[1].GetPayload().GetSpoolKey())
+	_, firstHeaders, _ := renderedMessageParts(t, tasks[0])
+	_, secondHeaders, _ := renderedMessageParts(t, tasks[1])
 	assert.NotEqual(t, firstHeaders.Get(messageIDHeader), secondHeaders.Get(messageIDHeader))
-	assert.NotEqual(t, tasks[0].GetPayload().GetSpoolKey(), tasks[1].GetPayload().GetSpoolKey())
+	assert.Equal(t, tasks[0].GetPayload().GetSpoolKey(), tasks[1].GetPayload().GetSpoolKey(), "both recipients share one copy")
 }
 
 func TestBuildSubmissionEgressTasksKeepsDeduplicatedTaskIdentityAcrossRoutingChanges(t *testing.T) {
@@ -197,7 +197,7 @@ func TestBuildSubmissionEgressTasksKeepsDeduplicatedTaskIdentityAcrossRoutingCha
 		listenerID:      uuid.New(),
 		domain:          "submit.example.test",
 		acceptedAt:      time.Now().UTC(),
-		spoolRoot:       spoolRoot,
+		copy:            testCopy(t, spoolRoot, headerPlan, bodyPath),
 		mailFrom:        "sender@example.test",
 		recipients:      []string{"recipient@example.test"},
 		bodyType:        ravenserver.Body7Bit,
@@ -240,7 +240,7 @@ func TestBuildSubmissionEgressTasksSmarthostRelayUsesFilesystemPayload(t *testin
 		listenerID:     listenerID,
 		domain:         "submit.example.test",
 		acceptedAt:     acceptedAt,
-		spoolRoot:      spoolRoot,
+		copy:           testCopy(t, spoolRoot, headerPlan, bodyPath),
 		mailFrom:       "sender@example.test",
 		recipients:     []string{"relay@example.test"},
 		bodyType:       ravenserver.BodyBinaryMIME,
@@ -269,9 +269,10 @@ func TestBuildSubmissionEgressTasksSmarthostRelayUsesFilesystemPayload(t *testin
 	assert.False(t, tasks[0].GetPayload().GetEnvelope().GetRequireTls())
 	assert.Nil(t, tasks[0].GetPayload().GetEnvelope().GetDeliveryBy())
 	assert.Equal(t, "relay@example.test", tasks[0].GetPayload().GetEnvelope().GetRcptTo()[0].GetAddress())
-	rendered, taskHeaders, renderedBody := renderedMessageParts(t, tasks[0].GetPayload().GetSpoolKey())
+	rendered, taskHeaders, renderedBody := renderedMessageParts(t, tasks[0])
 	assert.Equal(t, headerPlan.headerBlock, taskHeaders.ToRaw())
 	assert.Equal(t, body, renderedBody)
+	assert.Empty(t, tasks[0].GetHeaderBlock(), "a single recipient's Message-ID is in the shared copy")
 	assert.EqualValues(t, len(rendered), tasks[0].GetPayload().GetSizeBytes())
 }
 
@@ -293,7 +294,7 @@ func TestBuildSubmissionEgressTasksDeliverUsesDirectMxTarget(t *testing.T) {
 		listenerID:     listenerID,
 		domain:         "submit.example.test",
 		acceptedAt:     acceptedAt,
-		spoolRoot:      spoolRoot,
+		copy:           testCopy(t, spoolRoot, headerPlan, bodyPath),
 		mailFrom:       "sender@example.test",
 		recipients:     []string{"shared@example.test"},
 		bodyType:       ravenserver.Body7Bit,
@@ -315,7 +316,7 @@ func TestBuildSubmissionEgressTasksDeliverUsesDirectMxTarget(t *testing.T) {
 	assert.NotEmpty(t, tasks[0].GetPayload().GetSpoolKey())
 	assert.Equal(t, events.TerminalActionType_TERMINAL_ACTION_TYPE_DELIVER, tasks[0].GetMetadata().GetRoutingDecision().GetTerminalAction())
 	assert.True(t, tasks[0].GetMetadata().GetRoutingDecision().GetUsedListenerDefault())
-	_, _, renderedBody := renderedMessageParts(t, tasks[0].GetPayload().GetSpoolKey())
+	_, _, renderedBody := renderedMessageParts(t, tasks[0])
 	assert.Equal(t, body, renderedBody)
 }
 
@@ -351,7 +352,7 @@ func TestBuildSubmissionEgressTasksDerivesSMTPUTF8FromMessage(t *testing.T) {
 				listenerID:      uuid.New(),
 				domain:          "submit.example.test",
 				acceptedAt:      time.Now().UTC(),
-				spoolRoot:       spoolRoot,
+				copy:            testCopy(t, spoolRoot, headerPlan, bodyPath),
 				mailFrom:        test.mailFrom,
 				recipients:      test.recipients,
 				bodyType:        ravenserver.Body7Bit,
@@ -366,11 +367,23 @@ func TestBuildSubmissionEgressTasksDerivesSMTPUTF8FromMessage(t *testing.T) {
 	}
 }
 
-func renderedMessageParts(t *testing.T, spoolPath string) ([]byte, mail.Headers, []byte) {
+// testCopy writes the transaction's shared copy of the message to root.
+func testCopy(t *testing.T, root string, plan headerPlan, bodyPath string) *scratchCopy {
+	t.Helper()
+	copied, err := prepareScratchCopy(root, uuid.New(), uuid.New(), plan, bodyPath, time.Now().UTC())
+	require.NoError(t, err)
+	t.Cleanup(copied.remove)
+	return copied
+}
+
+// renderedMessageParts returns the message as the task's recipient gets it: the task's own
+// headers, then the shared copy.
+func renderedMessageParts(t *testing.T, task *events.SmtpEgressTask) ([]byte, mail.Headers, []byte) {
 	t.Helper()
 
-	rendered, err := os.ReadFile(spoolPath)
+	stored, err := os.ReadFile(task.GetPayload().GetSpoolKey())
 	require.NoError(t, err)
+	rendered := append(append([]byte(nil), task.GetHeaderBlock()...), stored...)
 
 	headerBlock, body, ok := bytes.Cut(rendered, []byte("\r\n\r\n"))
 	require.True(t, ok)
@@ -392,6 +405,7 @@ func TestBuildSubmissionEgressTasksCarryMessageRefAsCorrelation(t *testing.T) {
 	headers := mail.Headers{{Name: "Date", Value: acceptedAt.Format(time.RFC1123Z)}, {Name: "From", Value: "sender@example.test"}}
 	headerPlan, err := prepareHeaders(&headers, "submit.example.test", 2)
 	require.NoError(t, err)
+	bodyPath := writeTestBodyFile(t, spoolRoot, []byte("hello\r\n"))
 
 	tasks, err := buildEgressTasks(egressTaskInput{
 		transactionRef: transactionRef,
@@ -399,12 +413,12 @@ func TestBuildSubmissionEgressTasksCarryMessageRefAsCorrelation(t *testing.T) {
 		listenerID:     listenerID,
 		domain:         "submit.example.test",
 		acceptedAt:     acceptedAt,
-		spoolRoot:      spoolRoot,
+		copy:           testCopy(t, spoolRoot, headerPlan, bodyPath),
 		mailFrom:       "sender@example.test",
 		recipients:     []string{"first@example.test", "second@example.test"},
 		bodyType:       ravenserver.Body7Bit,
 		headerPlan:     headerPlan,
-		bodyPath:       writeTestBodyFile(t, spoolRoot, []byte("hello\r\n")),
+		bodyPath:       bodyPath,
 		routingDecision: routingDecision{
 			TerminalAction:      actionDeliver,
 			UsedListenerDefault: true,

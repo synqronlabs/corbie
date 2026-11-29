@@ -29,7 +29,7 @@ S: 250 AUTH PLAIN LOGIN
 C: AUTH PLAIN <credentials>
 S: 235 2.7.0 Authentication successful
 C: MAIL FROM:<alice@sender.example>
-S: 554 5.7.1 tenant suspended
+S: 550 5.7.1 tenant suspended
 C: QUIT
 S: 221 2.0.0 submit.example.test closing connection
 

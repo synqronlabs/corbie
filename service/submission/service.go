@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"corbie.sh/accept"
 	routingruntime "corbie.sh/routing/runtime"
 
 	"github.com/google/uuid"
@@ -75,12 +76,36 @@ type Service struct {
 	tlsReloader        *tlsreload.Reloader
 }
 
-// New constructs the STARTTLS submission listener and authenticates callers
-// against tenant-scoped API keys stored in the primary database. listenerCfg
-// must already be resolved with config.ResolveSMTPSubmission.
-// New constructs the submission service. scripts evaluates listener routing
-// scripts; without it every message defers with 451.
-func New(ctx context.Context, logger *slog.Logger, boot *config.Bootstrap, secretProvider config.SecretProvider, queries db.Querier, messageClient *messaging.Client, listenerCfg config.SMTPSubmission, spoolCfg config.MessageSpool, scripts *routingruntime.Runtime, notificationOptions ...mailnotify.ProducerOptions) (*Service, error) {
+// scratchSpace is the pod's scratch volume, and what it has room for.
+type scratchSpace struct {
+	dir      string
+	capacity *accept.Capacity
+}
+
+// podBusyReply answers a session the pod has no room for 421, so the client tries again later,
+// perhaps at another pod.
+func podBusyReply(err error) error {
+	if !errors.Is(err, accept.ErrBusy) {
+		return err
+	}
+	return &ravenserver.SMTPError{
+		Code:         421,
+		EnhancedCode: ravenserver.EnhancedCode{4, 3, 2},
+		Message:      "too busy, try again later",
+	}
+}
+
+// Acceptance is what submission accepts messages with: the accept path's resolved settings, secrets
+// included, and the Acceptor built from them.
+type Acceptance struct {
+	Config   config.Accept
+	Acceptor *accept.Acceptor
+}
+
+// New constructs the STARTTLS submission service, which authenticates callers against
+// workspace-scoped API keys in the primary database. scripts evaluates listener routing scripts;
+// without it every message defers with 451.
+func New(ctx context.Context, logger *slog.Logger, boot *config.Bootstrap, secretProvider config.SecretProvider, queries db.Querier, messageClient *messaging.Client, listenerCfg config.SMTPSubmission, acceptance Acceptance, scripts *routingruntime.Runtime, notificationOptions ...mailnotify.ProducerOptions) (*Service, error) {
 	if boot == nil {
 		return nil, fmt.Errorf("smtp submission: bootstrap config is nil")
 	}
@@ -92,6 +117,9 @@ func New(ctx context.Context, logger *slog.Logger, boot *config.Bootstrap, secre
 	}
 	if messageClient == nil {
 		return nil, fmt.Errorf("smtp submission: messaging client is nil")
+	}
+	if acceptance.Acceptor == nil {
+		return nil, fmt.Errorf("smtp submission: acceptor is nil")
 	}
 	if logger == nil {
 		logger = slog.Default()
@@ -136,14 +164,14 @@ func New(ctx context.Context, logger *slog.Logger, boot *config.Bootstrap, secre
 		return nil, fmt.Errorf("smtp submission: tls config: %w", err)
 	}
 
-	resolvedSpool, err := config.ResolveMessageSpool(spoolCfg)
+	acceptCfg, err := config.ResolveAccept(acceptance.Config)
 	if err != nil {
 		tlsReloader.Close()
 		sourceAbuse.Close()
 		if reputationThrottle != nil {
 			reputationThrottle.Close()
 		}
-		return nil, fmt.Errorf("smtp submission: message spool config: %w", err)
+		return nil, fmt.Errorf("smtp submission: accept config: %w", err)
 	}
 
 	service, err := newService(
@@ -151,10 +179,9 @@ func New(ctx context.Context, logger *slog.Logger, boot *config.Bootstrap, secre
 		resolvedListenerCfg,
 		tlsReloader.TLSConfig(),
 		auth,
-		resolvedSpool.RootPath,
-		resolvedSpool.WorkRootPath,
+		scratchSpace{dir: acceptCfg.Scratch.Dir, capacity: accept.NewCapacity(acceptCfg.MaxSessions, acceptCfg.Scratch.MaxBytes)},
 		cachedQueries,
-		newEgressTaskPublisher(messageClient, cachedQueries),
+		newEgressTaskPublisher(messageClient, cachedQueries, acceptance.Acceptor),
 		sourceAbuse,
 		reputationThrottle,
 		tracer,
@@ -188,8 +215,7 @@ func newService(
 	listenerCfg config.SMTPSubmission,
 	tlsConfig *tls.Config,
 	auth authVerifier,
-	spoolRoot string,
-	workRoot string,
+	scratch scratchSpace,
 	rules ruleStore,
 	egressPublisher *egressTaskPublisher,
 	sourceAbuse *sourceAbuseControls,
@@ -217,13 +243,9 @@ func newService(
 		tracer = otel.Tracer(instrumentationName)
 	}
 
-	resolvedSpoolRoot, err := ensureMessageSpoolRoot(spoolRoot)
+	resolvedScratchDir, err := ensureMessageSpoolRoot(scratch.dir)
 	if err != nil {
-		return nil, fmt.Errorf("smtp submission: message spool: %w", err)
-	}
-	resolvedWorkRoot, err := ensureMessageSpoolRoot(workRoot)
-	if err != nil {
-		return nil, fmt.Errorf("smtp submission: message work spool: %w", err)
+		return nil, fmt.Errorf("smtp submission: scratch directory: %w", err)
 	}
 
 	resolvedCfg, err := config.ResolveSMTPSubmission(listenerCfg)
@@ -243,8 +265,8 @@ func newService(
 		tracer:             tracer,
 		domain:             resolvedCfg.Domain,
 		auth:               auth,
-		spoolRoot:          resolvedSpoolRoot,
-		workRoot:           resolvedWorkRoot,
+		scratchDir:         resolvedScratchDir,
+		capacity:           scratch.capacity,
 		rules:              rules,
 		evaluator:          scripts,
 		metrics:            metrics,
@@ -283,7 +305,36 @@ func newService(
 	}, nil
 }
 
-func (s *session) publishAcceptanceNotifications(ctx context.Context, tasks []*events.SmtpEgressTask, acceptedAt time.Time) {
+// droppedAcceptanceTasks describes, for each recipient of a dropped message, the accepted event
+// its listener is notified of, and stores the copy the events link to. A failure only costs the
+// notifications, as it did when the copy was a shared spool file.
+func (s *session) droppedAcceptanceTasks(ctx context.Context, scratch *scratchCopy, input egressTaskInput) []*events.SmtpEgressTask {
+	tasks := make([]*events.SmtpEgressTask, 0, len(s.to))
+	for _, recipient := range s.to {
+		input.recipients = []string{recipient}
+		task, err := buildDroppedAcceptanceTask(input)
+		if err != nil {
+			s.logger.WarnContext(ctx, "failed to build dropped-message acceptance notification", "err", err)
+			continue
+		}
+		tasks = append(tasks, task)
+	}
+	if len(tasks) == 0 {
+		return nil
+	}
+	if err := scratch.accept(ctx, s.egressPublisher.acceptor, input.acceptedAt, nil); err != nil {
+		s.logger.WarnContext(ctx, "failed to store dropped message for its acceptance notifications", "err", err)
+		return nil
+	}
+	for _, task := range tasks {
+		scratch.storedPayload(task.GetPayload())
+	}
+	return tasks
+}
+
+// publishAcceptanceNotifications publishes the accepted event of each task. Each event describes
+// the stored copy with the recipient's own headers, as the message was built for that recipient.
+func (s *session) publishAcceptanceNotifications(ctx context.Context, scratch *scratchCopy, tasks []*events.SmtpEgressTask, recipientHeaders map[string]string, acceptedAt time.Time) {
 	if s.notifications.Builder == nil || s.notifications.Publisher == nil {
 		return
 	}
@@ -291,16 +342,18 @@ func (s *session) publishAcceptanceNotifications(ctx context.Context, tasks []*e
 		if task == nil || task.GetMetadata() == nil || task.GetPayload() == nil {
 			continue
 		}
-		notificationTask := &events.AcceptedMessage{
-			Metadata: task.GetMetadata(),
-			Payload:  task.GetPayload(),
+		metadata := task.GetMetadata()
+		headers, err := scratch.headers(recipientHeaders[metadata.GetTaskId()])
+		if err != nil {
+			s.logger.WarnContext(ctx, "failed to read submission acceptance notification headers", "err", err)
+			continue
 		}
-		body, err := s.notifications.Builder.BuildAcceptancePayload(notificationTask, 1, acceptedAt, false)
+		notificationTask := &events.AcceptedMessage{Metadata: metadata, Payload: task.GetPayload()}
+		body, err := s.notifications.Builder.BuildStoredAcceptancePayload(notificationTask, headers, 1, acceptedAt, false)
 		if err != nil {
 			s.logger.WarnContext(ctx, "failed to encode submission acceptance notification", "err", err)
 			continue
 		}
-		metadata := task.GetMetadata()
 		if err := s.notifications.Publisher.Publish(ctx, metadata.GetTenantId(), metadata.GetListenerId(), mailnotify.KindAccepted, metadata.GetTaskId(), body); err != nil {
 			s.logger.WarnContext(ctx, "failed to publish submission acceptance notification", "err", err)
 		}
@@ -389,8 +442,8 @@ type backend struct {
 	tracer             trace.Tracer
 	domain             string
 	auth               authVerifier
-	spoolRoot          string
-	workRoot           string
+	scratchDir         string
+	capacity           *accept.Capacity
 	rules              ruleStore
 	evaluator          scriptRouter
 	metrics            metrics
@@ -462,6 +515,11 @@ func (b *backend) NewSession(conn *ravenserver.Conn) (ravenserver.Session, error
 		attribute.String("corbie.smtp.local_addr", localAddr(conn)),
 		attribute.Bool("corbie.smtp.tls_active", conn.TLS() != nil),
 	))
+	if err := b.capacity.Admit(); err != nil {
+		recordSpanError(span, err)
+		span.End()
+		return nil, podBusyReply(err)
+	}
 	connectionState := b.connectionState(conn)
 	var binding authResult
 	if conn.Authenticated() {
@@ -482,8 +540,8 @@ func (b *backend) NewSession(conn *ravenserver.Conn) (ravenserver.Session, error
 		conn:                conn,
 		connectionState:     connectionState,
 		auth:                b.auth,
-		spoolRoot:           b.spoolRoot,
-		workRoot:            b.workRoot,
+		scratchDir:          b.scratchDir,
+		capacity:            b.capacity,
 		rules:               b.rules,
 		evaluator:           b.evaluator,
 		metrics:             b.metrics,
@@ -513,8 +571,8 @@ type session struct {
 	conn                *ravenserver.Conn
 	connectionState     *connectionAuthState
 	auth                authVerifier
-	spoolRoot           string
-	workRoot            string
+	scratchDir          string
+	capacity            *accept.Capacity
 	rules               ruleStore
 	evaluator           scriptRouter
 	metrics             metrics
@@ -541,11 +599,8 @@ type session struct {
 
 var _ ravenserver.DataSuccessResponseProvider = (*session)(nil)
 
-func (s *session) workSpoolRoot() string {
-	if strings.TrimSpace(s.workRoot) != "" {
-		return s.workRoot
-	}
-	return s.spoolRoot
+func (s *session) scratchRoot() string {
+	return s.scratchDir
 }
 
 // AuthMechanisms implements the AuthMechanisms control-plane operation for the calling tenant.
@@ -956,7 +1011,7 @@ func (s *session) Data(headers ravenserver.MessageHeaders, body io.Reader) (resu
 		body = strings.NewReader("")
 	}
 	bodyRelPath := bodySpoolRelativePath(s.tenantID, s.listener.ID, headerPlan.submissionMessageID, acceptedAt)
-	bodyPath, bodyBytes, bodyHas8Bit, err := streamBodyToSpool(s.workSpoolRoot(), bodyRelPath, body)
+	bodyPath, bodyBytes, bodyHas8Bit, err := streamBodyToSpool(s.scratchRoot(), bodyRelPath, body)
 	if err != nil {
 		if errors.Is(err, ravenio.Err8BitIn7BitMode) {
 			// The body carries 8-bit bytes but the envelope declared 7BIT
@@ -992,6 +1047,8 @@ func (s *session) Data(headers ravenserver.MessageHeaders, body io.Reader) (resu
 	// extension downstream when the accepted body actually contains 8-bit bytes.
 	s.bodyType = mailbody.EffectiveBodyType(s.bodyType, bodyHas8Bit)
 	defer os.Remove(bodyPath) //nolint:errcheck
+	s.capacity.UseScratch(bodyBytes)
+	defer s.capacity.FreeScratch(bodyBytes)
 
 	messageBytes = headerBytes + bodyBytes
 	span.SetAttributes(attribute.Int64("corbie.smtp.message_bytes", messageBytes))
@@ -1037,10 +1094,30 @@ func (s *session) Data(headers ravenserver.MessageHeaders, body io.Reader) (resu
 		})
 	}
 
+	scratch, err := prepareScratchCopy(s.scratchRoot(), s.tenantID, s.listener.ID, headerPlan, bodyPath, acceptedAt)
+	if err != nil {
+		return rejectData(dataRejection{
+			smtpError: &ravenserver.SMTPError{
+				Code:         451,
+				EnhancedCode: ravenserver.EnhancedCode{4, 3, 0},
+				Message:      "unable to prepare message",
+			},
+			cause:        err,
+			headerBytes:  headerBytes,
+			bodyBytes:    bodyBytes,
+			hasBodyBytes: true,
+			reason:       "message_copy_failed",
+			logLevel:     slog.LevelError,
+			logMessage:   "failed to copy smtp submission message to scratch",
+		})
+	}
+	defer scratch.remove()
+	s.capacity.UseScratch(scratch.size)
+	defer s.capacity.FreeScratch(scratch.size)
 	var canonicalMessageBytes int64
 	var notificationTasks []*events.SmtpEgressTask
 	var egressTasks int
-	var spoolPaths []string
+	recipientHeaders := map[string]string{}
 	if terminalAction.disposition != "dropped" {
 		if terminalAction.smtpDelivery != nil {
 			tasks, buildErr := buildEgressTasks(egressTaskInput{
@@ -1048,7 +1125,7 @@ func (s *session) Data(headers ravenserver.MessageHeaders, body io.Reader) (resu
 				listenerID:      s.listener.ID,
 				domain:          s.domain,
 				acceptedAt:      acceptedAt,
-				spoolRoot:       s.spoolRoot,
+				copy:            scratch,
 				mailFrom:        s.from,
 				recipients:      s.to,
 				bodyType:        s.bodyType,
@@ -1087,28 +1164,21 @@ func (s *session) Data(headers ravenserver.MessageHeaders, body io.Reader) (resu
 			}
 			egressTasks = len(tasks)
 			notificationTasks = tasks
-			spoolPaths = spoolPathsForTasks(tasks)
-			if len(tasks) > 0 {
-				canonicalMessageBytes = tasks[0].GetPayload().GetSizeBytes()
-				span.SetAttributes(
-					attribute.String("corbie.smtp.payload_storage", "filesystem"),
-					attribute.Int64("corbie.smtp.canonical_message_bytes", canonicalMessageBytes),
-				)
-				if len(spoolPaths) == 1 {
-					span.SetAttributes(attribute.String("corbie.smtp.spool_path", spoolPaths[0]))
-				} else if len(spoolPaths) > 1 {
-					span.SetAttributes(attribute.Int("corbie.smtp.spool_path_count", len(spoolPaths)))
-				}
+			for _, task := range tasks {
+				recipientHeaders[task.GetMetadata().GetTaskId()] = string(task.GetHeaderBlock())
 			}
 			span.SetAttributes(attribute.Int("corbie.smtp.egress_task_count", egressTasks))
 
-			publishedTasks, err := s.egressPublisher.publish(
+			acceptTasks, err := s.egressPublisher.acceptTasks(
 				ctx,
 				tasks,
 				terminalAction.smtpDelivery,
 				s.listener.StreamType,
 				submissionDedupeSource(clientMessageID, transactionRef),
 			)
+			if err == nil {
+				err = scratch.accept(ctx, s.egressPublisher.acceptor, acceptedAt, acceptTasks)
+			}
 			if err != nil {
 				return rejectData(dataRejection{
 					smtpError: &ravenserver.SMTPError{
@@ -1126,12 +1196,15 @@ func (s *session) Data(headers ravenserver.MessageHeaders, body io.Reader) (resu
 					extraLogFields: []any{
 						"routing_terminal_action", routingDecision.TerminalAction,
 						"routing_used_listener_default", routingDecision.UsedListenerDefault,
-						"published_task_count", publishedTasks,
-						"spool_path_count", len(spoolPaths),
-						"spool_cleanup", "skipped_after_publish_attempt",
 					},
 				})
 			}
+			canonicalMessageBytes = scratch.object.Size
+			span.SetAttributes(
+				attribute.String("corbie.smtp.payload_storage", "spool"),
+				attribute.Int64("corbie.smtp.canonical_message_bytes", canonicalMessageBytes),
+				attribute.String("corbie.smtp.spool_key", scratch.object.Key),
+			)
 		}
 	}
 	if err := mailledger.PublishAcceptanceBatchRequired(ctx, s.egressPublisher.pub, messageRef, []mailledger.AcceptanceInput{{
@@ -1161,23 +1234,16 @@ func (s *session) Data(headers ravenserver.MessageHeaders, body io.Reader) (resu
 			logMessage:   "failed to publish smtp submission acceptance fact",
 		})
 	}
-	if len(notificationTasks) == 0 && terminalAction.disposition == "dropped" {
-		for _, recipient := range s.to {
-			task, taskErr := buildDroppedAcceptanceTask(egressTaskInput{
-				tenantID: s.tenantID, listenerID: s.listener.ID, domain: s.domain,
-				acceptedAt: acceptedAt, spoolRoot: s.spoolRoot, mailFrom: s.from,
-				recipients: []string{recipient}, bodyType: s.bodyType, requireTLS: s.requireTLS,
-				deliveryBy: s.deliveryBy, headerPlan: headerPlan, transactionRef: messageRef,
-				bodyPath: bodyPath, streamType: s.listener.StreamType, routingDecision: routingDecision,
-			})
-			if taskErr != nil {
-				s.logger.WarnContext(ctx, "failed to build dropped-message acceptance notification", "err", taskErr)
-				continue
-			}
-			notificationTasks = append(notificationTasks, task)
-		}
+	if len(notificationTasks) == 0 && terminalAction.disposition == "dropped" && s.notifications.Builder != nil && s.notifications.Publisher != nil {
+		notificationTasks = s.droppedAcceptanceTasks(ctx, scratch, egressTaskInput{
+			tenantID: s.tenantID, listenerID: s.listener.ID, domain: s.domain,
+			acceptedAt: acceptedAt, copy: scratch, mailFrom: s.from,
+			bodyType: s.bodyType, requireTLS: s.requireTLS,
+			deliveryBy: s.deliveryBy, headerPlan: headerPlan, transactionRef: messageRef,
+			bodyPath: bodyPath, streamType: s.listener.StreamType, routingDecision: routingDecision,
+		})
 	}
-	s.publishAcceptanceNotifications(ctx, notificationTasks, acceptedAt)
+	s.publishAcceptanceNotifications(ctx, scratch, notificationTasks, recipientHeaders, acceptedAt)
 	s.dataSuccessResponse = "message_ref=" + messageRef
 
 	span.SetAttributes(
@@ -1211,17 +1277,13 @@ func (s *session) Data(headers ravenserver.MessageHeaders, body io.Reader) (resu
 	if terminalAction.auditReason != "" {
 		acceptedAttrs = append(acceptedAttrs, attribute.String("corbie.smtp.routing_audit_reason", terminalAction.auditReason))
 	}
-	if len(spoolPaths) > 0 {
+	if scratch.object.Key != "" {
 		acceptedAttrs = append(
 			acceptedAttrs,
-			attribute.String("corbie.smtp.payload_storage", "filesystem"),
+			attribute.String("corbie.smtp.payload_storage", "spool"),
 			attribute.Int64("corbie.smtp.canonical_message_bytes", canonicalMessageBytes),
+			attribute.String("corbie.smtp.spool_key", scratch.object.Key),
 		)
-		if len(spoolPaths) == 1 {
-			acceptedAttrs = append(acceptedAttrs, attribute.String("corbie.smtp.spool_path", spoolPaths[0]))
-		} else {
-			acceptedAttrs = append(acceptedAttrs, attribute.Int("corbie.smtp.spool_path_count", len(spoolPaths)))
-		}
 	}
 	s.span.AddEvent("smtp submission message accepted", trace.WithAttributes(acceptedAttrs...))
 
@@ -1239,15 +1301,8 @@ func (s *session) Data(headers ravenserver.MessageHeaders, body io.Reader) (resu
 	if egressTasks > 0 {
 		logFields = append(logFields, "egress_task_count", egressTasks)
 	}
-	if len(spoolPaths) > 0 {
-		logFields = append(
-			logFields,
-			"payload_storage", "filesystem",
-			"canonical_message_bytes", canonicalMessageBytes,
-		)
-		if len(spoolPaths) > 1 {
-			logFields = append(logFields, "spool_path_count", len(spoolPaths))
-		}
+	if scratch.object.Key != "" {
+		logFields = append(logFields, "payload_storage", "spool", "canonical_message_bytes", canonicalMessageBytes)
 	}
 	logFields = append(
 		logFields,
@@ -1359,6 +1414,7 @@ func (s *session) Logout() error {
 	telemetry.LoggerWithTrace(s.logger, s.ctx).Debug("smtp submission session closed", logFields...)
 	s.logoutOnce.Do(func() {
 		s.metrics.addActiveSession(s.ctx, -1)
+		s.capacity.Leave()
 	})
 
 	if s.span != nil {
@@ -1440,17 +1496,19 @@ func (s *session) checkOutboundAbusePause(ctx context.Context) error {
 	if !paused {
 		return nil
 	}
+	// An outbound hold is retryable, so a short hold does not make the client bounce its queue
+	// (core/docs/design/delivery.md, "Changed from mxRaven").
 	err = &ravenserver.SMTPError{
-		Code:         554,
-		EnhancedCode: ravenserver.EnhancedCode{5, 7, 1},
+		Code:         451,
+		EnhancedCode: ravenserver.EnhancedCode{4, 7, 1},
 		Message:      "outbound sending paused",
 	}
 	recordSpanError(trace.SpanFromContext(ctx), err)
 	s.span.AddEvent("smtp submission command rejected", trace.WithAttributes(
 		attribute.String("corbie.smtp.command", "MAIL"),
-		attribute.String("corbie.smtp.rejection_reason", "abuse_paused"),
+		attribute.String("corbie.smtp.rejection_reason", "outbound_hold"),
 	))
-	telemetry.LoggerWithTrace(s.logger, ctx).Warn("rejected smtp submission command", "command", "MAIL", "reason", "abuse_paused")
+	telemetry.LoggerWithTrace(s.logger, ctx).Warn("rejected smtp submission command", "command", "MAIL", "reason", "outbound_hold")
 	return err
 }
 
@@ -1477,16 +1535,16 @@ func (s *session) checkTenantSuspension(ctx context.Context) error {
 		return nil
 	}
 	err = &ravenserver.SMTPError{
-		Code:         554,
+		Code:         550,
 		EnhancedCode: ravenserver.EnhancedCode{5, 7, 1},
 		Message:      "tenant suspended",
 	}
 	recordSpanError(trace.SpanFromContext(ctx), err)
 	s.span.AddEvent("smtp submission command rejected", trace.WithAttributes(
 		attribute.String("corbie.smtp.command", "MAIL"),
-		attribute.String("corbie.smtp.rejection_reason", "tenant_suspended"),
+		attribute.String("corbie.smtp.rejection_reason", "access_hold"),
 	))
-	telemetry.LoggerWithTrace(s.logger, ctx).Warn("rejected smtp submission command", "command", "MAIL", "reason", "tenant_suspended")
+	telemetry.LoggerWithTrace(s.logger, ctx).Warn("rejected smtp submission command", "command", "MAIL", "reason", "access_hold")
 	return err
 }
 

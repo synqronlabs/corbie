@@ -2,7 +2,9 @@ package submission
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"testing"
@@ -15,6 +17,7 @@ import (
 	messaging "corbie.sh/bus"
 	"corbie.sh/config"
 	mailnotify "corbie.sh/notify"
+	"corbie.sh/store/spool"
 )
 
 type notificationRecorder struct {
@@ -32,8 +35,11 @@ func (r *notificationRecorder) PublishBytes(_ context.Context, subject string, b
 
 func TestSubmissionAcceptanceNotificationHasNoRawEmailAndHonorsSetting(t *testing.T) {
 	root := t.TempDir()
+	message := "From: sender@example.test\r\nTo: recipient@example.test\r\nSubject: outbound\r\n\r\nbody\r\n"
 	spoolPath := filepath.Join(root, "message.eml")
-	require.NoError(t, os.WriteFile(spoolPath, []byte("From: sender@example.test\r\nTo: recipient@example.test\r\nSubject: outbound\r\n\r\nbody\r\n"), 0o600))
+	require.NoError(t, os.WriteFile(spoolPath, []byte(message), 0o600))
+	digest := sha256.Sum256([]byte(message))
+	copied := &scratchCopy{root: root, path: spoolPath, object: spool.Object{Key: "tenants/t/messages/m", Size: int64(len(message))}}
 	tenantID, listenerID := uuid.NewString(), uuid.NewString()
 	acceptedAt := time.Date(2026, 10, 13, 12, 0, 0, 0, time.UTC)
 	task := &events.SmtpEgressTask{
@@ -43,7 +49,7 @@ func TestSubmissionAcceptanceNotificationHasNoRawEmailAndHonorsSetting(t *testin
 			RoutingDecision: &events.RoutingDecision{TerminalAction: events.TerminalActionType_TERMINAL_ACTION_TYPE_DELIVER},
 		},
 		Payload: &events.Payload{
-			SpoolKey: spoolPath, SizeBytes: int64(len("From: sender@example.test\r\nTo: recipient@example.test\r\nSubject: outbound\r\n\r\nbody\r\n")),
+			SpoolKey: "tenants/t/messages/m", SizeBytes: int64(len(message)), Sha256: digest[:],
 			Envelope: &events.Envelope{MailFrom: "sender@example.test", RcptTo: []*events.Recipient{{Address: "recipient@example.test"}}},
 		},
 	}
@@ -57,15 +63,17 @@ func TestSubmissionAcceptanceNotificationHasNoRawEmailAndHonorsSetting(t *testin
 	transport := &notificationRecorder{}
 	publisher, err := mailnotify.NewPublisher(transport, func(context.Context, string, string) (bool, error) { return true, nil })
 	require.NoError(t, err)
-	sess := &session{notifications: mailnotify.ProducerOptions{Builder: builder, Publisher: publisher}}
-	sess.publishAcceptanceNotifications(context.Background(), []*events.SmtpEgressTask{task}, acceptedAt)
+	sess := &session{logger: slog.New(slog.DiscardHandler), notifications: mailnotify.ProducerOptions{Builder: builder, Publisher: publisher}}
+	sess.publishAcceptanceNotifications(context.Background(), copied, []*events.SmtpEgressTask{task}, nil, acceptedAt)
 	require.Equal(t, 1, transport.calls)
 	require.Equal(t, mailnotify.EventSubject(tenantID, listenerID, mailnotify.KindAccepted), transport.subject)
 
 	var submissionPayload mailnotify.RequestPayload
 	require.NoError(t, json.Unmarshal(transport.body, &submissionPayload))
 	require.Empty(t, submissionPayload.RawEmail)
-	expected, err := builder.BuildAcceptancePayload(&events.AcceptedMessage{Metadata: task.GetMetadata(), Payload: task.GetPayload()}, 1, acceptedAt, false)
+	headers, err := copied.headers("")
+	require.NoError(t, err)
+	expected, err := builder.BuildStoredAcceptancePayload(&events.AcceptedMessage{Metadata: task.GetMetadata(), Payload: task.GetPayload()}, headers, 1, acceptedAt, false)
 	require.NoError(t, err)
 	require.Equal(t, expected, transport.body)
 
@@ -73,6 +81,6 @@ func TestSubmissionAcceptanceNotificationHasNoRawEmailAndHonorsSetting(t *testin
 	disabledPublisher, err := mailnotify.NewPublisher(disabledTransport, func(context.Context, string, string) (bool, error) { return false, nil })
 	require.NoError(t, err)
 	sess.notifications.Publisher = disabledPublisher
-	sess.publishAcceptanceNotifications(context.Background(), []*events.SmtpEgressTask{task}, acceptedAt)
+	sess.publishAcceptanceNotifications(context.Background(), copied, []*events.SmtpEgressTask{task}, nil, acceptedAt)
 	require.Zero(t, disabledTransport.calls)
 }
