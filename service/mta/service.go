@@ -1359,13 +1359,15 @@ func (s *session) Data(headers ravenserver.MessageHeaders, body io.Reader) (resu
 			if s.notifications.Builder != nil {
 				// The accepted event links to this context's copy, so it is stored even when no
 				// task carries it.
-				if _, err := notificationInput.prepareCopy(); err != nil {
+				prepared, err := notificationInput.prepareCopy()
+				if err != nil {
 					commandReason = "message_copy_failed"
 					failureCause = err
 					failureFields = mtaRecipientFailureFields(recipientContext)
 					recordSpanError(span, err)
 					return &ravenserver.SMTPError{Code: 451, EnhancedCode: ravenserver.EnhancedCode{4, 3, 0}, Message: "unable to process message"}
 				}
+				prepared.linked = true
 			}
 		}
 		if outcome.disposition != "suppressed" {
@@ -1550,6 +1552,13 @@ func (s *session) Data(headers ravenserver.MessageHeaders, body io.Reader) (resu
 			relayTaskCount++
 		}
 	}
+	egressTasks, withheldTasks, err := s.withholdOutbound(ctx, egressTasks)
+	if err != nil {
+		commandReason = "tenant_hold_check_failed"
+		failureCause = err
+		recordSpanError(span, err)
+		return &ravenserver.SMTPError{Code: 451, EnhancedCode: ravenserver.EnhancedCode{4, 3, 0}, Message: "unable to verify tenant state"}
+	}
 	messageLimitReservation, err := s.reserveMessageAndTasks(ctx, taskCountsByListener)
 	if err != nil {
 		commandReason = "rate_limited"
@@ -1580,6 +1589,12 @@ func (s *session) Data(headers ravenserver.MessageHeaders, body io.Reader) (resu
 			EnhancedCode: ravenserver.EnhancedCode{4, 3, 0},
 			Message:      queueFailureMessage(forwardTaskCount+s3TaskCount, relayTaskCount, autoReplyTaskCount, false),
 		}
+	}
+	if err := recordWithheld(ctx, s.publisher, withheldTasks, acceptedAt); err != nil {
+		commandReason = "withheld_task_record_failed"
+		failureCause = err
+		recordSpanError(span, err)
+		return &ravenserver.SMTPError{Code: 451, EnhancedCode: ravenserver.EnhancedCode{4, 3, 0}, Message: "unable to record accepted message"}
 	}
 	for _, reservation := range autoReplyReservations {
 		if reservation == nil {
@@ -2291,9 +2306,9 @@ func (s *session) checkTenantSuspension(ctx context.Context, tenantID uuid.UUID)
 	if !holds.Access {
 		return nil
 	}
-	telemetry.LoggerWithTrace(s.logger, ctx).Warn("rejected smtp mta recipient", "tenant_id", tenantID.String(), "reason", "tenant_suspended")
+	telemetry.LoggerWithTrace(s.logger, ctx).Warn("rejected smtp mta recipient", "tenant_id", tenantID.String(), "reason", holdReasonAccess)
 	return &ravenserver.SMTPError{
-		Code:         554,
+		Code:         550,
 		EnhancedCode: ravenserver.EnhancedCode{5, 7, 1},
 		Message:      "tenant suspended",
 	}

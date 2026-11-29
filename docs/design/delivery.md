@@ -116,8 +116,9 @@ Rules:
   workspace. Suppressing at acceptance is what makes a release take effect on the next message
   instead of after a backlog.
 - **Inbound mail for an `outbound`-held workspace is stored, not forwarded.** `mta` accepts it,
-  `archive` keeps it, no outbound task is published, the task is recorded as suppressed with the hold
-  as its reason, and the workspace's owners are told once. No DSN goes to the external sender: a
+  `archive` keeps it, no outbound task is published, the task is recorded as created and suppressed
+  with the hold as its reason (`outbound_hold`, or `access_hold` where an edge agent catches an
+  `access` hold), and the workspace's owners are told once. No DSN goes to the external sender: a
   billing problem must not become a reputation problem.
 - Each pod has a scratch size limit and a session cap, and answers `421` to new sessions when either
   runs out, rather than failing a transfer midway.

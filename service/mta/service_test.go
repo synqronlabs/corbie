@@ -103,7 +103,7 @@ func TestSessionRcptRejectsSuspendedTenant(t *testing.T) {
 
 	var smtpErr *ravenserver.SMTPError
 	require.ErrorAs(t, err, &smtpErr)
-	assert.Equal(t, 554, smtpErr.Code)
+	assert.Equal(t, 550, smtpErr.Code)
 	assert.Equal(t, ravenserver.EnhancedCode{5, 7, 1}, smtpErr.EnhancedCode)
 	assert.Equal(t, "tenant suspended", smtpErr.Message)
 	assert.Empty(t, sess.acceptedRecipients)

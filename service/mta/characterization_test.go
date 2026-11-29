@@ -96,6 +96,12 @@ function handle(mail, mx)
 end`},
 		{name: "unknown-domain", sample: "plain", script: relay, rcpts: []string{"someone@unrouted.test"}},
 		{name: "access-hold", sample: "plain", script: relay, holds: db.GetTenantHoldsRow{Access: true}},
+		{name: "outbound-hold-archive-and-relay", sample: "plain", holds: db.GetTenantHoldsRow{Outbound: true},
+			script: `local deps = { storage = { "archive" }, relay = { "relay-primary" } }
+function handle(mail, mx)
+  mx.archive:s3{ ref = "archive", key = "inbound/" .. mail.message.ref .. ".eml" }
+  return mx.relay:smtp{ ref = "relay-primary" }
+end`},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

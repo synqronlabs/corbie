@@ -37,6 +37,8 @@ type scratchCopy struct {
 	size      int64
 	object    spool.Object
 	discarded bool
+	// linked marks a copy an accepted event links to, which is stored even when no task carries it.
+	linked bool
 }
 
 func newScratchCopies(root, sessionID string, acceptedAt time.Time) *scratchCopies {

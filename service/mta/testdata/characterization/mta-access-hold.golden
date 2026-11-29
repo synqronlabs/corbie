@@ -16,7 +16,7 @@ S: 250 BINARYMIME
 C: MAIL FROM:<alice@sender.example>
 S: 250 2.1.0 OK
 C: RCPT TO:<bob@example.test>
-S: 554 5.7.1 tenant suspended
+S: 550 5.7.1 tenant suspended
 C: QUIT
 S: 221 2.0.0 mx.corbie.test closing connection
 

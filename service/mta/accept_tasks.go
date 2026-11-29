@@ -24,8 +24,8 @@ type messageAcceptor interface {
 }
 
 // acceptEgressTasks accepts every prepared copy with the tasks that carry it, and returns how many
-// tasks were accepted. A copy no task carries is still stored, because an accepted notification
-// links to it. Any error leaves the transaction unaccepted: the client retries, and the dedupe ID
+// tasks were accepted. A copy no task carries is stored only when an accepted event links to it;
+// otherwise, as for a copy only withheld tasks carried, nothing needs it. Any error leaves the transaction unaccepted: the client retries, and the dedupe ID
 // keeps a retried copy's tasks from being queued twice.
 func acceptEgressTasks(ctx context.Context, acceptor messageAcceptor, copies *scratchCopies, tasks []egressPublishTask, transactionRef string) (int, error) {
 	ctx, span := otel.Tracer(instrumentationName).Start(ctx, "smtp.mta.accept_egress_tasks",
@@ -42,6 +42,9 @@ func acceptEgressTasks(ctx context.Context, acceptor messageAcceptor, copies *sc
 	accepted := 0
 	for _, prepared := range copies.pending() {
 		copyTasks := grouped[prepared]
+		if len(copyTasks) == 0 && !prepared.linked {
+			continue
+		}
 		object, err := acceptor.Accept(ctx, accept.Message{
 			TenantID:   prepared.tenantID,
 			MessageID:  prepared.messageID,
