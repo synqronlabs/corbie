@@ -1,0 +1,286 @@
+package mta
+
+import (
+	"context"
+	"crypto/sha256"
+	"fmt"
+	"os"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/synqronlabs/raven/mail"
+	"google.golang.org/protobuf/proto"
+
+	events "corbie.sh/api/proto/gen/corbie/v1"
+	"corbie.sh/config"
+	egress "corbie.sh/egresspool"
+	mailledger "corbie.sh/ledger"
+	"corbie.sh/mail/feedbackreport"
+	"corbie.sh/mail/smtputf8"
+	"corbie.sh/mail/srs"
+	db "corbie.sh/store/postgres/gen"
+	"corbie.sh/telemetry"
+)
+
+func newForwardingSRSValidator(cfg config.SMTPMTAForwarding) (*srs.Rewriter, error) {
+	if strings.TrimSpace(cfg.Domain) == "" {
+		return nil, nil
+	}
+	activeKID := strings.TrimSpace(cfg.SRS.ActiveKID)
+	var active []byte
+	verification := make([][]byte, 0, len(cfg.SRS.Keys)-1)
+	for _, key := range cfg.SRS.Keys {
+		secret := []byte(key.Secret)
+		if strings.TrimSpace(key.KID) == activeKID {
+			active = secret
+			continue
+		}
+		verification = append(verification, secret)
+	}
+	if len(active) == 0 {
+		return nil, fmt.Errorf("smtp mta forwarding SRS active kid %q is not configured", activeKID)
+	}
+	return srs.New(cfg.Domain, active, verification...)
+}
+
+func (s *session) publishSRSReturns(ctx context.Context, messagePath string, parsedHeaders mail.Headers, acceptedAt time.Time, sizeBytes int64) error {
+	raw, err := os.ReadFile(messagePath)
+	if err != nil {
+		return fmt.Errorf("read SRS return message: %w", err)
+	}
+	rawFingerprint := sha256.Sum256(raw)
+	report, parseErr := feedbackreport.Parse(raw)
+	scopesByListener := make(map[uuid.UUID]rateLimitScope)
+	taskCountsByListener := make(map[uuid.UUID]int)
+	for _, recipient := range s.acceptedRecipients {
+		if recipient.srsReturn == nil {
+			return fmt.Errorf("smtp mta SRS return reference is missing")
+		}
+		ref := recipient.srsReturn
+		scopesByListener[ref.ListenerID] = rateLimitScope{TenantID: ref.TenantID, ListenerID: ref.ListenerID}
+		if parseErr == nil && ref.ExternalDsnAllowed && matchingDSNRecipient(report.DSNRecipients, ref.ForwardRecipient) != nil {
+			taskCountsByListener[ref.ListenerID]++
+		}
+	}
+	scopes := make([]rateLimitScope, 0, len(scopesByListener))
+	for _, scope := range scopesByListener {
+		scopes = append(scopes, scope)
+	}
+	reservation, err := s.reserveMessageAndTasksForScopes(ctx, scopes, taskCountsByListener)
+	if err != nil {
+		return fmt.Errorf("reserve SRS return message and tasks: %w", err)
+	}
+	defer func() {
+		if releaseErr := reservation.Release(context.Background()); releaseErr != nil {
+			s.logger.Warn("failed to release smtp mta SRS return rate limit reservation", "err", releaseErr)
+		}
+	}()
+	createdTasks := 0
+	for recipientIndex, recipient := range s.acceptedRecipients {
+		if recipient.srsReturn == nil {
+			return fmt.Errorf("smtp mta SRS return reference is missing")
+		}
+		ref := recipient.srsReturn
+		disposition := "relayed"
+		matching := matchingDSNRecipient(report.DSNRecipients, ref.ForwardRecipient)
+		fingerprint := rawFingerprint
+		if matching != nil {
+			fingerprint = canonicalDSNFingerprint(*matching)
+		}
+		switch {
+		case parseErr != nil || len(report.DSNRecipients) == 0:
+			disposition = "malformed"
+		case matching == nil:
+			disposition = "unmatched"
+		case !ref.ExternalDsnAllowed:
+			disposition = "unauthenticated"
+		}
+
+		returnTaskIDValue := mailledger.DeterministicTaskID(ref.TaskID.String()+fmt.Sprintf("/%x", fingerprint[:]), "smtp", ref.OriginalMailFrom, "srs_return")
+		returnTaskID, err := uuid.Parse(returnTaskIDValue)
+		if err != nil {
+			return fmt.Errorf("parse SRS return task id: %w", err)
+		}
+		dedupe := sha256.Sum256(append(append([]byte(nil), ref.TokenHash...), fingerprint[:]...))
+		params := db.InsertSRSReturnReceiptAndOutboxParams{
+			TokenHash:          ref.TokenHash,
+			MessageFingerprint: fingerprint[:],
+			Disposition:        disposition,
+			CreateOutbox:       true,
+			OutboxID:           returnTaskID,
+			OutboxDedupeKey:    dedupe[:],
+			OutboxTaskID:       returnTaskID,
+		}
+		if matching != nil {
+			params.SmtpStatusCode = int32(matching.SMTPStatusCode) // #nosec G115 -- SMTP reply codes are 3-digit
+			params.EnhancedStatusCode = matching.Status
+		}
+		var generatedSpoolPaths []string
+		cleanupGeneratedSpool := func() {
+			removeSpoolFiles(generatedSpoolPaths)
+			generatedSpoolPaths = nil
+		}
+		if disposition == "relayed" {
+			correlationTaskID := ref.TaskID.String()
+			input := mtaTaskInput{
+				acceptedAt:      acceptedAt,
+				spoolRoot:       s.spoolRoot,
+				workRoot:        s.workSpoolRoot(),
+				sessionID:       fmt.Sprintf("%s-%d", s.sessionID, recipientIndex),
+				sourceMessageID: returnTaskID.String(),
+				messagePath:     messagePath,
+				mailFrom:        "<>",
+				recipient: acceptedRecipient{
+					address: ref.OriginalMailFrom,
+					route: db.InboundRoute{
+						TenantID:      ref.TenantID,
+						MtaListenerID: ref.ListenerID,
+					},
+				},
+				listener: db.Listener{
+					ID:         ref.ListenerID,
+					StreamType: egress.StreamTypeSystem,
+				},
+				bodyType:       s.bodyType,
+				requiresUTF8:   smtputf8.Requires("<>", []string{ref.OriginalMailFrom}, parsedHeaders.ToRaw()),
+				requireTLS:     s.requireTLS,
+				terminalAction: events.TerminalActionType_TERMINAL_ACTION_TYPE_SRS_RETURN,
+			}
+			task, buildErr := buildSRSReturnTask(input, returnTaskID.String(), correlationTaskID, ref.MessageRef)
+			if buildErr != nil {
+				return buildErr
+			}
+			generatedSpoolPaths = spoolPathsForTasks([]egressPublishTask{task})
+			subject, subjectErr := publishSubjectForTask(ctx, s.routes, task)
+			if subjectErr != nil {
+				cleanupGeneratedSpool()
+				return subjectErr
+			}
+			taskData, marshalErr := proto.Marshal(task.message)
+			if marshalErr != nil {
+				cleanupGeneratedSpool()
+				return fmt.Errorf("encode SRS return task: %w", marshalErr)
+			}
+			params.OutboxSubject = subject
+			params.OutboxTaskPayload = taskData
+		}
+		signalType := forwardingDSNSignalType(matching)
+		if disposition != "relayed" {
+			signalType = disposition
+		}
+		event, err := mailledger.ForwardingDSNReceivedEvent(
+			ref.TenantID.String(),
+			ref.ListenerID.String(),
+			ref.TaskID.String(),
+			ref.MessageRef,
+			telemetry.MailboxDomain(ref.ForwardRecipient),
+			signalType,
+			uint32(params.SmtpStatusCode), // #nosec G115 -- SMTP reply codes are 3-digit
+			params.EnhancedStatusCode,
+			fingerprint[:],
+			disposition == "relayed",
+			acceptedAt,
+		)
+		if err != nil {
+			cleanupGeneratedSpool()
+			return err
+		}
+		ledgerData, err := proto.Marshal(event)
+		if err != nil {
+			cleanupGeneratedSpool()
+			return fmt.Errorf("encode forwarding DSN ledger event: %w", err)
+		}
+		params.LedgerEventPayload = ledgerData
+		inserted, err := s.routes.InsertSRSReturnReceiptAndOutbox(ctx, params)
+		if err != nil {
+			cleanupGeneratedSpool()
+			return fmt.Errorf("persist SRS return receipt and outbox task: %w", err)
+		}
+		if inserted {
+			createdTasks++
+			generatedSpoolPaths = nil
+		} else {
+			cleanupGeneratedSpool()
+		}
+	}
+	s.metrics.recordAcceptedMessage(ctx, sizeBytes, len(s.acceptedRecipients), len(s.acceptedRecipients))
+	s.metrics.recordEgressTaskCount(ctx, "srs_return", createdTasks)
+	s.acceptedMessages++
+	return nil
+}
+
+func buildSRSReturnTask(input mtaTaskInput, taskID, correlationTaskID, messageRef string) (egressPublishTask, error) {
+	if err := input.validate(); err != nil {
+		return egressPublishTask{}, err
+	}
+	payload, err := input.payload(taskID)
+	if err != nil {
+		return egressPublishTask{}, err
+	}
+	delivery := &smtpDelivery{terminalActionType: events.TerminalActionType_TERMINAL_ACTION_TYPE_SRS_RETURN}
+	target, err := delivery.deliveryTarget()
+	if err != nil {
+		return egressPublishTask{}, err
+	}
+	task := &events.SmtpEgressTask{
+		Metadata:       input.metadata(taskID),
+		Payload:        payload,
+		DeliveryTarget: target,
+		SigningPolicy:  events.SmtpSigningPolicy_SMTP_SIGNING_POLICY_PASSTHROUGH,
+	}
+	task.Metadata.CorrelationTaskId = &correlationTaskID
+	task.Metadata.MessageRef = messageRef
+	return newSMTPPublishTask(task, delivery, input.listener.StreamType), nil
+}
+
+func matchingDSNRecipient(recipients []feedbackreport.DSNRecipient, expected string) *feedbackreport.DSNRecipient {
+	// A forwarding task has exactly one envelope recipient. Relaying a report
+	// with additional recipient blocks could disclose unrelated addresses.
+	if len(recipients) != 1 {
+		return nil
+	}
+	finalMatches := strings.EqualFold(dsnRecipientAddress(recipients[0].FinalRecipient), strings.TrimSpace(expected))
+	originalMatches := strings.EqualFold(dsnRecipientAddress(recipients[0].OriginalRecipient), strings.TrimSpace(expected))
+	if !finalMatches && !originalMatches {
+		return nil
+	}
+	return &recipients[0]
+}
+
+func dsnRecipientAddress(value string) string {
+	value = strings.TrimSpace(value)
+	if _, address, ok := strings.Cut(value, ";"); ok {
+		return strings.TrimSpace(address)
+	}
+	return value
+}
+
+func canonicalDSNFingerprint(recipient feedbackreport.DSNRecipient) [sha256.Size]byte {
+	canonical := strings.Join([]string{
+		strings.ToLower(strings.TrimSpace(recipient.OriginalRecipient)),
+		strings.ToLower(strings.TrimSpace(recipient.FinalRecipient)),
+		strings.ToLower(strings.TrimSpace(recipient.Action)),
+		strings.TrimSpace(recipient.Status),
+		strings.ToLower(strings.TrimSpace(recipient.RemoteMTA)),
+		strings.TrimSpace(recipient.DiagnosticCode),
+		strings.TrimSpace(recipient.OriginalEnvelopeID),
+	}, "\x00")
+	return sha256.Sum256([]byte(canonical))
+}
+
+func forwardingDSNSignalType(recipient *feedbackreport.DSNRecipient) string {
+	if recipient == nil {
+		return "forwarding_dsn"
+	}
+	switch strings.ToLower(strings.TrimSpace(recipient.Action)) {
+	case "delayed":
+		return "delayed"
+	case "delivered", "relayed", "expanded":
+		return "delivered"
+	}
+	if strings.HasPrefix(strings.TrimSpace(recipient.Status), "5.7.") {
+		return "policy_violation"
+	}
+	return "hard_bounce"
+}
