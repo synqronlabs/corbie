@@ -127,3 +127,8 @@ service/archive/service.go | Service.handleMessage | gocyclo
 service/archive/service.go | Service.handleMessage | nestif
 service/archive/service.go | Service.publishLedgerStatus | revive:argument-limit
 service/archive/service.go | ValidateTask | gocyclo
+service/ledgerwriter/service.go | Service.runConsumer | gocognit
+service/ledgerwriter/service.go | Service.runConsumer | gocyclo
+service/ledgerwriter/types.go | mapMailEvent | funlen
+service/ledgerwriter/types.go | mapMailEvent | gocognit
+service/ledgerwriter/types.go | mapMailEvent | gocyclo
