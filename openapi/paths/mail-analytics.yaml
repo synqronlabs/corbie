@@ -1,0 +1,326 @@
+mailAnalyticsOverview:
+  parameters: [{ $ref: "../components/parameters.yaml#/TenantSlug" }]
+  get:
+    tags: [Mail Analytics]
+    operationId: getMailAnalyticsOverview
+    summary: Get the tenant mail analytics overview
+    description: |
+      Returns the fixed Phase 1 mail analytics catalog as a summary, a UTC time
+      series, and a bounded listener breakdown. The interval is start-inclusive
+      and end-exclusive and may span at most 31 days. Inputs must use a zero UTC
+      offset. The server selects hourly buckets for intervals up to 72 hours and
+      daily buckets for longer intervals. Interval boundaries must align to the
+      selected UTC calendar-hour or calendar-day granularity. Time-series buckets
+      are zero-filled, ordered oldest first, and exactly partition the interval;
+      summary values equal the corresponding time-series totals.
+
+      Facts belong to the interval and bucket containing their occurred_at value.
+      A task created in one interval and completed in another is therefore counted
+      in the respective event-time intervals. Task volume counts task-created
+      facts rather than messages. Terminal outcomes count unique task IDs after
+      replacement finalization. Delivery success is unique succeeded tasks divided
+      by unique succeeded, failed, and expired tasks; suppressed tasks are reported
+      separately. SMTP response classes contain only SMTP-channel lifecycle facts
+      with a non-zero 2xx, 4xx, or 5xx smtp_status_code. Feedback includes only
+      smtp-feedback facts and excludes forwarding audit events. Results are read
+      from the eventually consistent mail ledger and do not represent a
+      completeness watermark.
+    x-tenant-bound: true
+    x-required-scopes: [audit.read]
+    parameters:
+      - name: start_at
+        in: query
+        required: true
+        description: Inclusive UTC start of the analytics interval.
+        schema: { type: string, format: date-time }
+      - name: end_at
+        in: query
+        required: true
+        description: Exclusive UTC end of the analytics interval.
+        schema: { type: string, format: date-time }
+    responses:
+      "200":
+        description: Tenant mail analytics overview.
+        headers: { X-Trace-ID: { $ref: "../components/headers.yaml#/TraceID" } }
+        content:
+          application/json:
+            schema: { $ref: "../components/schemas/mail-analytics.yaml#/MailAnalyticsOverview" }
+      "400": { $ref: "../components/responses.yaml#/BadRequest" }
+      "401": { $ref: "../components/responses.yaml#/Unauthorized" }
+      "403": { $ref: "../components/responses.yaml#/Forbidden" }
+      "404": { $ref: "../components/responses.yaml#/NotFound" }
+      "429": { $ref: "../components/responses.yaml#/TooManyRequests" }
+      "500": { $ref: "../components/responses.yaml#/InternalServerError" }
+      "503": { $ref: "../components/responses.yaml#/ServiceUnavailable" }
+
+mailAnalyticsBreakdown:
+  parameters: [{ $ref: "../components/parameters.yaml#/TenantSlug" }]
+  get:
+    tags: [Mail Analytics]
+    operationId: getMailAnalyticsBreakdown
+    summary: Get a bounded tenant analytics breakdown
+    description: Groups one allow-listed additive metric by one compatible ledger dimension. Results are ranked deterministically and include an “other” value. Unsupported combinations return 400; arbitrary SQL identifiers are never accepted.
+    x-tenant-bound: true
+    x-required-scopes: [audit.read]
+    parameters:
+      - { name: start_at, in: query, required: true, schema: { type: string, format: date-time } }
+      - { name: end_at, in: query, required: true, schema: { type: string, format: date-time } }
+      - { name: metric, in: query, required: true, schema: { $ref: "../components/schemas/mail-analytics.yaml#/MailAnalyticsBreakdownMetric" } }
+      - { name: dimension, in: query, required: true, schema: { $ref: "../components/schemas/mail-analytics.yaml#/MailAnalyticsBreakdownDimension" } }
+      - { name: limit, in: query, required: false, schema: { type: integer, format: int32, minimum: 1, maximum: 20, default: 10 } }
+    responses:
+      "200":
+        description: Bounded analytics breakdown.
+        headers: { X-Trace-ID: { $ref: "../components/headers.yaml#/TraceID" } }
+        content: { application/json: { schema: { $ref: "../components/schemas/mail-analytics.yaml#/MailAnalyticsBreakdown" } } }
+      "400": { $ref: "../components/responses.yaml#/BadRequest" }
+      "401": { $ref: "../components/responses.yaml#/Unauthorized" }
+      "403": { $ref: "../components/responses.yaml#/Forbidden" }
+      "404": { $ref: "../components/responses.yaml#/NotFound" }
+      "429": { $ref: "../components/responses.yaml#/TooManyRequests" }
+      "500": { $ref: "../components/responses.yaml#/InternalServerError" }
+      "503": { $ref: "../components/responses.yaml#/ServiceUnavailable" }
+
+mailAnalyticsComparison:
+  parameters: [{ $ref: "../components/parameters.yaml#/TenantSlug" }]
+  get:
+    tags: [Mail Analytics]
+    operationId: getMailAnalyticsComparison
+    summary: Compare tenant mail analytics with the preceding interval
+    description: Returns the fixed overview metrics for the requested interval and the immediately preceding interval of equal duration. Both intervals are start-inclusive and end-exclusive.
+    x-tenant-bound: true
+    x-required-scopes: [audit.read]
+    parameters:
+      - { name: start_at, in: query, required: true, schema: { type: string, format: date-time } }
+      - { name: end_at, in: query, required: true, schema: { type: string, format: date-time } }
+    responses:
+      "200":
+        description: Current and preceding interval metrics.
+        headers: { X-Trace-ID: { $ref: "../components/headers.yaml#/TraceID" } }
+        content: { application/json: { schema: { $ref: "../components/schemas/mail-analytics.yaml#/MailAnalyticsComparison" } } }
+      "400": { $ref: "../components/responses.yaml#/BadRequest" }
+      "401": { $ref: "../components/responses.yaml#/Unauthorized" }
+      "403": { $ref: "../components/responses.yaml#/Forbidden" }
+      "404": { $ref: "../components/responses.yaml#/NotFound" }
+      "429": { $ref: "../components/responses.yaml#/TooManyRequests" }
+      "500": { $ref: "../components/responses.yaml#/InternalServerError" }
+      "503": { $ref: "../components/responses.yaml#/ServiceUnavailable" }
+
+mailAnalyticsActivityHeatmap:
+  parameters: [{ $ref: "../components/parameters.yaml#/TenantSlug" }]
+  get:
+    tags: [Mail Analytics]
+    operationId: getMailAnalyticsActivityHeatmap
+    summary: Get the UTC task activity heatmap
+    description: Returns exactly 168 zero-filled weekday/hour cells for egress task-created facts. Weekdays use ISO numbering where Monday is 1 and Sunday is 7.
+    x-tenant-bound: true
+    x-required-scopes: [audit.read]
+    parameters:
+      - { name: start_at, in: query, required: true, schema: { type: string, format: date-time } }
+      - { name: end_at, in: query, required: true, schema: { type: string, format: date-time } }
+    responses:
+      "200":
+        description: UTC activity heatmap.
+        headers: { X-Trace-ID: { $ref: "../components/headers.yaml#/TraceID" } }
+        content: { application/json: { schema: { $ref: "../components/schemas/mail-analytics.yaml#/MailAnalyticsActivityHeatmap" } } }
+      "400": { $ref: "../components/responses.yaml#/BadRequest" }
+      "401": { $ref: "../components/responses.yaml#/Unauthorized" }
+      "403": { $ref: "../components/responses.yaml#/Forbidden" }
+      "404": { $ref: "../components/responses.yaml#/NotFound" }
+      "429": { $ref: "../components/responses.yaml#/TooManyRequests" }
+      "500": { $ref: "../components/responses.yaml#/InternalServerError" }
+      "503": { $ref: "../components/responses.yaml#/ServiceUnavailable" }
+
+mailAnalyticsSeries:
+  parameters: [{ $ref: "../components/parameters.yaml#/TenantSlug" }]
+  get:
+    tags: [Mail Analytics]
+    operationId: getMailAnalyticsSeries
+    summary: Get bounded additive analytics time series
+    description: Returns zero-filled UTC series for one allow-listed additive metric and compatible dimension. The top dimension values are selected over the complete interval and all remaining values are grouped into `other`.
+    x-tenant-bound: true
+    x-required-scopes: [audit.read]
+    parameters:
+      - { name: start_at, in: query, required: true, schema: { type: string, format: date-time } }
+      - { name: end_at, in: query, required: true, schema: { type: string, format: date-time } }
+      - { name: metric, in: query, required: true, schema: { $ref: "../components/schemas/mail-analytics.yaml#/MailAnalyticsBreakdownMetric" } }
+      - { name: dimension, in: query, required: true, schema: { $ref: "../components/schemas/mail-analytics.yaml#/MailAnalyticsBreakdownDimension" } }
+      - { name: limit, in: query, required: false, schema: { type: integer, format: int32, minimum: 1, maximum: 20, default: 10 } }
+    responses:
+      "200":
+        description: Bounded additive time series.
+        headers: { X-Trace-ID: { $ref: "../components/headers.yaml#/TraceID" } }
+        content: { application/json: { schema: { $ref: "../components/schemas/mail-analytics.yaml#/MailAnalyticsSeries" } } }
+      "400": { $ref: "../components/responses.yaml#/BadRequest" }
+      "401": { $ref: "../components/responses.yaml#/Unauthorized" }
+      "403": { $ref: "../components/responses.yaml#/Forbidden" }
+      "404": { $ref: "../components/responses.yaml#/NotFound" }
+      "429": { $ref: "../components/responses.yaml#/TooManyRequests" }
+      "500": { $ref: "../components/responses.yaml#/InternalServerError" }
+      "503": { $ref: "../components/responses.yaml#/ServiceUnavailable" }
+
+mailAnalyticsDomainLifecycle:
+  parameters: [{ $ref: "../components/parameters.yaml#/TenantSlug" }]
+  get:
+    tags: [Mail Analytics]
+    operationId: getMailAnalyticsDomainLifecycle
+    summary: Get bounded recipient-domain lifecycle analytics
+    description: Returns lifecycle rates and successful-delivery latency for a task-origin cohort of at most seven days, grouped by the first envelope recipient domain recorded on task-created facts. The observation horizon may span at most eight days from start_at. Latency includes customer-action tasks only. Suppressed tasks are excluded from delivery-success denominators and included in terminal-observation coverage.
+    x-tenant-bound: true
+    x-required-scopes: [audit.read]
+    parameters:
+      - { name: start_at, in: query, required: true, schema: { type: string, format: date-time } }
+      - { name: end_at, in: query, required: true, schema: { type: string, format: date-time } }
+      - { name: observation_end_at, in: query, required: true, schema: { type: string, format: date-time } }
+      - { name: recipient_domain, in: query, required: false, schema: { type: string, format: hostname, maxLength: 253 } }
+      - { name: limit, in: query, required: false, schema: { type: integer, format: int32, minimum: 1, maximum: 20, default: 10 } }
+    responses:
+      "200":
+        description: Bounded recipient-domain lifecycle analytics.
+        headers: { X-Trace-ID: { $ref: "../components/headers.yaml#/TraceID" } }
+        content: { application/json: { schema: { $ref: "../components/schemas/mail-analytics.yaml#/MailAnalyticsDomainLifecycle" } } }
+      "400": { $ref: "../components/responses.yaml#/BadRequest" }
+      "401": { $ref: "../components/responses.yaml#/Unauthorized" }
+      "403": { $ref: "../components/responses.yaml#/Forbidden" }
+      "404": { $ref: "../components/responses.yaml#/NotFound" }
+      "429": { $ref: "../components/responses.yaml#/TooManyRequests" }
+      "500": { $ref: "../components/responses.yaml#/InternalServerError" }
+      "503": { $ref: "../components/responses.yaml#/ServiceUnavailable" }
+
+mailAnalyticsTaskSizeStatistics:
+  parameters: [{ $ref: "../components/parameters.yaml#/TenantSlug" }]
+  get:
+    tags: [Mail Analytics]
+    operationId: getMailAnalyticsTaskSizeStatistics
+    summary: Get task-created message size statistics over time
+    description: Returns zero-filled UTC buckets with averages and approximate t-digest percentiles over task-created size_bytes values. A zero sample count means the statistic values are placeholders rather than observations.
+    x-tenant-bound: true
+    x-required-scopes: [audit.read]
+    parameters:
+      - { name: start_at, in: query, required: true, schema: { type: string, format: date-time } }
+      - { name: end_at, in: query, required: true, schema: { type: string, format: date-time } }
+    responses:
+      "200":
+        description: Task size statistics.
+        headers: { X-Trace-ID: { $ref: "../components/headers.yaml#/TraceID" } }
+        content: { application/json: { schema: { $ref: "../components/schemas/mail-analytics.yaml#/MailAnalyticsTaskSizeStatistics" } } }
+      "400": { $ref: "../components/responses.yaml#/BadRequest" }
+      "401": { $ref: "../components/responses.yaml#/Unauthorized" }
+      "403": { $ref: "../components/responses.yaml#/Forbidden" }
+      "404": { $ref: "../components/responses.yaml#/NotFound" }
+      "429": { $ref: "../components/responses.yaml#/TooManyRequests" }
+      "500": { $ref: "../components/responses.yaml#/InternalServerError" }
+      "503": { $ref: "../components/responses.yaml#/ServiceUnavailable" }
+
+mailAnalyticsLifecycle:
+  parameters: [{ $ref: "../components/parameters.yaml#/TenantSlug" }]
+  get:
+    tags: [Mail Analytics]
+    operationId: getMailAnalyticsLifecycle
+    summary: Get tenant task lifecycle analytics
+    description: |
+      Returns the fixed task-cohort analytics needed for lifecycle reach, retries,
+      observed latency, and message/content aggregates. The cohort contains tasks
+      whose task_originated_at is in the start-inclusive, end-exclusive interval.
+      Lifecycle facts are observed through observation_end_at. All timestamps must
+      use a zero UTC offset; the cohort may span at most seven days and the observation
+      horizon may span at most eight days from its start.
+
+      Legacy tasks without task_originated_at are excluded. Latencies describe
+      customer-action tasks and observed ledger facts rather than guaranteed
+      external delivery completion. Funnel, retry, and message aggregates include
+      both customer-action and protocol-generated tasks.
+      Hashes and message references are aggregated server-side and are never
+      returned as identifiers.
+    x-tenant-bound: true
+    x-required-scopes: [audit.read]
+    parameters:
+      - name: start_at
+        in: query
+        required: true
+        description: Inclusive UTC task-origin cohort start, aligned to a UTC hour or day selected by the server.
+        schema: { type: string, format: date-time }
+      - name: end_at
+        in: query
+        required: true
+        description: Exclusive UTC task-origin cohort end, aligned to the selected granularity.
+        schema: { type: string, format: date-time }
+      - name: observation_end_at
+        in: query
+        required: true
+        description: Exclusive UTC upper bound for observed lifecycle facts; must not precede end_at.
+        schema: { type: string, format: date-time }
+    responses:
+      "200":
+        description: Tenant task lifecycle analytics.
+        headers: { X-Trace-ID: { $ref: "../components/headers.yaml#/TraceID" } }
+        content:
+          application/json:
+            schema: { $ref: "../components/schemas/mail-analytics.yaml#/MailAnalyticsLifecycle" }
+      "400": { $ref: "../components/responses.yaml#/BadRequest" }
+      "401": { $ref: "../components/responses.yaml#/Unauthorized" }
+      "403": { $ref: "../components/responses.yaml#/Forbidden" }
+      "404": { $ref: "../components/responses.yaml#/NotFound" }
+      "429": { $ref: "../components/responses.yaml#/TooManyRequests" }
+      "500": { $ref: "../components/responses.yaml#/InternalServerError" }
+      "503": { $ref: "../components/responses.yaml#/ServiceUnavailable" }
+
+mailAnalyticsListenerOverview:
+  parameters: [{ $ref: "../components/parameters.yaml#/TenantSlug" }]
+  get:
+    tags: [Mail Analytics]
+    operationId: getMailAnalyticsListenerOverview
+    summary: Get one listener's mail analytics overview
+    description: |
+      Returns the fixed per-listener analytics catalog as a summary and a
+      zero-filled UTC time series: accepted messages, egress task volume,
+      delivery success, and SMTP response classes. The interval is
+      start-inclusive and end-exclusive and may span at most 31 days. Inputs
+      must use a zero UTC offset. The server selects hourly buckets for
+      intervals up to 72 hours and daily buckets for longer intervals.
+      Interval boundaries must align to the selected UTC calendar-hour or
+      calendar-day granularity. Time-series buckets are zero-filled, ordered
+      oldest first, and exactly partition the interval; summary values equal
+      the corresponding time-series totals.
+
+      Facts belong to the interval and bucket containing their occurred_at
+      value, and only facts recorded for the requested listener are counted.
+      Terminal outcomes count unique task IDs after replacement finalization.
+      Delivery success is unique succeeded tasks divided by unique succeeded,
+      failed, and expired tasks. SMTP response classes contain only
+      SMTP-channel lifecycle facts with a non-zero 2xx, 4xx, or 5xx
+      smtp_status_code. A listener that no longer exists is reported as
+      deleted_or_unknown. Results are read from the eventually consistent mail
+      ledger and do not represent a completeness watermark.
+    x-tenant-bound: true
+    x-required-scopes: [audit.read]
+    parameters:
+      - name: start_at
+        in: query
+        required: true
+        description: Inclusive UTC start of the analytics interval.
+        schema: { type: string, format: date-time }
+      - name: end_at
+        in: query
+        required: true
+        description: Exclusive UTC end of the analytics interval.
+        schema: { type: string, format: date-time }
+      - name: listener_id
+        in: query
+        required: true
+        description: Tenant listener to report. A deleted or unknown listener returns a deleted_or_unknown identity with any retained facts.
+        schema: { type: string, format: uuid }
+    responses:
+      "200":
+        description: Listener mail analytics overview.
+        headers: { X-Trace-ID: { $ref: "../components/headers.yaml#/TraceID" } }
+        content:
+          application/json:
+            schema: { $ref: "../components/schemas/mail-analytics.yaml#/MailAnalyticsListenerOverview" }
+      "400": { $ref: "../components/responses.yaml#/BadRequest" }
+      "401": { $ref: "../components/responses.yaml#/Unauthorized" }
+      "403": { $ref: "../components/responses.yaml#/Forbidden" }
+      "404": { $ref: "../components/responses.yaml#/NotFound" }
+      "429": { $ref: "../components/responses.yaml#/TooManyRequests" }
+      "500": { $ref: "../components/responses.yaml#/InternalServerError" }
+      "503": { $ref: "../components/responses.yaml#/ServiceUnavailable" }

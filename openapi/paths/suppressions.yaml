@@ -1,0 +1,148 @@
+tenantSuppressions:
+  parameters:
+    - $ref: "../components/parameters.yaml#/TenantSlug"
+  get:
+    tags: [Suppressions]
+    operationId: listTenantSuppressions
+    summary: List tenant suppressions
+    description: Results are ordered by addition time descending and then email address descending. Search and reason filters are combined with AND.
+    x-tenant-bound: true
+    x-required-scopes: [tenant.read]
+    parameters:
+      - $ref: "../components/parameters.yaml#/PageSize"
+      - $ref: "../components/parameters.yaml#/PageToken"
+      - $ref: "../components/parameters.yaml#/SearchQuery"
+      - name: reason
+        in: query
+        required: false
+        description: Filter by suppression reason.
+        schema:
+          $ref: "../components/schemas/suppressions.yaml#/SuppressionReason"
+    responses:
+      "200":
+        description: Tenant suppressions.
+        headers:
+          X-Trace-ID: { $ref: "../components/headers.yaml#/TraceID" }
+          X-Next-Page-Token: { $ref: "../components/headers.yaml#/NextPageToken" }
+          X-Previous-Page-Token: { $ref: "../components/headers.yaml#/PreviousPageToken" }
+          X-Last-Page-Token: { $ref: "../components/headers.yaml#/LastPageToken" }
+        content:
+          application/json:
+            schema:
+              type: array
+              items: { $ref: "../components/schemas/suppressions.yaml#/TenantSuppression" }
+      "400": { $ref: "../components/responses.yaml#/BadRequest" }
+      "401": { $ref: "../components/responses.yaml#/Unauthorized" }
+      "403": { $ref: "../components/responses.yaml#/Forbidden" }
+      "404": { $ref: "../components/responses.yaml#/NotFound" }
+      "429": { $ref: "../components/responses.yaml#/TooManyRequests" }
+      "500": { $ref: "../components/responses.yaml#/InternalServerError" }
+      "503": { $ref: "../components/responses.yaml#/ServiceUnavailable" }
+  post:
+    tags: [Suppressions]
+    operationId: createTenantSuppression
+    summary: Create a tenant suppression
+    x-tenant-bound: true
+    x-required-scopes: [tenant.write]
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema: { $ref: "../components/schemas/suppressions.yaml#/CreateTenantSuppressionRequest" }
+    responses:
+      "201":
+        description: Tenant suppression created.
+        headers:
+          X-Trace-ID: { $ref: "../components/headers.yaml#/TraceID" }
+          Location: { $ref: "../components/headers.yaml#/Location" }
+        content:
+          application/json:
+            schema: { $ref: "../components/schemas/suppressions.yaml#/TenantSuppression" }
+      "400": { $ref: "../components/responses.yaml#/BadRequest" }
+      "401": { $ref: "../components/responses.yaml#/Unauthorized" }
+      "403": { $ref: "../components/responses.yaml#/Forbidden" }
+      "404": { $ref: "../components/responses.yaml#/NotFound" }
+      "409": { $ref: "../components/responses.yaml#/Conflict" }
+      "413": { $ref: "../components/responses.yaml#/ContentTooLarge" }
+      "415": { $ref: "../components/responses.yaml#/UnsupportedMediaType" }
+      "422": { $ref: "../components/responses.yaml#/UnprocessableContent" }
+      "429": { $ref: "../components/responses.yaml#/TooManyRequests" }
+      "500": { $ref: "../components/responses.yaml#/InternalServerError" }
+      "503": { $ref: "../components/responses.yaml#/ServiceUnavailable" }
+
+tenantSuppression:
+  parameters:
+    - $ref: "../components/parameters.yaml#/TenantSlug"
+    - $ref: "../components/parameters.yaml#/EmailAddress"
+  get:
+    tags: [Suppressions]
+    operationId: getTenantSuppression
+    summary: Get a tenant suppression
+    x-tenant-bound: true
+    x-required-scopes: [tenant.read]
+    responses:
+      "200":
+        description: Tenant suppression.
+        headers:
+          X-Trace-ID: { $ref: "../components/headers.yaml#/TraceID" }
+        content:
+          application/json:
+            schema: { $ref: "../components/schemas/suppressions.yaml#/TenantSuppression" }
+      "400": { $ref: "../components/responses.yaml#/BadRequest" }
+      "401": { $ref: "../components/responses.yaml#/Unauthorized" }
+      "403": { $ref: "../components/responses.yaml#/Forbidden" }
+      "404": { $ref: "../components/responses.yaml#/NotFound" }
+      "429": { $ref: "../components/responses.yaml#/TooManyRequests" }
+      "500": { $ref: "../components/responses.yaml#/InternalServerError" }
+      "503": { $ref: "../components/responses.yaml#/ServiceUnavailable" }
+  put:
+    tags: [Suppressions]
+    operationId: updateTenantSuppression
+    summary: Replace a tenant suppression reason
+    description: The reason is required and may be null to clear it. Feedback-derived suppressions are system-managed and are not mutable through this operation.
+    x-tenant-bound: true
+    x-required-scopes: [tenant.write]
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema: { $ref: "../components/schemas/suppressions.yaml#/UpdateTenantSuppressionRequest" }
+    responses:
+      "200":
+        description: Updated tenant suppression.
+        headers:
+          X-Trace-ID: { $ref: "../components/headers.yaml#/TraceID" }
+        content:
+          application/json:
+            schema: { $ref: "../components/schemas/suppressions.yaml#/TenantSuppression" }
+      "400": { $ref: "../components/responses.yaml#/BadRequest" }
+      "401": { $ref: "../components/responses.yaml#/Unauthorized" }
+      "403": { $ref: "../components/responses.yaml#/Forbidden" }
+      "404": { $ref: "../components/responses.yaml#/NotFound" }
+      "409": { $ref: "../components/responses.yaml#/Conflict" }
+      "413": { $ref: "../components/responses.yaml#/ContentTooLarge" }
+      "415": { $ref: "../components/responses.yaml#/UnsupportedMediaType" }
+      "422": { $ref: "../components/responses.yaml#/UnprocessableContent" }
+      "429": { $ref: "../components/responses.yaml#/TooManyRequests" }
+      "500": { $ref: "../components/responses.yaml#/InternalServerError" }
+      "503": { $ref: "../components/responses.yaml#/ServiceUnavailable" }
+  delete:
+    tags: [Suppressions]
+    operationId: deleteTenantSuppression
+    summary: Delete a tenant suppression
+    description: Feedback-derived suppressions are system-managed and are not mutable through this operation.
+    x-tenant-bound: true
+    x-required-scopes: [tenant.write]
+    responses:
+      "204":
+        description: Tenant suppression deleted.
+        headers:
+          X-Trace-ID: { $ref: "../components/headers.yaml#/TraceID" }
+      "400": { $ref: "../components/responses.yaml#/BadRequest" }
+      "401": { $ref: "../components/responses.yaml#/Unauthorized" }
+      "403": { $ref: "../components/responses.yaml#/Forbidden" }
+      "404": { $ref: "../components/responses.yaml#/NotFound" }
+      "409": { $ref: "../components/responses.yaml#/Conflict" }
+      "429": { $ref: "../components/responses.yaml#/TooManyRequests" }
+      "500": { $ref: "../components/responses.yaml#/InternalServerError" }
+      "503": { $ref: "../components/responses.yaml#/ServiceUnavailable" }

@@ -1,0 +1,135 @@
+inboundRoutes:
+  parameters:
+    - $ref: "../components/parameters.yaml#/TenantSlug"
+  get:
+    tags: [Inbound Routes]
+    operationId: listInboundRoutes
+    summary: List inbound routes
+    description: Results are ordered by case-insensitive domain name and then route ID. Filters are combined with AND.
+    x-tenant-bound: true
+    x-required-scopes: [domains.read]
+    parameters:
+      - $ref: "../components/parameters.yaml#/PageSize"
+      - $ref: "../components/parameters.yaml#/PageToken"
+      - $ref: "../components/parameters.yaml#/SearchQuery"
+      - $ref: "../components/parameters.yaml#/MTAListenerIDFilter"
+      - $ref: "../components/parameters.yaml#/DomainNameFilter"
+      - $ref: "../components/parameters.yaml#/InboundRouteVerifiedFilter"
+    responses:
+      "200":
+        description: Inbound routes.
+        headers:
+          X-Trace-ID: { $ref: "../components/headers.yaml#/TraceID" }
+          X-Next-Page-Token: { $ref: "../components/headers.yaml#/NextPageToken" }
+        content:
+          application/json:
+            schema:
+              type: array
+              items: { $ref: "../components/schemas/inbound-routes.yaml#/InboundRoute" }
+      "400": { $ref: "../components/responses.yaml#/BadRequest" }
+      "401": { $ref: "../components/responses.yaml#/Unauthorized" }
+      "403": { $ref: "../components/responses.yaml#/Forbidden" }
+      "404": { $ref: "../components/responses.yaml#/NotFound" }
+      "429": { $ref: "../components/responses.yaml#/TooManyRequests" }
+      "500": { $ref: "../components/responses.yaml#/InternalServerError" }
+      "503": { $ref: "../components/responses.yaml#/ServiceUnavailable" }
+  post:
+    tags: [Inbound Routes]
+    operationId: createInboundRoute
+    summary: Create an inbound route
+    description: The route domain must be owned by the same tenant. Set `onboard_domain_if_missing` to atomically onboard an unclaimed inbound-only domain; otherwise it must already be onboarded. This does not enable outbound sending setup. SMTP acceptance remains disabled until the route's tenant-bound TXT challenge and inbound MX target are verified.
+    x-tenant-bound: true
+    x-required-scopes: [domains.write]
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema: { $ref: "../components/schemas/inbound-routes.yaml#/CreateInboundRouteRequest" }
+    responses:
+      "201":
+        description: Inbound route created.
+        headers:
+          X-Trace-ID: { $ref: "../components/headers.yaml#/TraceID" }
+          Location: { $ref: "../components/headers.yaml#/Location" }
+        content:
+          application/json:
+            schema: { $ref: "../components/schemas/inbound-routes.yaml#/InboundRoute" }
+      "400": { $ref: "../components/responses.yaml#/BadRequest" }
+      "401": { $ref: "../components/responses.yaml#/Unauthorized" }
+      "403": { $ref: "../components/responses.yaml#/Forbidden" }
+      "404": { $ref: "../components/responses.yaml#/NotFound" }
+      "409": { $ref: "../components/responses.yaml#/Conflict" }
+      "413": { $ref: "../components/responses.yaml#/ContentTooLarge" }
+      "415": { $ref: "../components/responses.yaml#/UnsupportedMediaType" }
+      "422": { $ref: "../components/responses.yaml#/UnprocessableContent" }
+      "429": { $ref: "../components/responses.yaml#/TooManyRequests" }
+      "500": { $ref: "../components/responses.yaml#/InternalServerError" }
+      "503": { $ref: "../components/responses.yaml#/ServiceUnavailable" }
+
+inboundRoute:
+  parameters:
+    - $ref: "../components/parameters.yaml#/TenantSlug"
+    - $ref: "../components/parameters.yaml#/InboundRouteID"
+  get:
+    tags: [Inbound Routes]
+    operationId: getInboundRoute
+    summary: Get an inbound route
+    x-tenant-bound: true
+    x-required-scopes: [domains.read]
+    responses:
+      "200":
+        description: Inbound route.
+        headers: { X-Trace-ID: { $ref: "../components/headers.yaml#/TraceID" } }
+        content: { application/json: { schema: { $ref: "../components/schemas/inbound-routes.yaml#/InboundRoute" } } }
+      "400": { $ref: "../components/responses.yaml#/BadRequest" }
+      "401": { $ref: "../components/responses.yaml#/Unauthorized" }
+      "403": { $ref: "../components/responses.yaml#/Forbidden" }
+      "404": { $ref: "../components/responses.yaml#/NotFound" }
+      "429": { $ref: "../components/responses.yaml#/TooManyRequests" }
+      "500": { $ref: "../components/responses.yaml#/InternalServerError" }
+      "503": { $ref: "../components/responses.yaml#/ServiceUnavailable" }
+  put:
+    tags: [Inbound Routes]
+    operationId: updateInboundRoute
+    summary: Replace an inbound route
+    description: The replacement domain must already be onboarded by the same tenant. Replacing the domain rotates the route challenge and resets inbound TXT and MX verification.
+    x-tenant-bound: true
+    x-required-scopes: [domains.write]
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema: { $ref: "../components/schemas/inbound-routes.yaml#/UpdateInboundRouteRequest" }
+    responses:
+      "200":
+        description: Updated inbound route.
+        headers: { X-Trace-ID: { $ref: "../components/headers.yaml#/TraceID" } }
+        content: { application/json: { schema: { $ref: "../components/schemas/inbound-routes.yaml#/InboundRoute" } } }
+      "400": { $ref: "../components/responses.yaml#/BadRequest" }
+      "401": { $ref: "../components/responses.yaml#/Unauthorized" }
+      "403": { $ref: "../components/responses.yaml#/Forbidden" }
+      "404": { $ref: "../components/responses.yaml#/NotFound" }
+      "409": { $ref: "../components/responses.yaml#/Conflict" }
+      "413": { $ref: "../components/responses.yaml#/ContentTooLarge" }
+      "415": { $ref: "../components/responses.yaml#/UnsupportedMediaType" }
+      "422": { $ref: "../components/responses.yaml#/UnprocessableContent" }
+      "429": { $ref: "../components/responses.yaml#/TooManyRequests" }
+      "500": { $ref: "../components/responses.yaml#/InternalServerError" }
+      "503": { $ref: "../components/responses.yaml#/ServiceUnavailable" }
+  delete:
+    tags: [Inbound Routes]
+    operationId: deleteInboundRoute
+    summary: Delete an inbound route
+    x-tenant-bound: true
+    x-required-scopes: [domains.delete]
+    responses:
+      "204":
+        description: Inbound route deleted.
+        headers: { X-Trace-ID: { $ref: "../components/headers.yaml#/TraceID" } }
+      "400": { $ref: "../components/responses.yaml#/BadRequest" }
+      "401": { $ref: "../components/responses.yaml#/Unauthorized" }
+      "403": { $ref: "../components/responses.yaml#/Forbidden" }
+      "404": { $ref: "../components/responses.yaml#/NotFound" }
+      "429": { $ref: "../components/responses.yaml#/TooManyRequests" }
+      "500": { $ref: "../components/responses.yaml#/InternalServerError" }
+      "503": { $ref: "../components/responses.yaml#/ServiceUnavailable" }

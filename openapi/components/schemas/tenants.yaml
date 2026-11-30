@@ -1,0 +1,83 @@
+TenantSlug:
+  type: string
+  minLength: 2
+  maxLength: 63
+  pattern: "^[a-z0-9](?:[a-z0-9-]*[a-z0-9])$"
+
+TenantStatus:
+  type: string
+  enum: [active, suspended]
+
+TenantProvisioningState:
+  type: string
+  enum: [pending, provisioning, ready, failed, deleting, deleted]
+
+Tenant:
+  type: object
+  additionalProperties: false
+  required:
+    - id
+    - slug
+    - status
+    - provisioning_state
+    - desired_generation
+    - applied_generation
+  properties:
+    id:
+      type: string
+      format: uuid
+    slug:
+      $ref: "#/TenantSlug"
+    status:
+      $ref: "#/TenantStatus"
+    suspended_at:
+      type: string
+      format: date-time
+    suspended_by:
+      type: string
+    suspension_reason:
+      type: string
+    provisioning_state:
+      $ref: "#/TenantProvisioningState"
+    zitadel_organization_id:
+      type: string
+    zitadel_default_user_id:
+      type: string
+    desired_generation:
+      type: integer
+      format: int64
+      minimum: 1
+    applied_generation:
+      type: integer
+      format: int64
+      minimum: 0
+    last_synced_at:
+      type: string
+      format: date-time
+    next_reconcile_at:
+      type: string
+      format: date-time
+    last_reconcile_attempt_at:
+      type: string
+      format: date-time
+    last_reconcile_trigger:
+      type: string
+
+CreateTenantRequest:
+  type: object
+  additionalProperties: false
+  required: [slug]
+  properties:
+    slug: { $ref: "#/TenantSlug" }
+    default_user_email: { type: string, maxLength: 320 }
+    default_user_username: { type: string, maxLength: 255 }
+    default_user_first_name: { type: string, maxLength: 255 }
+    default_user_last_name: { type: string, maxLength: 255 }
+
+SetTenantSuspensionRequest:
+  type: object
+  additionalProperties: false
+  required: [is_suspended, reason]
+  properties:
+    is_suspended: { type: boolean }
+    reason: { type: string, maxLength: 4096 }

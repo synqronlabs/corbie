@@ -1,0 +1,111 @@
+auditLog:
+  parameters: [{ $ref: "../components/parameters.yaml#/TenantSlug" }]
+  get:
+    tags: [Audit Log]
+    operationId: listAuditLog
+    summary: List tenant audit log entries
+    description: Results are ordered newest first. All filters are combined with AND.
+    x-tenant-bound: true
+    x-required-scopes: [audit.read]
+    parameters:
+      - { $ref: "../components/parameters.yaml#/PageSize" }
+      - { $ref: "../components/parameters.yaml#/PageToken" }
+      - { $ref: "../components/parameters.yaml#/SearchQuery" }
+      - { name: actor_kind, in: query, schema: { type: string, enum: [human, machine, system] } }
+      - { name: actor_id, in: query, schema: { type: string, maxLength: 200 } }
+      - { name: action, in: query, schema: { type: string, maxLength: 200 } }
+      - { name: resource_type, in: query, schema: { type: string, maxLength: 200 } }
+      - { name: status, in: query, schema: { type: string, enum: [success, failure] } }
+      - { name: created_from, in: query, schema: { type: string, format: date-time } }
+      - { name: created_to, in: query, schema: { type: string, format: date-time } }
+    responses:
+      "200":
+        description: Audit entries.
+        headers: { X-Trace-ID: { $ref: "../components/headers.yaml#/TraceID" }, X-Previous-Page-Token: { $ref: "../components/headers.yaml#/PreviousPageToken" }, X-Next-Page-Token: { $ref: "../components/headers.yaml#/NextPageToken" }, X-Last-Page-Token: { $ref: "../components/headers.yaml#/LastPageToken" } }
+        content: { application/json: { schema: { type: array, items: { $ref: "../components/schemas/governance.yaml#/AuditLog" } } } }
+      "400": { $ref: "../components/responses.yaml#/BadRequest" }
+      "401": { $ref: "../components/responses.yaml#/Unauthorized" }
+      "403": { $ref: "../components/responses.yaml#/Forbidden" }
+      "404": { $ref: "../components/responses.yaml#/NotFound" }
+      "429": { $ref: "../components/responses.yaml#/TooManyRequests" }
+      "500": { $ref: "../components/responses.yaml#/InternalServerError" }
+      "503": { $ref: "../components/responses.yaml#/ServiceUnavailable" }
+
+inboundRoutingOutcomes:
+  parameters: [{ $ref: "../components/parameters.yaml#/TenantSlug" }]
+  get:
+    tags: [Audit Log]
+    operationId: listInboundRoutingOutcomes
+    summary: List tenant inbound recipient routing outcomes
+    description: Returns newest-first recipient outcomes that were rejected synchronously or suppressed in a mixed-recipient SMTP transaction.
+    x-tenant-bound: true
+    x-required-scopes: [audit.read]
+    parameters:
+      - { $ref: "../components/parameters.yaml#/PageSize" }
+      - { $ref: "../components/parameters.yaml#/PageToken" }
+      - { name: listener_id, in: query, schema: { type: string, format: uuid } }
+    responses:
+      "200":
+        description: Inbound routing outcomes.
+        headers: { X-Trace-ID: { $ref: "../components/headers.yaml#/TraceID" }, X-Next-Page-Token: { $ref: "../components/headers.yaml#/NextPageToken" } }
+        content: { application/json: { schema: { type: array, items: { $ref: "../components/schemas/governance.yaml#/InboundRoutingOutcome" } } } }
+      "400": { $ref: "../components/responses.yaml#/BadRequest" }
+      "401": { $ref: "../components/responses.yaml#/Unauthorized" }
+      "403": { $ref: "../components/responses.yaml#/Forbidden" }
+      "404": { $ref: "../components/responses.yaml#/NotFound" }
+      "429": { $ref: "../components/responses.yaml#/TooManyRequests" }
+      "500": { $ref: "../components/responses.yaml#/InternalServerError" }
+      "503": { $ref: "../components/responses.yaml#/ServiceUnavailable" }
+
+dedicatedIPPools:
+  parameters: [{ $ref: "../components/parameters.yaml#/TenantSlug" }]
+  get:
+    tags: [Listeners]
+    operationId: listTenantDedicatedIPPools
+    summary: List active dedicated IP pools leased to a tenant
+    x-tenant-bound: true
+    x-required-scopes: [listeners.read]
+    parameters: [{ $ref: "../components/parameters.yaml#/PageSize" }, { $ref: "../components/parameters.yaml#/PageToken" }]
+    responses:
+      "200":
+        description: Dedicated IP pools.
+        headers: { X-Trace-ID: { $ref: "../components/headers.yaml#/TraceID" }, X-Next-Page-Token: { $ref: "../components/headers.yaml#/NextPageToken" } }
+        content: { application/json: { schema: { type: array, items: { $ref: "../components/schemas/governance.yaml#/TenantDedicatedIPPool" } } } }
+      "400": { $ref: "../components/responses.yaml#/BadRequest" }
+      "401": { $ref: "../components/responses.yaml#/Unauthorized" }
+      "403": { $ref: "../components/responses.yaml#/Forbidden" }
+      "404": { $ref: "../components/responses.yaml#/NotFound" }
+      "429": { $ref: "../components/responses.yaml#/TooManyRequests" }
+      "500": { $ref: "../components/responses.yaml#/InternalServerError" }
+      "503": { $ref: "../components/responses.yaml#/ServiceUnavailable" }
+
+resourceSearch:
+  parameters: [{ $ref: "../components/parameters.yaml#/TenantSlug" }]
+  get:
+    tags: [Resource Search]
+    operationId: searchTenantResources
+    summary: Search non-secret tenant resource metadata
+    description: Unauthorized resource types are omitted. Results use exact, prefix, then substring relevance ordering.
+    x-tenant-bound: true
+    x-required-scopes: []
+    parameters:
+      - { name: q, in: query, required: true, schema: { type: string, minLength: 3, maxLength: 200 } }
+      - name: types
+        in: query
+        style: form
+        explode: false
+        schema: { type: array, uniqueItems: true, items: { $ref: "../components/schemas/governance.yaml#/TenantSearchResourceType" } }
+      - { $ref: "../components/parameters.yaml#/PageSize" }
+      - { $ref: "../components/parameters.yaml#/PageToken" }
+    responses:
+      "200":
+        description: Matching resources.
+        headers: { X-Trace-ID: { $ref: "../components/headers.yaml#/TraceID" }, X-Next-Page-Token: { $ref: "../components/headers.yaml#/NextPageToken" } }
+        content: { application/json: { schema: { type: array, items: { $ref: "../components/schemas/governance.yaml#/TenantResourceSearchResult" } } } }
+      "400": { $ref: "../components/responses.yaml#/BadRequest" }
+      "401": { $ref: "../components/responses.yaml#/Unauthorized" }
+      "403": { $ref: "../components/responses.yaml#/Forbidden" }
+      "404": { $ref: "../components/responses.yaml#/NotFound" }
+      "429": { $ref: "../components/responses.yaml#/TooManyRequests" }
+      "500": { $ref: "../components/responses.yaml#/InternalServerError" }
+      "503": { $ref: "../components/responses.yaml#/ServiceUnavailable" }

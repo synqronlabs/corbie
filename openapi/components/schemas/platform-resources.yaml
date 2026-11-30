@@ -1,0 +1,93 @@
+IPPool:
+  type: object
+  additionalProperties: false
+  required: [id, name, pool_type, stream_type, status]
+  properties:
+    id: { type: string, format: uuid }
+    name: { type: string, minLength: 1, maxLength: 100 }
+    pool_type: { type: string, enum: [shared, dedicated] }
+    stream_type: { type: string, enum: [transactional, marketing, system] }
+    status: { type: string, enum: [provisioning, active, draining, retired] }
+
+CreateIPPoolRequest:
+  type: object
+  additionalProperties: false
+  required: [name, pool_type, stream_type]
+  properties:
+    name: { type: string, minLength: 1, maxLength: 100 }
+    pool_type: { type: string, enum: [shared, dedicated] }
+    stream_type: { type: string, enum: [transactional, marketing, system] }
+
+ReconcileIPPoolRequest:
+  type: object
+  additionalProperties: false
+  required: [name, pool_type, stream_type, status]
+  properties:
+    name: { type: string, minLength: 1, maxLength: 100 }
+    pool_type: { type: string, enum: [shared, dedicated] }
+    stream_type: { type: string, enum: [transactional, marketing, system] }
+    status: { type: string, enum: [provisioning, active, draining, retired] }
+
+IPAddress:
+  type: object
+  additionalProperties: false
+  required: [id, ip_address, pool_id, status, reputation_score, warmup_started_at, warmup_start_rate_per_day, warmup_max_rate_per_day, warmup_duration_seconds, max_concurrency]
+  properties:
+    id: { type: string, format: uuid }
+    ip_address: { type: string, minLength: 7, maxLength: 45 }
+    pool_id: { type: string, format: uuid }
+    status: { type: string, enum: [active, paused] }
+    reputation_score: { type: integer, format: int32 }
+    warmup_started_at: { type: string, format: date-time, nullable: true }
+    warmup_start_rate_per_day: { type: number, format: double, minimum: 0 }
+    warmup_max_rate_per_day: { type: number, format: double, minimum: 0 }
+    warmup_duration_seconds: { type: integer, format: int64, minimum: 0 }
+    max_concurrency: { type: integer, format: int32, minimum: 1 }
+
+CreateIPAddressRequest:
+  type: object
+  additionalProperties: false
+  required: [ip_address]
+  properties:
+    ip_address: { type: string, minLength: 7, maxLength: 45 }
+    warmup_started_at: { type: string, format: date-time }
+    warmup_start_rate_per_day: { type: number, format: double, minimum: 0.001 }
+    warmup_max_rate_per_day: { type: number, format: double, minimum: 0.001 }
+    warmup_duration_seconds: { type: integer, format: int64, minimum: 0 }
+    max_concurrency: { type: integer, format: int32, minimum: 1 }
+
+UpdateIPAddressStatusRequest:
+  type: object
+  additionalProperties: false
+  required: [status]
+  properties: { status: { type: string, enum: [active, paused] } }
+
+UpdateIPAddressReputationScoreRequest:
+  type: object
+  additionalProperties: false
+  required: [reputation_score]
+  properties: { reputation_score: { type: integer, format: int32 } }
+
+CreateDedicatedIPLeaseRequest:
+  type: object
+  additionalProperties: false
+  required: [tenant_slug, pool_id]
+  properties:
+    tenant_slug: { $ref: "./tenants.yaml#/TenantSlug" }
+    pool_id: { type: string, format: uuid }
+    ref:
+      type: string
+      pattern: "^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$"
+      description: >-
+        Tenant-scoped reference routing scripts use under deps.pool. Defaults to
+        the pool name made reference-safe, suffixed when the tenant already uses it.
+
+DedicatedIPLease:
+  type: object
+  additionalProperties: false
+  required: [tenant_id, tenant_slug, pool_id, ref]
+  properties:
+    tenant_id: { type: string, format: uuid }
+    tenant_slug: { $ref: "./tenants.yaml#/TenantSlug" }
+    pool_id: { type: string, format: uuid }
+    ref: { type: string, description: The lease reference routing scripts use under deps.pool. }

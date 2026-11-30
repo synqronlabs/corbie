@@ -1,0 +1,250 @@
+listeners:
+  parameters:
+    - $ref: "../components/parameters.yaml#/TenantSlug"
+  get:
+    tags: [Listeners]
+    operationId: listListeners
+    summary: List listeners
+    description: Results are ordered by case-insensitive display name and then listener ID.
+    x-tenant-bound: true
+    x-required-scopes: [listeners.read]
+    parameters:
+      - $ref: "../components/parameters.yaml#/PageSize"
+      - $ref: "../components/parameters.yaml#/PageToken"
+      - $ref: "../components/parameters.yaml#/SearchQuery"
+      - $ref: "../components/parameters.yaml#/ListenerTypeFilter"
+      - $ref: "../components/parameters.yaml#/ListenerStreamTypeFilter"
+      - $ref: "../components/parameters.yaml#/RspamdScanningEnabledFilter"
+    responses:
+      "200":
+        description: Listeners.
+        headers:
+          X-Trace-ID:
+            $ref: "../components/headers.yaml#/TraceID"
+          X-Next-Page-Token:
+            $ref: "../components/headers.yaml#/NextPageToken"
+        content:
+          application/json:
+            schema:
+              type: array
+              items:
+                $ref: "../components/schemas/listeners.yaml#/Listener"
+      "400": { $ref: "../components/responses.yaml#/BadRequest" }
+      "401": { $ref: "../components/responses.yaml#/Unauthorized" }
+      "403": { $ref: "../components/responses.yaml#/Forbidden" }
+      "404": { $ref: "../components/responses.yaml#/NotFound" }
+      "429": { $ref: "../components/responses.yaml#/TooManyRequests" }
+      "500": { $ref: "../components/responses.yaml#/InternalServerError" }
+      "503": { $ref: "../components/responses.yaml#/ServiceUnavailable" }
+  post:
+    tags: [Listeners]
+    operationId: createListener
+    summary: Create a listener
+    x-tenant-bound: true
+    x-required-scopes: [listeners.write]
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: "../components/schemas/listeners.yaml#/CreateListenerRequest"
+    responses:
+      "201":
+        description: Listener created.
+        headers:
+          X-Trace-ID:
+            $ref: "../components/headers.yaml#/TraceID"
+          Location:
+            $ref: "../components/headers.yaml#/Location"
+        content:
+          application/json:
+            schema:
+              $ref: "../components/schemas/listeners.yaml#/Listener"
+      "400": { $ref: "../components/responses.yaml#/BadRequest" }
+      "401": { $ref: "../components/responses.yaml#/Unauthorized" }
+      "403": { $ref: "../components/responses.yaml#/Forbidden" }
+      "404": { $ref: "../components/responses.yaml#/NotFound" }
+      "413": { $ref: "../components/responses.yaml#/ContentTooLarge" }
+      "415": { $ref: "../components/responses.yaml#/UnsupportedMediaType" }
+      "422": { $ref: "../components/responses.yaml#/UnprocessableContent" }
+      "429": { $ref: "../components/responses.yaml#/TooManyRequests" }
+      "500": { $ref: "../components/responses.yaml#/InternalServerError" }
+      "503": { $ref: "../components/responses.yaml#/ServiceUnavailable" }
+
+listener:
+  parameters:
+    - $ref: "../components/parameters.yaml#/TenantSlug"
+    - $ref: "../components/parameters.yaml#/ListenerID"
+  get:
+    tags: [Listeners]
+    operationId: getListener
+    summary: Get a listener
+    x-tenant-bound: true
+    x-required-scopes: [listeners.read]
+    responses:
+      "200":
+        description: Listener.
+        headers:
+          X-Trace-ID:
+            $ref: "../components/headers.yaml#/TraceID"
+        content:
+          application/json:
+            schema:
+              $ref: "../components/schemas/listeners.yaml#/Listener"
+      "400": { $ref: "../components/responses.yaml#/BadRequest" }
+      "401": { $ref: "../components/responses.yaml#/Unauthorized" }
+      "403": { $ref: "../components/responses.yaml#/Forbidden" }
+      "404": { $ref: "../components/responses.yaml#/NotFound" }
+      "429": { $ref: "../components/responses.yaml#/TooManyRequests" }
+      "500": { $ref: "../components/responses.yaml#/InternalServerError" }
+      "503": { $ref: "../components/responses.yaml#/ServiceUnavailable" }
+  put:
+    tags: [Listeners]
+    operationId: updateListener
+    summary: Replace writable listener details
+    description: Replaces the listener display name. Listener type, stream, default action, and scanning settings are immutable through this operation.
+    x-tenant-bound: true
+    x-required-scopes: [listeners.write]
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: "../components/schemas/listeners.yaml#/UpdateListenerRequest"
+    responses:
+      "200":
+        description: Updated listener.
+        headers:
+          X-Trace-ID:
+            $ref: "../components/headers.yaml#/TraceID"
+        content:
+          application/json:
+            schema:
+              $ref: "../components/schemas/listeners.yaml#/Listener"
+      "400": { $ref: "../components/responses.yaml#/BadRequest" }
+      "401": { $ref: "../components/responses.yaml#/Unauthorized" }
+      "403": { $ref: "../components/responses.yaml#/Forbidden" }
+      "404": { $ref: "../components/responses.yaml#/NotFound" }
+      "413": { $ref: "../components/responses.yaml#/ContentTooLarge" }
+      "415": { $ref: "../components/responses.yaml#/UnsupportedMediaType" }
+      "422": { $ref: "../components/responses.yaml#/UnprocessableContent" }
+      "429": { $ref: "../components/responses.yaml#/TooManyRequests" }
+      "500": { $ref: "../components/responses.yaml#/InternalServerError" }
+      "503": { $ref: "../components/responses.yaml#/ServiceUnavailable" }
+  delete:
+    tags: [Listeners]
+    operationId: deleteListener
+    summary: Delete a listener
+    x-tenant-bound: true
+    x-required-scopes: [listeners.delete]
+    responses:
+      "204":
+        description: Listener deleted.
+        headers:
+          X-Trace-ID:
+            $ref: "../components/headers.yaml#/TraceID"
+      "400": { $ref: "../components/responses.yaml#/BadRequest" }
+      "401": { $ref: "../components/responses.yaml#/Unauthorized" }
+      "403": { $ref: "../components/responses.yaml#/Forbidden" }
+      "404": { $ref: "../components/responses.yaml#/NotFound" }
+      "429": { $ref: "../components/responses.yaml#/TooManyRequests" }
+      "500": { $ref: "../components/responses.yaml#/InternalServerError" }
+      "503": { $ref: "../components/responses.yaml#/ServiceUnavailable" }
+
+listenerRspamdScanning:
+  parameters:
+    - $ref: "../components/parameters.yaml#/TenantSlug"
+    - $ref: "../components/parameters.yaml#/ListenerID"
+  put:
+    tags: [Listeners]
+    operationId: updateListenerRspamdScanning
+    summary: Update listener Rspamd scanning
+    x-tenant-bound: true
+    x-required-scopes: [listeners.write]
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: "../components/schemas/listeners.yaml#/UpdateListenerRspamdScanningRequest"
+    responses:
+      "200":
+        description: Updated listener.
+        headers:
+          X-Trace-ID:
+            $ref: "../components/headers.yaml#/TraceID"
+        content:
+          application/json:
+            schema:
+              $ref: "../components/schemas/listeners.yaml#/Listener"
+      "400": { $ref: "../components/responses.yaml#/BadRequest" }
+      "401": { $ref: "../components/responses.yaml#/Unauthorized" }
+      "403": { $ref: "../components/responses.yaml#/Forbidden" }
+      "404": { $ref: "../components/responses.yaml#/NotFound" }
+      "413": { $ref: "../components/responses.yaml#/ContentTooLarge" }
+      "415": { $ref: "../components/responses.yaml#/UnsupportedMediaType" }
+      "422": { $ref: "../components/responses.yaml#/UnprocessableContent" }
+      "429": { $ref: "../components/responses.yaml#/TooManyRequests" }
+      "500": { $ref: "../components/responses.yaml#/InternalServerError" }
+      "503": { $ref: "../components/responses.yaml#/ServiceUnavailable" }
+
+listenerNotifications:
+  parameters:
+    - $ref: "../components/parameters.yaml#/TenantSlug"
+    - $ref: "../components/parameters.yaml#/ListenerID"
+  get:
+    tags: [Listeners]
+    operationId: getListenerNotifications
+    summary: Read the listener's client notification setting
+    description: Reports whether the listener publishes client notification events, and the subject and durable consumer clients use to read them.
+    x-tenant-bound: true
+    x-required-scopes: [listeners.read]
+    responses:
+      "200":
+        description: Notification setting.
+        headers:
+          X-Trace-ID:
+            $ref: "../components/headers.yaml#/TraceID"
+        content:
+          application/json:
+            schema:
+              $ref: "../components/schemas/listeners.yaml#/ListenerNotificationSetting"
+      "401": { $ref: "../components/responses.yaml#/Unauthorized" }
+      "403": { $ref: "../components/responses.yaml#/Forbidden" }
+      "404": { $ref: "../components/responses.yaml#/NotFound" }
+      "429": { $ref: "../components/responses.yaml#/TooManyRequests" }
+      "500": { $ref: "../components/responses.yaml#/InternalServerError" }
+      "503": { $ref: "../components/responses.yaml#/ServiceUnavailable" }
+  put:
+    tags: [Listeners]
+    operationId: updateListenerNotifications
+    summary: Update the listener's client notification setting
+    description: Enabling the setting creates the listener's durable consumer and starts event publishing. Disabling it stops publishing and retains the consumer, so events a client already handled are not replayed if it is enabled again.
+    x-tenant-bound: true
+    x-required-scopes: [listeners.write]
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: "../components/schemas/listeners.yaml#/UpdateListenerNotificationsRequest"
+    responses:
+      "200":
+        description: Updated notification setting.
+        headers:
+          X-Trace-ID:
+            $ref: "../components/headers.yaml#/TraceID"
+        content:
+          application/json:
+            schema:
+              $ref: "../components/schemas/listeners.yaml#/ListenerNotificationSetting"
+      "400": { $ref: "../components/responses.yaml#/BadRequest" }
+      "401": { $ref: "../components/responses.yaml#/Unauthorized" }
+      "403": { $ref: "../components/responses.yaml#/Forbidden" }
+      "404": { $ref: "../components/responses.yaml#/NotFound" }
+      "413": { $ref: "../components/responses.yaml#/ContentTooLarge" }
+      "415": { $ref: "../components/responses.yaml#/UnsupportedMediaType" }
+      "422": { $ref: "../components/responses.yaml#/UnprocessableContent" }
+      "429": { $ref: "../components/responses.yaml#/TooManyRequests" }
+      "500": { $ref: "../components/responses.yaml#/InternalServerError" }
+      "503": { $ref: "../components/responses.yaml#/ServiceUnavailable" }

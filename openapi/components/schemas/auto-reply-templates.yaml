@@ -1,0 +1,203 @@
+MaskedTemplateField:
+  type: object
+  additionalProperties: false
+  required: [present, length]
+  properties:
+    present:
+      type: boolean
+    length:
+      type: integer
+      minimum: 0
+
+AutoReplyTemplateContentSummary:
+  type: object
+  additionalProperties: false
+  required: [subject, text_body, html_body, header_count]
+  properties:
+    subject:
+      $ref: "#/MaskedTemplateField"
+    text_body:
+      $ref: "#/MaskedTemplateField"
+    html_body:
+      $ref: "#/MaskedTemplateField"
+    header_count:
+      type: integer
+      minimum: 0
+
+AutoReplySenderReadiness:
+  type: object
+  additionalProperties: false
+  required: [ready, status]
+  properties:
+    ready:
+      type: boolean
+    status:
+      type: string
+      enum:
+        - ready
+        - invalid_from_address
+        - domain_not_found
+        - sending_not_enabled
+        - domain_not_verified
+        - dkim_not_verified
+
+AutoReplyTemplate:
+  type: object
+  additionalProperties: false
+  required: [id, tenant_id, template_ref, display_name, from_address, is_active, content, sender_readiness]
+  properties:
+    id:
+      type: string
+      format: uuid
+    tenant_id:
+      type: string
+      format: uuid
+    template_ref:
+      type: string
+      minLength: 1
+      maxLength: 100
+      pattern: "^[A-Za-z0-9][A-Za-z0-9._-]*$"
+    display_name:
+      type: string
+      minLength: 1
+      maxLength: 255
+    from_address:
+      type: string
+      description: RFC 5322 mailbox, optionally including a display name.
+      maxLength: 320
+    is_active:
+      type: boolean
+    content:
+      $ref: "#/AutoReplyTemplateContentSummary"
+    sender_readiness:
+      $ref: "#/AutoReplySenderReadiness"
+
+AutoReplyTemplateHeader:
+  type: object
+  additionalProperties: false
+  required: [name, value]
+  properties:
+    name:
+      type: string
+      minLength: 1
+      maxLength: 255
+    value:
+      type: string
+      maxLength: 1048576
+
+CreateAutoReplyTemplateRequest:
+  type: object
+  additionalProperties: false
+  required: [template_ref, display_name, from_address, subject]
+  properties:
+    template_ref:
+      type: string
+      minLength: 1
+      maxLength: 100
+      pattern: "^[A-Za-z0-9][A-Za-z0-9._-]*$"
+    display_name:
+      type: string
+      minLength: 1
+      maxLength: 255
+    from_address:
+      type: string
+      description: RFC 5322 mailbox, optionally including a display name.
+      maxLength: 320
+    subject:
+      type: string
+      minLength: 1
+      maxLength: 1048576
+    text_body:
+      type: string
+      nullable: true
+      maxLength: 1048576
+    html_body:
+      type: string
+      nullable: true
+      maxLength: 1048576
+      description: >-
+        HTML reply body, stored as an HTML fragment. Normalised on create by an
+        authoring-time content policy: elements and attributes outside the
+        policy allowlist are removed, URLs must be relative or use the http,
+        https, or mailto scheme, links receive rel="nofollow", and inline CSS is
+        limited to the allowed properties. Rejected with validation_failed when
+        the policy would alter a template action.
+    headers:
+      type: array
+      maxItems: 10000
+      items:
+        $ref: "#/AutoReplyTemplateHeader"
+
+UpdateAutoReplyTemplateRequest:
+  type: object
+  additionalProperties: false
+  required: [display_name, from_address, subject, text_body, html_body, headers]
+  properties:
+    display_name:
+      type: string
+      minLength: 1
+      maxLength: 255
+    from_address:
+      type: string
+      description: RFC 5322 mailbox, optionally including a display name.
+      maxLength: 320
+    subject:
+      type: string
+      minLength: 1
+      maxLength: 1048576
+    text_body:
+      type: string
+      nullable: true
+      maxLength: 1048576
+    html_body:
+      type: string
+      nullable: true
+      maxLength: 1048576
+      description: >-
+        HTML reply body, stored as an HTML fragment. Normalised on update by an
+        authoring-time content policy: elements and attributes outside the
+        policy allowlist are removed, URLs must be relative or use the http,
+        https, or mailto scheme, links receive rel="nofollow", and inline CSS is
+        limited to the allowed properties. Rejected with validation_failed when
+        the policy would alter a template action.
+    headers:
+      type: array
+      maxItems: 10000
+      items:
+        $ref: "#/AutoReplyTemplateHeader"
+
+SetAutoReplyTemplateActiveRequest:
+  type: object
+  additionalProperties: false
+  required: [is_active]
+  properties:
+    is_active:
+      type: boolean
+
+AutoReplyTemplateContent:
+  type: object
+  additionalProperties: false
+  required: [subject, text_body, html_body, headers]
+  description: >-
+    Stored template content, as the listener renders it. Tenant-scoped and
+    readable with `auto_reply_templates.read`; it is configuration, not a
+    credential, and is returned only by `getAutoReplyTemplateContent`.
+  properties:
+    subject:
+      type: string
+      minLength: 1
+      maxLength: 1048576
+    text_body:
+      type: string
+      nullable: true
+      maxLength: 1048576
+    html_body:
+      type: string
+      nullable: true
+      maxLength: 1048576
+      description: The stored HTML body after the authoring-time content policy.
+    headers:
+      type: array
+      maxItems: 10000
+      items:
+        $ref: "#/AutoReplyTemplateHeader"

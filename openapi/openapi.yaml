@@ -1,0 +1,528 @@
+openapi: 3.0.3
+info:
+  title: mxRaven Control Plane API
+  version: v2
+  description: |
+    OpenAPI-first contract for the mxRaven control-plane v2 HTTP API.
+
+    This is the sole supported control-plane API contract; the v1 route surface is retired.
+servers:
+  - url: /
+security:
+  - BearerAuth: []
+tags:
+  - name: Tenants
+    description: Tenant lifecycle and identity-provisioning state.
+  - name: Listeners
+    description: Submission and MTA listener configuration.
+  - name: Suppressions
+    description: Tenant recipient suppression controls.
+  - name: Recipient Sets
+    description: Reusable tenant recipient collections.
+  - name: Auto-reply Templates
+    description: Masked tenant auto-reply template configuration.
+  - name: SMTP Forward Destinations
+    description: Tenant-owned and verified SMTP forwarding destinations.
+  - name: Inbound Routes
+    description: Recipient-domain routing to tenant MTA listeners.
+  - name: Domains
+    description: Tenant domain onboarding and DNS verification state.
+  - name: Sending Domain Policies
+    description: Submission-listener authorization for tenant domains.
+  - name: API Keys
+    description: Submission-listener SMTP credentials.
+  - name: SMTP Relays
+  - name: Storage Integrations
+  - name: Webhook Endpoints
+  - name: Identity Providers
+  - name: Abuse Control
+  - name: Global Suppressions
+  - name: Platform Resources
+  - name: Routing Scripts
+  - name: Billing
+  - name: Accounts
+  - name: Platform Commercial
+  - name: Platform Registration
+    description: Platform-controlled customer registration availability.
+  - name: Authentication
+  - name: Audit Log
+  - name: Quotas
+  - name: MTA Rate Limits
+  - name: Resource Search
+  - name: Mail Analytics
+    description: Bounded tenant mail activity and delivery aggregates.
+  - name: Connected Apps
+    description: Third-party applications, their platform registration, and per-workspace consent.
+paths:
+  /v2/tenants:
+    $ref: "./paths/tenant-lifecycle.yaml#/tenants"
+  /v2/tenants/{slug}:
+    $ref: "./paths/tenants.yaml#/tenant"
+  /v2/tenants/{slug}/listeners:
+    $ref: "./paths/listeners.yaml#/listeners"
+  /v2/tenants/{slug}/listeners/{listener_id}:
+    $ref: "./paths/listeners.yaml#/listener"
+  /v2/tenants/{slug}/listeners/{listener_id}/rspamd-scanning:
+    $ref: "./paths/listeners.yaml#/listenerRspamdScanning"
+  /v2/tenants/{slug}/listeners/{listener_id}/notifications:
+    $ref: "./paths/listeners.yaml#/listenerNotifications"
+  /v2/tenants/{slug}/suppressions:
+    $ref: "./paths/suppressions.yaml#/tenantSuppressions"
+  /v2/tenants/{slug}/suppressions/{email_address}:
+    $ref: "./paths/suppressions.yaml#/tenantSuppression"
+  /v2/tenants/{slug}/recipient-sets:
+    $ref: "./paths/recipient-sets.yaml#/recipientSets"
+  /v2/tenants/{slug}/recipient-sets/{set_ref}:
+    $ref: "./paths/recipient-sets.yaml#/recipientSet"
+  /v2/tenants/{slug}/recipient-sets/{set_ref}/members:
+    $ref: "./paths/recipient-sets.yaml#/recipientSetMembers"
+  /v2/tenants/{slug}/recipient-sets/{set_ref}/members/{email_address}:
+    $ref: "./paths/recipient-sets.yaml#/recipientSetMember"
+  /v2/tenants/{slug}/recipient-sets/{set_ref}/members:batch-add:
+    $ref: "./paths/recipient-sets.yaml#/recipientSetMembersBatchAdd"
+  /v2/tenants/{slug}/recipient-sets/{set_ref}/members:batch-delete:
+    $ref: "./paths/recipient-sets.yaml#/recipientSetMembersBatchDelete"
+  /v2/tenants/{slug}/auto-reply-templates:
+    $ref: "./paths/auto-reply-templates.yaml#/autoReplyTemplates"
+  /v2/tenants/{slug}/auto-reply-templates/{template_id}:
+    $ref: "./paths/auto-reply-templates.yaml#/autoReplyTemplate"
+  /v2/tenants/{slug}/auto-reply-templates/ref/{template_ref}:
+    $ref: "./paths/auto-reply-templates.yaml#/autoReplyTemplateByRef"
+  /v2/tenants/{slug}/auto-reply-templates/{template_id}/active:
+    $ref: "./paths/auto-reply-templates.yaml#/autoReplyTemplateActive"
+  /v2/tenants/{slug}/auto-reply-templates/{template_id}/content:
+    $ref: "./paths/auto-reply-templates.yaml#/autoReplyTemplateContent"
+  /v2/tenants/{slug}/smtp-forward-destinations:
+    $ref: "./paths/smtp-forward-destinations.yaml#/smtpForwardDestinations"
+  /v2/tenants/{slug}/smtp-forward-destinations/{destination_id}:
+    $ref: "./paths/smtp-forward-destinations.yaml#/smtpForwardDestination"
+  /v2/tenants/{slug}/smtp-forward-destinations/ref/{destination_ref}:
+    $ref: "./paths/smtp-forward-destinations.yaml#/smtpForwardDestinationByRef"
+  /v2/tenants/{slug}/smtp-forward-destinations/{destination_id}/send-verification:
+    $ref: "./paths/smtp-forward-destinations.yaml#/smtpForwardDestinationSendVerification"
+  /v2/smtp-forward-destination-verifications/confirm:
+    $ref: "./paths/smtp-forward-destinations.yaml#/smtpForwardDestinationConfirmation"
+  /v2/platform/tenants/{slug}/smtp-forward-destinations/{destination_id}/verify:
+    $ref: "./paths/smtp-forward-destinations.yaml#/platformVerifySMTPForwardDestination"
+  /v2/tenants/{slug}/inbound-routes:
+    $ref: "./paths/inbound-routes.yaml#/inboundRoutes"
+  /v2/tenants/{slug}/inbound-routes/{route_id}:
+    $ref: "./paths/inbound-routes.yaml#/inboundRoute"
+  /v2/tenants/{slug}/domains:
+    $ref: "./paths/domains.yaml#/domains"
+  /v2/tenants/{slug}/domains/{domain_id}:
+    $ref: "./paths/domains.yaml#/domain"
+  /v2/tenants/{slug}/listeners/{listener_id}/sending-domain-policy:
+    $ref: "./paths/sending-domain-policies.yaml#/sendingDomainPolicy"
+  /v2/tenants/{slug}/domains/{domain_id}/listener-grants:
+    $ref: "./paths/sending-domain-policies.yaml#/domainListenerGrants"
+  /v2/tenants/{slug}/listeners/{listener_id}/api-keys:
+    $ref: "./paths/api-keys.yaml#/apiKeys"
+  /v2/tenants/{slug}/listeners/{listener_id}/api-keys/{api_key_id}:
+    $ref: "./paths/api-keys.yaml#/apiKey"
+  /v2/tenants/{slug}/smtp-relays:
+    $ref: "./paths/secret-integrations.yaml#/smtpRelays"
+  /v2/tenants/{slug}/smtp-relays/{relay_id}:
+    $ref: "./paths/secret-integrations.yaml#/smtpRelay"
+  /v2/tenants/{slug}/smtp-relays/ref/{relay_ref}:
+    $ref: "./paths/secret-integrations.yaml#/smtpRelayByRef"
+  /v2/tenants/{slug}/smtp-relays/{relay_id}/active:
+    $ref: "./paths/secret-integrations.yaml#/smtpRelayActive"
+  /v2/tenants/{slug}/storage-integrations:
+    $ref: "./paths/secret-integrations.yaml#/storageIntegrations"
+  /v2/tenants/{slug}/storage-integrations/{integration_id}:
+    $ref: "./paths/secret-integrations.yaml#/storageIntegration"
+  /v2/tenants/{slug}/storage-integrations/ref/{storage_ref}:
+    $ref: "./paths/secret-integrations.yaml#/storageIntegrationByRef"
+  /v2/tenants/{slug}/storage-integrations/{integration_id}/active:
+    $ref: "./paths/secret-integrations.yaml#/storageIntegrationActive"
+  /v2/tenants/{slug}/webhook-endpoints:
+    $ref: "./paths/webhook-endpoints.yaml#/webhookEndpoints"
+  /v2/tenants/{slug}/webhook-endpoints/{endpoint_id}:
+    $ref: "./paths/webhook-endpoints.yaml#/webhookEndpoint"
+  /v2/tenants/{slug}/webhook-endpoints/ref/{webhook_ref}:
+    $ref: "./paths/webhook-endpoints.yaml#/webhookEndpointByRef"
+  /v2/tenants/{slug}/webhook-endpoints/{endpoint_id}/active:
+    $ref: "./paths/webhook-endpoints.yaml#/webhookEndpointActive"
+  /v2/tenants/{slug}/webhook-endpoints/{endpoint_id}/rotate-secret:
+    $ref: "./paths/webhook-endpoints.yaml#/webhookEndpointRotateSecret"
+  /v2/tenants/{slug}/webhook-endpoints/{endpoint_id}/credential:
+    $ref: "./paths/webhook-endpoints.yaml#/webhookEndpointCredential"
+  /v2/tenants/{slug}/identity-providers:
+    $ref: "./paths/identity-providers.yaml#/identityProviders"
+  /v2/tenants/{slug}/identity-providers/oauth:
+    $ref: "./paths/identity-providers.yaml#/tenantIdentityProviderOAuth"
+  /v2/tenants/{slug}/identity-providers/jwt:
+    $ref: "./paths/identity-providers.yaml#/tenantIdentityProviderJWT"
+  /v2/tenants/{slug}/identity-providers/saml:
+    $ref: "./paths/identity-providers.yaml#/tenantIdentityProviderSAML"
+  /v2/tenants/{slug}/identity-providers/ldap:
+    $ref: "./paths/identity-providers.yaml#/tenantIdentityProviderLDAP"
+  /v2/tenants/{slug}/identity-providers/google:
+    $ref: "./paths/identity-providers.yaml#/tenantIdentityProviderGoogle"
+  /v2/tenants/{slug}/identity-providers/azure-ad:
+    $ref: "./paths/identity-providers.yaml#/tenantIdentityProviderAzureAD"
+  /v2/tenants/{slug}/identity-providers/github:
+    $ref: "./paths/identity-providers.yaml#/tenantIdentityProviderGitHub"
+  /v2/tenants/{slug}/identity-providers/github-enterprise-server:
+    $ref: "./paths/identity-providers.yaml#/tenantIdentityProviderGitHubEnterpriseServer"
+  /v2/tenants/{slug}/identity-providers/gitlab:
+    $ref: "./paths/identity-providers.yaml#/tenantIdentityProviderGitLab"
+  /v2/tenants/{slug}/identity-providers/gitlab-self-hosted:
+    $ref: "./paths/identity-providers.yaml#/tenantIdentityProviderGitLabSelfHosted"
+  /v2/tenants/{slug}/identity-providers/apple:
+    $ref: "./paths/identity-providers.yaml#/tenantIdentityProviderApple"
+  /v2/tenants/{slug}/identity-provisioning:
+    $ref: "./paths/identity-providers.yaml#/tenantIdentityProvisioning"
+  /v2/tenants/{slug}/identity/claim-access:
+    $ref: "./paths/identity-providers.yaml#/tenantIdentityAccessClaim"
+  /v2/tenants/{slug}/identity-providers/{idp_id}/auto-grant:
+    $ref: "./paths/identity-providers.yaml#/tenantIdentityProviderAutoGrant"
+  /v2/tenants/{slug}/identity-providers/{idp_id}:
+    $ref: "./paths/identity-providers.yaml#/identityProvider"
+  /v2/platform/tenants/{slug}:
+    $ref: "./paths/tenant-lifecycle.yaml#/platformTenant"
+  /v2/platform/tenants/{slug}/suspension:
+    $ref: "./paths/tenant-lifecycle.yaml#/platformTenantSuspension"
+  /v2/platform/tenants/{slug}/identity/reconcile:
+    $ref: "./paths/tenant-lifecycle.yaml#/platformTenantIdentityReconcile"
+  /v2/platform/tenants/{slug}/abuse-findings:
+    $ref: "./paths/abuse-control.yaml#/abuseFindings"
+  /v2/platform/tenants/{slug}/abuse-findings/{finding_id}/resolve:
+    $ref: "./paths/abuse-control.yaml#/abuseFindingResolve"
+  /v2/platform/tenants/{slug}/abuse-control:
+    $ref: "./paths/abuse-control.yaml#/abuseControl"
+  /v2/platform/tenants/{slug}/abuse-control/outbound-pause:
+    $ref: "./paths/abuse-control.yaml#/abuseOutboundPause"
+  /v2/platform/global-suppressions:
+    $ref: "./paths/global-suppressions.yaml#/globalSuppressions"
+  /v2/platform/global-suppressions/{email_address}:
+    $ref: "./paths/global-suppressions.yaml#/globalSuppression"
+  /v2/platform/ip-pools:
+    $ref: "./paths/platform-resources.yaml#/ipPools"
+  /v2/platform/ip-pools/{pool_id}:
+    $ref: "./paths/platform-resources.yaml#/ipPool"
+  /v2/platform/ip-pools/{pool_id}/ip-addresses:
+    $ref: "./paths/platform-resources.yaml#/ipAddresses"
+  /v2/platform/ip-pools/{pool_id}/ip-addresses/{ip_address_id}:
+    $ref: "./paths/platform-resources.yaml#/ipAddress"
+  /v2/platform/ip-pools/{pool_id}/ip-addresses/{ip_address_id}/status:
+    $ref: "./paths/platform-resources.yaml#/ipAddressStatus"
+  /v2/platform/ip-pools/{pool_id}/ip-addresses/{ip_address_id}/reputation-score:
+    $ref: "./paths/platform-resources.yaml#/ipAddressReputationScore"
+  /v2/platform/dedicated-ip-leases:
+    $ref: "./paths/platform-resources.yaml#/dedicatedIPLeases"
+  /v2/platform/dedicated-ip-leases/{tenant_slug}/{pool_id}:
+    $ref: "./paths/platform-resources.yaml#/dedicatedIPLease"
+  /v2/tenants/{slug}/audit-log:
+    $ref: "./paths/governance.yaml#/auditLog"
+  /v2/tenants/{slug}/inbound-routing-outcomes:
+    $ref: "./paths/governance.yaml#/inboundRoutingOutcomes"
+  /v2/tenants/{slug}/dedicated-ip-pools:
+    $ref: "./paths/governance.yaml#/dedicatedIPPools"
+  /v2/tenants/{slug}/search:
+    $ref: "./paths/governance.yaml#/resourceSearch"
+  /v2/tenants/{slug}/mail-analytics/overview:
+    $ref: "./paths/mail-analytics.yaml#/mailAnalyticsOverview"
+  /v2/tenants/{slug}/mail-analytics/lifecycle:
+    $ref: "./paths/mail-analytics.yaml#/mailAnalyticsLifecycle"
+  /v2/tenants/{slug}/mail-analytics/breakdown:
+    $ref: "./paths/mail-analytics.yaml#/mailAnalyticsBreakdown"
+  /v2/tenants/{slug}/mail-analytics/comparison:
+    $ref: "./paths/mail-analytics.yaml#/mailAnalyticsComparison"
+  /v2/tenants/{slug}/mail-analytics/activity-heatmap:
+    $ref: "./paths/mail-analytics.yaml#/mailAnalyticsActivityHeatmap"
+  /v2/tenants/{slug}/mail-analytics/series:
+    $ref: "./paths/mail-analytics.yaml#/mailAnalyticsSeries"
+  /v2/tenants/{slug}/mail-analytics/domain-lifecycle:
+    $ref: "./paths/mail-analytics.yaml#/mailAnalyticsDomainLifecycle"
+  /v2/tenants/{slug}/mail-analytics/task-size-statistics:
+    $ref: "./paths/mail-analytics.yaml#/mailAnalyticsTaskSizeStatistics"
+  /v2/tenants/{slug}/mail-analytics/listener-overview:
+    $ref: "./paths/mail-analytics.yaml#/mailAnalyticsListenerOverview"
+  /v2/tenants/{slug}/reputation:
+    $ref: "./paths/tenant-deliverability.yaml#/tenantReputation"
+  /v2/tenants/{slug}/outbound-pause:
+    $ref: "./paths/tenant-deliverability.yaml#/tenantOutboundPause"
+  /v2/tenants/{slug}/abuse-findings:
+    $ref: "./paths/tenant-deliverability.yaml#/tenantAbuseFindings"
+  /v2/tenants/{slug}/quotas:
+    $ref: "./paths/quotas.yaml#/tenantQuotas"
+  /v2/platform/guardrail-profiles:
+    $ref: "./paths/quotas.yaml#/guardrailProfiles"
+  /v2/platform/guardrail-profiles/{profile_ref}:
+    $ref: "./paths/quotas.yaml#/guardrailProfile"
+  /v2/platform/tenants/{slug}/guardrail-profile:
+    $ref: "./paths/quotas.yaml#/tenantGuardrailAssignment"
+  /v2/platform/tenants/{slug}/guardrail-overrides:
+    $ref: "./paths/quotas.yaml#/tenantGuardrailOverrides"
+  /v2/platform/control-plane-rate-limits:
+    $ref: "./paths/control-plane-rate-limits.yaml#/operationRateLimits"
+  /v2/platform/control-plane-rate-limits/{operation_id}:
+    $ref: "./paths/control-plane-rate-limits.yaml#/operationRateLimit"
+  /v2/platform/tenants/{slug}/control-plane-rate-limits/{operation_id}:
+    $ref: "./paths/control-plane-rate-limits.yaml#/tenantOperationRateLimit"
+  /v2/platform/mta-rate-limit-override:
+    $ref: "./paths/mta-rate-limits.yaml#/globalOverride"
+  /v2/tenants/{slug}/mta-rate-limit-override:
+    $ref: "./paths/mta-rate-limits.yaml#/tenantOverride"
+  /v2/tenants/{slug}/listeners/{listener_id}/mta-rate-limit-override:
+    $ref: "./paths/mta-rate-limits.yaml#/listenerOverride"
+  /v2/tenants/{slug}/listeners/{listener_id}/script:
+    $ref: "./paths/routing-scripts.yaml#/listenerScript"
+  /v2/tenants/{slug}/listeners/{listener_id}/script/revisions:
+    $ref: "./paths/routing-scripts.yaml#/listenerScriptRevisions"
+  /v2/tenants/{slug}/listeners/{listener_id}/script/revisions/{revision}:
+    $ref: "./paths/routing-scripts.yaml#/listenerScriptRevision"
+  /v2/tenants/{slug}/listeners/{listener_id}/script/revisions/{revision}/simulate:
+    $ref: "./paths/routing-scripts.yaml#/listenerScriptRevisionSimulate"
+  /v2/tenants/{slug}/listeners/{listener_id}/script/revisions/{revision}/publish:
+    $ref: "./paths/routing-scripts.yaml#/listenerScriptRevisionPublish"
+  /v2/tenants/{slug}/listeners/{listener_id}/script/rollback:
+    $ref: "./paths/routing-scripts.yaml#/listenerScriptRollback"
+  /v2/tenants/{slug}/listeners/{listener_id}/script/export:
+    $ref: "./paths/routing-scripts.yaml#/listenerScriptExport"
+  /v2/tenants/{slug}/listeners/{listener_id}/script/body-access:
+    $ref: "./paths/routing-scripts.yaml#/listenerScriptBodyAccess"
+  /v2/billing/paddle/webhooks:
+    $ref: "./paths/billing.yaml#/paddleWebhook"
+  /v2/billing/catalog:
+    $ref: "./paths/billing.yaml#/catalog"
+  /v2/account:
+    $ref: "./paths/accounts.yaml#/account"
+  /v2/account/business:
+    $ref: "./paths/accounts.yaml#/accountBusiness"
+  /v2/account/address:
+    $ref: "./paths/accounts.yaml#/accountAddress"
+  /v2/account/signup:
+    $ref: "./paths/accounts.yaml#/signup"
+  /v2/account/onboarding:
+    $ref: "./paths/accounts.yaml#/onboarding"
+  /v2/account/billing:
+    $ref: "./paths/accounts.yaml#/billing"
+  /v2/account/billing/checkout:
+    $ref: "./paths/accounts.yaml#/checkout"
+  /v2/account/billing/upgrade-checkout:
+    $ref: "./paths/accounts.yaml#/upgradeCheckout"
+  /v2/account/billing/portal-session:
+    $ref: "./paths/accounts.yaml#/portalSession"
+  /v2/account/billing/usage:
+    $ref: "./paths/accounts.yaml#/usage"
+  /v2/account/billing/resubscribe:
+    $ref: "./paths/accounts.yaml#/resubscribe"
+  /v2/account/billing/subscription/resume:
+    $ref: "./paths/accounts.yaml#/resume"
+  /v2/account/billing/subscription/plan-change/preview:
+    $ref: "./paths/accounts.yaml#/planChangePreview"
+  /v2/account/billing/subscription/plan-change/apply:
+    $ref: "./paths/accounts.yaml#/planChangeApply"
+  /v2/account/workspaces:
+    $ref: "./paths/accounts.yaml#/workspaces"
+  /v2/account/workspaces/{workspace_ref}:
+    $ref: "./paths/accounts.yaml#/workspace"
+  /v2/account/workspaces/{workspace_ref}/identity/reconcile:
+    $ref: "./paths/accounts.yaml#/workspaceReconcile"
+  /v2/platform/customer-accounts:
+    $ref: "./paths/platform-commercial.yaml#/customerAccounts"
+  /v2/platform/customer-accounts/{account_ref}:
+    $ref: "./paths/platform-commercial.yaml#/customerAccount"
+  /v2/platform/customer-accounts/{account_ref}/business:
+    $ref: "./paths/platform-commercial.yaml#/customerAccountBusiness"
+  /v2/platform/customer-accounts/{account_ref}/address:
+    $ref: "./paths/platform-commercial.yaml#/customerAccountAddress"
+  /v2/platform/customer-accounts/{account_ref}/onboarding:
+    $ref: "./paths/platform-commercial.yaml#/customerAccountOnboarding"
+  /v2/platform/customer-accounts/{account_ref}/owner:
+    $ref: "./paths/platform-commercial.yaml#/customerAccountOwner"
+  /v2/platform/customer-accounts/{account_ref}/status:
+    $ref: "./paths/platform-commercial.yaml#/customerAccountStatus"
+  /v2/platform/customer-accounts/{account_ref}/billing:
+    $ref: "./paths/platform-commercial.yaml#/customerAccountBilling"
+  /v2/platform/customer-accounts/{account_ref}/billing/usage:
+    $ref: "./paths/platform-commercial.yaml#/customerAccountUsage"
+  /v2/platform/customer-accounts/{account_ref}/workspaces:
+    $ref: "./paths/platform-commercial.yaml#/customerAccountWorkspaces"
+  /v2/platform/customer-accounts/{account_ref}/workspaces/{workspace_ref}:
+    $ref: "./paths/platform-commercial.yaml#/customerAccountWorkspace"
+  /v2/platform/billing/catalog/sync:
+    $ref: "./paths/platform-commercial.yaml#/catalogSync"
+  /v2/platform/billing/paddle/reconcile:
+    $ref: "./paths/platform-commercial.yaml#/paddleReconcile"
+  /v2/platform/billing/usage-charge-batches:
+    $ref: "./paths/platform-commercial.yaml#/usageChargeBatches"
+  /v2/platform/registration-settings:
+    $ref: "./paths/registration.yaml#/platformRegistrationSettings"
+  /v2/auth/tenants/{tenant_slug}/login-context:
+    $ref: "./paths/auth.yaml#/tenantLoginContext"
+  /v2/auth/registrations:
+    $ref: "./paths/registration.yaml#/accountRegistration"
+  /v2/auth/registrations/verify:
+    $ref: "./paths/registration.yaml#/accountRegistrationVerification"
+  /v2/auth/registrations/resend:
+    $ref: "./paths/registration.yaml#/accountRegistrationResend"
+  /v2/connected-apps/scopes:
+    $ref: "./paths/connected-apps.yaml#/connectedAppScopes"
+  /v2/tenants/{slug}/connected-apps:
+    $ref: "./paths/connected-apps.yaml#/connectedApps"
+  /v2/tenants/{slug}/connected-apps/{installation_id}:
+    $ref: "./paths/connected-apps.yaml#/connectedApp"
+  /v2/tenants/{slug}/connected-apps/device-authorization/{user_code}:
+    $ref: "./paths/connected-apps.yaml#/connectedAppDeviceAuthorization"
+  /v2/tenants/{slug}/connected-apps/authorization-request:
+    $ref: "./paths/connected-apps.yaml#/connectedAppAuthorizationRequest"
+  /v2/platform/connected-apps:
+    $ref: "./paths/platform-connected-apps.yaml#/platformConnectedApps"
+  /v2/platform/connected-apps/{app_id}:
+    $ref: "./paths/platform-connected-apps.yaml#/platformConnectedApp"
+components:
+  securitySchemes:
+    BearerAuth:
+      $ref: "./components/security-schemes.yaml#/BearerAuth"
+  parameters:
+    TenantSlug:
+      $ref: "./components/parameters.yaml#/TenantSlug"
+    ConnectedAppID:
+      $ref: "./components/parameters.yaml#/ConnectedAppID"
+    InstallationID:
+      $ref: "./components/parameters.yaml#/InstallationID"
+    UserCode:
+      $ref: "./components/parameters.yaml#/UserCode"
+    PageSize:
+      $ref: "./components/parameters.yaml#/PageSize"
+    PageToken:
+      $ref: "./components/parameters.yaml#/PageToken"
+    ListenerID:
+      $ref: "./components/parameters.yaml#/ListenerID"
+    ScriptRevision:
+      $ref: "./components/parameters.yaml#/ScriptRevision"
+    AutoReplyTemplateID:
+      $ref: "./components/parameters.yaml#/AutoReplyTemplateID"
+    SMTPForwardDestinationID:
+      $ref: "./components/parameters.yaml#/SMTPForwardDestinationID"
+    InboundRouteID:
+      $ref: "./components/parameters.yaml#/InboundRouteID"
+    DomainID:
+      $ref: "./components/parameters.yaml#/DomainID"
+    APIKeyID:
+      $ref: "./components/parameters.yaml#/APIKeyID"
+    EmailAddress:
+      $ref: "./components/parameters.yaml#/EmailAddress"
+    ResourceRef:
+      $ref: "./components/parameters.yaml#/ResourceRef"
+    ProfileRef:
+      $ref: "./components/parameters.yaml#/ProfileRef"
+  headers:
+    TraceID:
+      $ref: "./components/headers.yaml#/TraceID"
+    WWWAuthenticate:
+      $ref: "./components/headers.yaml#/WWWAuthenticate"
+    NextPageToken:
+      $ref: "./components/headers.yaml#/NextPageToken"
+    RetryAfter:
+      $ref: "./components/headers.yaml#/RetryAfter"
+    Allow:
+      $ref: "./components/headers.yaml#/Allow"
+    Location:
+      $ref: "./components/headers.yaml#/Location"
+  responses:
+    BadRequest:
+      $ref: "./components/responses.yaml#/BadRequest"
+    Unauthorized:
+      $ref: "./components/responses.yaml#/Unauthorized"
+    Forbidden:
+      $ref: "./components/responses.yaml#/Forbidden"
+    NotFound:
+      $ref: "./components/responses.yaml#/NotFound"
+    MethodNotAllowed:
+      $ref: "./components/responses.yaml#/MethodNotAllowed"
+    Conflict:
+      $ref: "./components/responses.yaml#/Conflict"
+    ContentTooLarge:
+      $ref: "./components/responses.yaml#/ContentTooLarge"
+    UnsupportedMediaType:
+      $ref: "./components/responses.yaml#/UnsupportedMediaType"
+    UnprocessableContent:
+      $ref: "./components/responses.yaml#/UnprocessableContent"
+    TooManyRequests:
+      $ref: "./components/responses.yaml#/TooManyRequests"
+    InternalServerError:
+      $ref: "./components/responses.yaml#/InternalServerError"
+    BadGateway:
+      $ref: "./components/responses.yaml#/BadGateway"
+    ServiceUnavailable:
+      $ref: "./components/responses.yaml#/ServiceUnavailable"
+  schemas:
+    Problem:
+      $ref: "./components/schemas/problem.yaml"
+    ProblemError:
+      $ref: "./components/schemas/problem-error.yaml"
+    Tenant:
+      $ref: "./components/schemas/tenants.yaml#/Tenant"
+    Listener:
+      $ref: "./components/schemas/listeners.yaml#/Listener"
+    CreateListenerRequest:
+      $ref: "./components/schemas/listeners.yaml#/CreateListenerRequest"
+    UpdateListenerRequest:
+      $ref: "./components/schemas/listeners.yaml#/UpdateListenerRequest"
+    UpdateListenerRspamdScanningRequest:
+      $ref: "./components/schemas/listeners.yaml#/UpdateListenerRspamdScanningRequest"
+    ListenerScript:
+      $ref: "./components/schemas/routing-scripts.yaml#/ListenerScript"
+    ScriptRevision:
+      $ref: "./components/schemas/routing-scripts.yaml#/ScriptRevision"
+    ScriptRevisionSummary:
+      $ref: "./components/schemas/routing-scripts.yaml#/ScriptRevisionSummary"
+    CreateScriptRevisionRequest:
+      $ref: "./components/schemas/routing-scripts.yaml#/CreateScriptRevisionRequest"
+    SimulateScriptRevisionRequest:
+      $ref: "./components/schemas/routing-scripts.yaml#/SimulateScriptRevisionRequest"
+    ScriptSimulationResult:
+      $ref: "./components/schemas/routing-scripts.yaml#/ScriptSimulationResult"
+    TenantSuppression:
+      $ref: "./components/schemas/suppressions.yaml#/TenantSuppression"
+    CreateTenantSuppressionRequest:
+      $ref: "./components/schemas/suppressions.yaml#/CreateTenantSuppressionRequest"
+    UpdateTenantSuppressionRequest:
+      $ref: "./components/schemas/suppressions.yaml#/UpdateTenantSuppressionRequest"
+    RecipientSet:
+      $ref: "./components/schemas/recipient-sets.yaml#/RecipientSet"
+    RecipientSetMember:
+      $ref: "./components/schemas/recipient-sets.yaml#/RecipientSetMember"
+    RecipientSetBatchResult:
+      $ref: "./components/schemas/recipient-sets.yaml#/RecipientSetBatchResult"
+    AutoReplyTemplate:
+      $ref: "./components/schemas/auto-reply-templates.yaml#/AutoReplyTemplate"
+    CreateAutoReplyTemplateRequest:
+      $ref: "./components/schemas/auto-reply-templates.yaml#/CreateAutoReplyTemplateRequest"
+    UpdateAutoReplyTemplateRequest:
+      $ref: "./components/schemas/auto-reply-templates.yaml#/UpdateAutoReplyTemplateRequest"
+    SetAutoReplyTemplateActiveRequest:
+      $ref: "./components/schemas/auto-reply-templates.yaml#/SetAutoReplyTemplateActiveRequest"
+    SMTPForwardDestination:
+      $ref: "./components/schemas/smtp-forward-destinations.yaml#/SMTPForwardDestination"
+    CreateSMTPForwardDestinationRequest:
+      $ref: "./components/schemas/smtp-forward-destinations.yaml#/CreateSMTPForwardDestinationRequest"
+    ConfirmSMTPForwardDestinationRequest:
+      $ref: "./components/schemas/smtp-forward-destinations.yaml#/ConfirmSMTPForwardDestinationRequest"
+    PlatformVerifySMTPForwardDestinationRequest:
+      $ref: "./components/schemas/smtp-forward-destinations.yaml#/PlatformVerifySMTPForwardDestinationRequest"
+    InboundRoute:
+      $ref: "./components/schemas/inbound-routes.yaml#/InboundRoute"
+    CreateInboundRouteRequest:
+      $ref: "./components/schemas/inbound-routes.yaml#/CreateInboundRouteRequest"
+    UpdateInboundRouteRequest:
+      $ref: "./components/schemas/inbound-routes.yaml#/UpdateInboundRouteRequest"
+    Domain:
+      $ref: "./components/schemas/domains.yaml#/Domain"
+    CreateDomainRequest:
+      $ref: "./components/schemas/domains.yaml#/CreateDomainRequest"
+    ReplaceDomainRequest:
+      $ref: "./components/schemas/domains.yaml#/ReplaceDomainRequest"
+    SendingDomainPolicy:
+      $ref: "./components/schemas/sending-domain-policies.yaml#/SendingDomainPolicy"
+    ReplaceSendingDomainPolicyRequest:
+      $ref: "./components/schemas/sending-domain-policies.yaml#/ReplaceSendingDomainPolicyRequest"
+    APIKey:
+      $ref: "./components/schemas/api-keys.yaml#/APIKey"
+    IssuedAPIKey:
+      $ref: "./components/schemas/api-keys.yaml#/IssuedAPIKey"

@@ -1,0 +1,41 @@
+type: object
+additionalProperties: false
+required:
+  - type
+  - title
+  - status
+  - code
+properties:
+  type:
+    type: string
+    format: uri-reference
+    pattern: "^urn:mxraven:problem:[a-z][a-z0-9_]*$"
+    description: Stable URI identifying the problem category.
+  title:
+    type: string
+    description: Short, human-readable summary of the problem category.
+  status:
+    type: integer
+    minimum: 100
+    maximum: 599
+    description: HTTP status code returned for this occurrence.
+  code:
+    type: string
+    pattern: "^[a-z][a-z0-9_]*$"
+    description: Stable machine-readable mxRaven error code.
+  detail:
+    type: string
+    description: Safe human-readable detail specific to this occurrence.
+  instance:
+    type: string
+    format: uri-reference
+    description: URI reference identifying this occurrence when available.
+  trace_id:
+    type: string
+    pattern: "^[0-9a-f]{32}$"
+    description: Trace identifier suitable for support correlation.
+  errors:
+    type: array
+    description: Actionable validation issues when more detail is useful.
+    items:
+      $ref: "./problem-error.yaml"

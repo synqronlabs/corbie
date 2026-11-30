@@ -1,0 +1,246 @@
+QuotaLimitInt32: { type: integer, format: int32, minimum: -1, maximum: 2147483647 }
+PositiveInt32: { type: integer, format: int32, minimum: 1, maximum: 2147483647 }
+NonNegativeInt64: { type: integer, format: int64, minimum: 0 }
+PositiveInt64: { type: integer, format: int64, minimum: 1 }
+PositiveNumber: { type: number, format: double, minimum: 0, exclusiveMinimum: true }
+NonNegativeNumber: { type: number, format: double, minimum: 0 }
+UnitInterval: { type: number, format: double, minimum: 0, maximum: 1 }
+ScoreInt32: { type: integer, format: int32, minimum: 0, maximum: 100 }
+
+QuotaValues:
+  type: object
+  additionalProperties: false
+  properties:
+    max_submission_listeners: { $ref: "#/QuotaLimitInt32" }
+    max_mta_listeners: { $ref: "#/QuotaLimitInt32" }
+    max_domains: { $ref: "#/QuotaLimitInt32" }
+    max_inbound_routes: { $ref: "#/QuotaLimitInt32" }
+    max_api_keys: { $ref: "#/QuotaLimitInt32" }
+    max_api_keys_per_listener: { $ref: "#/QuotaLimitInt32" }
+    max_script_source_bytes: { $ref: "#/QuotaLimitInt32" }
+    max_script_revisions_per_listener: { $ref: "#/QuotaLimitInt32" }
+    max_smtp_relays: { $ref: "#/QuotaLimitInt32" }
+    max_storage_integrations: { $ref: "#/QuotaLimitInt32" }
+    max_http_endpoints: { $ref: "#/QuotaLimitInt32" }
+    max_auto_reply_templates: { $ref: "#/QuotaLimitInt32" }
+    max_identity_providers: { $ref: "#/QuotaLimitInt32" }
+    max_manual_tenant_suppressions: { $ref: "#/QuotaLimitInt32" }
+    max_recipient_sets: { $ref: "#/QuotaLimitInt32" }
+    max_recipient_set_members: { $ref: "#/QuotaLimitInt32" }
+    max_recipient_set_members_per_set: { $ref: "#/QuotaLimitInt32" }
+    max_dedicated_ip_leases: { $ref: "#/QuotaLimitInt32" }
+    max_dedicated_ip_addresses: { $ref: "#/QuotaLimitInt32" }
+    submission_base_recipient_rate_per_minute: { $ref: "#/PositiveNumber" }
+    submission_burst: { $ref: "#/PositiveInt32" }
+    submission_max_concurrency: { $ref: "#/PositiveInt32" }
+    submission_min_rate_multiplier: { $ref: "#/UnitInterval" }
+    mta_message_rate_per_minute: { $ref: "#/PositiveNumber" }
+    mta_recipient_rate_per_minute: { $ref: "#/PositiveNumber" }
+    mta_task_rate_per_minute: { $ref: "#/PositiveNumber" }
+    mta_burst: { $ref: "#/PositiveInt32" }
+    mta_max_concurrency: { $ref: "#/PositiveInt32" }
+    mta_rspamd_scanning_enabled: { type: boolean }
+    reputation_recovery_target_score: { $ref: "#/ScoreInt32" }
+    reputation_spam_complaint_weight: { type: integer, format: int32, minimum: 0 }
+    reputation_policy_violation_weight: { type: integer, format: int32, minimum: 0 }
+    reputation_hard_bounce_weight: { type: integer, format: int32, minimum: 0 }
+    reputation_unsubscribe_weight: { type: integer, format: int32, minimum: 0 }
+    reputation_negative_streak_bonus_cap: { type: integer, format: int32, minimum: 0 }
+    reputation_unsubscribe_window_seconds: { $ref: "#/PositiveInt64" }
+    reputation_unsubscribe_threshold: { $ref: "#/NonNegativeInt64" }
+    reputation_recovery_quiet_period_seconds: { $ref: "#/NonNegativeInt64" }
+    reputation_recovery_successes_per_point: { $ref: "#/PositiveInt64" }
+    abuse_control_enabled: { type: boolean }
+    abuse_auto_pause_enabled: { type: boolean }
+    abuse_evaluation_window_seconds: { $ref: "#/PositiveInt64" }
+    abuse_min_egress_tasks: { $ref: "#/NonNegativeInt64" }
+    abuse_suppressed_send_rate_threshold: { $ref: "#/NonNegativeNumber" }
+    abuse_suppression_applied_rate_threshold: { $ref: "#/NonNegativeNumber" }
+    abuse_spam_complaint_rate_threshold: { $ref: "#/NonNegativeNumber" }
+    abuse_hard_bounce_rate_threshold: { $ref: "#/NonNegativeNumber" }
+    abuse_policy_violation_rate_threshold: { $ref: "#/NonNegativeNumber" }
+    abuse_unsubscribe_rate_threshold: { $ref: "#/NonNegativeNumber" }
+    abuse_low_reputation_score_threshold: { $ref: "#/ScoreInt32" }
+
+TenantGuardrailProfileRequest:
+  type: object
+  additionalProperties: false
+  required: [profile_ref, display_name]
+  properties:
+    profile_ref: { type: string, minLength: 1, maxLength: 100, pattern: "^[A-Za-z0-9][A-Za-z0-9._-]*$" }
+    display_name: { type: string, minLength: 1, maxLength: 255 }
+    description: { type: string, nullable: true, maxLength: 4096 }
+    is_active: { type: boolean }
+    is_default: { type: boolean }
+    limits: { $ref: "#/QuotaValues" }
+
+UpdateTenantGuardrailProfileRequest:
+  type: object
+  additionalProperties: false
+  required: [display_name, description, is_active, is_default, limits]
+  properties:
+    display_name: { type: string, minLength: 1, maxLength: 255 }
+    description: { type: string, nullable: true, maxLength: 4096 }
+    is_active: { type: boolean }
+    is_default: { type: boolean }
+    limits: { $ref: "#/QuotaValues" }
+
+TenantGuardrailProfile:
+  type: object
+  additionalProperties: false
+  required: [id, profile_ref, display_name, is_active, is_default, limits]
+  properties:
+    id: { type: string, format: uuid }
+    profile_ref: { type: string }
+    display_name: { type: string }
+    description: { type: string, nullable: true }
+    is_active: { type: boolean }
+    is_default: { type: boolean }
+    limits: { $ref: "#/QuotaValues" }
+
+TenantQuota:
+  type: object
+  additionalProperties: false
+  required: [tenant_id, tenant_slug, guardrail_profile, effective, usage, over_limit]
+  properties:
+    tenant_id: { type: string, format: uuid }
+    tenant_slug: { type: string }
+    guardrail_profile:
+      type: object
+      additionalProperties: false
+      required: [id, profile_ref, display_name, is_active]
+      properties:
+        id: { type: string, format: uuid }
+        profile_ref: { type: string }
+        display_name: { type: string }
+        is_active: { type: boolean }
+    effective:
+      $ref: "#/EffectiveTenantQuotas"
+    usage:
+      type: object
+      additionalProperties: false
+      required: [submission_listeners, mta_listeners, domains, inbound_routes, api_keys, script_source_bytes, smtp_relays, storage_integrations, http_endpoints, auto_reply_templates, identity_providers, manual_tenant_suppressions, recipient_sets, recipient_set_members, dedicated_ip_leases, dedicated_ip_addresses]
+      properties:
+        submission_listeners: { $ref: "#/NonNegativeInt64" }
+        mta_listeners: { $ref: "#/NonNegativeInt64" }
+        domains: { $ref: "#/NonNegativeInt64" }
+        inbound_routes: { $ref: "#/NonNegativeInt64" }
+        api_keys: { $ref: "#/NonNegativeInt64" }
+        script_source_bytes: { $ref: "#/NonNegativeInt64" }
+        smtp_relays: { $ref: "#/NonNegativeInt64" }
+        storage_integrations: { $ref: "#/NonNegativeInt64" }
+        http_endpoints: { $ref: "#/NonNegativeInt64" }
+        auto_reply_templates: { $ref: "#/NonNegativeInt64" }
+        identity_providers: { $ref: "#/NonNegativeInt64" }
+        manual_tenant_suppressions: { $ref: "#/NonNegativeInt64" }
+        recipient_sets: { $ref: "#/NonNegativeInt64" }
+        recipient_set_members: { $ref: "#/NonNegativeInt64" }
+        dedicated_ip_leases: { $ref: "#/NonNegativeInt64" }
+        dedicated_ip_addresses: { $ref: "#/NonNegativeInt64" }
+        api_keys_per_listener:
+          $ref: "#/ListenerScopedQuotaUsage"
+        script_revisions_per_listener:
+          $ref: "#/ListenerScopedQuotaUsage"
+        recipient_set_members_per_set:
+          $ref: "#/RecipientSetScopedQuotaUsage"
+    over_limit:
+      type: object
+      additionalProperties: { type: boolean }
+      x-openapi-contract-freeform: true
+
+ListenerScopedQuotaUsage:
+  type: object
+  additionalProperties: false
+  required: [usage, listener_id, listener_display_name]
+  description: Highest per-listener usage for a quota that applies inside one listener. This is a high-watermark, not a workspace sum.
+  properties:
+    usage: { $ref: "#/NonNegativeInt64" }
+    listener_id: { type: string, format: uuid }
+    listener_display_name: { type: string, minLength: 1, maxLength: 255 }
+
+RecipientSetScopedQuotaUsage:
+  type: object
+  additionalProperties: false
+  required: [usage, recipient_set_id, set_ref]
+  description: Highest per-set usage for a quota that applies inside one recipient set. This is a high-watermark, not a workspace sum.
+  properties:
+    usage: { $ref: "#/NonNegativeInt64" }
+    recipient_set_id: { type: string, format: uuid }
+    set_ref: { type: string, minLength: 1, maxLength: 100 }
+    display_name: { type: string, nullable: true, maxLength: 255 }
+
+EffectiveTenantQuotas:
+  type: object
+  additionalProperties: false
+  required: [profile_id, profile_ref, profile_display_name, profile_is_active]
+  properties:
+    profile_id: { type: string, format: uuid }
+    profile_ref: { type: string }
+    profile_display_name: { type: string }
+    profile_is_active: { type: boolean }
+    max_submission_listeners: { $ref: "#/QuotaLimitInt32" }
+    max_mta_listeners: { $ref: "#/QuotaLimitInt32" }
+    max_domains: { $ref: "#/QuotaLimitInt32" }
+    max_inbound_routes: { $ref: "#/QuotaLimitInt32" }
+    max_api_keys: { $ref: "#/QuotaLimitInt32" }
+    max_api_keys_per_listener: { $ref: "#/QuotaLimitInt32" }
+    max_script_source_bytes: { $ref: "#/QuotaLimitInt32" }
+    max_script_revisions_per_listener: { $ref: "#/QuotaLimitInt32" }
+    max_smtp_relays: { $ref: "#/QuotaLimitInt32" }
+    max_storage_integrations: { $ref: "#/QuotaLimitInt32" }
+    max_http_endpoints: { $ref: "#/QuotaLimitInt32" }
+    max_auto_reply_templates: { $ref: "#/QuotaLimitInt32" }
+    max_identity_providers: { $ref: "#/QuotaLimitInt32" }
+    max_manual_tenant_suppressions: { $ref: "#/QuotaLimitInt32" }
+    max_recipient_sets: { $ref: "#/QuotaLimitInt32" }
+    max_recipient_set_members: { $ref: "#/QuotaLimitInt32" }
+    max_recipient_set_members_per_set: { $ref: "#/QuotaLimitInt32" }
+    max_dedicated_ip_leases: { $ref: "#/QuotaLimitInt32" }
+    max_dedicated_ip_addresses: { $ref: "#/QuotaLimitInt32" }
+    submission_base_recipient_rate_per_minute: { $ref: "#/PositiveNumber" }
+    submission_burst: { $ref: "#/PositiveInt32" }
+    submission_max_concurrency: { $ref: "#/PositiveInt32" }
+    submission_min_rate_multiplier: { $ref: "#/UnitInterval" }
+    mta_message_rate_per_minute: { $ref: "#/PositiveNumber" }
+    mta_recipient_rate_per_minute: { $ref: "#/PositiveNumber" }
+    mta_task_rate_per_minute: { $ref: "#/PositiveNumber" }
+    mta_burst: { $ref: "#/PositiveInt32" }
+    mta_max_concurrency: { $ref: "#/PositiveInt32" }
+    mta_rspamd_scanning_enabled: { type: boolean }
+    reputation_recovery_target_score: { $ref: "#/ScoreInt32" }
+    reputation_spam_complaint_weight: { type: integer, format: int32, minimum: 0 }
+    reputation_policy_violation_weight: { type: integer, format: int32, minimum: 0 }
+    reputation_hard_bounce_weight: { type: integer, format: int32, minimum: 0 }
+    reputation_unsubscribe_weight: { type: integer, format: int32, minimum: 0 }
+    reputation_negative_streak_bonus_cap: { type: integer, format: int32, minimum: 0 }
+    reputation_unsubscribe_window_seconds: { $ref: "#/PositiveInt64" }
+    reputation_unsubscribe_threshold: { $ref: "#/NonNegativeInt64" }
+    reputation_recovery_quiet_period_seconds: { $ref: "#/NonNegativeInt64" }
+    reputation_recovery_successes_per_point: { $ref: "#/PositiveInt64" }
+    abuse_control_enabled: { type: boolean }
+    abuse_auto_pause_enabled: { type: boolean }
+    abuse_evaluation_window_seconds: { $ref: "#/PositiveInt64" }
+    abuse_min_egress_tasks: { $ref: "#/NonNegativeInt64" }
+    abuse_suppressed_send_rate_threshold: { $ref: "#/NonNegativeNumber" }
+    abuse_suppression_applied_rate_threshold: { $ref: "#/NonNegativeNumber" }
+    abuse_spam_complaint_rate_threshold: { $ref: "#/NonNegativeNumber" }
+    abuse_hard_bounce_rate_threshold: { $ref: "#/NonNegativeNumber" }
+    abuse_policy_violation_rate_threshold: { $ref: "#/NonNegativeNumber" }
+    abuse_unsubscribe_rate_threshold: { $ref: "#/NonNegativeNumber" }
+    abuse_low_reputation_score_threshold: { $ref: "#/ScoreInt32" }
+
+AssignTenantGuardrailProfileRequest:
+  type: object
+  additionalProperties: false
+  required: [profile_ref]
+  properties:
+    profile_ref: { type: string, minLength: 1, maxLength: 100 }
+
+TenantGuardrailOverrides:
+  type: object
+  additionalProperties: false
+  required: [tenant_id, tenant_slug, overrides]
+  properties:
+    tenant_id: { type: string, format: uuid }
+    tenant_slug: { type: string }
+    overrides: { $ref: "#/QuotaValues" }

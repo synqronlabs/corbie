@@ -1,0 +1,47 @@
+TraceID:
+  description: Trace identifier for support correlation.
+  schema:
+    type: string
+    pattern: "^[0-9a-f]{32}$"
+
+WWWAuthenticate:
+  description: Bearer authentication challenge.
+  schema:
+    type: string
+
+NextPageToken:
+  description: Opaque token for the next page. Omitted on the terminal page.
+  schema:
+    type: string
+    minLength: 1
+    maxLength: 2048
+
+PreviousPageToken:
+  description: Opaque token for the previous page. Omitted on the first page.
+  schema:
+    type: string
+    minLength: 1
+    maxLength: 2048
+
+LastPageToken:
+  description: Opaque token for the last page. Omitted when the current page is terminal.
+  schema:
+    type: string
+    minLength: 1
+    maxLength: 2048
+
+RetryAfter:
+  description: Delay before retrying, expressed as seconds or an HTTP date.
+  schema:
+    type: string
+
+Allow:
+  description: HTTP methods supported by the requested route.
+  schema:
+    type: string
+
+Location:
+  description: URI of the created resource.
+  schema:
+    type: string
+    format: uri-reference

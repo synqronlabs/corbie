@@ -1,0 +1,71 @@
+SuppressionReason:
+  type: string
+  enum: [unsubscribe, bounce]
+
+TenantSuppression:
+  type: object
+  additionalProperties: false
+  required:
+    - tenant_id
+    - email_address
+    - canonical_email_address
+  properties:
+    tenant_id:
+      type: string
+      format: uuid
+    email_address:
+      type: string
+      format: email
+      maxLength: 255
+    canonical_email_address:
+      type: string
+      format: email
+      maxLength: 255
+      description: Provider-canonical mailbox identity used for matching. Provider-equivalent addresses (for example Gmail dot or subaddress variants and domain aliases) share one suppression and the same canonical value.
+    reason:
+      $ref: "#/SuppressionReason"
+    system_managed:
+      type: boolean
+      description: True when the suppression was written by mxRaven feedback rather than a customer. System-managed suppressions cannot be modified or deleted through the tenant API.
+    source:
+      type: string
+      nullable: true
+      maxLength: 50
+      description: Opaque provenance label such as `one_click_unsubscribe`. Null for manual suppressions.
+    feedback_count:
+      type: integer
+      format: int64
+      minimum: 0
+      description: Number of feedback signals that contributed to this suppression.
+    added_at:
+      type: string
+      format: date-time
+    last_feedback_at:
+      type: string
+      format: date-time
+      nullable: true
+    updated_at:
+      type: string
+      format: date-time
+
+CreateTenantSuppressionRequest:
+  type: object
+  additionalProperties: false
+  required: [email_address]
+  properties:
+    email_address:
+      type: string
+      format: email
+      maxLength: 255
+    reason:
+      $ref: "#/SuppressionReason"
+
+UpdateTenantSuppressionRequest:
+  type: object
+  additionalProperties: false
+  required: [reason]
+  properties:
+    reason:
+      allOf:
+        - $ref: "#/SuppressionReason"
+      nullable: true

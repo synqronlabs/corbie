@@ -1,0 +1,109 @@
+ListenerType:
+  type: string
+  enum: [submission, mta]
+
+ListenerStreamType:
+  type: string
+  enum: [transactional, marketing, system]
+
+CreatableListenerStreamType:
+  type: string
+  enum: [transactional, marketing]
+
+Listener:
+  type: object
+  additionalProperties: false
+  required:
+    - id
+    - tenant_id
+    - display_name
+    - listener_type
+    - stream_type
+    - rspamd_scanning_enabled
+    - script_body_access
+  properties:
+    id:
+      type: string
+      format: uuid
+    tenant_id:
+      type: string
+      format: uuid
+    display_name:
+      type: string
+      minLength: 1
+      maxLength: 255
+    listener_type:
+      $ref: "#/ListenerType"
+    stream_type:
+      $ref: "#/ListenerStreamType"
+    rspamd_scanning_enabled:
+      type: boolean
+    active_script_revision_id:
+      type: string
+      format: uuid
+      description: >-
+        The published routing script revision. Absent when the listener has no
+        script and uses the listener-type default (submission delivers, MTA drops).
+    script_body_access:
+      type: boolean
+      description: MTA only. Whether the routing script may read the text/plain body.
+
+CreateListenerRequest:
+  type: object
+  additionalProperties: false
+  required:
+    - display_name
+    - listener_type
+    - stream_type
+  properties:
+    display_name:
+      type: string
+      minLength: 1
+      maxLength: 255
+    listener_type:
+      $ref: "#/ListenerType"
+    stream_type:
+      $ref: "#/CreatableListenerStreamType"
+    rspamd_scanning_enabled:
+      type: boolean
+      description: Defaults to true for MTA and false for submission listeners.
+
+UpdateListenerRequest:
+  type: object
+  additionalProperties: false
+  required: [display_name]
+  properties:
+    display_name:
+      type: string
+      minLength: 1
+      maxLength: 255
+
+UpdateListenerRspamdScanningRequest:
+  type: object
+  additionalProperties: false
+  required: [enabled]
+  properties:
+    enabled:
+      type: boolean
+
+ListenerNotificationSetting:
+  type: object
+  additionalProperties: false
+  required: [enabled, subject, consumer]
+  properties:
+    enabled:
+      type: boolean
+    subject:
+      type: string
+      description: Subject prefix client notifications are published on for this listener.
+    consumer:
+      type: string
+      description: Durable pull consumer a client binds to in order to read those events.
+
+UpdateListenerNotificationsRequest:
+  type: object
+  additionalProperties: false
+  required: [enabled]
+  properties:
+    enabled:
+      type: boolean

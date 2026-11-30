@@ -1,0 +1,78 @@
+globalSuppressions:
+  get:
+    tags: [Global Suppressions]
+    operationId: listGlobalSuppressions
+    x-platform-only: true
+    x-required-scopes: [platform.admin]
+    parameters: [{$ref: "../components/parameters.yaml#/PageSize"}, {$ref: "../components/parameters.yaml#/PageToken"}]
+    responses:
+      "200":
+        description: Global suppressions.
+        headers: {X-Trace-ID: {$ref: "../components/headers.yaml#/TraceID"}, X-Next-Page-Token: {$ref: "../components/headers.yaml#/NextPageToken"}}
+        content: {application/json: {schema: {type: array, items: {$ref: "../components/schemas/global-suppressions.yaml#/GlobalSuppression"}}}}
+      "400": {$ref: "../components/responses.yaml#/BadRequest"}
+      "401": {$ref: "../components/responses.yaml#/Unauthorized"}
+      "403": {$ref: "../components/responses.yaml#/Forbidden"}
+      "500": {$ref: "../components/responses.yaml#/InternalServerError"}
+  post:
+    tags: [Global Suppressions]
+    operationId: createGlobalSuppression
+    x-platform-only: true
+    x-required-scopes: [platform.admin]
+    requestBody: {required: true, content: {application/json: {schema: {$ref: "../components/schemas/global-suppressions.yaml#/CreateGlobalSuppressionRequest"}}}}
+    responses:
+      "201":
+        description: Global suppression created.
+        headers: {X-Trace-ID: {$ref: "../components/headers.yaml#/TraceID"}, Location: {$ref: "../components/headers.yaml#/Location"}}
+        content: {application/json: {schema: {$ref: "../components/schemas/global-suppressions.yaml#/GlobalSuppression"}}}
+      "400": {$ref: "../components/responses.yaml#/BadRequest"}
+      "401": {$ref: "../components/responses.yaml#/Unauthorized"}
+      "403": {$ref: "../components/responses.yaml#/Forbidden"}
+      "409": {$ref: "../components/responses.yaml#/Conflict"}
+      "413": {$ref: "../components/responses.yaml#/ContentTooLarge"}
+      "415": {$ref: "../components/responses.yaml#/UnsupportedMediaType"}
+      "422": {$ref: "../components/responses.yaml#/UnprocessableContent"}
+      "500": {$ref: "../components/responses.yaml#/InternalServerError"}
+
+globalSuppression:
+  parameters: [{$ref: "../components/parameters.yaml#/EmailAddress"}]
+  get:
+    tags: [Global Suppressions]
+    operationId: getGlobalSuppression
+    x-platform-only: true
+    x-required-scopes: [platform.admin]
+    responses:
+      "200": {description: Global suppression., headers: {X-Trace-ID: {$ref: "../components/headers.yaml#/TraceID"}}, content: {application/json: {schema: {$ref: "../components/schemas/global-suppressions.yaml#/GlobalSuppression"}}}}
+      "400": {$ref: "../components/responses.yaml#/BadRequest"}
+      "401": {$ref: "../components/responses.yaml#/Unauthorized"}
+      "403": {$ref: "../components/responses.yaml#/Forbidden"}
+      "404": {$ref: "../components/responses.yaml#/NotFound"}
+      "500": {$ref: "../components/responses.yaml#/InternalServerError"}
+  put:
+    tags: [Global Suppressions]
+    operationId: updateGlobalSuppression
+    x-platform-only: true
+    x-required-scopes: [platform.admin]
+    requestBody: {required: true, content: {application/json: {schema: {$ref: "../components/schemas/global-suppressions.yaml#/UpdateGlobalSuppressionRequest"}}}}
+    responses:
+      "200": {description: Updated global suppression., headers: {X-Trace-ID: {$ref: "../components/headers.yaml#/TraceID"}}, content: {application/json: {schema: {$ref: "../components/schemas/global-suppressions.yaml#/GlobalSuppression"}}}}
+      "400": {$ref: "../components/responses.yaml#/BadRequest"}
+      "401": {$ref: "../components/responses.yaml#/Unauthorized"}
+      "403": {$ref: "../components/responses.yaml#/Forbidden"}
+      "404": {$ref: "../components/responses.yaml#/NotFound"}
+      "413": {$ref: "../components/responses.yaml#/ContentTooLarge"}
+      "415": {$ref: "../components/responses.yaml#/UnsupportedMediaType"}
+      "422": {$ref: "../components/responses.yaml#/UnprocessableContent"}
+      "500": {$ref: "../components/responses.yaml#/InternalServerError"}
+  delete:
+    tags: [Global Suppressions]
+    operationId: deleteGlobalSuppression
+    x-platform-only: true
+    x-required-scopes: [platform.admin]
+    responses:
+      "204": {description: Global suppression deleted., headers: {X-Trace-ID: {$ref: "../components/headers.yaml#/TraceID"}}}
+      "400": {$ref: "../components/responses.yaml#/BadRequest"}
+      "401": {$ref: "../components/responses.yaml#/Unauthorized"}
+      "403": {$ref: "../components/responses.yaml#/Forbidden"}
+      "404": {$ref: "../components/responses.yaml#/NotFound"}
+      "500": {$ref: "../components/responses.yaml#/InternalServerError"}

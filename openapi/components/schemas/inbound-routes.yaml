@@ -1,0 +1,63 @@
+InboundRoute:
+  type: object
+  additionalProperties: false
+  required: [id, tenant_id, mta_listener_id, domain_name, is_verified, verification_status, txt_verified, mx_verified, dns_last_checked_at, verification_token, required_customer_records]
+  properties:
+    id:
+      type: string
+      format: uuid
+    tenant_id:
+      type: string
+      format: uuid
+    mta_listener_id:
+      type: string
+      format: uuid
+    domain_name:
+      type: string
+      minLength: 1
+      maxLength: 255
+    is_verified:
+      type: boolean
+      description: Derived from this route's scheduler-managed inbound TXT and MX verification; clients cannot set this field.
+    verification_status:
+      type: string
+      enum: [pending, verified, suspended]
+    txt_verified: { type: boolean }
+    mx_verified: { type: boolean }
+    dns_last_checked_at: { type: string, format: date-time, nullable: true }
+    verification_token: { type: string, minLength: 1, maxLength: 100 }
+    required_customer_records:
+      type: array
+      minItems: 2
+      maxItems: 2
+      items: { $ref: "domains.yaml#/DNSInstructionRecord" }
+
+CreateInboundRouteRequest:
+  type: object
+  additionalProperties: false
+  required: [mta_listener_id, domain_name]
+  properties:
+    mta_listener_id:
+      type: string
+      format: uuid
+    domain_name:
+      type: string
+      minLength: 1
+      maxLength: 255
+    onboard_domain_if_missing:
+      type: boolean
+      default: false
+      description: When true, atomically onboard an unclaimed inbound-only domain for this tenant before creating the inbound route. Existing same-tenant domains are reused. Outbound sending setup is not enabled.
+
+UpdateInboundRouteRequest:
+  type: object
+  additionalProperties: false
+  required: [mta_listener_id, domain_name]
+  properties:
+    mta_listener_id:
+      type: string
+      format: uuid
+    domain_name:
+      type: string
+      minLength: 1
+      maxLength: 255

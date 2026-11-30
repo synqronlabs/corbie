@@ -1,0 +1,137 @@
+BadRequest:
+  description: The request path, query, headers, or body are malformed.
+  headers:
+    X-Trace-ID:
+      $ref: "./headers.yaml#/TraceID"
+  content:
+    application/problem+json:
+      schema:
+        $ref: "./schemas/problem.yaml"
+
+Unauthorized:
+  description: A bearer token is missing or invalid.
+  headers:
+    X-Trace-ID:
+      $ref: "./headers.yaml#/TraceID"
+    WWW-Authenticate:
+      $ref: "./headers.yaml#/WWWAuthenticate"
+  content:
+    application/problem+json:
+      schema:
+        $ref: "./schemas/problem.yaml"
+
+Forbidden:
+  description: The authenticated principal is not allowed to perform the operation.
+  headers:
+    X-Trace-ID:
+      $ref: "./headers.yaml#/TraceID"
+  content:
+    application/problem+json:
+      schema:
+        $ref: "./schemas/problem.yaml"
+
+NotFound:
+  description: The requested resource was not found.
+  headers:
+    X-Trace-ID:
+      $ref: "./headers.yaml#/TraceID"
+  content:
+    application/problem+json:
+      schema:
+        $ref: "./schemas/problem.yaml"
+
+MethodNotAllowed:
+  description: The HTTP method is not supported by the requested route.
+  headers:
+    X-Trace-ID:
+      $ref: "./headers.yaml#/TraceID"
+    Allow:
+      $ref: "./headers.yaml#/Allow"
+  content:
+    application/problem+json:
+      schema:
+        $ref: "./schemas/problem.yaml"
+
+InternalServerError:
+  description: The control plane could not complete the operation.
+  headers:
+    X-Trace-ID:
+      $ref: "./headers.yaml#/TraceID"
+  content:
+    application/problem+json:
+      schema:
+        $ref: "./schemas/problem.yaml"
+
+Conflict:
+  description: The request conflicts with resource state or uniqueness constraints.
+  headers:
+    X-Trace-ID:
+      $ref: "./headers.yaml#/TraceID"
+  content:
+    application/problem+json:
+      schema:
+        $ref: "./schemas/problem.yaml"
+
+ContentTooLarge:
+  description: The request content exceeds the supported size limit.
+  headers:
+    X-Trace-ID:
+      $ref: "./headers.yaml#/TraceID"
+  content:
+    application/problem+json:
+      schema:
+        $ref: "./schemas/problem.yaml"
+
+UnsupportedMediaType:
+  description: The request media type is not supported by the operation.
+  headers:
+    X-Trace-ID:
+      $ref: "./headers.yaml#/TraceID"
+  content:
+    application/problem+json:
+      schema:
+        $ref: "./schemas/problem.yaml"
+
+UnprocessableContent:
+  description: The request is structurally valid but fails domain validation.
+  headers:
+    X-Trace-ID:
+      $ref: "./headers.yaml#/TraceID"
+  content:
+    application/problem+json:
+      schema:
+        $ref: "./schemas/problem.yaml"
+
+TooManyRequests:
+  description: A rate or quota limit prevents the operation.
+  headers:
+    X-Trace-ID:
+      $ref: "./headers.yaml#/TraceID"
+    Retry-After:
+      $ref: "./headers.yaml#/RetryAfter"
+  content:
+    application/problem+json:
+      schema:
+        $ref: "./schemas/problem.yaml"
+
+BadGateway:
+  description: A required upstream returned an invalid or failed response.
+  headers:
+    X-Trace-ID:
+      $ref: "./headers.yaml#/TraceID"
+  content:
+    application/problem+json:
+      schema:
+        $ref: "./schemas/problem.yaml"
+
+ServiceUnavailable:
+  description: A required dependency is temporarily unavailable.
+  headers:
+    X-Trace-ID:
+      $ref: "./headers.yaml#/TraceID"
+    Retry-After:
+      $ref: "./headers.yaml#/RetryAfter"
+  content:
+    application/problem+json:
+      schema:
+        $ref: "./schemas/problem.yaml"

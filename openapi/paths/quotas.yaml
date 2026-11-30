@@ -1,0 +1,169 @@
+tenantQuotas:
+  parameters: [{ $ref: "../components/parameters.yaml#/TenantSlug" }]
+  get:
+    tags: [Quotas]
+    operationId: getTenantQuotas
+    summary: Get effective tenant quotas and usage
+    x-tenant-bound: true
+    x-required-scopes: [tenant.read]
+    responses:
+      "200": { description: Tenant quota state., headers: { X-Trace-ID: { $ref: "../components/headers.yaml#/TraceID" } }, content: { application/json: { schema: { $ref: "../components/schemas/quotas.yaml#/TenantQuota" } } } }
+      "400": { $ref: "../components/responses.yaml#/BadRequest" }
+      "401": { $ref: "../components/responses.yaml#/Unauthorized" }
+      "403": { $ref: "../components/responses.yaml#/Forbidden" }
+      "404": { $ref: "../components/responses.yaml#/NotFound" }
+      "429": { $ref: "../components/responses.yaml#/TooManyRequests" }
+      "500": { $ref: "../components/responses.yaml#/InternalServerError" }
+      "503": { $ref: "../components/responses.yaml#/ServiceUnavailable" }
+
+guardrailProfiles:
+  get:
+    tags: [Quotas]
+    operationId: listTenantGuardrailProfiles
+    summary: List tenant guardrail profiles
+    description: Results are ordered by profile reference ascending.
+    x-platform-only: true
+    x-required-scopes: [platform.admin]
+    parameters: [{ $ref: "../components/parameters.yaml#/PageSize" }, { $ref: "../components/parameters.yaml#/PageToken" }]
+    responses:
+      "200":
+        description: Guardrail profiles.
+        headers: { X-Trace-ID: { $ref: "../components/headers.yaml#/TraceID" }, X-Next-Page-Token: { $ref: "../components/headers.yaml#/NextPageToken" } }
+        content: { application/json: { schema: { type: array, items: { $ref: "../components/schemas/quotas.yaml#/TenantGuardrailProfile" } } } }
+      "400": { $ref: "../components/responses.yaml#/BadRequest" }
+      "401": { $ref: "../components/responses.yaml#/Unauthorized" }
+      "403": { $ref: "../components/responses.yaml#/Forbidden" }
+      "500": { $ref: "../components/responses.yaml#/InternalServerError" }
+  post:
+    tags: [Quotas]
+    operationId: createTenantGuardrailProfile
+    summary: Create a tenant guardrail profile
+    x-platform-only: true
+    x-required-scopes: [platform.admin]
+    requestBody: { required: true, content: { application/json: { schema: { $ref: "../components/schemas/quotas.yaml#/TenantGuardrailProfileRequest" } } } }
+    responses:
+      "201": { description: Guardrail profile created., headers: { X-Trace-ID: { $ref: "../components/headers.yaml#/TraceID" } }, content: { application/json: { schema: { $ref: "../components/schemas/quotas.yaml#/TenantGuardrailProfile" } } } }
+      "400": { $ref: "../components/responses.yaml#/BadRequest" }
+      "401": { $ref: "../components/responses.yaml#/Unauthorized" }
+      "403": { $ref: "../components/responses.yaml#/Forbidden" }
+      "409": { $ref: "../components/responses.yaml#/Conflict" }
+      "413": { $ref: "../components/responses.yaml#/ContentTooLarge" }
+      "415": { $ref: "../components/responses.yaml#/UnsupportedMediaType" }
+      "422": { $ref: "../components/responses.yaml#/UnprocessableContent" }
+      "500": { $ref: "../components/responses.yaml#/InternalServerError" }
+
+guardrailProfile:
+  parameters: [{ $ref: "../components/parameters.yaml#/ProfileRef" }]
+  get:
+    tags: [Quotas]
+    operationId: getTenantGuardrailProfile
+    summary: Get a tenant guardrail profile
+    x-platform-only: true
+    x-required-scopes: [platform.admin]
+    responses:
+      "200": { description: Guardrail profile., headers: { X-Trace-ID: { $ref: "../components/headers.yaml#/TraceID" } }, content: { application/json: { schema: { $ref: "../components/schemas/quotas.yaml#/TenantGuardrailProfile" } } } }
+      "400": { $ref: "../components/responses.yaml#/BadRequest" }
+      "401": { $ref: "../components/responses.yaml#/Unauthorized" }
+      "403": { $ref: "../components/responses.yaml#/Forbidden" }
+      "404": { $ref: "../components/responses.yaml#/NotFound" }
+      "500": { $ref: "../components/responses.yaml#/InternalServerError" }
+  put:
+    tags: [Quotas]
+    operationId: updateTenantGuardrailProfile
+    summary: Replace writable guardrail profile state
+    description: The active default profile cannot be deactivated or unset; at least one active default is enforced by the database.
+    x-platform-only: true
+    x-required-scopes: [platform.admin]
+    requestBody: { required: true, content: { application/json: { schema: { $ref: "../components/schemas/quotas.yaml#/UpdateTenantGuardrailProfileRequest" } } } }
+    responses:
+      "200": { description: Guardrail profile., headers: { X-Trace-ID: { $ref: "../components/headers.yaml#/TraceID" } }, content: { application/json: { schema: { $ref: "../components/schemas/quotas.yaml#/TenantGuardrailProfile" } } } }
+      "400": { $ref: "../components/responses.yaml#/BadRequest" }
+      "401": { $ref: "../components/responses.yaml#/Unauthorized" }
+      "403": { $ref: "../components/responses.yaml#/Forbidden" }
+      "404": { $ref: "../components/responses.yaml#/NotFound" }
+      "409": { $ref: "../components/responses.yaml#/Conflict" }
+      "413": { $ref: "../components/responses.yaml#/ContentTooLarge" }
+      "415": { $ref: "../components/responses.yaml#/UnsupportedMediaType" }
+      "422": { $ref: "../components/responses.yaml#/UnprocessableContent" }
+      "500": { $ref: "../components/responses.yaml#/InternalServerError" }
+  delete:
+    tags: [Quotas]
+    operationId: deleteTenantGuardrailProfile
+    summary: Delete a tenant guardrail profile
+    x-platform-only: true
+    x-required-scopes: [platform.admin]
+    responses:
+      "204": { description: Guardrail profile deleted., headers: { X-Trace-ID: { $ref: "../components/headers.yaml#/TraceID" } } }
+      "400": { $ref: "../components/responses.yaml#/BadRequest" }
+      "401": { $ref: "../components/responses.yaml#/Unauthorized" }
+      "403": { $ref: "../components/responses.yaml#/Forbidden" }
+      "404": { $ref: "../components/responses.yaml#/NotFound" }
+      "409": { $ref: "../components/responses.yaml#/Conflict" }
+      "500": { $ref: "../components/responses.yaml#/InternalServerError" }
+
+tenantGuardrailAssignment:
+  parameters: [{ $ref: "../components/parameters.yaml#/TenantSlug" }]
+  put:
+    tags: [Quotas]
+    operationId: assignTenantGuardrailProfile
+    summary: Assign a guardrail profile to a tenant
+    x-platform-only: true
+    x-required-scopes: [platform.admin]
+    requestBody: { required: true, content: { application/json: { schema: { $ref: "../components/schemas/quotas.yaml#/AssignTenantGuardrailProfileRequest" } } } }
+    responses:
+      "200": { description: Tenant quota state., headers: { X-Trace-ID: { $ref: "../components/headers.yaml#/TraceID" } }, content: { application/json: { schema: { $ref: "../components/schemas/quotas.yaml#/TenantQuota" } } } }
+      "400": { $ref: "../components/responses.yaml#/BadRequest" }
+      "401": { $ref: "../components/responses.yaml#/Unauthorized" }
+      "403": { $ref: "../components/responses.yaml#/Forbidden" }
+      "404": { $ref: "../components/responses.yaml#/NotFound" }
+      "409": { $ref: "../components/responses.yaml#/Conflict" }
+      "413": { $ref: "../components/responses.yaml#/ContentTooLarge" }
+      "415": { $ref: "../components/responses.yaml#/UnsupportedMediaType" }
+      "422": { $ref: "../components/responses.yaml#/UnprocessableContent" }
+      "500": { $ref: "../components/responses.yaml#/InternalServerError" }
+
+tenantGuardrailOverrides:
+  parameters: [{ $ref: "../components/parameters.yaml#/TenantSlug" }]
+  get:
+    tags: [Quotas]
+    operationId: getTenantGuardrailOverrides
+    summary: Get tenant guardrail overrides
+    x-platform-only: true
+    x-required-scopes: [platform.admin]
+    responses:
+      "200": { description: Tenant overrides., headers: { X-Trace-ID: { $ref: "../components/headers.yaml#/TraceID" } }, content: { application/json: { schema: { $ref: "../components/schemas/quotas.yaml#/TenantGuardrailOverrides" } } } }
+      "400": { $ref: "../components/responses.yaml#/BadRequest" }
+      "401": { $ref: "../components/responses.yaml#/Unauthorized" }
+      "403": { $ref: "../components/responses.yaml#/Forbidden" }
+      "404": { $ref: "../components/responses.yaml#/NotFound" }
+      "500": { $ref: "../components/responses.yaml#/InternalServerError" }
+  put:
+    tags: [Quotas]
+    operationId: putTenantGuardrailOverrides
+    summary: Replace tenant guardrail overrides
+    x-platform-only: true
+    x-required-scopes: [platform.admin]
+    requestBody: { required: true, content: { application/json: { schema: { $ref: "../components/schemas/quotas.yaml#/QuotaValues" } } } }
+    responses:
+      "200": { description: Tenant overrides., headers: { X-Trace-ID: { $ref: "../components/headers.yaml#/TraceID" } }, content: { application/json: { schema: { $ref: "../components/schemas/quotas.yaml#/TenantGuardrailOverrides" } } } }
+      "400": { $ref: "../components/responses.yaml#/BadRequest" }
+      "401": { $ref: "../components/responses.yaml#/Unauthorized" }
+      "403": { $ref: "../components/responses.yaml#/Forbidden" }
+      "404": { $ref: "../components/responses.yaml#/NotFound" }
+      "413": { $ref: "../components/responses.yaml#/ContentTooLarge" }
+      "415": { $ref: "../components/responses.yaml#/UnsupportedMediaType" }
+      "422": { $ref: "../components/responses.yaml#/UnprocessableContent" }
+      "500": { $ref: "../components/responses.yaml#/InternalServerError" }
+  delete:
+    tags: [Quotas]
+    operationId: deleteTenantGuardrailOverrides
+    summary: Delete tenant guardrail overrides
+    x-platform-only: true
+    x-required-scopes: [platform.admin]
+    responses:
+      "204": { description: Overrides deleted., headers: { X-Trace-ID: { $ref: "../components/headers.yaml#/TraceID" } } }
+      "400": { $ref: "../components/responses.yaml#/BadRequest" }
+      "401": { $ref: "../components/responses.yaml#/Unauthorized" }
+      "403": { $ref: "../components/responses.yaml#/Forbidden" }
+      "404": { $ref: "../components/responses.yaml#/NotFound" }
+      "500": { $ref: "../components/responses.yaml#/InternalServerError" }

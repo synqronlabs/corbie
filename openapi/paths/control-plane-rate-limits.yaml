@@ -1,0 +1,118 @@
+operationRateLimits:
+  get:
+    tags: [Control Plane Rate Limits]
+    operationId: listControlPlaneOperationRateLimits
+    summary: List default control-plane operation rate limits
+    x-platform-only: true
+    x-required-scopes: [platform.admin]
+    responses:
+      "200":
+        description: Operation rate limits.
+        headers: { X-Trace-ID: { $ref: "../components/headers.yaml#/TraceID" } }
+        content: { application/json: { schema: { type: array, items: { $ref: "../components/schemas/governance.yaml#/ControlPlaneOperationRateLimit" } } } }
+      "400": { $ref: "../components/responses.yaml#/BadRequest" }
+      "401": { $ref: "../components/responses.yaml#/Unauthorized" }
+      "403": { $ref: "../components/responses.yaml#/Forbidden" }
+      "500": { $ref: "../components/responses.yaml#/InternalServerError" }
+
+operationRateLimit:
+  parameters:
+    - name: operation_id
+      in: path
+      required: true
+      schema: { type: string, minLength: 1, maxLength: 128 }
+  get:
+    tags: [Control Plane Rate Limits]
+    operationId: getControlPlaneOperationRateLimit
+    summary: Get a default control-plane operation rate limit
+    x-platform-only: true
+    x-required-scopes: [platform.admin]
+    responses:
+      "200": { description: Operation rate limit., headers: { X-Trace-ID: { $ref: "../components/headers.yaml#/TraceID" } }, content: { application/json: { schema: { $ref: "../components/schemas/governance.yaml#/ControlPlaneOperationRateLimit" } } } }
+      "400": { $ref: "../components/responses.yaml#/BadRequest" }
+      "401": { $ref: "../components/responses.yaml#/Unauthorized" }
+      "403": { $ref: "../components/responses.yaml#/Forbidden" }
+      "404": { $ref: "../components/responses.yaml#/NotFound" }
+      "500": { $ref: "../components/responses.yaml#/InternalServerError" }
+  put:
+    tags: [Control Plane Rate Limits]
+    operationId: putControlPlaneOperationRateLimit
+    summary: Replace a default control-plane operation rate limit
+    x-platform-only: true
+    x-required-scopes: [platform.admin]
+    requestBody: { required: true, content: { application/json: { schema: { $ref: "../components/schemas/governance.yaml#/ControlPlaneRateLimitPolicy" } } } }
+    responses:
+      "200": { description: Operation rate limit., headers: { X-Trace-ID: { $ref: "../components/headers.yaml#/TraceID" } }, content: { application/json: { schema: { $ref: "../components/schemas/governance.yaml#/ControlPlaneOperationRateLimit" } } } }
+      "400": { $ref: "../components/responses.yaml#/BadRequest" }
+      "401": { $ref: "../components/responses.yaml#/Unauthorized" }
+      "403": { $ref: "../components/responses.yaml#/Forbidden" }
+      "413": { $ref: "../components/responses.yaml#/ContentTooLarge" }
+      "415": { $ref: "../components/responses.yaml#/UnsupportedMediaType" }
+      "422": { $ref: "../components/responses.yaml#/UnprocessableContent" }
+      "500": { $ref: "../components/responses.yaml#/InternalServerError" }
+  delete:
+    tags: [Control Plane Rate Limits]
+    operationId: deleteControlPlaneOperationRateLimit
+    summary: Delete a default control-plane operation rate limit and its tenant overrides
+    description: Deletion is idempotent. Removing a default also removes every tenant override for that operation.
+    x-platform-only: true
+    x-required-scopes: [platform.admin]
+    responses:
+      "204": { description: Operation rate limit deleted., headers: { X-Trace-ID: { $ref: "../components/headers.yaml#/TraceID" } } }
+      "400": { $ref: "../components/responses.yaml#/BadRequest" }
+      "401": { $ref: "../components/responses.yaml#/Unauthorized" }
+      "403": { $ref: "../components/responses.yaml#/Forbidden" }
+      "500": { $ref: "../components/responses.yaml#/InternalServerError" }
+
+tenantOperationRateLimit:
+  parameters:
+    - { $ref: "../components/parameters.yaml#/TenantSlug" }
+    - name: operation_id
+      in: path
+      required: true
+      schema: { type: string, minLength: 1, maxLength: 128 }
+  get:
+    tags: [Control Plane Rate Limits]
+    operationId: getTenantControlPlaneOperationRateLimit
+    summary: Get a tenant's effective control-plane operation rate limit
+    x-platform-only: true
+    x-required-scopes: [platform.admin]
+    responses:
+      "200": { description: Tenant operation rate limit., headers: { X-Trace-ID: { $ref: "../components/headers.yaml#/TraceID" } }, content: { application/json: { schema: { $ref: "../components/schemas/governance.yaml#/TenantControlPlaneOperationRateLimit" } } } }
+      "400": { $ref: "../components/responses.yaml#/BadRequest" }
+      "401": { $ref: "../components/responses.yaml#/Unauthorized" }
+      "403": { $ref: "../components/responses.yaml#/Forbidden" }
+      "404": { $ref: "../components/responses.yaml#/NotFound" }
+      "500": { $ref: "../components/responses.yaml#/InternalServerError" }
+  put:
+    tags: [Control Plane Rate Limits]
+    operationId: putTenantControlPlaneOperationRateLimit
+    summary: Replace a tenant control-plane operation rate-limit override
+    description: The platform-managed override replaces the operation default for this tenant and may raise or lower it.
+    x-platform-only: true
+    x-required-scopes: [platform.admin]
+    requestBody: { required: true, content: { application/json: { schema: { $ref: "../components/schemas/governance.yaml#/ControlPlaneRateLimitPolicy" } } } }
+    responses:
+      "200": { description: Tenant operation rate limit., headers: { X-Trace-ID: { $ref: "../components/headers.yaml#/TraceID" } }, content: { application/json: { schema: { $ref: "../components/schemas/governance.yaml#/TenantControlPlaneOperationRateLimit" } } } }
+      "400": { $ref: "../components/responses.yaml#/BadRequest" }
+      "401": { $ref: "../components/responses.yaml#/Unauthorized" }
+      "403": { $ref: "../components/responses.yaml#/Forbidden" }
+      "404": { $ref: "../components/responses.yaml#/NotFound" }
+      "413": { $ref: "../components/responses.yaml#/ContentTooLarge" }
+      "415": { $ref: "../components/responses.yaml#/UnsupportedMediaType" }
+      "422": { $ref: "../components/responses.yaml#/UnprocessableContent" }
+      "500": { $ref: "../components/responses.yaml#/InternalServerError" }
+  delete:
+    tags: [Control Plane Rate Limits]
+    operationId: deleteTenantControlPlaneOperationRateLimit
+    summary: Delete a tenant control-plane operation rate-limit override
+    description: Deletion is idempotent and restores the operation default when one exists.
+    x-platform-only: true
+    x-required-scopes: [platform.admin]
+    responses:
+      "204": { description: Tenant override deleted., headers: { X-Trace-ID: { $ref: "../components/headers.yaml#/TraceID" } } }
+      "400": { $ref: "../components/responses.yaml#/BadRequest" }
+      "401": { $ref: "../components/responses.yaml#/Unauthorized" }
+      "403": { $ref: "../components/responses.yaml#/Forbidden" }
+      "404": { $ref: "../components/responses.yaml#/NotFound" }
+      "500": { $ref: "../components/responses.yaml#/InternalServerError" }

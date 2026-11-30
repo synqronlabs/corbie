@@ -1,0 +1,18 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/ogen-go/ogen/v1.24.0/schemas/ogen.jsonschema.json
+
+parser:
+  # Ogen uses the same resolver for local external files and remote URLs.
+  # validate_refs.rb runs first and permits only repository-relative refs.
+  allow_remote: true
+  allow_cross_type_constraints: false
+
+generator:
+  # V2 declares every expected Problem response explicitly. A catch-all default
+  # response would weaken the contract and is not used for ogen error reduction.
+  convenient_errors: off
+  features:
+    enable:
+      - server/response/validation
+    disable:
+      # Existing control-plane middleware owns tracing and route metrics.
+      - ogen/otel

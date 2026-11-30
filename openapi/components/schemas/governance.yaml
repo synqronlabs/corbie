@@ -1,0 +1,122 @@
+AuditLog:
+  type: object
+  additionalProperties: false
+  required: [id, actor_id, actor_kind, action, resource_type, status, details, created_at]
+  properties:
+    id: { type: string, format: uuid }
+    tenant_id: { type: string, format: uuid, nullable: true }
+    actor_id: { type: string }
+    actor_kind: { type: string, enum: [human, machine, system] }
+    action: { type: string }
+    resource_type: { type: string }
+    resource_id: { type: string, nullable: true }
+    status: { type: string, enum: [success, failure] }
+    details:
+      type: object
+      additionalProperties: true
+      x-openapi-contract-freeform: true
+    created_at: { type: string, format: date-time }
+
+InboundRoutingOutcome:
+  type: object
+  additionalProperties: false
+  required: [id, listener_id, message_ref, recipient_ordinal, recipient_domain, used_listener_default, terminal_action, disposition, smtp_status_code, enhanced_status_code, audit_reason, created_at]
+  properties:
+    id: { type: string, format: uuid }
+    listener_id: { type: string, format: uuid }
+    message_ref: { type: string }
+    recipient_ordinal: { type: integer, format: int32, minimum: 0 }
+    recipient_domain: { type: string }
+    script_revision_id: { type: string, format: uuid, description: The routing script revision that produced the rejection. }
+    used_listener_default: { type: boolean }
+    terminal_action: { type: string, enum: [REJECT] }
+    disposition: { type: string, enum: [smtp_rejected, mixed_suppressed] }
+    smtp_status_code: { type: integer, format: int32 }
+    enhanced_status_code: { type: string }
+    audit_reason: { type: string }
+    created_at: { type: string, format: date-time }
+
+TenantDedicatedIPPool:
+  type: object
+  additionalProperties: false
+  required: [id, name, stream_type, ref]
+  properties:
+    id: { type: string, format: uuid }
+    name: { type: string, minLength: 1 }
+    stream_type: { type: string, enum: [transactional, marketing] }
+    ref:
+      type: string
+      description: The tenant-scoped lease reference routing scripts use under deps.pool.
+
+TenantSearchResourceType:
+  type: string
+  enum: [domain, inbound_route, listener, api_key, smtp_relay, storage_integration, webhook_endpoint, identity_provider, auto_reply_template, recipient_set, suppression]
+
+TenantResourceSearchResult:
+  type: object
+  additionalProperties: false
+  required: [resource_type, resource_id, label, reference, description]
+  properties:
+    resource_type: { $ref: "#/TenantSearchResourceType" }
+    resource_id: { type: string, minLength: 1 }
+    parent_resource_id: { type: string, minLength: 1 }
+    label: { type: string, minLength: 1 }
+    reference: { type: string, minLength: 1 }
+    description: { type: string }
+
+MTARateLimitPolicy:
+  type: object
+  additionalProperties: false
+  required: [message_rate_per_minute, recipient_rate_per_minute, task_rate_per_minute, burst, max_concurrency]
+  properties:
+    message_rate_per_minute: { type: number, format: double, minimum: 0, exclusiveMinimum: true }
+    recipient_rate_per_minute: { type: number, format: double, minimum: 0, exclusiveMinimum: true }
+    task_rate_per_minute: { type: number, format: double, minimum: 0, exclusiveMinimum: true }
+    burst: { type: integer, format: int32, minimum: 1, maximum: 2147483647 }
+    max_concurrency: { type: integer, format: int32, minimum: 1, maximum: 2147483647 }
+
+MTARateLimitOverride:
+  type: object
+  additionalProperties: false
+  required: [scope, inherited, effective, effective_source]
+  properties:
+    scope: { type: string, enum: [global, tenant, listener] }
+    tenant_id: { type: string, format: uuid }
+    listener_id: { type: string, format: uuid }
+    override:
+      nullable: true
+      allOf: [{ $ref: "#/MTARateLimitPolicy" }]
+    inherited: { $ref: "#/MTARateLimitPolicy" }
+    effective: { $ref: "#/MTARateLimitPolicy" }
+    effective_source: { type: string, enum: [default, global, guardrail, tenant, listener] }
+
+ControlPlaneRateLimitPolicy:
+  type: object
+  additionalProperties: false
+  required: [requests_per_minute, burst]
+  properties:
+    requests_per_minute: { type: number, format: double, minimum: 0.000001 }
+    burst: { type: integer, format: int32, minimum: 1, maximum: 2147483647 }
+
+ControlPlaneOperationRateLimit:
+  type: object
+  additionalProperties: false
+  required: [operation_id, policy]
+  properties:
+    operation_id: { type: string, minLength: 1, maxLength: 128 }
+    policy: { $ref: "#/ControlPlaneRateLimitPolicy" }
+
+TenantControlPlaneOperationRateLimit:
+  type: object
+  additionalProperties: false
+  required: [tenant_id, tenant_slug, operation_id, inherited, effective, effective_source]
+  properties:
+    tenant_id: { type: string, format: uuid }
+    tenant_slug: { type: string }
+    operation_id: { type: string, minLength: 1, maxLength: 128 }
+    override:
+      nullable: true
+      allOf: [{ $ref: "#/ControlPlaneRateLimitPolicy" }]
+    inherited: { $ref: "#/ControlPlaneRateLimitPolicy" }
+    effective: { $ref: "#/ControlPlaneRateLimitPolicy" }
+    effective_source: { type: string, enum: [default, tenant] }

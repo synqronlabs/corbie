@@ -1,0 +1,164 @@
+domains:
+  parameters:
+    - $ref: "../components/parameters.yaml#/TenantSlug"
+  get:
+    tags: [Domains]
+    operationId: listDomains
+    summary: List tenant domains
+    description: Results are ordered by case-insensitive domain name and domain ID. Filters are combined with AND.
+    x-tenant-bound: true
+    x-required-scopes: [domains.read]
+    parameters:
+      - $ref: "../components/parameters.yaml#/PageSize"
+      - $ref: "../components/parameters.yaml#/PageToken"
+      - $ref: "../components/parameters.yaml#/SearchQuery"
+      - name: status
+        in: query
+        schema: { $ref: "../components/schemas/domains.yaml#/DomainStatus" }
+      - name: spf_verified
+        in: query
+        schema: { type: boolean }
+      - name: dkim_verified
+        in: query
+        schema: { type: boolean }
+      - name: dmarc_verified
+        in: query
+        schema: { type: boolean }
+      - name: sending_enabled
+        in: query
+        description: Filter domains by whether outbound sending setup is enabled.
+        schema: { type: boolean }
+    responses:
+      "200":
+        description: Domains.
+        headers:
+          X-Trace-ID: { $ref: "../components/headers.yaml#/TraceID" }
+          X-Next-Page-Token: { $ref: "../components/headers.yaml#/NextPageToken" }
+        content:
+          application/json:
+            schema:
+              type: array
+              items: { $ref: "../components/schemas/domains.yaml#/Domain" }
+      "400": { $ref: "../components/responses.yaml#/BadRequest" }
+      "401": { $ref: "../components/responses.yaml#/Unauthorized" }
+      "403": { $ref: "../components/responses.yaml#/Forbidden" }
+      "404": { $ref: "../components/responses.yaml#/NotFound" }
+      "429": { $ref: "../components/responses.yaml#/TooManyRequests" }
+      "500": { $ref: "../components/responses.yaml#/InternalServerError" }
+      "503": { $ref: "../components/responses.yaml#/ServiceUnavailable" }
+  post:
+    tags: [Domains]
+    operationId: createDomain
+    summary: Enable a tenant domain for outbound sending
+    description: Creates and provisions a new sending domain, or enables outbound sending on an existing inbound-only domain owned by the tenant.
+    x-tenant-bound: true
+    x-required-scopes: [domains.write]
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema: { $ref: "../components/schemas/domains.yaml#/CreateDomainRequest" }
+    responses:
+      "200":
+        description: Existing inbound-only domain enabled and provisioned for outbound sending.
+        headers:
+          X-Trace-ID: { $ref: "../components/headers.yaml#/TraceID" }
+          Location: { $ref: "../components/headers.yaml#/Location" }
+        content:
+          application/json:
+            schema: { $ref: "../components/schemas/domains.yaml#/Domain" }
+      "201":
+        description: Domain created and provisioned synchronously.
+        headers:
+          X-Trace-ID: { $ref: "../components/headers.yaml#/TraceID" }
+          Location: { $ref: "../components/headers.yaml#/Location" }
+        content:
+          application/json:
+            schema: { $ref: "../components/schemas/domains.yaml#/Domain" }
+      "202":
+        description: Domain created or enabled for outbound sending and queued for DNS provisioning.
+        headers:
+          X-Trace-ID: { $ref: "../components/headers.yaml#/TraceID" }
+          Location: { $ref: "../components/headers.yaml#/Location" }
+        content:
+          application/json:
+            schema: { $ref: "../components/schemas/domains.yaml#/Domain" }
+      "400": { $ref: "../components/responses.yaml#/BadRequest" }
+      "401": { $ref: "../components/responses.yaml#/Unauthorized" }
+      "403": { $ref: "../components/responses.yaml#/Forbidden" }
+      "404": { $ref: "../components/responses.yaml#/NotFound" }
+      "409": { $ref: "../components/responses.yaml#/Conflict" }
+      "413": { $ref: "../components/responses.yaml#/ContentTooLarge" }
+      "415": { $ref: "../components/responses.yaml#/UnsupportedMediaType" }
+      "422": { $ref: "../components/responses.yaml#/UnprocessableContent" }
+      "429": { $ref: "../components/responses.yaml#/TooManyRequests" }
+      "500": { $ref: "../components/responses.yaml#/InternalServerError" }
+      "503": { $ref: "../components/responses.yaml#/ServiceUnavailable" }
+
+domain:
+  parameters:
+    - $ref: "../components/parameters.yaml#/TenantSlug"
+    - $ref: "../components/parameters.yaml#/DomainID"
+  get:
+    tags: [Domains]
+    operationId: getDomain
+    summary: Get a tenant domain and its required DNS records
+    x-tenant-bound: true
+    x-required-scopes: [domains.read]
+    responses:
+      "200":
+        description: Domain.
+        headers: { X-Trace-ID: { $ref: "../components/headers.yaml#/TraceID" } }
+        content: { application/json: { schema: { $ref: "../components/schemas/domains.yaml#/Domain" } } }
+      "400": { $ref: "../components/responses.yaml#/BadRequest" }
+      "401": { $ref: "../components/responses.yaml#/Unauthorized" }
+      "403": { $ref: "../components/responses.yaml#/Forbidden" }
+      "404": { $ref: "../components/responses.yaml#/NotFound" }
+      "429": { $ref: "../components/responses.yaml#/TooManyRequests" }
+      "500": { $ref: "../components/responses.yaml#/InternalServerError" }
+      "503": { $ref: "../components/responses.yaml#/ServiceUnavailable" }
+  put:
+    tags: [Domains]
+    operationId: replaceDomain
+    summary: Replace writable tenant domain configuration
+    description: Replaces the nullable DMARC report address and queues verification. DNS-owned state is read-only.
+    x-tenant-bound: true
+    x-required-scopes: [domains.write]
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema: { $ref: "../components/schemas/domains.yaml#/ReplaceDomainRequest" }
+    responses:
+      "200":
+        description: Updated domain.
+        headers: { X-Trace-ID: { $ref: "../components/headers.yaml#/TraceID" } }
+        content: { application/json: { schema: { $ref: "../components/schemas/domains.yaml#/Domain" } } }
+      "400": { $ref: "../components/responses.yaml#/BadRequest" }
+      "401": { $ref: "../components/responses.yaml#/Unauthorized" }
+      "403": { $ref: "../components/responses.yaml#/Forbidden" }
+      "404": { $ref: "../components/responses.yaml#/NotFound" }
+      "409": { $ref: "../components/responses.yaml#/Conflict" }
+      "413": { $ref: "../components/responses.yaml#/ContentTooLarge" }
+      "415": { $ref: "../components/responses.yaml#/UnsupportedMediaType" }
+      "422": { $ref: "../components/responses.yaml#/UnprocessableContent" }
+      "429": { $ref: "../components/responses.yaml#/TooManyRequests" }
+      "500": { $ref: "../components/responses.yaml#/InternalServerError" }
+      "503": { $ref: "../components/responses.yaml#/ServiceUnavailable" }
+  delete:
+    tags: [Domains]
+    operationId: deleteDomain
+    summary: Delete a tenant domain and queue external cleanup
+    x-tenant-bound: true
+    x-required-scopes: [domains.delete]
+    responses:
+      "204":
+        description: Domain deleted and cleanup queued.
+        headers: { X-Trace-ID: { $ref: "../components/headers.yaml#/TraceID" } }
+      "400": { $ref: "../components/responses.yaml#/BadRequest" }
+      "401": { $ref: "../components/responses.yaml#/Unauthorized" }
+      "403": { $ref: "../components/responses.yaml#/Forbidden" }
+      "404": { $ref: "../components/responses.yaml#/NotFound" }
+      "429": { $ref: "../components/responses.yaml#/TooManyRequests" }
+      "500": { $ref: "../components/responses.yaml#/InternalServerError" }
+      "503": { $ref: "../components/responses.yaml#/ServiceUnavailable" }

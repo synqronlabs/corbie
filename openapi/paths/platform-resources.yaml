@@ -1,0 +1,234 @@
+ipPools:
+  get:
+    tags: [Platform Resources]
+    operationId: listIPPools
+    x-platform-only: true
+    x-required-scopes: [platform.admin]
+    parameters: [{$ref: "../components/parameters.yaml#/PageSize"}, {$ref: "../components/parameters.yaml#/PageToken"}]
+    responses:
+      "200": {description: IP pools., headers: {X-Trace-ID: {$ref: "../components/headers.yaml#/TraceID"}, X-Next-Page-Token: {$ref: "../components/headers.yaml#/NextPageToken"}}, content: {application/json: {schema: {type: array, items: {$ref: "../components/schemas/platform-resources.yaml#/IPPool"}}}}}
+      "400": {$ref: "../components/responses.yaml#/BadRequest"}
+      "401": {$ref: "../components/responses.yaml#/Unauthorized"}
+      "403": {$ref: "../components/responses.yaml#/Forbidden"}
+      "500": {$ref: "../components/responses.yaml#/InternalServerError"}
+  post:
+    tags: [Platform Resources]
+    operationId: createIPPool
+    x-platform-only: true
+    x-required-scopes: [platform.admin]
+    requestBody: {required: true, content: {application/json: {schema: {$ref: "../components/schemas/platform-resources.yaml#/CreateIPPoolRequest"}}}}
+    responses:
+      "201": {description: IP pool created., headers: {X-Trace-ID: {$ref: "../components/headers.yaml#/TraceID"}, Location: {$ref: "../components/headers.yaml#/Location"}}, content: {application/json: {schema: {$ref: "../components/schemas/platform-resources.yaml#/IPPool"}}}}
+      "400": {$ref: "../components/responses.yaml#/BadRequest"}
+      "401": {$ref: "../components/responses.yaml#/Unauthorized"}
+      "403": {$ref: "../components/responses.yaml#/Forbidden"}
+      "409": {$ref: "../components/responses.yaml#/Conflict"}
+      "413": {$ref: "../components/responses.yaml#/ContentTooLarge"}
+      "415": {$ref: "../components/responses.yaml#/UnsupportedMediaType"}
+      "422": {$ref: "../components/responses.yaml#/UnprocessableContent"}
+      "500": {$ref: "../components/responses.yaml#/InternalServerError"}
+
+ipPool:
+  parameters: [{$ref: "../components/parameters.yaml#/PoolID"}]
+  get:
+    tags: [Platform Resources]
+    operationId: getIPPool
+    x-platform-only: true
+    x-required-scopes: [platform.admin]
+    responses:
+      "200": {description: IP pool., headers: {X-Trace-ID: {$ref: "../components/headers.yaml#/TraceID"}}, content: {application/json: {schema: {$ref: "../components/schemas/platform-resources.yaml#/IPPool"}}}}
+      "400": {$ref: "../components/responses.yaml#/BadRequest"}
+      "401": {$ref: "../components/responses.yaml#/Unauthorized"}
+      "403": {$ref: "../components/responses.yaml#/Forbidden"}
+      "404": {$ref: "../components/responses.yaml#/NotFound"}
+      "500": {$ref: "../components/responses.yaml#/InternalServerError"}
+  put:
+    tags: [Platform Resources]
+    operationId: reconcileIPPool
+    x-platform-only: true
+    x-required-scopes: [platform.admin]
+    requestBody: {required: true, content: {application/json: {schema: {$ref: "../components/schemas/platform-resources.yaml#/ReconcileIPPoolRequest"}}}}
+    responses:
+      "200": {description: Reconciled IP pool., headers: {X-Trace-ID: {$ref: "../components/headers.yaml#/TraceID"}}, content: {application/json: {schema: {$ref: "../components/schemas/platform-resources.yaml#/IPPool"}}}}
+      "400": {$ref: "../components/responses.yaml#/BadRequest"}
+      "401": {$ref: "../components/responses.yaml#/Unauthorized"}
+      "403": {$ref: "../components/responses.yaml#/Forbidden"}
+      "409": {$ref: "../components/responses.yaml#/Conflict"}
+      "413": {$ref: "../components/responses.yaml#/ContentTooLarge"}
+      "415": {$ref: "../components/responses.yaml#/UnsupportedMediaType"}
+      "422": {$ref: "../components/responses.yaml#/UnprocessableContent"}
+      "500": {$ref: "../components/responses.yaml#/InternalServerError"}
+  delete:
+    tags: [Platform Resources]
+    operationId: deleteIPPool
+    x-platform-only: true
+    x-required-scopes: [platform.admin]
+    responses:
+      "204": {description: IP pool deleted., headers: {X-Trace-ID: {$ref: "../components/headers.yaml#/TraceID"}}}
+      "400": {$ref: "../components/responses.yaml#/BadRequest"}
+      "401": {$ref: "../components/responses.yaml#/Unauthorized"}
+      "403": {$ref: "../components/responses.yaml#/Forbidden"}
+      "404": {$ref: "../components/responses.yaml#/NotFound"}
+      "409": {$ref: "../components/responses.yaml#/Conflict"}
+      "500": {$ref: "../components/responses.yaml#/InternalServerError"}
+
+ipAddresses:
+  parameters: [{$ref: "../components/parameters.yaml#/PoolID"}]
+  get:
+    tags: [Platform Resources]
+    operationId: listIPAddresses
+    x-platform-only: true
+    x-required-scopes: [platform.admin]
+    parameters: [{$ref: "../components/parameters.yaml#/PageSize"}, {$ref: "../components/parameters.yaml#/PageToken"}]
+    responses:
+      "200": {description: IP addresses., headers: {X-Trace-ID: {$ref: "../components/headers.yaml#/TraceID"}, X-Next-Page-Token: {$ref: "../components/headers.yaml#/NextPageToken"}}, content: {application/json: {schema: {type: array, items: {$ref: "../components/schemas/platform-resources.yaml#/IPAddress"}}}}}
+      "400": {$ref: "../components/responses.yaml#/BadRequest"}
+      "401": {$ref: "../components/responses.yaml#/Unauthorized"}
+      "403": {$ref: "../components/responses.yaml#/Forbidden"}
+      "404": {$ref: "../components/responses.yaml#/NotFound"}
+      "500": {$ref: "../components/responses.yaml#/InternalServerError"}
+  post:
+    tags: [Platform Resources]
+    operationId: createIPAddress
+    x-platform-only: true
+    x-required-scopes: [platform.admin]
+    requestBody: {required: true, content: {application/json: {schema: {$ref: "../components/schemas/platform-resources.yaml#/CreateIPAddressRequest"}}}}
+    responses:
+      "201": {description: IP address created., headers: {X-Trace-ID: {$ref: "../components/headers.yaml#/TraceID"}, Location: {$ref: "../components/headers.yaml#/Location"}}, content: {application/json: {schema: {$ref: "../components/schemas/platform-resources.yaml#/IPAddress"}}}}
+      "400": {$ref: "../components/responses.yaml#/BadRequest"}
+      "401": {$ref: "../components/responses.yaml#/Unauthorized"}
+      "403": {$ref: "../components/responses.yaml#/Forbidden"}
+      "404": {$ref: "../components/responses.yaml#/NotFound"}
+      "409": {$ref: "../components/responses.yaml#/Conflict"}
+      "413": {$ref: "../components/responses.yaml#/ContentTooLarge"}
+      "415": {$ref: "../components/responses.yaml#/UnsupportedMediaType"}
+      "422": {$ref: "../components/responses.yaml#/UnprocessableContent"}
+      "429": {$ref: "../components/responses.yaml#/TooManyRequests"}
+      "500": {$ref: "../components/responses.yaml#/InternalServerError"}
+
+ipAddress:
+  parameters: [{$ref: "../components/parameters.yaml#/PoolID"}, {$ref: "../components/parameters.yaml#/IPAddressID"}]
+  get:
+    tags: [Platform Resources]
+    operationId: getIPAddress
+    x-platform-only: true
+    x-required-scopes: [platform.admin]
+    responses:
+      "200": {description: IP address., headers: {X-Trace-ID: {$ref: "../components/headers.yaml#/TraceID"}}, content: {application/json: {schema: {$ref: "../components/schemas/platform-resources.yaml#/IPAddress"}}}}
+      "400": {$ref: "../components/responses.yaml#/BadRequest"}
+      "401": {$ref: "../components/responses.yaml#/Unauthorized"}
+      "403": {$ref: "../components/responses.yaml#/Forbidden"}
+      "404": {$ref: "../components/responses.yaml#/NotFound"}
+      "500": {$ref: "../components/responses.yaml#/InternalServerError"}
+  delete:
+    tags: [Platform Resources]
+    operationId: deleteIPAddress
+    x-platform-only: true
+    x-required-scopes: [platform.admin]
+    responses:
+      "204": {description: IP address deleted., headers: {X-Trace-ID: {$ref: "../components/headers.yaml#/TraceID"}}}
+      "400": {$ref: "../components/responses.yaml#/BadRequest"}
+      "401": {$ref: "../components/responses.yaml#/Unauthorized"}
+      "403": {$ref: "../components/responses.yaml#/Forbidden"}
+      "404": {$ref: "../components/responses.yaml#/NotFound"}
+      "409": {$ref: "../components/responses.yaml#/Conflict"}
+      "500": {$ref: "../components/responses.yaml#/InternalServerError"}
+
+ipAddressStatus:
+  parameters: [{$ref: "../components/parameters.yaml#/PoolID"}, {$ref: "../components/parameters.yaml#/IPAddressID"}]
+  put:
+    tags: [Platform Resources]
+    operationId: updateIPAddressStatus
+    x-platform-only: true
+    x-required-scopes: [platform.admin]
+    requestBody: {required: true, content: {application/json: {schema: {$ref: "../components/schemas/platform-resources.yaml#/UpdateIPAddressStatusRequest"}}}}
+    responses:
+      "200": {description: Updated IP address., headers: {X-Trace-ID: {$ref: "../components/headers.yaml#/TraceID"}}, content: {application/json: {schema: {$ref: "../components/schemas/platform-resources.yaml#/IPAddress"}}}}
+      "400": {$ref: "../components/responses.yaml#/BadRequest"}
+      "401": {$ref: "../components/responses.yaml#/Unauthorized"}
+      "403": {$ref: "../components/responses.yaml#/Forbidden"}
+      "404": {$ref: "../components/responses.yaml#/NotFound"}
+      "409": {$ref: "../components/responses.yaml#/Conflict"}
+      "413": {$ref: "../components/responses.yaml#/ContentTooLarge"}
+      "415": {$ref: "../components/responses.yaml#/UnsupportedMediaType"}
+      "422": {$ref: "../components/responses.yaml#/UnprocessableContent"}
+      "500": {$ref: "../components/responses.yaml#/InternalServerError"}
+
+ipAddressReputationScore:
+  parameters: [{$ref: "../components/parameters.yaml#/PoolID"}, {$ref: "../components/parameters.yaml#/IPAddressID"}]
+  put:
+    tags: [Platform Resources]
+    operationId: updateIPAddressReputationScore
+    x-platform-only: true
+    x-required-scopes: [platform.admin]
+    requestBody: {required: true, content: {application/json: {schema: {$ref: "../components/schemas/platform-resources.yaml#/UpdateIPAddressReputationScoreRequest"}}}}
+    responses:
+      "200": {description: Updated IP address., headers: {X-Trace-ID: {$ref: "../components/headers.yaml#/TraceID"}}, content: {application/json: {schema: {$ref: "../components/schemas/platform-resources.yaml#/IPAddress"}}}}
+      "400": {$ref: "../components/responses.yaml#/BadRequest"}
+      "401": {$ref: "../components/responses.yaml#/Unauthorized"}
+      "403": {$ref: "../components/responses.yaml#/Forbidden"}
+      "404": {$ref: "../components/responses.yaml#/NotFound"}
+      "413": {$ref: "../components/responses.yaml#/ContentTooLarge"}
+      "415": {$ref: "../components/responses.yaml#/UnsupportedMediaType"}
+      "422": {$ref: "../components/responses.yaml#/UnprocessableContent"}
+      "500": {$ref: "../components/responses.yaml#/InternalServerError"}
+
+dedicatedIPLeases:
+  get:
+    tags: [Platform Resources]
+    operationId: listDedicatedIPLeases
+    x-platform-only: true
+    x-required-scopes: [platform.admin]
+    parameters: [{$ref: "../components/parameters.yaml#/PageSize"}, {$ref: "../components/parameters.yaml#/PageToken"}]
+    responses:
+      "200": {description: Dedicated IP leases., headers: {X-Trace-ID: {$ref: "../components/headers.yaml#/TraceID"}, X-Next-Page-Token: {$ref: "../components/headers.yaml#/NextPageToken"}}, content: {application/json: {schema: {type: array, items: {$ref: "../components/schemas/platform-resources.yaml#/DedicatedIPLease"}}}}}
+      "400": {$ref: "../components/responses.yaml#/BadRequest"}
+      "401": {$ref: "../components/responses.yaml#/Unauthorized"}
+      "403": {$ref: "../components/responses.yaml#/Forbidden"}
+      "500": {$ref: "../components/responses.yaml#/InternalServerError"}
+  post:
+    tags: [Platform Resources]
+    operationId: createDedicatedIPLease
+    x-platform-only: true
+    x-required-scopes: [platform.admin]
+    requestBody: {required: true, content: {application/json: {schema: {$ref: "../components/schemas/platform-resources.yaml#/CreateDedicatedIPLeaseRequest"}}}}
+    responses:
+      "201": {description: Dedicated IP lease created., headers: {X-Trace-ID: {$ref: "../components/headers.yaml#/TraceID"}, Location: {$ref: "../components/headers.yaml#/Location"}}, content: {application/json: {schema: {$ref: "../components/schemas/platform-resources.yaml#/DedicatedIPLease"}}}}
+      "400": {$ref: "../components/responses.yaml#/BadRequest"}
+      "401": {$ref: "../components/responses.yaml#/Unauthorized"}
+      "403": {$ref: "../components/responses.yaml#/Forbidden"}
+      "404": {$ref: "../components/responses.yaml#/NotFound"}
+      "409": {$ref: "../components/responses.yaml#/Conflict"}
+      "413": {$ref: "../components/responses.yaml#/ContentTooLarge"}
+      "415": {$ref: "../components/responses.yaml#/UnsupportedMediaType"}
+      "422": {$ref: "../components/responses.yaml#/UnprocessableContent"}
+      "429": {$ref: "../components/responses.yaml#/TooManyRequests"}
+      "500": {$ref: "../components/responses.yaml#/InternalServerError"}
+
+dedicatedIPLease:
+  parameters: [{$ref: "../components/parameters.yaml#/TenantSlugPath"}, {$ref: "../components/parameters.yaml#/PoolID"}]
+  get:
+    tags: [Platform Resources]
+    operationId: getDedicatedIPLease
+    x-platform-only: true
+    x-required-scopes: [platform.admin]
+    responses:
+      "200": {description: Dedicated IP lease., headers: {X-Trace-ID: {$ref: "../components/headers.yaml#/TraceID"}}, content: {application/json: {schema: {$ref: "../components/schemas/platform-resources.yaml#/DedicatedIPLease"}}}}
+      "400": {$ref: "../components/responses.yaml#/BadRequest"}
+      "401": {$ref: "../components/responses.yaml#/Unauthorized"}
+      "403": {$ref: "../components/responses.yaml#/Forbidden"}
+      "404": {$ref: "../components/responses.yaml#/NotFound"}
+      "500": {$ref: "../components/responses.yaml#/InternalServerError"}
+  delete:
+    tags: [Platform Resources]
+    operationId: deleteDedicatedIPLease
+    x-platform-only: true
+    x-required-scopes: [platform.admin]
+    responses:
+      "204": {description: Dedicated IP lease deleted., headers: {X-Trace-ID: {$ref: "../components/headers.yaml#/TraceID"}}}
+      "400": {$ref: "../components/responses.yaml#/BadRequest"}
+      "401": {$ref: "../components/responses.yaml#/Unauthorized"}
+      "403": {$ref: "../components/responses.yaml#/Forbidden"}
+      "404": {$ref: "../components/responses.yaml#/NotFound"}
+      "409": {$ref: "../components/responses.yaml#/Conflict"}
+      "500": {$ref: "../components/responses.yaml#/InternalServerError"}

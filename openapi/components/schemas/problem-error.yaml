@@ -1,0 +1,17 @@
+type: object
+additionalProperties: false
+required:
+  - code
+  - detail
+properties:
+  pointer:
+    type: string
+    pattern: '^(?:/(?:[^~/]|~[01])*)*$'
+    description: RFC 6901 JSON Pointer to the invalid request value when applicable.
+  code:
+    type: string
+    pattern: "^[a-z][a-z0-9_]*$"
+    description: Stable machine-readable validation issue code.
+  detail:
+    type: string
+    description: Safe human-readable explanation of this validation issue.

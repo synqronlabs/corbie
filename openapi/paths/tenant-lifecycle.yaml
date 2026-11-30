@@ -1,0 +1,91 @@
+tenants:
+  get:
+    tags: [Tenants]
+    operationId: listTenants
+    summary: List tenants
+    x-platform-only: true
+    x-required-scopes: [platform.admin]
+    parameters: [{$ref: "../components/parameters.yaml#/PageSize"}, {$ref: "../components/parameters.yaml#/PageToken"}]
+    responses:
+      "200":
+        description: Tenants.
+        headers: {X-Trace-ID: {$ref: "../components/headers.yaml#/TraceID"}, X-Next-Page-Token: {$ref: "../components/headers.yaml#/NextPageToken"}}
+        content: {application/json: {schema: {type: array, items: {$ref: "../components/schemas/tenants.yaml#/Tenant"}}}}
+      "400": {$ref: "../components/responses.yaml#/BadRequest"}
+      "401": {$ref: "../components/responses.yaml#/Unauthorized"}
+      "403": {$ref: "../components/responses.yaml#/Forbidden"}
+      "500": {$ref: "../components/responses.yaml#/InternalServerError"}
+  post:
+    tags: [Tenants]
+    operationId: createTenant
+    summary: Create a tenant and queue identity provisioning
+    x-platform-only: true
+    x-required-scopes: [platform.admin]
+    requestBody: {required: true, content: {application/json: {schema: {$ref: "../components/schemas/tenants.yaml#/CreateTenantRequest"}}}}
+    responses:
+      "201":
+        description: Tenant created.
+        headers: {X-Trace-ID: {$ref: "../components/headers.yaml#/TraceID"}, Location: {$ref: "../components/headers.yaml#/Location"}}
+        content: {application/json: {schema: {$ref: "../components/schemas/tenants.yaml#/Tenant"}}}
+      "400": {$ref: "../components/responses.yaml#/BadRequest"}
+      "401": {$ref: "../components/responses.yaml#/Unauthorized"}
+      "403": {$ref: "../components/responses.yaml#/Forbidden"}
+      "409": {$ref: "../components/responses.yaml#/Conflict"}
+      "413": {$ref: "../components/responses.yaml#/ContentTooLarge"}
+      "415": {$ref: "../components/responses.yaml#/UnsupportedMediaType"}
+      "422": {$ref: "../components/responses.yaml#/UnprocessableContent"}
+      "500": {$ref: "../components/responses.yaml#/InternalServerError"}
+
+platformTenant:
+  parameters: [{$ref: "../components/parameters.yaml#/TenantSlug"}]
+  delete:
+    tags: [Tenants]
+    operationId: requestTenantDeletion
+    summary: Queue tenant deletion
+    x-platform-only: true
+    x-required-scopes: [platform.admin]
+    responses:
+      "202": {description: Deletion requested., headers: {X-Trace-ID: {$ref: "../components/headers.yaml#/TraceID"}}, content: {application/json: {schema: {$ref: "../components/schemas/tenants.yaml#/Tenant"}}}}
+      "400": {$ref: "../components/responses.yaml#/BadRequest"}
+      "401": {$ref: "../components/responses.yaml#/Unauthorized"}
+      "403": {$ref: "../components/responses.yaml#/Forbidden"}
+      "404": {$ref: "../components/responses.yaml#/NotFound"}
+      "409": {$ref: "../components/responses.yaml#/Conflict"}
+      "500": {$ref: "../components/responses.yaml#/InternalServerError"}
+
+platformTenantSuspension:
+  parameters: [{$ref: "../components/parameters.yaml#/TenantSlug"}]
+  put:
+    tags: [Tenants]
+    operationId: setTenantSuspension
+    summary: Replace tenant suspension state
+    x-platform-only: true
+    x-required-scopes: [platform.admin]
+    requestBody: {required: true, content: {application/json: {schema: {$ref: "../components/schemas/tenants.yaml#/SetTenantSuspensionRequest"}}}}
+    responses:
+      "200": {description: Updated tenant., headers: {X-Trace-ID: {$ref: "../components/headers.yaml#/TraceID"}}, content: {application/json: {schema: {$ref: "../components/schemas/tenants.yaml#/Tenant"}}}}
+      "400": {$ref: "../components/responses.yaml#/BadRequest"}
+      "401": {$ref: "../components/responses.yaml#/Unauthorized"}
+      "403": {$ref: "../components/responses.yaml#/Forbidden"}
+      "404": {$ref: "../components/responses.yaml#/NotFound"}
+      "413": {$ref: "../components/responses.yaml#/ContentTooLarge"}
+      "415": {$ref: "../components/responses.yaml#/UnsupportedMediaType"}
+      "422": {$ref: "../components/responses.yaml#/UnprocessableContent"}
+      "500": {$ref: "../components/responses.yaml#/InternalServerError"}
+
+platformTenantIdentityReconcile:
+  parameters: [{$ref: "../components/parameters.yaml#/TenantSlug"}]
+  post:
+    tags: [Tenants]
+    operationId: requestTenantIdentityReconcile
+    summary: Queue tenant identity reconciliation
+    x-platform-only: true
+    x-required-scopes: [platform.admin]
+    responses:
+      "202": {description: Reconciliation requested., headers: {X-Trace-ID: {$ref: "../components/headers.yaml#/TraceID"}}, content: {application/json: {schema: {$ref: "../components/schemas/tenants.yaml#/Tenant"}}}}
+      "400": {$ref: "../components/responses.yaml#/BadRequest"}
+      "401": {$ref: "../components/responses.yaml#/Unauthorized"}
+      "403": {$ref: "../components/responses.yaml#/Forbidden"}
+      "404": {$ref: "../components/responses.yaml#/NotFound"}
+      "409": {$ref: "../components/responses.yaml#/Conflict"}
+      "500": {$ref: "../components/responses.yaml#/InternalServerError"}

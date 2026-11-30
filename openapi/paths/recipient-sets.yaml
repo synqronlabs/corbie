@@ -1,0 +1,273 @@
+recipientSets:
+  parameters:
+    - $ref: "../components/parameters.yaml#/TenantSlug"
+  get:
+    tags: [Recipient Sets]
+    operationId: listRecipientSets
+    summary: List recipient sets
+    description: Results are ordered by set reference ascending. Search matches set reference, display name, or description.
+    x-tenant-bound: true
+    x-required-scopes: [tenant.read]
+    parameters:
+      - $ref: "../components/parameters.yaml#/PageSize"
+      - $ref: "../components/parameters.yaml#/PageToken"
+      - $ref: "../components/parameters.yaml#/SearchQuery"
+    responses:
+      "200":
+        description: Recipient sets.
+        headers:
+          X-Trace-ID: { $ref: "../components/headers.yaml#/TraceID" }
+          X-Next-Page-Token: { $ref: "../components/headers.yaml#/NextPageToken" }
+          X-Previous-Page-Token: { $ref: "../components/headers.yaml#/PreviousPageToken" }
+          X-Last-Page-Token: { $ref: "../components/headers.yaml#/LastPageToken" }
+        content:
+          application/json:
+            schema: { type: array, items: { $ref: "../components/schemas/recipient-sets.yaml#/RecipientSet" } }
+      "400": { $ref: "../components/responses.yaml#/BadRequest" }
+      "401": { $ref: "../components/responses.yaml#/Unauthorized" }
+      "403": { $ref: "../components/responses.yaml#/Forbidden" }
+      "404": { $ref: "../components/responses.yaml#/NotFound" }
+      "429": { $ref: "../components/responses.yaml#/TooManyRequests" }
+      "500": { $ref: "../components/responses.yaml#/InternalServerError" }
+      "503": { $ref: "../components/responses.yaml#/ServiceUnavailable" }
+  post:
+    tags: [Recipient Sets]
+    operationId: createRecipientSet
+    summary: Create a recipient set
+    x-tenant-bound: true
+    x-required-scopes: [tenant.write]
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema: { $ref: "../components/schemas/recipient-sets.yaml#/CreateRecipientSetRequest" }
+    responses:
+      "201":
+        description: Recipient set created.
+        headers:
+          X-Trace-ID: { $ref: "../components/headers.yaml#/TraceID" }
+          Location: { $ref: "../components/headers.yaml#/Location" }
+        content:
+          application/json:
+            schema: { $ref: "../components/schemas/recipient-sets.yaml#/RecipientSet" }
+      "400": { $ref: "../components/responses.yaml#/BadRequest" }
+      "401": { $ref: "../components/responses.yaml#/Unauthorized" }
+      "403": { $ref: "../components/responses.yaml#/Forbidden" }
+      "404": { $ref: "../components/responses.yaml#/NotFound" }
+      "409": { $ref: "../components/responses.yaml#/Conflict" }
+      "413": { $ref: "../components/responses.yaml#/ContentTooLarge" }
+      "415": { $ref: "../components/responses.yaml#/UnsupportedMediaType" }
+      "422": { $ref: "../components/responses.yaml#/UnprocessableContent" }
+      "429": { $ref: "../components/responses.yaml#/TooManyRequests" }
+      "500": { $ref: "../components/responses.yaml#/InternalServerError" }
+      "503": { $ref: "../components/responses.yaml#/ServiceUnavailable" }
+
+recipientSet:
+  parameters:
+    - $ref: "../components/parameters.yaml#/TenantSlug"
+    - $ref: "../components/parameters.yaml#/ResourceRef"
+  get:
+    tags: [Recipient Sets]
+    operationId: getRecipientSet
+    summary: Get a recipient set
+    x-tenant-bound: true
+    x-required-scopes: [tenant.read]
+    responses:
+      "200":
+        description: Recipient set.
+        headers: { X-Trace-ID: { $ref: "../components/headers.yaml#/TraceID" } }
+        content: { application/json: { schema: { $ref: "../components/schemas/recipient-sets.yaml#/RecipientSet" } } }
+      "400": { $ref: "../components/responses.yaml#/BadRequest" }
+      "401": { $ref: "../components/responses.yaml#/Unauthorized" }
+      "403": { $ref: "../components/responses.yaml#/Forbidden" }
+      "404": { $ref: "../components/responses.yaml#/NotFound" }
+      "429": { $ref: "../components/responses.yaml#/TooManyRequests" }
+      "500": { $ref: "../components/responses.yaml#/InternalServerError" }
+      "503": { $ref: "../components/responses.yaml#/ServiceUnavailable" }
+  put:
+    tags: [Recipient Sets]
+    operationId: updateRecipientSet
+    summary: Replace writable recipient-set metadata
+    x-tenant-bound: true
+    x-required-scopes: [tenant.write]
+    requestBody:
+      required: true
+      content: { application/json: { schema: { $ref: "../components/schemas/recipient-sets.yaml#/UpdateRecipientSetRequest" } } }
+    responses:
+      "200":
+        description: Updated recipient set.
+        headers: { X-Trace-ID: { $ref: "../components/headers.yaml#/TraceID" } }
+        content: { application/json: { schema: { $ref: "../components/schemas/recipient-sets.yaml#/RecipientSet" } } }
+      "400": { $ref: "../components/responses.yaml#/BadRequest" }
+      "401": { $ref: "../components/responses.yaml#/Unauthorized" }
+      "403": { $ref: "../components/responses.yaml#/Forbidden" }
+      "404": { $ref: "../components/responses.yaml#/NotFound" }
+      "413": { $ref: "../components/responses.yaml#/ContentTooLarge" }
+      "415": { $ref: "../components/responses.yaml#/UnsupportedMediaType" }
+      "422": { $ref: "../components/responses.yaml#/UnprocessableContent" }
+      "429": { $ref: "../components/responses.yaml#/TooManyRequests" }
+      "500": { $ref: "../components/responses.yaml#/InternalServerError" }
+      "503": { $ref: "../components/responses.yaml#/ServiceUnavailable" }
+  delete:
+    tags: [Recipient Sets]
+    operationId: deleteRecipientSet
+    summary: Delete a recipient set and its members
+    x-tenant-bound: true
+    x-required-scopes: [tenant.write]
+    responses:
+      "204":
+        description: Recipient set deleted.
+        headers: { X-Trace-ID: { $ref: "../components/headers.yaml#/TraceID" } }
+      "400": { $ref: "../components/responses.yaml#/BadRequest" }
+      "401": { $ref: "../components/responses.yaml#/Unauthorized" }
+      "403": { $ref: "../components/responses.yaml#/Forbidden" }
+      "404": { $ref: "../components/responses.yaml#/NotFound" }
+      "429": { $ref: "../components/responses.yaml#/TooManyRequests" }
+      "500": { $ref: "../components/responses.yaml#/InternalServerError" }
+      "503": { $ref: "../components/responses.yaml#/ServiceUnavailable" }
+
+recipientSetMembers:
+  parameters:
+    - $ref: "../components/parameters.yaml#/TenantSlug"
+    - $ref: "../components/parameters.yaml#/ResourceRef"
+  get:
+    tags: [Recipient Sets]
+    operationId: listRecipientSetMembers
+    summary: List recipient-set members
+    description: Results are ordered by email address ascending. Filters are combined with AND.
+    x-tenant-bound: true
+    x-required-scopes: [tenant.read]
+    parameters:
+      - $ref: "../components/parameters.yaml#/PageSize"
+      - $ref: "../components/parameters.yaml#/PageToken"
+      - $ref: "../components/parameters.yaml#/SearchQuery"
+      - $ref: "../components/parameters.yaml#/AddedFrom"
+      - $ref: "../components/parameters.yaml#/AddedTo"
+    responses:
+      "200":
+        description: Recipient-set members.
+        headers:
+          X-Trace-ID: { $ref: "../components/headers.yaml#/TraceID" }
+          X-Next-Page-Token: { $ref: "../components/headers.yaml#/NextPageToken" }
+          X-Previous-Page-Token: { $ref: "../components/headers.yaml#/PreviousPageToken" }
+          X-Last-Page-Token: { $ref: "../components/headers.yaml#/LastPageToken" }
+        content:
+          application/json:
+            schema: { type: array, items: { $ref: "../components/schemas/recipient-sets.yaml#/RecipientSetMember" } }
+      "400": { $ref: "../components/responses.yaml#/BadRequest" }
+      "401": { $ref: "../components/responses.yaml#/Unauthorized" }
+      "403": { $ref: "../components/responses.yaml#/Forbidden" }
+      "404": { $ref: "../components/responses.yaml#/NotFound" }
+      "429": { $ref: "../components/responses.yaml#/TooManyRequests" }
+      "500": { $ref: "../components/responses.yaml#/InternalServerError" }
+      "503": { $ref: "../components/responses.yaml#/ServiceUnavailable" }
+  post:
+    tags: [Recipient Sets]
+    operationId: addRecipientSetMember
+    summary: Add a recipient-set member
+    x-tenant-bound: true
+    x-required-scopes: [tenant.write]
+    requestBody:
+      required: true
+      content: { application/json: { schema: { $ref: "../components/schemas/recipient-sets.yaml#/RecipientSetMemberRequest" } } }
+    responses:
+      "201":
+        description: Recipient-set member added.
+        headers:
+          X-Trace-ID: { $ref: "../components/headers.yaml#/TraceID" }
+          Location: { $ref: "../components/headers.yaml#/Location" }
+        content: { application/json: { schema: { $ref: "../components/schemas/recipient-sets.yaml#/RecipientSetMember" } } }
+      "400": { $ref: "../components/responses.yaml#/BadRequest" }
+      "401": { $ref: "../components/responses.yaml#/Unauthorized" }
+      "403": { $ref: "../components/responses.yaml#/Forbidden" }
+      "404": { $ref: "../components/responses.yaml#/NotFound" }
+      "409": { $ref: "../components/responses.yaml#/Conflict" }
+      "413": { $ref: "../components/responses.yaml#/ContentTooLarge" }
+      "415": { $ref: "../components/responses.yaml#/UnsupportedMediaType" }
+      "422": { $ref: "../components/responses.yaml#/UnprocessableContent" }
+      "429": { $ref: "../components/responses.yaml#/TooManyRequests" }
+      "500": { $ref: "../components/responses.yaml#/InternalServerError" }
+      "503": { $ref: "../components/responses.yaml#/ServiceUnavailable" }
+
+recipientSetMember:
+  parameters:
+    - $ref: "../components/parameters.yaml#/TenantSlug"
+    - $ref: "../components/parameters.yaml#/ResourceRef"
+    - $ref: "../components/parameters.yaml#/EmailAddress"
+  delete:
+    tags: [Recipient Sets]
+    operationId: deleteRecipientSetMember
+    summary: Delete a recipient-set member
+    x-tenant-bound: true
+    x-required-scopes: [tenant.write]
+    responses:
+      "204":
+        description: Recipient-set member deleted.
+        headers: { X-Trace-ID: { $ref: "../components/headers.yaml#/TraceID" } }
+      "400": { $ref: "../components/responses.yaml#/BadRequest" }
+      "401": { $ref: "../components/responses.yaml#/Unauthorized" }
+      "403": { $ref: "../components/responses.yaml#/Forbidden" }
+      "404": { $ref: "../components/responses.yaml#/NotFound" }
+      "429": { $ref: "../components/responses.yaml#/TooManyRequests" }
+      "500": { $ref: "../components/responses.yaml#/InternalServerError" }
+      "503": { $ref: "../components/responses.yaml#/ServiceUnavailable" }
+
+recipientSetMembersBatchAdd:
+  parameters:
+    - $ref: "../components/parameters.yaml#/TenantSlug"
+    - $ref: "../components/parameters.yaml#/ResourceRef"
+  post:
+    tags: [Recipient Sets]
+    operationId: batchAddRecipientSetMembers
+    summary: Batch add recipient-set members
+    description: Naturally retry-safe; existing normalized addresses are reported rather than duplicated.
+    x-tenant-bound: true
+    x-required-scopes: [tenant.write]
+    requestBody:
+      required: true
+      content: { application/json: { schema: { $ref: "../components/schemas/recipient-sets.yaml#/RecipientSetMembersBatchRequest" } } }
+    responses:
+      "200":
+        description: Batch add result.
+        headers: { X-Trace-ID: { $ref: "../components/headers.yaml#/TraceID" } }
+        content: { application/json: { schema: { $ref: "../components/schemas/recipient-sets.yaml#/RecipientSetBatchResult" } } }
+      "400": { $ref: "../components/responses.yaml#/BadRequest" }
+      "401": { $ref: "../components/responses.yaml#/Unauthorized" }
+      "403": { $ref: "../components/responses.yaml#/Forbidden" }
+      "404": { $ref: "../components/responses.yaml#/NotFound" }
+      "413": { $ref: "../components/responses.yaml#/ContentTooLarge" }
+      "415": { $ref: "../components/responses.yaml#/UnsupportedMediaType" }
+      "422": { $ref: "../components/responses.yaml#/UnprocessableContent" }
+      "429": { $ref: "../components/responses.yaml#/TooManyRequests" }
+      "500": { $ref: "../components/responses.yaml#/InternalServerError" }
+      "503": { $ref: "../components/responses.yaml#/ServiceUnavailable" }
+
+recipientSetMembersBatchDelete:
+  parameters:
+    - $ref: "../components/parameters.yaml#/TenantSlug"
+    - $ref: "../components/parameters.yaml#/ResourceRef"
+  post:
+    tags: [Recipient Sets]
+    operationId: batchDeleteRecipientSetMembers
+    summary: Batch delete recipient-set members
+    description: Naturally retry-safe; absent normalized addresses are reported as missing.
+    x-tenant-bound: true
+    x-required-scopes: [tenant.write]
+    requestBody:
+      required: true
+      content: { application/json: { schema: { $ref: "../components/schemas/recipient-sets.yaml#/RecipientSetMembersBatchRequest" } } }
+    responses:
+      "200":
+        description: Batch delete result.
+        headers: { X-Trace-ID: { $ref: "../components/headers.yaml#/TraceID" } }
+        content: { application/json: { schema: { $ref: "../components/schemas/recipient-sets.yaml#/RecipientSetBatchResult" } } }
+      "400": { $ref: "../components/responses.yaml#/BadRequest" }
+      "401": { $ref: "../components/responses.yaml#/Unauthorized" }
+      "403": { $ref: "../components/responses.yaml#/Forbidden" }
+      "404": { $ref: "../components/responses.yaml#/NotFound" }
+      "413": { $ref: "../components/responses.yaml#/ContentTooLarge" }
+      "415": { $ref: "../components/responses.yaml#/UnsupportedMediaType" }
+      "422": { $ref: "../components/responses.yaml#/UnprocessableContent" }
+      "429": { $ref: "../components/responses.yaml#/TooManyRequests" }
+      "500": { $ref: "../components/responses.yaml#/InternalServerError" }
+      "503": { $ref: "../components/responses.yaml#/ServiceUnavailable" }

@@ -1,0 +1,217 @@
+smtpForwardDestinations:
+  parameters:
+    - $ref: "../components/parameters.yaml#/TenantSlug"
+  get:
+    tags: [SMTP Forward Destinations]
+    operationId: listSMTPForwardDestinations
+    summary: List SMTP forward destinations
+    x-tenant-bound: true
+    x-required-scopes: [smtp_forward_destinations.read]
+    parameters:
+      - $ref: "../components/parameters.yaml#/PageSize"
+      - $ref: "../components/parameters.yaml#/PageToken"
+    responses:
+      "200":
+        description: SMTP forward destinations.
+        headers:
+          X-Trace-ID: {$ref: "../components/headers.yaml#/TraceID"}
+          X-Next-Page-Token: {$ref: "../components/headers.yaml#/NextPageToken"}
+          X-Previous-Page-Token: {$ref: "../components/headers.yaml#/PreviousPageToken"}
+          X-Last-Page-Token: {$ref: "../components/headers.yaml#/LastPageToken"}
+        content:
+          application/json:
+            schema:
+              type: array
+              items: {$ref: "../components/schemas/smtp-forward-destinations.yaml#/SMTPForwardDestination"}
+      "400": {$ref: "../components/responses.yaml#/BadRequest"}
+      "401": {$ref: "../components/responses.yaml#/Unauthorized"}
+      "403": {$ref: "../components/responses.yaml#/Forbidden"}
+      "404": {$ref: "../components/responses.yaml#/NotFound"}
+      "429": {$ref: "../components/responses.yaml#/TooManyRequests"}
+      "500": {$ref: "../components/responses.yaml#/InternalServerError"}
+      "503": {$ref: "../components/responses.yaml#/ServiceUnavailable"}
+  post:
+    tags: [SMTP Forward Destinations]
+    operationId: createSMTPForwardDestination
+    summary: Create an SMTP forward destination
+    description: Creates a pending destination and queues an ownership-verification email when delivery is configured.
+    x-tenant-bound: true
+    x-required-scopes: [smtp_forward_destinations.write]
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema: {$ref: "../components/schemas/smtp-forward-destinations.yaml#/CreateSMTPForwardDestinationRequest"}
+    responses:
+      "201":
+        description: SMTP forward destination created.
+        headers:
+          X-Trace-ID: {$ref: "../components/headers.yaml#/TraceID"}
+          Location: {$ref: "../components/headers.yaml#/Location"}
+        content:
+          application/json:
+            schema: {$ref: "../components/schemas/smtp-forward-destinations.yaml#/SMTPForwardDestination"}
+      "400": {$ref: "../components/responses.yaml#/BadRequest"}
+      "401": {$ref: "../components/responses.yaml#/Unauthorized"}
+      "403": {$ref: "../components/responses.yaml#/Forbidden"}
+      "404": {$ref: "../components/responses.yaml#/NotFound"}
+      "409": {$ref: "../components/responses.yaml#/Conflict"}
+      "413": {$ref: "../components/responses.yaml#/ContentTooLarge"}
+      "415": {$ref: "../components/responses.yaml#/UnsupportedMediaType"}
+      "422": {$ref: "../components/responses.yaml#/UnprocessableContent"}
+      "429": {$ref: "../components/responses.yaml#/TooManyRequests"}
+      "500": {$ref: "../components/responses.yaml#/InternalServerError"}
+      "503": {$ref: "../components/responses.yaml#/ServiceUnavailable"}
+
+smtpForwardDestination:
+  parameters:
+    - $ref: "../components/parameters.yaml#/TenantSlug"
+    - $ref: "../components/parameters.yaml#/SMTPForwardDestinationID"
+  get:
+    tags: [SMTP Forward Destinations]
+    operationId: getSMTPForwardDestination
+    summary: Get an SMTP forward destination
+    x-tenant-bound: true
+    x-required-scopes: [smtp_forward_destinations.read]
+    responses:
+      "200":
+        description: SMTP forward destination.
+        headers: {X-Trace-ID: {$ref: "../components/headers.yaml#/TraceID"}}
+        content:
+          application/json:
+            schema: {$ref: "../components/schemas/smtp-forward-destinations.yaml#/SMTPForwardDestination"}
+      "400": {$ref: "../components/responses.yaml#/BadRequest"}
+      "401": {$ref: "../components/responses.yaml#/Unauthorized"}
+      "403": {$ref: "../components/responses.yaml#/Forbidden"}
+      "404": {$ref: "../components/responses.yaml#/NotFound"}
+      "429": {$ref: "../components/responses.yaml#/TooManyRequests"}
+      "500": {$ref: "../components/responses.yaml#/InternalServerError"}
+      "503": {$ref: "../components/responses.yaml#/ServiceUnavailable"}
+  delete:
+    tags: [SMTP Forward Destinations]
+    operationId: deleteSMTPForwardDestination
+    summary: Delete an SMTP forward destination
+    x-tenant-bound: true
+    x-required-scopes: [smtp_forward_destinations.delete]
+    responses:
+      "204":
+        description: SMTP forward destination deleted.
+        headers: {X-Trace-ID: {$ref: "../components/headers.yaml#/TraceID"}}
+      "400": {$ref: "../components/responses.yaml#/BadRequest"}
+      "401": {$ref: "../components/responses.yaml#/Unauthorized"}
+      "403": {$ref: "../components/responses.yaml#/Forbidden"}
+      "404": {$ref: "../components/responses.yaml#/NotFound"}
+      "409": {$ref: "../components/responses.yaml#/Conflict"}
+      "429": {$ref: "../components/responses.yaml#/TooManyRequests"}
+      "500": {$ref: "../components/responses.yaml#/InternalServerError"}
+      "503": {$ref: "../components/responses.yaml#/ServiceUnavailable"}
+
+smtpForwardDestinationByRef:
+  parameters:
+    - $ref: "../components/parameters.yaml#/TenantSlug"
+    - $ref: "../components/parameters.yaml#/SMTPForwardDestinationRef"
+  get:
+    tags: [SMTP Forward Destinations]
+    operationId: getSMTPForwardDestinationByRef
+    summary: Get an SMTP forward destination by reference
+    x-tenant-bound: true
+    x-required-scopes: [smtp_forward_destinations.read]
+    responses:
+      "200":
+        description: SMTP forward destination.
+        headers: {X-Trace-ID: {$ref: "../components/headers.yaml#/TraceID"}}
+        content: {application/json: {schema: {$ref: "../components/schemas/smtp-forward-destinations.yaml#/SMTPForwardDestination"}}}
+      "400": {$ref: "../components/responses.yaml#/BadRequest"}
+      "401": {$ref: "../components/responses.yaml#/Unauthorized"}
+      "403": {$ref: "../components/responses.yaml#/Forbidden"}
+      "404": {$ref: "../components/responses.yaml#/NotFound"}
+      "429": {$ref: "../components/responses.yaml#/TooManyRequests"}
+      "500": {$ref: "../components/responses.yaml#/InternalServerError"}
+      "503": {$ref: "../components/responses.yaml#/ServiceUnavailable"}
+
+smtpForwardDestinationSendVerification:
+  parameters:
+    - $ref: "../components/parameters.yaml#/TenantSlug"
+    - $ref: "../components/parameters.yaml#/SMTPForwardDestinationID"
+  post:
+    tags: [SMTP Forward Destinations]
+    operationId: sendSMTPForwardDestinationVerification
+    summary: Queue another destination verification email
+    x-tenant-bound: true
+    x-required-scopes: [smtp_forward_destinations.write]
+    responses:
+      "202":
+        description: Verification email queued.
+        headers: {X-Trace-ID: {$ref: "../components/headers.yaml#/TraceID"}}
+        content:
+          application/json:
+            schema: {$ref: "../components/schemas/smtp-forward-destinations.yaml#/SMTPForwardDestination"}
+      "400": {$ref: "../components/responses.yaml#/BadRequest"}
+      "401": {$ref: "../components/responses.yaml#/Unauthorized"}
+      "403": {$ref: "../components/responses.yaml#/Forbidden"}
+      "404": {$ref: "../components/responses.yaml#/NotFound"}
+      "409": {$ref: "../components/responses.yaml#/Conflict"}
+      "429": {$ref: "../components/responses.yaml#/TooManyRequests"}
+      "500": {$ref: "../components/responses.yaml#/InternalServerError"}
+      "503": {$ref: "../components/responses.yaml#/ServiceUnavailable"}
+
+smtpForwardDestinationConfirmation:
+  post:
+    tags: [SMTP Forward Destinations]
+    operationId: confirmSMTPForwardDestination
+    summary: Confirm ownership of an SMTP forward destination
+    description: Invalid, expired, superseded, and previously consumed tokens return the same response.
+    security: []
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema: {$ref: "../components/schemas/smtp-forward-destinations.yaml#/ConfirmSMTPForwardDestinationRequest"}
+    responses:
+      "200":
+        description: Confirmation result.
+        headers:
+          X-Trace-ID: {$ref: "../components/headers.yaml#/TraceID"}
+          Cache-Control: {description: Always `no-store`., schema: {type: string}}
+        content:
+          application/json:
+            schema: {$ref: "../components/schemas/smtp-forward-destinations.yaml#/SMTPForwardDestinationConfirmation"}
+      "400": {$ref: "../components/responses.yaml#/BadRequest"}
+      "401": {$ref: "../components/responses.yaml#/Unauthorized"}
+      "403": {$ref: "../components/responses.yaml#/Forbidden"}
+      "413": {$ref: "../components/responses.yaml#/ContentTooLarge"}
+      "415": {$ref: "../components/responses.yaml#/UnsupportedMediaType"}
+      "422": {$ref: "../components/responses.yaml#/UnprocessableContent"}
+      "500": {$ref: "../components/responses.yaml#/InternalServerError"}
+
+platformVerifySMTPForwardDestination:
+  parameters:
+    - $ref: "../components/parameters.yaml#/TenantSlug"
+    - $ref: "../components/parameters.yaml#/SMTPForwardDestinationID"
+  post:
+    tags: [SMTP Forward Destinations]
+    operationId: platformVerifySMTPForwardDestination
+    summary: Mark a destination verified through a platform override
+    x-platform-only: true
+    x-required-scopes: [platform.admin]
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema: {$ref: "../components/schemas/smtp-forward-destinations.yaml#/PlatformVerifySMTPForwardDestinationRequest"}
+    responses:
+      "200":
+        description: Verified SMTP forward destination.
+        headers: {X-Trace-ID: {$ref: "../components/headers.yaml#/TraceID"}}
+        content:
+          application/json:
+            schema: {$ref: "../components/schemas/smtp-forward-destinations.yaml#/SMTPForwardDestination"}
+      "400": {$ref: "../components/responses.yaml#/BadRequest"}
+      "401": {$ref: "../components/responses.yaml#/Unauthorized"}
+      "403": {$ref: "../components/responses.yaml#/Forbidden"}
+      "404": {$ref: "../components/responses.yaml#/NotFound"}
+      "409": {$ref: "../components/responses.yaml#/Conflict"}
+      "413": {$ref: "../components/responses.yaml#/ContentTooLarge"}
+      "415": {$ref: "../components/responses.yaml#/UnsupportedMediaType"}
+      "422": {$ref: "../components/responses.yaml#/UnprocessableContent"}
+      "500": {$ref: "../components/responses.yaml#/InternalServerError"}

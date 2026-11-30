@@ -1,0 +1,318 @@
+TenantSlug:
+  name: slug
+  in: path
+  required: true
+  description: Tenant slug.
+  schema:
+    $ref: "./schemas/tenants.yaml#/TenantSlug"
+
+PageSize:
+  name: page_size
+  in: query
+  required: false
+  description: Maximum number of resources to return.
+  schema:
+    type: integer
+    minimum: 1
+    maximum: 500
+    default: 100
+
+PageToken:
+  name: page_token
+  in: query
+  required: false
+  description: Opaque continuation token returned by the previous page.
+  schema:
+    type: string
+    minLength: 1
+    maxLength: 2048
+
+PaddleSignature:
+  name: Paddle-Signature
+  in: header
+  required: true
+  description: Paddle webhook signature over the exact request body.
+  schema:
+    type: string
+    minLength: 1
+    maxLength: 4096
+
+ListenerID:
+  name: listener_id
+  in: path
+  required: true
+  description: Listener identifier.
+  schema:
+    type: string
+    format: uuid
+
+ScriptRevision:
+  name: revision
+  in: path
+  required: true
+  schema:
+    type: integer
+    format: int32
+    minimum: 1
+
+AutoReplyTemplateID:
+  name: template_id
+  in: path
+  required: true
+  description: Auto-reply template identifier.
+  schema:
+    type: string
+    format: uuid
+
+AutoReplyTemplateRef:
+  name: template_ref
+  in: path
+  required: true
+  description: Immutable tenant-scoped auto-reply template reference.
+  schema: { type: string, minLength: 1, maxLength: 100, pattern: "^[A-Za-z0-9][A-Za-z0-9._-]*$" }
+
+SMTPForwardDestinationID:
+  name: destination_id
+  in: path
+  required: true
+  description: SMTP forward destination identifier.
+  schema:
+    type: string
+    format: uuid
+
+SMTPForwardDestinationRef:
+  name: destination_ref
+  in: path
+  required: true
+  description: Immutable tenant-scoped SMTP forward destination reference.
+  schema: { type: string, minLength: 1, maxLength: 100, pattern: "^[A-Za-z0-9][A-Za-z0-9._-]*$" }
+
+InboundRouteID:
+  name: route_id
+  in: path
+  required: true
+  description: Inbound route identifier.
+  schema:
+    type: string
+    format: uuid
+
+DomainID:
+  name: domain_id
+  in: path
+  required: true
+  description: Tenant domain identifier.
+  schema:
+    type: string
+    format: uuid
+
+APIKeyID:
+  name: api_key_id
+  in: path
+  required: true
+  description: API key identifier.
+  schema:
+    type: string
+    format: uuid
+
+RelayID:
+  name: relay_id
+  in: path
+  required: true
+  schema: { type: string, format: uuid }
+
+RelayRef:
+  name: relay_ref
+  in: path
+  required: true
+  description: Immutable tenant-scoped SMTP relay reference.
+  schema: { type: string, minLength: 1, maxLength: 100, pattern: "^[A-Za-z0-9][A-Za-z0-9._-]*$" }
+
+IntegrationID:
+  name: integration_id
+  in: path
+  required: true
+  schema: { type: string, format: uuid }
+
+StorageRef:
+  name: storage_ref
+  in: path
+  required: true
+  description: Immutable tenant-scoped storage integration reference.
+  schema: { type: string, minLength: 1, maxLength: 100, pattern: "^[A-Za-z0-9][A-Za-z0-9._-]*$" }
+
+WebhookEndpointID:
+  name: endpoint_id
+  in: path
+  required: true
+  schema: { type: string, format: uuid }
+
+WebhookRef:
+  name: webhook_ref
+  in: path
+  required: true
+  description: Immutable tenant-scoped webhook endpoint reference.
+  schema: { type: string, minLength: 1, maxLength: 100, pattern: "^[A-Za-z0-9][A-Za-z0-9._-]*$" }
+
+IdentityProviderID:
+  name: idp_id
+  in: path
+  required: true
+  schema: { type: string, format: uuid }
+
+FindingID:
+  name: finding_id
+  in: path
+  required: true
+  schema: { type: string, format: uuid }
+
+PoolID:
+  name: pool_id
+  in: path
+  required: true
+  schema: { type: string, format: uuid }
+
+IPAddressID:
+  name: ip_address_id
+  in: path
+  required: true
+  schema: { type: string, format: uuid }
+
+TenantSlugPath:
+  name: tenant_slug
+  in: path
+  required: true
+  schema: { $ref: "./schemas/tenants.yaml#/TenantSlug" }
+
+SearchQuery:
+  name: q
+  in: query
+  required: false
+  description: Case-insensitive literal search across operation-specific resource fields.
+  schema:
+    type: string
+    minLength: 3
+    maxLength: 200
+
+ListenerTypeFilter:
+  name: listener_type
+  in: query
+  required: false
+  description: Filter by listener direction.
+  schema:
+    $ref: "./schemas/listeners.yaml#/ListenerType"
+
+ListenerStreamTypeFilter:
+  name: stream_type
+  in: query
+  required: false
+  description: Filter by traffic class.
+  schema:
+    $ref: "./schemas/listeners.yaml#/ListenerStreamType"
+
+
+RspamdScanningEnabledFilter:
+  name: rspamd_scanning_enabled
+  in: query
+  required: false
+  description: Filter by inbound Rspamd scanning state.
+  schema:
+    type: boolean
+
+MTAListenerIDFilter:
+  name: mta_listener_id
+  in: query
+  required: false
+  description: Filter by tenant-owned MTA listener identifier.
+  schema:
+    type: string
+    format: uuid
+
+DomainNameFilter:
+  name: domain_name
+  in: query
+  required: false
+  description: Filter by exact normalized recipient domain.
+  schema:
+    type: string
+    minLength: 1
+    maxLength: 255
+
+InboundRouteVerifiedFilter:
+  name: is_verified
+  in: query
+  required: false
+  description: Filter by verification state.
+  schema:
+    type: boolean
+
+EmailAddress:
+  name: email_address
+  in: path
+  required: true
+  description: Plain mailbox address without a display name.
+  schema:
+    type: string
+    format: email
+    minLength: 3
+    maxLength: 255
+
+ResourceRef:
+  name: set_ref
+  in: path
+  required: true
+  description: Immutable tenant-scoped recipient-set reference.
+  schema:
+    type: string
+    minLength: 1
+    maxLength: 100
+    pattern: "^[A-Za-z0-9][A-Za-z0-9._-]*$"
+
+ProfileRef:
+  name: profile_ref
+  in: path
+  required: true
+  description: Immutable platform guardrail-profile reference.
+  schema:
+    type: string
+    minLength: 1
+    maxLength: 100
+    pattern: "^[A-Za-z0-9][A-Za-z0-9._-]*$"
+
+AddedFrom:
+  name: added_from
+  in: query
+  required: false
+  description: Include members added at or after this timestamp.
+  schema:
+    type: string
+    format: date-time
+
+AddedTo:
+  name: added_to
+  in: query
+  required: false
+  description: Include members added before this timestamp.
+  schema:
+    type: string
+    format: date-time
+
+ConnectedAppID:
+  name: app_id
+  in: path
+  required: true
+  description: Connected application registration identifier.
+  schema: { type: string, format: uuid }
+
+InstallationID:
+  name: installation_id
+  in: path
+  required: true
+  description: Connected application installation identifier.
+  schema: { type: string, format: uuid }
+
+UserCode:
+  name: user_code
+  in: path
+  required: true
+  description: Device authorization user code shown by the application.
+  schema: { type: string, minLength: 4, maxLength: 64, pattern: "^[A-Za-z0-9-]+$" }

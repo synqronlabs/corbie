@@ -1,0 +1,67 @@
+DomainStatus:
+  type: string
+  enum: [pending, verified, suspended]
+
+DNSInstructionRecord:
+  type: object
+  additionalProperties: false
+  required: [name, type, value]
+  properties:
+    purpose: { type: string, maxLength: 100 }
+    name: { type: string, minLength: 1, maxLength: 253 }
+    type: { type: string, enum: [CNAME, TXT, MX] }
+    value: { type: string, minLength: 1, maxLength: 8192 }
+    priority: { type: integer, format: int32, minimum: 0, maximum: 65535 }
+    verified: { type: boolean }
+
+Domain:
+  type: object
+  additionalProperties: false
+  required:
+    - id
+    - tenant_id
+    - domain_name
+    - verification_token
+    - sending_enabled
+    - dkim_active_selector
+    - spf_verified
+    - dkim_verified
+    - dmarc_verified
+    - dmarc_report_address
+    - dns_last_checked_at
+    - status
+  properties:
+    id: { type: string, format: uuid }
+    tenant_id: { type: string, format: uuid }
+    domain_name: { type: string, minLength: 3, maxLength: 253 }
+    verification_token: { type: string, minLength: 1, maxLength: 255 }
+    sending_enabled:
+      type: boolean
+      readOnly: true
+      description: Whether the domain is enabled for outbound sending setup. Inbound routing is configured independently.
+    dkim_active_selector: { type: string, minLength: 1, maxLength: 63 }
+    spf_verified: { type: boolean }
+    dkim_verified: { type: boolean }
+    dmarc_verified: { type: boolean }
+    dmarc_report_address: { type: string, nullable: true, maxLength: 320 }
+    dns_last_checked_at: { type: string, format: date-time, nullable: true }
+    status: { $ref: "#/DomainStatus" }
+    required_customer_records:
+      type: array
+      maxItems: 16
+      items: { $ref: "#/DNSInstructionRecord" }
+
+CreateDomainRequest:
+  type: object
+  additionalProperties: false
+  required: [domain_name]
+  properties:
+    domain_name: { type: string, minLength: 3, maxLength: 253 }
+    dmarc_report_address: { type: string, maxLength: 320 }
+
+ReplaceDomainRequest:
+  type: object
+  additionalProperties: false
+  required: [dmarc_report_address]
+  properties:
+    dmarc_report_address: { type: string, nullable: true, maxLength: 320 }

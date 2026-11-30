@@ -1,0 +1,245 @@
+listenerScript:
+  parameters:
+    - $ref: "../components/parameters.yaml#/TenantSlug"
+    - $ref: "../components/parameters.yaml#/ListenerID"
+  get:
+    tags: [Routing Scripts]
+    operationId: getListenerScript
+    summary: Get a listener routing script
+    description: >-
+      Returns the published revision, if any, and the listener's body-access setting.
+    x-tenant-bound: true
+    x-required-scopes: [rules.read]
+    responses:
+      "200": {description: Listener routing script., headers: {X-Trace-ID: {$ref: "../components/headers.yaml#/TraceID"}}, content: {application/json: {schema: {$ref: "../components/schemas/routing-scripts.yaml#/ListenerScript"}}}}
+      "400": {$ref: "../components/responses.yaml#/BadRequest"}
+      "401": {$ref: "../components/responses.yaml#/Unauthorized"}
+      "403": {$ref: "../components/responses.yaml#/Forbidden"}
+      "404": {$ref: "../components/responses.yaml#/NotFound"}
+      "429": {$ref: "../components/responses.yaml#/TooManyRequests"}
+      "500": {$ref: "../components/responses.yaml#/InternalServerError"}
+      "503": {$ref: "../components/responses.yaml#/ServiceUnavailable"}
+
+  delete:
+    tags: [Routing Scripts]
+    operationId: deleteListenerScript
+    summary: Remove a listener's routing script
+    description: >-
+      Unpublishes the listener's routing script so it runs the listener-type
+      default again: submission delivers through the shared pool, and an MTA
+      listener drops every message it accepts. The published revision becomes
+      superseded and the revision history is kept, so rolling back to it
+      restores the script. Idempotent: a listener with no published script is
+      returned unchanged. Runtimes stop using the script within the 30 s
+      publish propagation window.
+    x-tenant-bound: true
+    x-required-scopes: [rules.publish]
+    responses:
+      "200": {description: Listener routing script with no published revision., headers: {X-Trace-ID: {$ref: "../components/headers.yaml#/TraceID"}}, content: {application/json: {schema: {$ref: "../components/schemas/routing-scripts.yaml#/ListenerScript"}}}}
+      "400": {$ref: "../components/responses.yaml#/BadRequest"}
+      "401": {$ref: "../components/responses.yaml#/Unauthorized"}
+      "403": {$ref: "../components/responses.yaml#/Forbidden"}
+      "404": {$ref: "../components/responses.yaml#/NotFound"}
+      "429": {$ref: "../components/responses.yaml#/TooManyRequests"}
+      "500": {$ref: "../components/responses.yaml#/InternalServerError"}
+      "503": {$ref: "../components/responses.yaml#/ServiceUnavailable"}
+listenerScriptRevisions:
+  parameters:
+    - $ref: "../components/parameters.yaml#/TenantSlug"
+    - $ref: "../components/parameters.yaml#/ListenerID"
+  get:
+    tags: [Routing Scripts]
+    operationId: listListenerScriptRevisions
+    summary: List routing script revisions
+    description: >-
+      Lists revisions newest first. Retained history is bounded by the max_script_revisions_per_listener quota.
+    x-tenant-bound: true
+    x-required-scopes: [rules.read]
+    parameters:
+      - $ref: "../components/parameters.yaml#/PageSize"
+      - $ref: "../components/parameters.yaml#/PageToken"
+    responses:
+      "200": {description: Script revisions., headers: {X-Trace-ID: {$ref: "../components/headers.yaml#/TraceID"}, X-Next-Page-Token: {$ref: "../components/headers.yaml#/NextPageToken"}}, content: {application/json: {schema: {type: array, items: {$ref: "../components/schemas/routing-scripts.yaml#/ScriptRevisionSummary"}}}}}
+      "400": {$ref: "../components/responses.yaml#/BadRequest"}
+      "401": {$ref: "../components/responses.yaml#/Unauthorized"}
+      "403": {$ref: "../components/responses.yaml#/Forbidden"}
+      "404": {$ref: "../components/responses.yaml#/NotFound"}
+      "429": {$ref: "../components/responses.yaml#/TooManyRequests"}
+      "500": {$ref: "../components/responses.yaml#/InternalServerError"}
+      "503": {$ref: "../components/responses.yaml#/ServiceUnavailable"}
+  post:
+    tags: [Routing Scripts]
+    operationId: createListenerScriptRevision
+    summary: Create a routing script draft
+    description: >-
+      Saves a new draft revision, compiling and validating it immediately. A draft is created even when it has errors so work is never lost; publishable reports whether it can go live and diagnostics carry line and column locations.
+    x-tenant-bound: true
+    x-required-scopes: [rules.write]
+    requestBody: {required: true, content: {application/json: {schema: {$ref: "../components/schemas/routing-scripts.yaml#/CreateScriptRevisionRequest"}}}}
+    responses:
+      "201": {description: Draft created., headers: {X-Trace-ID: {$ref: "../components/headers.yaml#/TraceID"}, Location: {$ref: "../components/headers.yaml#/Location"}}, content: {application/json: {schema: {$ref: "../components/schemas/routing-scripts.yaml#/ScriptRevision"}}}}
+      "400": {$ref: "../components/responses.yaml#/BadRequest"}
+      "401": {$ref: "../components/responses.yaml#/Unauthorized"}
+      "403": {$ref: "../components/responses.yaml#/Forbidden"}
+      "404": {$ref: "../components/responses.yaml#/NotFound"}
+      "409": {$ref: "../components/responses.yaml#/Conflict"}
+      "413": {$ref: "../components/responses.yaml#/ContentTooLarge"}
+      "415": {$ref: "../components/responses.yaml#/UnsupportedMediaType"}
+      "422": {$ref: "../components/responses.yaml#/UnprocessableContent"}
+      "429": {$ref: "../components/responses.yaml#/TooManyRequests"}
+      "500": {$ref: "../components/responses.yaml#/InternalServerError"}
+      "503": {$ref: "../components/responses.yaml#/ServiceUnavailable"}
+
+listenerScriptRevision:
+  parameters:
+    - $ref: "../components/parameters.yaml#/TenantSlug"
+    - $ref: "../components/parameters.yaml#/ListenerID"
+    - $ref: "../components/parameters.yaml#/ScriptRevision"
+  get:
+    tags: [Routing Scripts]
+    operationId: getListenerScriptRevision
+    summary: Get a routing script revision
+    description: >-
+      Returns the revision's source, dependencies, and save-time diagnostics.
+    x-tenant-bound: true
+    x-required-scopes: [rules.read]
+    responses:
+      "200": {description: Script revision., headers: {X-Trace-ID: {$ref: "../components/headers.yaml#/TraceID"}}, content: {application/json: {schema: {$ref: "../components/schemas/routing-scripts.yaml#/ScriptRevision"}}}}
+      "400": {$ref: "../components/responses.yaml#/BadRequest"}
+      "401": {$ref: "../components/responses.yaml#/Unauthorized"}
+      "403": {$ref: "../components/responses.yaml#/Forbidden"}
+      "404": {$ref: "../components/responses.yaml#/NotFound"}
+      "429": {$ref: "../components/responses.yaml#/TooManyRequests"}
+      "500": {$ref: "../components/responses.yaml#/InternalServerError"}
+      "503": {$ref: "../components/responses.yaml#/ServiceUnavailable"}
+
+listenerScriptRevisionSimulate:
+  parameters:
+    - $ref: "../components/parameters.yaml#/TenantSlug"
+    - $ref: "../components/parameters.yaml#/ListenerID"
+    - $ref: "../components/parameters.yaml#/ScriptRevision"
+  post:
+    tags: [Routing Scripts]
+    operationId: simulateListenerScriptRevision
+    summary: Simulate a routing script revision
+    description: >-
+      Runs the revision in the production sandbox against a synthesized fixture and returns the terminal outcome, intents, skipped intents, log lines, and host-call trace. No real HTTP request is made: mx.http answers from the supplied stubs, and recipient sets come from the request. Nothing is delivered or stored.
+    x-tenant-bound: true
+    x-required-scopes: [rules.read]
+    requestBody: {required: true, content: {application/json: {schema: {$ref: "../components/schemas/routing-scripts.yaml#/SimulateScriptRevisionRequest"}}}}
+    responses:
+      "200": {description: Simulation result., headers: {X-Trace-ID: {$ref: "../components/headers.yaml#/TraceID"}}, content: {application/json: {schema: {$ref: "../components/schemas/routing-scripts.yaml#/ScriptSimulationResult"}}}}
+      "400": {$ref: "../components/responses.yaml#/BadRequest"}
+      "401": {$ref: "../components/responses.yaml#/Unauthorized"}
+      "403": {$ref: "../components/responses.yaml#/Forbidden"}
+      "404": {$ref: "../components/responses.yaml#/NotFound"}
+      "409": {$ref: "../components/responses.yaml#/Conflict"}
+      "413": {$ref: "../components/responses.yaml#/ContentTooLarge"}
+      "415": {$ref: "../components/responses.yaml#/UnsupportedMediaType"}
+      "422": {$ref: "../components/responses.yaml#/UnprocessableContent"}
+      "429": {$ref: "../components/responses.yaml#/TooManyRequests"}
+      "500": {$ref: "../components/responses.yaml#/InternalServerError"}
+      "503": {$ref: "../components/responses.yaml#/ServiceUnavailable"}
+
+listenerScriptRevisionPublish:
+  parameters:
+    - $ref: "../components/parameters.yaml#/TenantSlug"
+    - $ref: "../components/parameters.yaml#/ListenerID"
+    - $ref: "../components/parameters.yaml#/ScriptRevision"
+  post:
+    tags: [Routing Scripts]
+    operationId: publishListenerScriptRevision
+    summary: Publish a routing script revision
+    description: >-
+      Makes a publishable draft live by moving the listener's active pointer. Dependencies are re-resolved first, publication is audited with the source diff against the previously published revision, and any fault quarantine is lifted. Runtimes pick the change up within 30 seconds.
+    x-tenant-bound: true
+    x-required-scopes: [rules.publish]
+    responses:
+      "200": {description: Listener routing script., headers: {X-Trace-ID: {$ref: "../components/headers.yaml#/TraceID"}}, content: {application/json: {schema: {$ref: "../components/schemas/routing-scripts.yaml#/ListenerScript"}}}}
+      "400": {$ref: "../components/responses.yaml#/BadRequest"}
+      "401": {$ref: "../components/responses.yaml#/Unauthorized"}
+      "403": {$ref: "../components/responses.yaml#/Forbidden"}
+      "404": {$ref: "../components/responses.yaml#/NotFound"}
+      "409": {$ref: "../components/responses.yaml#/Conflict"}
+      "413": {$ref: "../components/responses.yaml#/ContentTooLarge"}
+      "415": {$ref: "../components/responses.yaml#/UnsupportedMediaType"}
+      "422": {$ref: "../components/responses.yaml#/UnprocessableContent"}
+      "429": {$ref: "../components/responses.yaml#/TooManyRequests"}
+      "500": {$ref: "../components/responses.yaml#/InternalServerError"}
+      "503": {$ref: "../components/responses.yaml#/ServiceUnavailable"}
+
+listenerScriptRollback:
+  parameters:
+    - $ref: "../components/parameters.yaml#/TenantSlug"
+    - $ref: "../components/parameters.yaml#/ListenerID"
+  post:
+    tags: [Routing Scripts]
+    operationId: rollbackListenerScript
+    summary: Roll back a routing script
+    description: >-
+      Points the listener at a previously published revision after re-resolving its dependencies.
+    x-tenant-bound: true
+    x-required-scopes: [rules.publish]
+    requestBody: {required: true, content: {application/json: {schema: {$ref: "../components/schemas/routing-scripts.yaml#/RollbackListenerScriptRequest"}}}}
+    responses:
+      "200": {description: Listener routing script., headers: {X-Trace-ID: {$ref: "../components/headers.yaml#/TraceID"}}, content: {application/json: {schema: {$ref: "../components/schemas/routing-scripts.yaml#/ListenerScript"}}}}
+      "400": {$ref: "../components/responses.yaml#/BadRequest"}
+      "401": {$ref: "../components/responses.yaml#/Unauthorized"}
+      "403": {$ref: "../components/responses.yaml#/Forbidden"}
+      "404": {$ref: "../components/responses.yaml#/NotFound"}
+      "409": {$ref: "../components/responses.yaml#/Conflict"}
+      "413": {$ref: "../components/responses.yaml#/ContentTooLarge"}
+      "415": {$ref: "../components/responses.yaml#/UnsupportedMediaType"}
+      "422": {$ref: "../components/responses.yaml#/UnprocessableContent"}
+      "429": {$ref: "../components/responses.yaml#/TooManyRequests"}
+      "500": {$ref: "../components/responses.yaml#/InternalServerError"}
+      "503": {$ref: "../components/responses.yaml#/ServiceUnavailable"}
+
+listenerScriptExport:
+  parameters:
+    - $ref: "../components/parameters.yaml#/TenantSlug"
+    - $ref: "../components/parameters.yaml#/ListenerID"
+  post:
+    tags: [Routing Scripts]
+    operationId: exportListenerScript
+    summary: Export the published routing script
+    description: >-
+      Renders the currently published revision's source and manifest.
+    x-tenant-bound: true
+    x-required-scopes: [rules.read]
+    responses:
+      "200": {description: Exported script., headers: {X-Trace-ID: {$ref: "../components/headers.yaml#/TraceID"}}, content: {application/json: {schema: {$ref: "../components/schemas/routing-scripts.yaml#/ExportedListenerScript"}}}}
+      "400": {$ref: "../components/responses.yaml#/BadRequest"}
+      "401": {$ref: "../components/responses.yaml#/Unauthorized"}
+      "403": {$ref: "../components/responses.yaml#/Forbidden"}
+      "404": {$ref: "../components/responses.yaml#/NotFound"}
+      "429": {$ref: "../components/responses.yaml#/TooManyRequests"}
+      "500": {$ref: "../components/responses.yaml#/InternalServerError"}
+      "503": {$ref: "../components/responses.yaml#/ServiceUnavailable"}
+
+listenerScriptBodyAccess:
+  parameters:
+    - $ref: "../components/parameters.yaml#/TenantSlug"
+    - $ref: "../components/parameters.yaml#/ListenerID"
+  put:
+    tags: [Routing Scripts]
+    operationId: updateListenerScriptBodyAccess
+    summary: Update routing script body access
+    description: >-
+      Opts an MTA listener in or out of mail.body:text(), a capped text/plain read of the spooled message. Submission listeners cannot enable it.
+    x-tenant-bound: true
+    x-required-scopes: [listeners.write]
+    requestBody: {required: true, content: {application/json: {schema: {$ref: "../components/schemas/routing-scripts.yaml#/UpdateListenerScriptBodyAccessRequest"}}}}
+    responses:
+      "200": {description: Listener routing script., headers: {X-Trace-ID: {$ref: "../components/headers.yaml#/TraceID"}}, content: {application/json: {schema: {$ref: "../components/schemas/routing-scripts.yaml#/ListenerScript"}}}}
+      "400": {$ref: "../components/responses.yaml#/BadRequest"}
+      "401": {$ref: "../components/responses.yaml#/Unauthorized"}
+      "403": {$ref: "../components/responses.yaml#/Forbidden"}
+      "404": {$ref: "../components/responses.yaml#/NotFound"}
+      "409": {$ref: "../components/responses.yaml#/Conflict"}
+      "413": {$ref: "../components/responses.yaml#/ContentTooLarge"}
+      "415": {$ref: "../components/responses.yaml#/UnsupportedMediaType"}
+      "422": {$ref: "../components/responses.yaml#/UnprocessableContent"}
+      "429": {$ref: "../components/responses.yaml#/TooManyRequests"}
+      "500": {$ref: "../components/responses.yaml#/InternalServerError"}
+      "503": {$ref: "../components/responses.yaml#/ServiceUnavailable"}

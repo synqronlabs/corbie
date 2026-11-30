@@ -1,0 +1,147 @@
+globalOverride:
+  get:
+    tags: [MTA Rate Limits]
+    operationId: getGlobalMTARateLimitOverride
+    summary: Get the global MTA rate-limit override
+    x-platform-only: true
+    x-required-scopes: [platform.admin]
+    responses:
+      "200": { description: Override state., headers: { X-Trace-ID: { $ref: "../components/headers.yaml#/TraceID" } }, content: { application/json: { schema: { $ref: "../components/schemas/governance.yaml#/MTARateLimitOverride" } } } }
+      "400": { $ref: "../components/responses.yaml#/BadRequest" }
+      "401": { $ref: "../components/responses.yaml#/Unauthorized" }
+      "403": { $ref: "../components/responses.yaml#/Forbidden" }
+      "500": { $ref: "../components/responses.yaml#/InternalServerError" }
+  put:
+    tags: [MTA Rate Limits]
+    operationId: putGlobalMTARateLimitOverride
+    summary: Replace the global MTA rate-limit override
+    x-platform-only: true
+    x-required-scopes: [platform.admin]
+    requestBody: { required: true, content: { application/json: { schema: { $ref: "../components/schemas/governance.yaml#/MTARateLimitPolicy" } } } }
+    responses:
+      "200": { description: Override state., headers: { X-Trace-ID: { $ref: "../components/headers.yaml#/TraceID" } }, content: { application/json: { schema: { $ref: "../components/schemas/governance.yaml#/MTARateLimitOverride" } } } }
+      "400": { $ref: "../components/responses.yaml#/BadRequest" }
+      "401": { $ref: "../components/responses.yaml#/Unauthorized" }
+      "403": { $ref: "../components/responses.yaml#/Forbidden" }
+      "413": { $ref: "../components/responses.yaml#/ContentTooLarge" }
+      "415": { $ref: "../components/responses.yaml#/UnsupportedMediaType" }
+      "422": { $ref: "../components/responses.yaml#/UnprocessableContent" }
+      "500": { $ref: "../components/responses.yaml#/InternalServerError" }
+  delete:
+    tags: [MTA Rate Limits]
+    operationId: deleteGlobalMTARateLimitOverride
+    summary: Delete the global MTA rate-limit override
+    x-platform-only: true
+    x-required-scopes: [platform.admin]
+    responses:
+      "204": { description: Override deleted., headers: { X-Trace-ID: { $ref: "../components/headers.yaml#/TraceID" } } }
+      "400": { $ref: "../components/responses.yaml#/BadRequest" }
+      "401": { $ref: "../components/responses.yaml#/Unauthorized" }
+      "403": { $ref: "../components/responses.yaml#/Forbidden" }
+      "500": { $ref: "../components/responses.yaml#/InternalServerError" }
+
+tenantOverride:
+  parameters: [{ $ref: "../components/parameters.yaml#/TenantSlug" }]
+  get:
+    tags: [MTA Rate Limits]
+    operationId: getTenantMTARateLimitOverride
+    summary: Get a tenant MTA rate-limit override
+    x-tenant-bound: true
+    x-required-scopes: [tenant.read]
+    responses:
+      "200": { description: Override state., headers: { X-Trace-ID: { $ref: "../components/headers.yaml#/TraceID" } }, content: { application/json: { schema: { $ref: "../components/schemas/governance.yaml#/MTARateLimitOverride" } } } }
+      "400": { $ref: "../components/responses.yaml#/BadRequest" }
+      "401": { $ref: "../components/responses.yaml#/Unauthorized" }
+      "403": { $ref: "../components/responses.yaml#/Forbidden" }
+      "404": { $ref: "../components/responses.yaml#/NotFound" }
+      "429": { $ref: "../components/responses.yaml#/TooManyRequests" }
+      "500": { $ref: "../components/responses.yaml#/InternalServerError" }
+      "503": { $ref: "../components/responses.yaml#/ServiceUnavailable" }
+  put:
+    tags: [MTA Rate Limits]
+    operationId: putTenantMTARateLimitOverride
+    summary: Replace a tenant MTA rate-limit override
+    x-tenant-bound: true
+    x-required-scopes: [tenant.write]
+    requestBody: { required: true, content: { application/json: { schema: { $ref: "../components/schemas/governance.yaml#/MTARateLimitPolicy" } } } }
+    responses:
+      "200": { description: Override state., headers: { X-Trace-ID: { $ref: "../components/headers.yaml#/TraceID" } }, content: { application/json: { schema: { $ref: "../components/schemas/governance.yaml#/MTARateLimitOverride" } } } }
+      "400": { $ref: "../components/responses.yaml#/BadRequest" }
+      "401": { $ref: "../components/responses.yaml#/Unauthorized" }
+      "403": { $ref: "../components/responses.yaml#/Forbidden" }
+      "404": { $ref: "../components/responses.yaml#/NotFound" }
+      "413": { $ref: "../components/responses.yaml#/ContentTooLarge" }
+      "415": { $ref: "../components/responses.yaml#/UnsupportedMediaType" }
+      "422": { $ref: "../components/responses.yaml#/UnprocessableContent" }
+      "429": { $ref: "../components/responses.yaml#/TooManyRequests" }
+      "500": { $ref: "../components/responses.yaml#/InternalServerError" }
+      "503": { $ref: "../components/responses.yaml#/ServiceUnavailable" }
+  delete:
+    tags: [MTA Rate Limits]
+    operationId: deleteTenantMTARateLimitOverride
+    summary: Delete a tenant MTA rate-limit override
+    x-tenant-bound: true
+    x-required-scopes: [tenant.write]
+    responses:
+      "204": { description: Override deleted., headers: { X-Trace-ID: { $ref: "../components/headers.yaml#/TraceID" } } }
+      "400": { $ref: "../components/responses.yaml#/BadRequest" }
+      "401": { $ref: "../components/responses.yaml#/Unauthorized" }
+      "403": { $ref: "../components/responses.yaml#/Forbidden" }
+      "404": { $ref: "../components/responses.yaml#/NotFound" }
+      "429": { $ref: "../components/responses.yaml#/TooManyRequests" }
+      "500": { $ref: "../components/responses.yaml#/InternalServerError" }
+      "503": { $ref: "../components/responses.yaml#/ServiceUnavailable" }
+
+listenerOverride:
+  parameters: [{ $ref: "../components/parameters.yaml#/TenantSlug" }, { $ref: "../components/parameters.yaml#/ListenerID" }]
+  get:
+    tags: [MTA Rate Limits]
+    operationId: getListenerMTARateLimitOverride
+    summary: Get a listener MTA rate-limit override
+    x-tenant-bound: true
+    x-required-scopes: [tenant.read]
+    responses:
+      "200": { description: Override state., headers: { X-Trace-ID: { $ref: "../components/headers.yaml#/TraceID" } }, content: { application/json: { schema: { $ref: "../components/schemas/governance.yaml#/MTARateLimitOverride" } } } }
+      "400": { $ref: "../components/responses.yaml#/BadRequest" }
+      "401": { $ref: "../components/responses.yaml#/Unauthorized" }
+      "403": { $ref: "../components/responses.yaml#/Forbidden" }
+      "404": { $ref: "../components/responses.yaml#/NotFound" }
+      "422": { $ref: "../components/responses.yaml#/UnprocessableContent" }
+      "429": { $ref: "../components/responses.yaml#/TooManyRequests" }
+      "500": { $ref: "../components/responses.yaml#/InternalServerError" }
+      "503": { $ref: "../components/responses.yaml#/ServiceUnavailable" }
+  put:
+    tags: [MTA Rate Limits]
+    operationId: putListenerMTARateLimitOverride
+    summary: Replace a listener MTA rate-limit override
+    x-tenant-bound: true
+    x-required-scopes: [tenant.write]
+    requestBody: { required: true, content: { application/json: { schema: { $ref: "../components/schemas/governance.yaml#/MTARateLimitPolicy" } } } }
+    responses:
+      "200": { description: Override state., headers: { X-Trace-ID: { $ref: "../components/headers.yaml#/TraceID" } }, content: { application/json: { schema: { $ref: "../components/schemas/governance.yaml#/MTARateLimitOverride" } } } }
+      "400": { $ref: "../components/responses.yaml#/BadRequest" }
+      "401": { $ref: "../components/responses.yaml#/Unauthorized" }
+      "403": { $ref: "../components/responses.yaml#/Forbidden" }
+      "404": { $ref: "../components/responses.yaml#/NotFound" }
+      "413": { $ref: "../components/responses.yaml#/ContentTooLarge" }
+      "415": { $ref: "../components/responses.yaml#/UnsupportedMediaType" }
+      "422": { $ref: "../components/responses.yaml#/UnprocessableContent" }
+      "429": { $ref: "../components/responses.yaml#/TooManyRequests" }
+      "500": { $ref: "../components/responses.yaml#/InternalServerError" }
+      "503": { $ref: "../components/responses.yaml#/ServiceUnavailable" }
+  delete:
+    tags: [MTA Rate Limits]
+    operationId: deleteListenerMTARateLimitOverride
+    summary: Delete a listener MTA rate-limit override
+    x-tenant-bound: true
+    x-required-scopes: [tenant.write]
+    responses:
+      "204": { description: Override deleted., headers: { X-Trace-ID: { $ref: "../components/headers.yaml#/TraceID" } } }
+      "400": { $ref: "../components/responses.yaml#/BadRequest" }
+      "401": { $ref: "../components/responses.yaml#/Unauthorized" }
+      "403": { $ref: "../components/responses.yaml#/Forbidden" }
+      "404": { $ref: "../components/responses.yaml#/NotFound" }
+      "422": { $ref: "../components/responses.yaml#/UnprocessableContent" }
+      "429": { $ref: "../components/responses.yaml#/TooManyRequests" }
+      "500": { $ref: "../components/responses.yaml#/InternalServerError" }
+      "503": { $ref: "../components/responses.yaml#/ServiceUnavailable" }

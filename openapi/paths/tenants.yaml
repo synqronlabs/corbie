@@ -1,0 +1,35 @@
+tenant:
+  parameters:
+    - $ref: "../components/parameters.yaml#/TenantSlug"
+  get:
+    tags: [Tenants]
+    operationId: getTenant
+    summary: Get a tenant
+    description: Returns the tenant and its identity-provisioning state.
+    x-tenant-bound: true
+    x-required-scopes:
+      - tenant.read
+    responses:
+      "200":
+        description: Tenant.
+        headers:
+          X-Trace-ID:
+            $ref: "../components/headers.yaml#/TraceID"
+        content:
+          application/json:
+            schema:
+              $ref: "../components/schemas/tenants.yaml#/Tenant"
+      "400":
+        $ref: "../components/responses.yaml#/BadRequest"
+      "401":
+        $ref: "../components/responses.yaml#/Unauthorized"
+      "403":
+        $ref: "../components/responses.yaml#/Forbidden"
+      "404":
+        $ref: "../components/responses.yaml#/NotFound"
+      "429":
+        $ref: "../components/responses.yaml#/TooManyRequests"
+      "500":
+        $ref: "../components/responses.yaml#/InternalServerError"
+      "503":
+        $ref: "../components/responses.yaml#/ServiceUnavailable"

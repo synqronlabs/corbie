@@ -1,0 +1,90 @@
+WebhookEndpoint:
+  type: object
+  additionalProperties: false
+  required: [id, tenant_id, webhook_ref, display_name, target_url, signing_kid, has_signing_secret, is_active, created_at, updated_at]
+  properties:
+    id: { type: string, format: uuid }
+    tenant_id: { type: string, format: uuid }
+    webhook_ref: { type: string, minLength: 1, maxLength: 100, pattern: "^[A-Za-z0-9][A-Za-z0-9._-]*$" }
+    display_name: { type: string, minLength: 1, maxLength: 255 }
+    target_url: { type: string, maxLength: 2048 }
+    signing_kid: { type: string, minLength: 1, maxLength: 255 }
+    has_signing_secret: { type: boolean }
+    credential_header:
+      type: string
+      maxLength: 100
+      description: >-
+        The header that carries the endpoint's stored credential on routing-script
+        mx.http calls, or absent when the endpoint has none. The credential value is
+        write-only and never returned.
+    is_active: { type: boolean }
+    created_at: { type: string, format: date-time }
+    updated_at: { type: string, format: date-time }
+
+IssuedWebhookEndpoint:
+  type: object
+  additionalProperties: false
+  required: [id, tenant_id, webhook_ref, display_name, target_url, signing_kid, has_signing_secret, is_active, created_at, updated_at, signing_secret]
+  properties:
+    id: { type: string, format: uuid }
+    tenant_id: { type: string, format: uuid }
+    webhook_ref: { type: string, minLength: 1, maxLength: 100, pattern: "^[A-Za-z0-9][A-Za-z0-9._-]*$" }
+    display_name: { type: string, minLength: 1, maxLength: 255 }
+    target_url: { type: string, maxLength: 2048 }
+    signing_kid: { type: string, minLength: 1, maxLength: 255 }
+    has_signing_secret: { type: boolean }
+    credential_header:
+      type: string
+      maxLength: 100
+      description: >-
+        The header that carries the endpoint's stored credential on routing-script
+        mx.http calls, or absent when the endpoint has none. The credential value is
+        write-only and never returned.
+    is_active: { type: boolean }
+    created_at: { type: string, format: date-time }
+    updated_at: { type: string, format: date-time }
+    signing_secret:
+      type: string
+      minLength: 1
+      maxLength: 4096
+      description: Returned only by create and secret rotation.
+
+CreateWebhookEndpointRequest:
+  type: object
+  additionalProperties: false
+  required: [webhook_ref, display_name, target_url]
+  properties:
+    webhook_ref: { type: string, minLength: 1, maxLength: 100, pattern: "^[A-Za-z0-9][A-Za-z0-9._-]*$" }
+    display_name: { type: string, minLength: 1, maxLength: 255 }
+    target_url: { type: string, minLength: 1, maxLength: 2048 }
+
+UpdateWebhookEndpointRequest:
+  type: object
+  additionalProperties: false
+  required: [display_name, target_url]
+  properties:
+    display_name: { type: string, minLength: 1, maxLength: 255 }
+    target_url: { type: string, minLength: 1, maxLength: 2048 }
+
+SetWebhookEndpointCredentialRequest:
+  type: object
+  additionalProperties: false
+  required: [value]
+  description: >-
+    A credential for a third-party API called with mx.http, such as
+    `{"header": "Authorization", "value": "Bearer sk-123"}`. The value is stored
+    in Vault and never returned.
+  properties:
+    header:
+      type: string
+      minLength: 1
+      maxLength: 100
+      default: Authorization
+      description: >-
+        Authorization, or an X- header such as X-API-Key. mxRaven's own
+        X-MxR- and X-MxRaven- prefixes are refused.
+    value:
+      type: string
+      minLength: 1
+      maxLength: 4096
+      description: The exact header value, for example "Bearer sk-123". No line breaks.

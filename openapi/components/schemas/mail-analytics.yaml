@@ -1,0 +1,524 @@
+MailAnalyticsOverview:
+  type: object
+  additionalProperties: false
+  required: [start_at, end_at, bucket_granularity, queried_at, eventual_consistency_notice, summary, time_series, listener_breakdown]
+  properties:
+    start_at: { type: string, format: date-time }
+    end_at: { type: string, format: date-time }
+    bucket_granularity: { type: string, enum: [hour, day] }
+    queried_at: { type: string, format: date-time }
+    eventual_consistency_notice:
+      type: string
+      description: Explains that recently produced events may not yet be represented.
+    summary: { $ref: "#/MailAnalyticsMetrics" }
+    time_series:
+      type: array
+      maxItems: 72
+      items: { $ref: "#/MailAnalyticsTimePoint" }
+    listener_breakdown: { $ref: "#/MailAnalyticsListenerBreakdown" }
+
+MailAnalyticsMetrics:
+  type: object
+  additionalProperties: false
+  required: [accepted_messages, egress_tasks, data_bytes, billable_units, terminal_outcomes, delivery_success_rate, smtp_responses, feedback, suppressions_applied]
+  properties:
+    accepted_messages: { $ref: "#/MailAnalyticsAcceptedMessages" }
+    egress_tasks:
+      type: integer
+      format: int64
+      minimum: 0
+      description: Egress tasks created, including protocol-generated tasks.
+    data_bytes:
+      type: integer
+      format: int64
+      minimum: 0
+      description: Bytes recorded on egress task-created facts.
+    billable_units:
+      type: integer
+      format: int64
+      minimum: 0
+      description: Billable units carried by ledger facts in the interval.
+    terminal_outcomes: { $ref: "#/MailAnalyticsTerminalOutcomes" }
+    delivery_success_rate: { $ref: "#/MailAnalyticsRate" }
+    smtp_responses: { $ref: "#/MailAnalyticsSMTPResponses" }
+    feedback: { $ref: "#/MailAnalyticsFeedback" }
+    suppressions_applied:
+      type: integer
+      format: int64
+      minimum: 0
+
+MailAnalyticsAcceptedMessages:
+  type: object
+  additionalProperties: false
+  required: [total, submission, mta]
+  properties:
+    total: { type: integer, format: int64, minimum: 0 }
+    submission: { type: integer, format: int64, minimum: 0 }
+    mta: { type: integer, format: int64, minimum: 0 }
+
+MailAnalyticsTerminalOutcomes:
+  type: object
+  additionalProperties: false
+  required: [succeeded, failed, expired, suppressed]
+  properties:
+    succeeded: { type: integer, format: int64, minimum: 0 }
+    failed: { type: integer, format: int64, minimum: 0 }
+    expired: { type: integer, format: int64, minimum: 0 }
+    suppressed: { type: integer, format: int64, minimum: 0 }
+
+MailAnalyticsRate:
+  type: object
+  additionalProperties: false
+  required: [numerator, denominator, value]
+  properties:
+    numerator: { type: integer, format: int64, minimum: 0 }
+    denominator: { type: integer, format: int64, minimum: 0 }
+    value:
+      type: number
+      format: double
+      minimum: 0
+      maximum: 1
+      nullable: true
+      description: Null when the denominator is zero.
+
+MailAnalyticsRatio:
+  type: object
+  additionalProperties: false
+  required: [numerator, denominator, value]
+  properties:
+    numerator: { type: integer, format: int64, minimum: 0 }
+    denominator: { type: integer, format: int64, minimum: 0 }
+    value:
+      type: number
+      format: double
+      minimum: 0
+      nullable: true
+      description: Null when the denominator is zero.
+
+MailAnalyticsSMTPResponses:
+  type: object
+  additionalProperties: false
+  required: [successful, temporary_failure, permanent_failure]
+  properties:
+    successful: { type: integer, format: int64, minimum: 0, description: SMTP 2xx response facts. }
+    temporary_failure: { type: integer, format: int64, minimum: 0, description: SMTP 4xx response facts. }
+    permanent_failure: { type: integer, format: int64, minimum: 0, description: SMTP 5xx response facts. }
+
+MailAnalyticsFeedback:
+  type: object
+  additionalProperties: false
+  required: [dsn, arf, one_click_unsubscribe, tenant_training]
+  properties:
+    dsn: { type: integer, format: int64, minimum: 0 }
+    arf: { type: integer, format: int64, minimum: 0 }
+    one_click_unsubscribe: { type: integer, format: int64, minimum: 0 }
+    tenant_training: { type: integer, format: int64, minimum: 0 }
+
+MailAnalyticsTimePoint:
+  type: object
+  additionalProperties: false
+  required: [bucket_start, bucket_end, metrics]
+  properties:
+    bucket_start: { type: string, format: date-time }
+    bucket_end: { type: string, format: date-time }
+    metrics: { $ref: "#/MailAnalyticsMetrics" }
+
+MailAnalyticsListenerBreakdown:
+  type: object
+  additionalProperties: false
+  required: [limit, total_egress_tasks, items, other_egress_tasks]
+  properties:
+    limit: { type: integer, format: int32, minimum: 1, maximum: 20 }
+    total_egress_tasks: { type: integer, format: int64, minimum: 0 }
+    items:
+      type: array
+      maxItems: 20
+      uniqueItems: true
+      description: Ranked by descending egress_tasks, then ascending listener_id.
+      items: { $ref: "#/MailAnalyticsListenerBreakdownItem" }
+    other_egress_tasks:
+      type: integer
+      format: int64
+      minimum: 0
+      description: Tasks for every listener omitted from items, including deleted or unknown listeners.
+
+MailAnalyticsListenerBreakdownItem:
+  type: object
+  additionalProperties: false
+  required: [listener_id, display_name, listener_state, egress_tasks]
+  properties:
+    listener_id: { type: string, format: uuid }
+    display_name: { type: string, minLength: 1 }
+    listener_state: { type: string, enum: [current, deleted_or_unknown] }
+    egress_tasks: { type: integer, format: int64, minimum: 0 }
+
+MailAnalyticsLifecycle:
+  type: object
+  additionalProperties: false
+  required: [start_at, end_at, observation_end_at, bucket_granularity, queried_at, eventual_consistency_notice, cohort, funnel, retry, latency, time_series, latency_by_size, message_content]
+  properties:
+    start_at: { type: string, format: date-time }
+    end_at: { type: string, format: date-time }
+    observation_end_at: { type: string, format: date-time }
+    bucket_granularity: { type: string, enum: [hour, day] }
+    queried_at: { type: string, format: date-time }
+    eventual_consistency_notice: { type: string }
+    cohort: { $ref: "#/MailAnalyticsLifecycleCohort" }
+    funnel: { $ref: "#/MailAnalyticsLifecycleFunnel" }
+    retry: { $ref: "#/MailAnalyticsRetry" }
+    latency: { $ref: "#/MailAnalyticsLatencySet" }
+    time_series:
+      type: array
+      maxItems: 72
+      items: { $ref: "#/MailAnalyticsLifecycleTimePoint" }
+    latency_by_size:
+      type: array
+      maxItems: 8
+      items: { $ref: "#/MailAnalyticsLatencyBySize" }
+    message_content: { $ref: "#/MailAnalyticsMessageContent" }
+
+MailAnalyticsLifecycleCohort:
+  type: object
+  additionalProperties: false
+  required: [created_tasks, origin_eligible_tasks, observation_hours]
+  properties:
+    created_tasks: { type: integer, format: int64, minimum: 0 }
+    origin_eligible_tasks: { type: integer, format: int64, minimum: 0 }
+    observation_hours: { type: number, format: double, minimum: 0 }
+
+MailAnalyticsLifecycleFunnel:
+  type: object
+  additionalProperties: false
+  required: [created_tasks, attempted_tasks, terminal_tasks]
+  properties:
+    created_tasks: { type: integer, format: int64, minimum: 0 }
+    attempted_tasks: { type: integer, format: int64, minimum: 0 }
+    terminal_tasks: { type: integer, format: int64, minimum: 0 }
+
+MailAnalyticsRetry:
+  type: object
+  additionalProperties: false
+  required: [attempted_tasks, multi_attempt_tasks, rate, final_attempt_distribution]
+  properties:
+    attempted_tasks: { type: integer, format: int64, minimum: 0 }
+    multi_attempt_tasks: { type: integer, format: int64, minimum: 0 }
+    rate: { $ref: "#/MailAnalyticsRate" }
+    final_attempt_distribution:
+      type: array
+      maxItems: 21
+      items: { $ref: "#/MailAnalyticsCountBin" }
+
+MailAnalyticsLatencySet:
+  type: object
+  additionalProperties: false
+  required: [first_attempt, successful_delivery, terminal_outcome, terminal_by_outcome]
+  properties:
+    first_attempt: { $ref: "#/MailAnalyticsLatencyMetric" }
+    successful_delivery: { $ref: "#/MailAnalyticsLatencyMetric" }
+    terminal_outcome: { $ref: "#/MailAnalyticsLatencyMetric" }
+    terminal_by_outcome:
+      type: array
+      maxItems: 4
+      items: { $ref: "#/MailAnalyticsOutcomeLatency" }
+
+MailAnalyticsOutcomeLatency:
+  type: object
+  additionalProperties: false
+  required: [outcome, latency]
+  properties:
+    outcome: { type: string, enum: [succeeded, failed, expired, suppressed] }
+    latency: { $ref: "#/MailAnalyticsLatencyMetric" }
+
+MailAnalyticsLatencyMetric:
+  type: object
+  additionalProperties: false
+  required: [sample_count, p50_ms, p90_ms, p95_ms, p99_ms, distribution]
+  properties:
+    sample_count: { type: integer, format: int64, minimum: 0 }
+    p50_ms: { type: number, format: double, minimum: 0, nullable: true }
+    p90_ms: { type: number, format: double, minimum: 0, nullable: true }
+    p95_ms: { type: number, format: double, minimum: 0, nullable: true }
+    p99_ms: { type: number, format: double, minimum: 0, nullable: true }
+    distribution:
+      type: array
+      maxItems: 11
+      items: { $ref: "#/MailAnalyticsCountBin" }
+
+MailAnalyticsCountBin:
+  type: object
+  additionalProperties: false
+  required: [key, label, count]
+  properties:
+    key: { type: string, minLength: 1, maxLength: 64 }
+    label: { type: string, minLength: 1, maxLength: 128 }
+    count: { type: integer, format: int64, minimum: 0 }
+
+MailAnalyticsLifecycleTimePoint:
+  type: object
+  additionalProperties: false
+  required: [bucket_start, bucket_end, created_tasks, retry_rate, first_attempt_latency, successful_delivery_latency, terminal_outcome_latency]
+  properties:
+    bucket_start: { type: string, format: date-time }
+    bucket_end: { type: string, format: date-time }
+    created_tasks: { type: integer, format: int64, minimum: 0 }
+    retry_rate: { $ref: "#/MailAnalyticsRate" }
+    first_attempt_latency: { $ref: "#/MailAnalyticsLatencyStatistic" }
+    successful_delivery_latency: { $ref: "#/MailAnalyticsLatencyStatistic" }
+    terminal_outcome_latency: { $ref: "#/MailAnalyticsLatencyStatistic" }
+
+MailAnalyticsLatencyStatistic:
+  type: object
+  additionalProperties: false
+  required: [sample_count, p50_ms, p90_ms, p95_ms, p99_ms]
+  properties:
+    sample_count: { type: integer, format: int64, minimum: 0 }
+    p50_ms: { type: number, format: double, minimum: 0, nullable: true }
+    p90_ms: { type: number, format: double, minimum: 0, nullable: true }
+    p95_ms: { type: number, format: double, minimum: 0, nullable: true }
+    p99_ms: { type: number, format: double, minimum: 0, nullable: true }
+
+MailAnalyticsLatencyBySize:
+  type: object
+  additionalProperties: false
+  required: [size_bin, sample_count, terminal_outcome_latency]
+  properties:
+    size_bin: { type: string, enum: [under_10_kib, from_10_to_100_kib, from_100_kib_to_1_mib, from_1_to_5_mib, from_5_to_10_mib, from_10_to_25_mib, from_25_to_50_mib, over_50_mib] }
+    sample_count: { type: integer, format: int64, minimum: 0 }
+    terminal_outcome_latency: { $ref: "#/MailAnalyticsLatencyStatistic" }
+
+MailAnalyticsMessageContent:
+  type: object
+  additionalProperties: false
+  required: [task_count, logical_message_count, tasks_per_message, rendered_content_task_count, unique_rendered_content_count, tasks_per_rendered_content, tasks_per_message_distribution]
+  properties:
+    task_count: { type: integer, format: int64, minimum: 0 }
+    logical_message_count: { type: integer, format: int64, minimum: 0 }
+    tasks_per_message: { $ref: "#/MailAnalyticsRatio" }
+    rendered_content_task_count: { type: integer, format: int64, minimum: 0 }
+    unique_rendered_content_count: { type: integer, format: int64, minimum: 0 }
+    tasks_per_rendered_content: { $ref: "#/MailAnalyticsRatio" }
+    tasks_per_message_distribution:
+      type: array
+      maxItems: 21
+      items: { $ref: "#/MailAnalyticsCountBin" }
+
+MailAnalyticsBreakdownMetric:
+  type: string
+  enum: [egress_tasks, data_bytes, billable_units, terminal_tasks, succeeded_tasks, failed_tasks, expired_tasks, deferred_events, smtp_responses, smtp_failure_tasks, application_statuses, application_failure_tasks, feedback_events, suppressions_applied, suppressed_tasks, forwarding_events, forwarding_suppressions]
+MailAnalyticsBreakdownDimension:
+  type: string
+  enum: [none, listener, direction, stream, channel, billable_metric, outcome, smtp_response_class, smtp_status_code, enhanced_status_code, application_status_code, sender_domain, recipient_domain, feedback_type, suppression_reason, suppression_scope, suppression_feedback_count, forwarding_outcome, forwarding_signal, task_size]
+MailAnalyticsBreakdown:
+  type: object
+  additionalProperties: false
+  required: [start_at, end_at, queried_at, eventual_consistency_notice, metric, dimension, limit, total, items, other]
+  properties:
+    start_at: { type: string, format: date-time }
+    end_at: { type: string, format: date-time }
+    queried_at: { type: string, format: date-time }
+    eventual_consistency_notice: { type: string }
+    metric: { $ref: "#/MailAnalyticsBreakdownMetric" }
+    dimension: { $ref: "#/MailAnalyticsBreakdownDimension" }
+    limit: { type: integer, format: int32, minimum: 1, maximum: 20 }
+    total: { type: integer, format: int64, minimum: 0 }
+    items: { type: array, maxItems: 20, items: { $ref: "#/MailAnalyticsBreakdownItem" } }
+    other: { type: integer, format: int64, minimum: 0 }
+MailAnalyticsBreakdownItem:
+  type: object
+  additionalProperties: false
+  required: [key, display_name, resource_state, value]
+  properties:
+    key: { type: string, minLength: 1, maxLength: 512 }
+    display_name: { type: string, minLength: 1, maxLength: 512 }
+    resource_state: { type: string, enum: [not_applicable, current, deleted_or_unknown] }
+    value: { type: integer, format: int64, minimum: 0 }
+
+MailAnalyticsComparison:
+  type: object
+  additionalProperties: false
+  required: [queried_at, eventual_consistency_notice, current, preceding]
+  properties:
+    queried_at: { type: string, format: date-time }
+    eventual_consistency_notice: { type: string }
+    current: { $ref: "#/MailAnalyticsComparisonPeriod" }
+    preceding: { $ref: "#/MailAnalyticsComparisonPeriod" }
+MailAnalyticsComparisonPeriod:
+  type: object
+  additionalProperties: false
+  required: [start_at, end_at, metrics]
+  properties:
+    start_at: { type: string, format: date-time }
+    end_at: { type: string, format: date-time }
+    metrics: { $ref: "#/MailAnalyticsMetrics" }
+
+MailAnalyticsActivityHeatmap:
+  type: object
+  additionalProperties: false
+  required: [start_at, end_at, queried_at, eventual_consistency_notice, timezone, metric, cells]
+  properties:
+    start_at: { type: string, format: date-time }
+    end_at: { type: string, format: date-time }
+    queried_at: { type: string, format: date-time }
+    eventual_consistency_notice: { type: string }
+    timezone: { type: string, enum: [UTC] }
+    metric: { type: string, enum: [egress_tasks] }
+    cells:
+      type: array
+      minItems: 168
+      maxItems: 168
+      items: { $ref: "#/MailAnalyticsActivityHeatmapCell" }
+MailAnalyticsActivityHeatmapCell:
+  type: object
+  additionalProperties: false
+  required: [iso_weekday, hour, egress_tasks]
+  properties:
+    iso_weekday: { type: integer, format: int32, minimum: 1, maximum: 7 }
+    hour: { type: integer, format: int32, minimum: 0, maximum: 23 }
+    egress_tasks: { type: integer, format: int64, minimum: 0 }
+
+MailAnalyticsSeries:
+  type: object
+  additionalProperties: false
+  required: [start_at, end_at, queried_at, eventual_consistency_notice, bucket_granularity, metric, dimension, limit, series]
+  properties:
+    start_at: { type: string, format: date-time }
+    end_at: { type: string, format: date-time }
+    queried_at: { type: string, format: date-time }
+    eventual_consistency_notice: { type: string }
+    bucket_granularity: { type: string, enum: [hour, day] }
+    metric: { $ref: "#/MailAnalyticsBreakdownMetric" }
+    dimension: { $ref: "#/MailAnalyticsBreakdownDimension" }
+    limit: { type: integer, format: int32, minimum: 1, maximum: 20 }
+    series: { type: array, maxItems: 21, items: { $ref: "#/MailAnalyticsSeriesItem" } }
+MailAnalyticsSeriesItem:
+  type: object
+  additionalProperties: false
+  required: [key, display_name, resource_state, points]
+  properties:
+    key: { type: string, minLength: 1, maxLength: 512 }
+    display_name: { type: string, minLength: 1, maxLength: 512 }
+    resource_state: { type: string, enum: [not_applicable, current, deleted_or_unknown] }
+    points: { type: array, maxItems: 72, items: { $ref: "#/MailAnalyticsSeriesPoint" } }
+MailAnalyticsSeriesPoint:
+  type: object
+  additionalProperties: false
+  required: [bucket_start, bucket_end, value]
+  properties:
+    bucket_start: { type: string, format: date-time }
+    bucket_end: { type: string, format: date-time }
+    value: { type: integer, format: int64, minimum: 0 }
+
+MailAnalyticsDomainLifecycle:
+  type: object
+  additionalProperties: false
+  required: [start_at, end_at, observation_end_at, queried_at, eventual_consistency_notice, limit, total_created_tasks, other_created_tasks, items, failure_statuses]
+  properties:
+    start_at: { type: string, format: date-time }
+    end_at: { type: string, format: date-time }
+    observation_end_at: { type: string, format: date-time }
+    queried_at: { type: string, format: date-time }
+    eventual_consistency_notice: { type: string }
+    limit: { type: integer, format: int32, minimum: 1, maximum: 20 }
+    total_created_tasks: { type: integer, format: int64, minimum: 0 }
+    other_created_tasks: { type: integer, format: int64, minimum: 0 }
+    items: { type: array, maxItems: 20, items: { $ref: "#/MailAnalyticsDomainLifecycleItem" } }
+    failure_statuses: { type: array, maxItems: 20, items: { $ref: "#/MailAnalyticsDomainFailureStatus" } }
+MailAnalyticsDomainLifecycleItem:
+  type: object
+  additionalProperties: false
+  required: [recipient_domain, created_tasks, succeeded_tasks, failed_tasks, expired_tasks, suppressed_tasks, delivery_success_rate, retry_rate, terminal_observed_rate, successful_delivery_latency]
+  properties:
+    recipient_domain: { type: string, format: hostname }
+    created_tasks: { type: integer, format: int64, minimum: 0 }
+    succeeded_tasks: { type: integer, format: int64, minimum: 0 }
+    failed_tasks: { type: integer, format: int64, minimum: 0 }
+    expired_tasks: { type: integer, format: int64, minimum: 0 }
+    suppressed_tasks: { type: integer, format: int64, minimum: 0 }
+    delivery_success_rate: { $ref: "#/MailAnalyticsRate" }
+    retry_rate: { $ref: "#/MailAnalyticsRate" }
+    terminal_observed_rate: { $ref: "#/MailAnalyticsRate" }
+    successful_delivery_latency: { $ref: "#/MailAnalyticsLatencyStatistic" }
+MailAnalyticsDomainFailureStatus:
+  type: object
+  additionalProperties: false
+  required: [channel, smtp_status_code, enhanced_status_code, application_status_code, count]
+  properties:
+    channel: { type: string, minLength: 1 }
+    smtp_status_code: { type: integer, format: int32, minimum: 0, maximum: 599 }
+    enhanced_status_code: { type: string }
+    application_status_code: { type: integer, format: int64, minimum: 0 }
+    count: { type: integer, format: int64, minimum: 0 }
+
+MailAnalyticsTaskSizeStatistics:
+  type: object
+  additionalProperties: false
+  required: [start_at, end_at, queried_at, eventual_consistency_notice, bucket_granularity, buckets]
+  properties:
+    start_at: { type: string, format: date-time }
+    end_at: { type: string, format: date-time }
+    queried_at: { type: string, format: date-time }
+    eventual_consistency_notice: { type: string }
+    bucket_granularity: { type: string, enum: [hour, day] }
+    buckets: { type: array, maxItems: 744, items: { $ref: "#/MailAnalyticsTaskSizeBucket" } }
+MailAnalyticsTaskSizeBucket:
+  type: object
+  additionalProperties: false
+  required: [bucket_start, bucket_end, sample_count, average_bytes, p50_bytes, p90_bytes, p95_bytes, p99_bytes]
+  properties:
+    bucket_start: { type: string, format: date-time }
+    bucket_end: { type: string, format: date-time }
+    sample_count: { type: integer, format: int64, minimum: 0 }
+    average_bytes: { type: number, format: double, minimum: 0 }
+    p50_bytes: { type: number, format: double, minimum: 0 }
+    p90_bytes: { type: number, format: double, minimum: 0 }
+    p95_bytes: { type: number, format: double, minimum: 0 }
+    p99_bytes: { type: number, format: double, minimum: 0 }
+
+MailAnalyticsListenerOverview:
+  type: object
+  additionalProperties: false
+  required: [start_at, end_at, bucket_granularity, queried_at, eventual_consistency_notice, listener, summary, time_series]
+  properties:
+    start_at: { type: string, format: date-time }
+    end_at: { type: string, format: date-time }
+    bucket_granularity: { type: string, enum: [hour, day] }
+    queried_at: { type: string, format: date-time }
+    eventual_consistency_notice: { type: string }
+    listener: { $ref: "#/MailAnalyticsListenerIdentity" }
+    summary: { $ref: "#/MailAnalyticsListenerOverviewMetrics" }
+    time_series:
+      type: array
+      maxItems: 72
+      items: { $ref: "#/MailAnalyticsListenerOverviewTimePoint" }
+
+MailAnalyticsListenerIdentity:
+  type: object
+  additionalProperties: false
+  required: [listener_id, display_name, listener_state]
+  properties:
+    listener_id: { type: string, format: uuid }
+    display_name: { type: string, minLength: 1 }
+    listener_state: { type: string, enum: [current, deleted_or_unknown] }
+
+MailAnalyticsListenerOverviewMetrics:
+  type: object
+  additionalProperties: false
+  required: [accepted_messages, egress_tasks, delivery_success_rate, smtp_responses]
+  properties:
+    accepted_messages: { $ref: "#/MailAnalyticsAcceptedMessages" }
+    egress_tasks:
+      type: integer
+      format: int64
+      minimum: 0
+      description: Egress tasks created for the listener, including protocol-generated tasks.
+    delivery_success_rate: { $ref: "#/MailAnalyticsRate" }
+    smtp_responses: { $ref: "#/MailAnalyticsSMTPResponses" }
+
+MailAnalyticsListenerOverviewTimePoint:
+  type: object
+  additionalProperties: false
+  required: [bucket_start, bucket_end, metrics]
+  properties:
+    bucket_start: { type: string, format: date-time }
+    bucket_end: { type: string, format: date-time }
+    metrics: { $ref: "#/MailAnalyticsListenerOverviewMetrics" }

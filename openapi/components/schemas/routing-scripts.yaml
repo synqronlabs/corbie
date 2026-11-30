@@ -1,0 +1,290 @@
+ScriptRevisionStatus:
+  type: string
+  description: >-
+    draft revisions are saved but not live; exactly one published revision is
+    live per listener; superseded revisions were live and can be rolled back to.
+  enum: [draft, published, superseded]
+
+ScriptDependencyKind:
+  type: string
+  enum: [forward, relay, storage, endpoint, template, pool, sets]
+
+ScriptDependencies:
+  type: object
+  additionalProperties: false
+  description: >-
+    The revision's deps manifest: the only resource names its effects may use,
+    resolved and ownership-checked when the revision was saved.
+  required: [forward, relay, storage, endpoint, template, pool, sets]
+  properties:
+    forward: { type: array, items: { type: string } }
+    relay: { type: array, items: { type: string } }
+    storage: { type: array, items: { type: string } }
+    endpoint: { type: array, items: { type: string } }
+    template: { type: array, items: { type: string } }
+    pool: { type: array, items: { type: string } }
+    sets: { type: array, items: { type: string } }
+
+ScriptDiagnostic:
+  type: object
+  additionalProperties: false
+  description: One save-time finding with an editor location. column is 0 when only the line is known.
+  required: [severity, line, column, message]
+  properties:
+    severity: { type: string, enum: [error, warning] }
+    line: { type: integer, format: int32, minimum: 0 }
+    column: { type: integer, format: int32, minimum: 0 }
+    message: { type: string }
+    hint: { type: string }
+
+ScriptRevisionSummary:
+  type: object
+  additionalProperties: false
+  required: [id, listener_id, revision, status, publishable, source_sha256, schema_version, created_by, created_at]
+  properties:
+    id: { type: string, format: uuid }
+    listener_id: { type: string, format: uuid }
+    revision: { type: integer, format: int32, minimum: 1 }
+    status: { $ref: "#/ScriptRevisionStatus" }
+    publishable:
+      type: boolean
+      description: True when the revision compiled and validated without errors.
+    source_sha256: { type: string, minLength: 64, maxLength: 64 }
+    schema_version: { type: string, description: The fact schema the revision is pinned to, such as mxraven/mail/v1. }
+    created_by: { type: string }
+    created_at: { type: string, format: date-time }
+    published_by: { type: string }
+    published_at: { type: string, format: date-time }
+
+ScriptRevision:
+  type: object
+  additionalProperties: false
+  required: [id, listener_id, revision, status, publishable, source, source_sha256, schema_version, dependencies, diagnostics, created_by, created_at]
+  properties:
+    id: { type: string, format: uuid }
+    listener_id: { type: string, format: uuid }
+    revision: { type: integer, format: int32, minimum: 1 }
+    status: { $ref: "#/ScriptRevisionStatus" }
+    publishable: { type: boolean }
+    source: { type: string, maxLength: 131072 }
+    source_sha256: { type: string, minLength: 64, maxLength: 64 }
+    schema_version: { type: string }
+    dependencies: { $ref: "#/ScriptDependencies" }
+    diagnostics: { type: array, items: { $ref: "#/ScriptDiagnostic" } }
+    created_by: { type: string }
+    created_at: { type: string, format: date-time }
+    published_by: { type: string }
+    published_at: { type: string, format: date-time }
+
+ListenerScript:
+  type: object
+  additionalProperties: false
+  description: >-
+    A listener's routing script. A listener without a published revision uses
+    the listener-type default: submission delivers through the shared pool and
+    MTA drops after acceptance.
+  required: [listener_id, listener_type, body_access]
+  properties:
+    listener_id: { type: string, format: uuid }
+    listener_type: { $ref: "./listeners.yaml#/ListenerType" }
+    body_access:
+      type: boolean
+      description: MTA only. When true, mail.body:text() reads the spooled text/plain part.
+    published: { $ref: "#/ScriptRevision" }
+
+CreateScriptRevisionRequest:
+  type: object
+  additionalProperties: false
+  required: [source]
+  properties:
+    source:
+      type: string
+      minLength: 1
+      maxLength: 131072
+      description: Lua 5.4 source defining function handle(mail, mx).
+
+RollbackListenerScriptRequest:
+  type: object
+  additionalProperties: false
+  required: [revision]
+  properties:
+    revision:
+      type: integer
+      format: int32
+      minimum: 1
+      description: A previously published (now superseded) revision to make live again.
+
+UpdateListenerScriptBodyAccessRequest:
+  type: object
+  additionalProperties: false
+  required: [enabled]
+  properties:
+    enabled: { type: boolean }
+
+ExportedListenerScript:
+  type: object
+  additionalProperties: false
+  required: [listener_id, revision, source, dependencies]
+  properties:
+    listener_id: { type: string, format: uuid }
+    revision: { type: integer, format: int32, minimum: 1 }
+    source: { type: string }
+    dependencies: { $ref: "#/ScriptDependencies" }
+
+SimulationHeader:
+  type: object
+  additionalProperties: false
+  required: [name, value]
+  properties:
+    name: { type: string, minLength: 1, maxLength: 76 }
+    value: { type: string, maxLength: 998 }
+
+SimulationAttachment:
+  type: object
+  additionalProperties: false
+  description: One synthesized attachment's metadata; its content is never needed.
+  properties:
+    filename: { type: string, maxLength: 255 }
+    content_type: { type: string, maxLength: 255 }
+    size_bytes: { type: integer, format: int64, minimum: 0 }
+    inline: { type: boolean }
+
+SimulationFixture:
+  type: object
+  additionalProperties: false
+  description: >-
+    A synthesized message for a simulated run. Omitted fields take neutral
+    defaults; auth and verdicts apply to MTA listeners only.
+  properties:
+    mail_from: { type: string, maxLength: 320 }
+    rcpt_to: { type: array, maxItems: 100, items: { type: string, maxLength: 320 } }
+    headers: { type: array, maxItems: 200, items: { $ref: "#/SimulationHeader" } }
+    remote_addr: { type: string, maxLength: 64 }
+    tls_active: { type: boolean }
+    ehlo_name: { type: string, maxLength: 255 }
+    size_bytes: { type: integer, format: int64, minimum: 0 }
+    body_text: { type: string, maxLength: 65536, description: The text/plain body mail.body:text() reads (MTA with body access). }
+    body_html:
+      type: string
+      maxLength: 262144
+      description: >-
+        The text/html body (MTA with body access). mail.body:text() falls back
+        to its extracted text when body_text is empty, and mail.body:links()
+        reads its links.
+    attachments:
+      type: array
+      maxItems: 32
+      description: The attachments mail.body:attachments() reports (MTA with body access).
+      items: { $ref: "#/SimulationAttachment" }
+    received_at: { type: string, format: date-time }
+    auth:
+      type: object
+      additionalProperties: true
+      x-openapi-contract-freeform: true
+      description: Overrides for mail.auth (spf, dkim, dmarc, arc), using the fact field names.
+    verdicts:
+      type: object
+      additionalProperties: true
+      x-openapi-contract-freeform: true
+      description: Overrides for mail.verdicts, using the fact field names.
+
+SimulationHTTPStub:
+  type: object
+  additionalProperties: false
+  description: The response an mx.http call to endpoint receives. The simulator never performs a real request.
+  required: [endpoint]
+  properties:
+    endpoint: { type: string, minLength: 1, maxLength: 100 }
+    status: { type: integer, format: int32, minimum: 100, maximum: 599 }
+    body: { type: string, maxLength: 65536 }
+    headers: { type: object, additionalProperties: { type: string } }
+    error: { type: string, maxLength: 200, description: Simulate a transport failure instead of a response. }
+
+SimulateScriptRevisionRequest:
+  type: object
+  additionalProperties: false
+  properties:
+    fixture: { $ref: "#/SimulationFixture" }
+    http_stubs: { type: array, maxItems: 2, items: { $ref: "#/SimulationHTTPStub" } }
+    recipient_sets:
+      type: object
+      description: Set name to member addresses, standing in for the tenant's recipient sets.
+      additionalProperties: { type: array, maxItems: 1000, items: { type: string } }
+
+ScriptIntent:
+  type: object
+  additionalProperties: false
+  description: One validated effect. Only the fields its kind uses are present.
+  required: [kind]
+  properties:
+    kind:
+      type: string
+      enum: [header.set, header.append, header.remove, recipients.add, archive.s3, forward.smtp, deliver.shared, deliver.dedicated, deliver.smarthost, relay.smtp, reply, drop, reject, defer]
+    header: { type: string }
+    value: { type: string }
+    address: { type: string }
+    ref: { type: string }
+    pool: { type: string }
+    key: { type: string }
+    template: { type: string }
+    code: { type: integer, format: int32 }
+    enhanced: { type: string }
+    text: { type: string }
+    reason: { type: string }
+
+ScriptSkippedIntent:
+  type: object
+  additionalProperties: false
+  required: [intent, reason]
+  properties:
+    intent: { $ref: "#/ScriptIntent" }
+    reason: { type: string }
+
+ScriptFault:
+  type: object
+  additionalProperties: false
+  required: [reason, message]
+  properties:
+    reason:
+      type: string
+      enum: [runtime_error, deadline_exceeded, memory_exhausted, invalid_effect, routing_budget_exhausted, quarantined]
+    message: { type: string }
+    line: { type: integer, format: int32, minimum: 0 }
+
+ScriptHTTPCall:
+  type: object
+  additionalProperties: false
+  required: [endpoint, status, duration_ms, request_bytes, response_bytes]
+  properties:
+    endpoint: { type: string }
+    status: { type: integer, format: int32 }
+    duration_ms: { type: integer, format: int64 }
+    request_bytes: { type: integer, format: int32 }
+    response_bytes: { type: integer, format: int32 }
+    error: { type: string }
+
+ScriptTraceEntry:
+  type: object
+  additionalProperties: false
+  required: [op]
+  properties:
+    op: { type: string }
+    detail: { type: string }
+
+ScriptSimulationResult:
+  type: object
+  additionalProperties: false
+  required: [revision, terminal, default_applied, intents, skipped, log, http_calls, trace, duration_us]
+  properties:
+    revision: { type: integer, format: int32 }
+    terminal: { $ref: "#/ScriptIntent" }
+    default_applied:
+      type: boolean
+      description: True when the listener-type default applied because the script staged no terminal or a submission script faulted. An MTA script fault defers instead, so it is false there.
+    intents: { type: array, items: { $ref: "#/ScriptIntent" } }
+    skipped: { type: array, items: { $ref: "#/ScriptSkippedIntent" } }
+    log: { type: array, items: { type: string } }
+    fault: { $ref: "#/ScriptFault" }
+    http_calls: { type: array, items: { $ref: "#/ScriptHTTPCall" } }
+    trace: { type: array, items: { $ref: "#/ScriptTraceEntry" } }
+    duration_us: { type: integer, format: int64 }

@@ -1,0 +1,23 @@
+GlobalSuppression:
+  type: object
+  additionalProperties: false
+  required: [email_address, canonical_email_address, reason]
+  properties:
+    email_address: { type: string, format: email, maxLength: 320 }
+    canonical_email_address: { type: string, format: email, maxLength: 255, description: Provider-canonical mailbox identity used for matching. }
+    reason: { type: string, nullable: true, enum: [hard_bounce, spam_complaint, policy_violation] }
+
+CreateGlobalSuppressionRequest:
+  type: object
+  additionalProperties: false
+  required: [email_address, reason]
+  properties:
+    email_address: { type: string, format: email, maxLength: 320 }
+    reason: { type: string, nullable: true, enum: [hard_bounce, spam_complaint, policy_violation] }
+
+UpdateGlobalSuppressionRequest:
+  type: object
+  additionalProperties: false
+  required: [reason]
+  properties:
+    reason: { type: string, nullable: true, enum: [hard_bounce, spam_complaint, policy_violation] }

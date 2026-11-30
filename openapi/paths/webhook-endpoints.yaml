@@ -1,0 +1,205 @@
+webhookEndpoints:
+  parameters: [{$ref: "../components/parameters.yaml#/TenantSlug"}]
+  get:
+    tags: [Webhook Endpoints]
+    operationId: listWebhookEndpoints
+    summary: List webhook endpoints
+    x-tenant-bound: true
+    x-required-scopes: [webhook_endpoints.read]
+    parameters: [{$ref: "../components/parameters.yaml#/PageSize"}, {$ref: "../components/parameters.yaml#/PageToken"}]
+    responses:
+      "200":
+        description: Webhook endpoints without signing secrets.
+        headers: {X-Trace-ID: {$ref: "../components/headers.yaml#/TraceID"}, X-Previous-Page-Token: {$ref: "../components/headers.yaml#/PreviousPageToken"}, X-Next-Page-Token: {$ref: "../components/headers.yaml#/NextPageToken"}, X-Last-Page-Token: {$ref: "../components/headers.yaml#/LastPageToken"}}
+        content: {application/json: {schema: {type: array, items: {$ref: "../components/schemas/webhook-endpoints.yaml#/WebhookEndpoint"}}}}
+      "400": {$ref: "../components/responses.yaml#/BadRequest"}
+      "401": {$ref: "../components/responses.yaml#/Unauthorized"}
+      "403": {$ref: "../components/responses.yaml#/Forbidden"}
+      "404": {$ref: "../components/responses.yaml#/NotFound"}
+      "429": {$ref: "../components/responses.yaml#/TooManyRequests"}
+      "500": {$ref: "../components/responses.yaml#/InternalServerError"}
+      "503": {$ref: "../components/responses.yaml#/ServiceUnavailable"}
+  post:
+    tags: [Webhook Endpoints]
+    operationId: createWebhookEndpoint
+    summary: Create a webhook endpoint
+    description: The signing secret is returned exactly once.
+    x-tenant-bound: true
+    x-required-scopes: [webhook_endpoints.write, credentials.write]
+    requestBody: {required: true, content: {application/json: {schema: {$ref: "../components/schemas/webhook-endpoints.yaml#/CreateWebhookEndpointRequest"}}}}
+    responses:
+      "201":
+        description: Webhook endpoint created.
+        headers: {X-Trace-ID: {$ref: "../components/headers.yaml#/TraceID"}, Location: {$ref: "../components/headers.yaml#/Location"}}
+        content: {application/json: {schema: {$ref: "../components/schemas/webhook-endpoints.yaml#/IssuedWebhookEndpoint"}}}
+      "400": {$ref: "../components/responses.yaml#/BadRequest"}
+      "401": {$ref: "../components/responses.yaml#/Unauthorized"}
+      "403": {$ref: "../components/responses.yaml#/Forbidden"}
+      "404": {$ref: "../components/responses.yaml#/NotFound"}
+      "409": {$ref: "../components/responses.yaml#/Conflict"}
+      "413": {$ref: "../components/responses.yaml#/ContentTooLarge"}
+      "415": {$ref: "../components/responses.yaml#/UnsupportedMediaType"}
+      "422": {$ref: "../components/responses.yaml#/UnprocessableContent"}
+      "429": {$ref: "../components/responses.yaml#/TooManyRequests"}
+      "500": {$ref: "../components/responses.yaml#/InternalServerError"}
+      "503": {$ref: "../components/responses.yaml#/ServiceUnavailable"}
+
+webhookEndpoint:
+  parameters: [{$ref: "../components/parameters.yaml#/TenantSlug"}, {$ref: "../components/parameters.yaml#/WebhookEndpointID"}]
+  get:
+    tags: [Webhook Endpoints]
+    operationId: getWebhookEndpoint
+    summary: Get a webhook endpoint
+    x-tenant-bound: true
+    x-required-scopes: [webhook_endpoints.read]
+    responses:
+      "200": {description: Webhook endpoint., headers: {X-Trace-ID: {$ref: "../components/headers.yaml#/TraceID"}}, content: {application/json: {schema: {$ref: "../components/schemas/webhook-endpoints.yaml#/WebhookEndpoint"}}}}
+      "400": {$ref: "../components/responses.yaml#/BadRequest"}
+      "401": {$ref: "../components/responses.yaml#/Unauthorized"}
+      "403": {$ref: "../components/responses.yaml#/Forbidden"}
+      "404": {$ref: "../components/responses.yaml#/NotFound"}
+      "429": {$ref: "../components/responses.yaml#/TooManyRequests"}
+      "500": {$ref: "../components/responses.yaml#/InternalServerError"}
+      "503": {$ref: "../components/responses.yaml#/ServiceUnavailable"}
+  put:
+    tags: [Webhook Endpoints]
+    operationId: updateWebhookEndpoint
+    summary: Replace writable webhook endpoint configuration
+    x-tenant-bound: true
+    x-required-scopes: [webhook_endpoints.write, credentials.write]
+    requestBody: {required: true, content: {application/json: {schema: {$ref: "../components/schemas/webhook-endpoints.yaml#/UpdateWebhookEndpointRequest"}}}}
+    responses:
+      "200": {description: Updated webhook endpoint., headers: {X-Trace-ID: {$ref: "../components/headers.yaml#/TraceID"}}, content: {application/json: {schema: {$ref: "../components/schemas/webhook-endpoints.yaml#/WebhookEndpoint"}}}}
+      "400": {$ref: "../components/responses.yaml#/BadRequest"}
+      "401": {$ref: "../components/responses.yaml#/Unauthorized"}
+      "403": {$ref: "../components/responses.yaml#/Forbidden"}
+      "404": {$ref: "../components/responses.yaml#/NotFound"}
+      "413": {$ref: "../components/responses.yaml#/ContentTooLarge"}
+      "415": {$ref: "../components/responses.yaml#/UnsupportedMediaType"}
+      "422": {$ref: "../components/responses.yaml#/UnprocessableContent"}
+      "429": {$ref: "../components/responses.yaml#/TooManyRequests"}
+      "500": {$ref: "../components/responses.yaml#/InternalServerError"}
+      "503": {$ref: "../components/responses.yaml#/ServiceUnavailable"}
+  delete:
+    tags: [Webhook Endpoints]
+    operationId: deleteWebhookEndpoint
+    summary: Delete a webhook endpoint
+    x-tenant-bound: true
+    x-required-scopes: [webhook_endpoints.delete]
+    responses:
+      "204": {description: Webhook endpoint deleted., headers: {X-Trace-ID: {$ref: "../components/headers.yaml#/TraceID"}}}
+      "400": {$ref: "../components/responses.yaml#/BadRequest"}
+      "401": {$ref: "../components/responses.yaml#/Unauthorized"}
+      "403": {$ref: "../components/responses.yaml#/Forbidden"}
+      "404": {$ref: "../components/responses.yaml#/NotFound"}
+      "409": {$ref: "../components/responses.yaml#/Conflict"}
+      "429": {$ref: "../components/responses.yaml#/TooManyRequests"}
+      "500": {$ref: "../components/responses.yaml#/InternalServerError"}
+      "503": {$ref: "../components/responses.yaml#/ServiceUnavailable"}
+
+webhookEndpointByRef:
+  parameters: [{$ref: "../components/parameters.yaml#/TenantSlug"}, {$ref: "../components/parameters.yaml#/WebhookRef"}]
+  get:
+    tags: [Webhook Endpoints]
+    operationId: getWebhookEndpointByRef
+    summary: Get a webhook endpoint by reference
+    x-tenant-bound: true
+    x-required-scopes: [webhook_endpoints.read]
+    responses:
+      "200": {description: Webhook endpoint., headers: {X-Trace-ID: {$ref: "../components/headers.yaml#/TraceID"}}, content: {application/json: {schema: {$ref: "../components/schemas/webhook-endpoints.yaml#/WebhookEndpoint"}}}}
+      "400": {$ref: "../components/responses.yaml#/BadRequest"}
+      "401": {$ref: "../components/responses.yaml#/Unauthorized"}
+      "403": {$ref: "../components/responses.yaml#/Forbidden"}
+      "404": {$ref: "../components/responses.yaml#/NotFound"}
+      "429": {$ref: "../components/responses.yaml#/TooManyRequests"}
+      "500": {$ref: "../components/responses.yaml#/InternalServerError"}
+      "503": {$ref: "../components/responses.yaml#/ServiceUnavailable"}
+
+webhookEndpointActive:
+  parameters: [{$ref: "../components/parameters.yaml#/TenantSlug"}, {$ref: "../components/parameters.yaml#/WebhookEndpointID"}]
+  put:
+    tags: [Webhook Endpoints]
+    operationId: setWebhookEndpointActive
+    summary: Replace webhook endpoint active state
+    x-tenant-bound: true
+    x-required-scopes: [webhook_endpoints.write]
+    requestBody: {required: true, content: {application/json: {schema: {$ref: "../components/schemas/secret-integrations.yaml#/SetIntegrationActiveRequest"}}}}
+    responses:
+      "200": {description: Updated webhook endpoint., headers: {X-Trace-ID: {$ref: "../components/headers.yaml#/TraceID"}}, content: {application/json: {schema: {$ref: "../components/schemas/webhook-endpoints.yaml#/WebhookEndpoint"}}}}
+      "400": {$ref: "../components/responses.yaml#/BadRequest"}
+      "401": {$ref: "../components/responses.yaml#/Unauthorized"}
+      "403": {$ref: "../components/responses.yaml#/Forbidden"}
+      "404": {$ref: "../components/responses.yaml#/NotFound"}
+      "409": {$ref: "../components/responses.yaml#/Conflict"}
+      "413": {$ref: "../components/responses.yaml#/ContentTooLarge"}
+      "415": {$ref: "../components/responses.yaml#/UnsupportedMediaType"}
+      "422": {$ref: "../components/responses.yaml#/UnprocessableContent"}
+      "429": {$ref: "../components/responses.yaml#/TooManyRequests"}
+      "500": {$ref: "../components/responses.yaml#/InternalServerError"}
+      "503": {$ref: "../components/responses.yaml#/ServiceUnavailable"}
+
+webhookEndpointRotateSecret:
+  parameters: [{$ref: "../components/parameters.yaml#/TenantSlug"}, {$ref: "../components/parameters.yaml#/WebhookEndpointID"}]
+  post:
+    tags: [Webhook Endpoints]
+    operationId: rotateWebhookEndpointSecret
+    summary: Rotate a webhook endpoint signing secret
+    description: Replaces the signing key immediately and returns the new secret exactly once.
+    x-tenant-bound: true
+    x-required-scopes: [webhook_endpoints.write, credentials.write]
+    responses:
+      "200": {description: Rotated endpoint., headers: {X-Trace-ID: {$ref: "../components/headers.yaml#/TraceID"}}, content: {application/json: {schema: {$ref: "../components/schemas/webhook-endpoints.yaml#/IssuedWebhookEndpoint"}}}}
+      "400": {$ref: "../components/responses.yaml#/BadRequest"}
+      "401": {$ref: "../components/responses.yaml#/Unauthorized"}
+      "403": {$ref: "../components/responses.yaml#/Forbidden"}
+      "404": {$ref: "../components/responses.yaml#/NotFound"}
+      "429": {$ref: "../components/responses.yaml#/TooManyRequests"}
+      "500": {$ref: "../components/responses.yaml#/InternalServerError"}
+      "503": {$ref: "../components/responses.yaml#/ServiceUnavailable"}
+
+webhookEndpointCredential:
+  parameters: [{$ref: "../components/parameters.yaml#/TenantSlug"}, {$ref: "../components/parameters.yaml#/WebhookEndpointID"}]
+  put:
+    tags: [Webhook Endpoints]
+    operationId: setWebhookEndpointCredential
+    summary: Set a webhook endpoint credential
+    description: >-
+      Stores a credential that routing-script mx.http calls to this endpoint send
+      as a header, for a third-party API that authenticates with a key instead of
+      verifying mxRaven's signature. The value is write-only. While a credential is
+      set, calls carry only the script's headers and the credential: they are not
+      signed and carry no X-MxRaven- headers. Replacing the credential takes effect
+      within the 30 s endpoint cache window.
+    x-tenant-bound: true
+    x-required-scopes: [webhook_endpoints.write, credentials.write]
+    requestBody: {required: true, content: {application/json: {schema: {$ref: "../components/schemas/webhook-endpoints.yaml#/SetWebhookEndpointCredentialRequest"}}}}
+    responses:
+      "200": {description: Endpoint with its credential header., headers: {X-Trace-ID: {$ref: "../components/headers.yaml#/TraceID"}}, content: {application/json: {schema: {$ref: "../components/schemas/webhook-endpoints.yaml#/WebhookEndpoint"}}}}
+      "400": {$ref: "../components/responses.yaml#/BadRequest"}
+      "401": {$ref: "../components/responses.yaml#/Unauthorized"}
+      "403": {$ref: "../components/responses.yaml#/Forbidden"}
+      "404": {$ref: "../components/responses.yaml#/NotFound"}
+      "413": {$ref: "../components/responses.yaml#/ContentTooLarge"}
+      "415": {$ref: "../components/responses.yaml#/UnsupportedMediaType"}
+      "422": {$ref: "../components/responses.yaml#/UnprocessableContent"}
+      "429": {$ref: "../components/responses.yaml#/TooManyRequests"}
+      "500": {$ref: "../components/responses.yaml#/InternalServerError"}
+      "503": {$ref: "../components/responses.yaml#/ServiceUnavailable"}
+  delete:
+    tags: [Webhook Endpoints]
+    operationId: deleteWebhookEndpointCredential
+    summary: Remove a webhook endpoint credential
+    description: >-
+      Removes the stored credential, so mx.http calls are signed with the
+      endpoint's signing secret again. Idempotent.
+    x-tenant-bound: true
+    x-required-scopes: [webhook_endpoints.write, credentials.write]
+    responses:
+      "200": {description: Endpoint without a credential., headers: {X-Trace-ID: {$ref: "../components/headers.yaml#/TraceID"}}, content: {application/json: {schema: {$ref: "../components/schemas/webhook-endpoints.yaml#/WebhookEndpoint"}}}}
+      "400": {$ref: "../components/responses.yaml#/BadRequest"}
+      "401": {$ref: "../components/responses.yaml#/Unauthorized"}
+      "403": {$ref: "../components/responses.yaml#/Forbidden"}
+      "404": {$ref: "../components/responses.yaml#/NotFound"}
+      "429": {$ref: "../components/responses.yaml#/TooManyRequests"}
+      "500": {$ref: "../components/responses.yaml#/InternalServerError"}
+      "503": {$ref: "../components/responses.yaml#/ServiceUnavailable"}

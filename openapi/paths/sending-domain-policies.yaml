@@ -1,0 +1,82 @@
+sendingDomainPolicy:
+  parameters:
+    - $ref: "../components/parameters.yaml#/TenantSlug"
+    - $ref: "../components/parameters.yaml#/ListenerID"
+  get:
+    tags: [Sending Domain Policies]
+    operationId: getSendingDomainPolicy
+    summary: Get a submission listener's complete sending-domain policy
+    x-tenant-bound: true
+    x-required-scopes: [listeners.read, domains.read]
+    responses:
+      "200":
+        description: Sending-domain policy.
+        headers: { X-Trace-ID: { $ref: "../components/headers.yaml#/TraceID" } }
+        content: { application/json: { schema: { $ref: "../components/schemas/sending-domain-policies.yaml#/SendingDomainPolicy" } } }
+      "400": { $ref: "../components/responses.yaml#/BadRequest" }
+      "401": { $ref: "../components/responses.yaml#/Unauthorized" }
+      "403": { $ref: "../components/responses.yaml#/Forbidden" }
+      "404": { $ref: "../components/responses.yaml#/NotFound" }
+      "422": { $ref: "../components/responses.yaml#/UnprocessableContent" }
+      "429": { $ref: "../components/responses.yaml#/TooManyRequests" }
+      "500": { $ref: "../components/responses.yaml#/InternalServerError" }
+      "503": { $ref: "../components/responses.yaml#/ServiceUnavailable" }
+  put:
+    tags: [Sending Domain Policies]
+    operationId: replaceSendingDomainPolicy
+    summary: Atomically replace a submission listener's complete sending-domain policy
+    description: Pending or suspended domains may be configured, but runtime sending requires verified status.
+    x-tenant-bound: true
+    x-required-scopes: [listeners.write, domains.write]
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema: { $ref: "../components/schemas/sending-domain-policies.yaml#/ReplaceSendingDomainPolicyRequest" }
+    responses:
+      "200":
+        description: Updated sending-domain policy.
+        headers: { X-Trace-ID: { $ref: "../components/headers.yaml#/TraceID" } }
+        content: { application/json: { schema: { $ref: "../components/schemas/sending-domain-policies.yaml#/SendingDomainPolicy" } } }
+      "400": { $ref: "../components/responses.yaml#/BadRequest" }
+      "401": { $ref: "../components/responses.yaml#/Unauthorized" }
+      "403": { $ref: "../components/responses.yaml#/Forbidden" }
+      "404": { $ref: "../components/responses.yaml#/NotFound" }
+      "413": { $ref: "../components/responses.yaml#/ContentTooLarge" }
+      "415": { $ref: "../components/responses.yaml#/UnsupportedMediaType" }
+      "422": { $ref: "../components/responses.yaml#/UnprocessableContent" }
+      "429": { $ref: "../components/responses.yaml#/TooManyRequests" }
+      "500": { $ref: "../components/responses.yaml#/InternalServerError" }
+      "503": { $ref: "../components/responses.yaml#/ServiceUnavailable" }
+
+domainListenerGrants:
+  parameters:
+    - $ref: "../components/parameters.yaml#/TenantSlug"
+    - $ref: "../components/parameters.yaml#/DomainID"
+  get:
+    tags: [Sending Domain Policies]
+    operationId: listDomainListenerGrants
+    summary: List submission listeners authorized to use a domain
+    x-tenant-bound: true
+    x-required-scopes: [listeners.read, domains.read]
+    parameters:
+      - $ref: "../components/parameters.yaml#/PageSize"
+      - $ref: "../components/parameters.yaml#/PageToken"
+    responses:
+      "200":
+        description: Listener grants.
+        headers:
+          X-Trace-ID: { $ref: "../components/headers.yaml#/TraceID" }
+          X-Next-Page-Token: { $ref: "../components/headers.yaml#/NextPageToken" }
+        content:
+          application/json:
+            schema:
+              type: array
+              items: { $ref: "../components/schemas/sending-domain-policies.yaml#/DomainListenerGrant" }
+      "400": { $ref: "../components/responses.yaml#/BadRequest" }
+      "401": { $ref: "../components/responses.yaml#/Unauthorized" }
+      "403": { $ref: "../components/responses.yaml#/Forbidden" }
+      "404": { $ref: "../components/responses.yaml#/NotFound" }
+      "429": { $ref: "../components/responses.yaml#/TooManyRequests" }
+      "500": { $ref: "../components/responses.yaml#/InternalServerError" }
+      "503": { $ref: "../components/responses.yaml#/ServiceUnavailable" }

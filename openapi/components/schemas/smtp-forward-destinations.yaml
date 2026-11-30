@@ -1,0 +1,88 @@
+SMTPForwardDestinationVerificationStatus:
+  type: string
+  enum: [pending, verified]
+
+SMTPForwardDestinationVerificationMethod:
+  type: string
+  nullable: true
+  enum: [email, platform_override]
+
+SMTPForwardVerificationDeliveryStatus:
+  type: string
+  enum: [unavailable, queued, sending, retry, sent, failed, consumed, superseded]
+
+SMTPForwardDestination:
+  type: object
+  additionalProperties: false
+  required:
+    - id
+    - tenant_id
+    - destination_ref
+    - display_name
+    - email_address
+    - verification_status
+    - verification_method
+    - delivery_status
+    - created_at
+    - updated_at
+  properties:
+    id: { type: string, format: uuid }
+    tenant_id: { type: string, format: uuid }
+    destination_ref:
+      type: string
+      minLength: 1
+      maxLength: 100
+      pattern: "^[A-Za-z0-9][A-Za-z0-9._-]*$"
+    display_name: { type: string, minLength: 1, maxLength: 255 }
+    email_address:
+      type: string
+      description: RFC 5322 mailbox, optionally including a display name.
+      maxLength: 320
+    verification_status:
+      $ref: "#/SMTPForwardDestinationVerificationStatus"
+    verification_method:
+      $ref: "#/SMTPForwardDestinationVerificationMethod"
+    delivery_status:
+      $ref: "#/SMTPForwardVerificationDeliveryStatus"
+    verified_at: { type: string, format: date-time, nullable: true }
+    delivery_requested_at: { type: string, format: date-time, nullable: true }
+    verification_email_sent_at: { type: string, format: date-time, nullable: true }
+    created_at: { type: string, format: date-time }
+    updated_at: { type: string, format: date-time }
+
+CreateSMTPForwardDestinationRequest:
+  type: object
+  additionalProperties: false
+  required: [destination_ref, display_name, email_address]
+  properties:
+    destination_ref:
+      type: string
+      minLength: 1
+      maxLength: 100
+      pattern: "^[A-Za-z0-9][A-Za-z0-9._-]*$"
+    display_name: { type: string, minLength: 1, maxLength: 255 }
+    email_address:
+      type: string
+      description: RFC 5322 mailbox, optionally including a display name.
+      maxLength: 320
+
+ConfirmSMTPForwardDestinationRequest:
+  type: object
+  additionalProperties: false
+  required: [token]
+  properties:
+    token: { type: string, minLength: 40, maxLength: 128 }
+
+SMTPForwardDestinationConfirmation:
+  type: object
+  additionalProperties: false
+  required: [verified]
+  properties:
+    verified: { type: boolean }
+
+PlatformVerifySMTPForwardDestinationRequest:
+  type: object
+  additionalProperties: false
+  required: [reason]
+  properties:
+    reason: { type: string, minLength: 1, maxLength: 1024 }
