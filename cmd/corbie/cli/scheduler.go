@@ -9,6 +9,8 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/nats-io/nats.go/jetstream"
+
 	"corbie.sh/bus"
 	"corbie.sh/config"
 	"corbie.sh/dns"
@@ -44,6 +46,7 @@ type schedulerApp struct {
 	etcd      *etcd.Client
 	dns       *dns.Store
 	bus       *bus.Client
+	holds     jetstream.KeyValue
 	service   *scheduler.Service
 }
 
@@ -115,6 +118,9 @@ func (a *schedulerApp) connect(ctx context.Context, cfg *config.App, boot *confi
 	}
 	if a.bus, err = bus.Connect(cfg.NATS.ConnectionConfig(cfg.Env)); err != nil {
 		return fmt.Errorf("connect to nats: %w", err)
+	}
+	if a.holds, err = a.bus.JetStream().KeyValue(ctx, bus.EdgeHoldsBucket); err != nil {
+		return fmt.Errorf("open the %s bucket: %w", bus.EdgeHoldsBucket, err)
 	}
 	return a.openService(boot, controlPlane, schedulerCfg)
 }
@@ -212,6 +218,7 @@ func (a *schedulerApp) openService(boot *config.Bootstrap, controlPlane config.C
 		Queries:         db.New(a.pool),
 		TxRunner:        scheduler.NewQueryTxRunner(a.pool),
 		MessagingClient: a.bus,
+		Holds:           a.holds,
 		PlatformMail:    settings,
 		DomainKeys:      domainKeys,
 		DomainDNSStore:  a.dns,

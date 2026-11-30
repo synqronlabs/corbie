@@ -93,6 +93,9 @@ type Options struct {
 	DNS             config.ControlPlaneDNS
 	PlatformMail    PlatformMailSettings
 	Catalog         *systemmail.Catalog
+	// Holds is the bucket edge agents watch for held workspaces. A nil bucket
+	// leaves the projection to the control plane's publish only.
+	Holds           HoldBucket
 	TxRunner        QueryTxRunner
 	DNSChecker      dnsChecker
 	ProbeAddr       string
@@ -212,6 +215,9 @@ func New(logger *slog.Logger, opts Options) *Service {
 	}
 	service.registerDriver(newDNSVerificationDriver(logger, opts.Queries, opts.DNS, service.dnsChecker, service.domainKeys, service.platformMail, opts.TxRunner))
 	service.registerDriver(newInboundRouteDNSVerificationDriver(logger, opts.Queries, opts.DNS, service.dnsChecker))
+	if opts.Holds != nil {
+		service.registerDriver(newHoldReconcileDriver(logger, opts.Queries, opts.Holds))
+	}
 	return service
 }
 

@@ -50,3 +50,14 @@ RETURNING *;
 -- name: InsertTenantHoldEvent :exec
 INSERT INTO tenant_hold_events (tenant_id, scope, owner, action, reason, actor)
 VALUES ($1, $2, $3, $4, $5, $6);
+
+-- name: ListEffectiveTenantHolds :many
+-- Every workspace with at least one hold, collapsed to the two scopes the edge agents act on.
+-- The timestamp is the newest hold's set_at, so a republished value is byte-identical when nothing
+-- changed and a key-value write is skipped.
+SELECT tenant_id,
+       bool_or(scope = 'access')::boolean AS access,
+       bool_or(scope = 'outbound')::boolean AS outbound,
+       max(set_at)::timestamptz AS updated_at
+FROM tenant_holds
+GROUP BY tenant_id;
