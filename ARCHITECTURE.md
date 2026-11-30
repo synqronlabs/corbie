@@ -96,7 +96,8 @@ cmd/corbie/        main: flag parsing and subcommand wiring only
   cli/               the subcommand dispatcher and core's command table; corbie-cloud imports it
 config/            two-phase configuration loading, one file per service section
 controlplane/      the HTTP API (see "Control plane")
-identity/          users, provider identities, sessions, API tokens, OIDC relying party
+identity/          tokens, sessions, roles and their scopes, the principal
+  signin/            sign-in: the OIDC relying party, the GitHub client, Valkey state, users
 service/           one package per long-running service listed above
 routing/           the routing-script engine
   luabox/            Lua 5.4 compiled to WebAssembly, run by wazero (guest/ holds the C sources)
@@ -190,7 +191,10 @@ controlplane/
   api/           middleware, authentication, problem responses, error mapping, pagination
     gen/           ogen output for openapi/
   tenant/        tenant resolution, lifecycle states, and holds (a tenant is a workspace)
-  member/        workspace members, owners, invites
+  member/        workspace members and the at-least-one-owner check
+  invite/        invites, accepted with a token the system mail sender mints
+  me/            the signed-in user, sign-out, and creating a workspace
+  signin/        the public sign-in operations
   domain/        sending and receiving domains, DKIM, DNS instructions   (reference resource)
   listener/  routingscript/  inboundroute/  recipientset/  autoreply/  forwarding/  relay/
   storage/  webhook/  apikey/  apitoken/  suppression/  ratelimit/  quota/  analytics/
@@ -237,7 +241,12 @@ Corbie relies on external identity providers and holds no credentials. The desig
 - The control plane is the OIDC relying party for generic OIDC providers and GitHub, and the sole
   issuer of opaque session and API tokens, stored as SHA-256 hashes.
 - Authorization builds a principal (user, machine, or app) from a session or token lookup and
-  checks route scopes, then ownership at the database boundary.
+  checks route scopes, then ownership at the database boundary. `api.Authorizer` is the generated
+  server's security handler: from the contract's policy for the operation, a platform-only one needs
+  a platform administrator's session, a user-bound one (`x-user-bound`) a session, and a
+  tenant-bound one a member's session or one of that workspace's API tokens with every required
+  scope. A non-member, and a token on another workspace, are told the workspace does not exist.
+  `identity` is a library and never imports the control plane.
 - Platform administrators are users with an operator-set flag. That flag is never settable through
   the API.
 
