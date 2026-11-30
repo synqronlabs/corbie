@@ -41,7 +41,7 @@ func (h *Handler) GetTenant(ctx context.Context, _ gen.GetTenantParams) (gen.Get
 	if err != nil {
 		return api.Fail[gen.GetTenantRes](ctx, h.errs, err), nil
 	}
-	return &gen.TenantHeaders{XTraceID: api.TraceID(ctx), Response: toAPI(t, held)}, nil
+	return &gen.TenantHeaders{XTraceID: api.TraceID(ctx), Response: ToAPI(t, held)}, nil
 }
 
 // ListTenants returns one page of workspaces in slug order.
@@ -60,7 +60,7 @@ func (h *Handler) ListTenants(ctx context.Context, params gen.ListTenantsParams)
 	}
 	out := make([]gen.Tenant, len(rows))
 	for i, row := range rows {
-		out[i] = toAPI(row.Tenant, row.Held)
+		out[i] = ToAPI(row.Tenant, row.Held)
 	}
 	res := &gen.ListTenantsOKHeaders{XTraceID: api.TraceID(ctx), Response: out}
 	if tokens.Next != "" {
@@ -78,7 +78,7 @@ func (h *Handler) CreateTenant(ctx context.Context, req *gen.CreateTenantRequest
 	return &gen.CreateTenantCreatedHeaders{
 		Location: gen.NewOptString("/v1/tenants/" + t.Slug),
 		XTraceID: api.TraceID(ctx),
-		Response: toAPI(t, Held{}),
+		Response: ToAPI(t, Held{}),
 	}, nil
 }
 
@@ -92,7 +92,7 @@ func (h *Handler) RequestTenantDeletion(ctx context.Context, params gen.RequestT
 	if err != nil {
 		return api.Fail[gen.RequestTenantDeletionRes](ctx, h.errs, err), nil
 	}
-	return &gen.TenantHeaders{XTraceID: api.TraceID(ctx), Response: toAPI(t, held)}, nil
+	return &gen.TenantHeaders{XTraceID: api.TraceID(ctx), Response: ToAPI(t, held)}, nil
 }
 
 // ListTenantHolds returns every owner's hold on the workspace.
@@ -132,8 +132,8 @@ func (h *Handler) DeleteTenantHold(ctx context.Context, params gen.DeleteTenantH
 	return &gen.DeleteTenantHoldNoContent{XTraceID: api.TraceID(ctx)}, nil
 }
 
-// toAPI is the workspace as the API shows it.
-func toAPI(t Tenant, held Held) gen.Tenant {
+// ToAPI is the workspace as the API shows it.
+func ToAPI(t Tenant, held Held) gen.Tenant {
 	out := gen.Tenant{
 		ID:        stduuid.UUID(t.ID),
 		Slug:      gen.TenantSlug(t.Slug),

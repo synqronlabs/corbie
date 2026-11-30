@@ -1,0 +1,56 @@
+//go:build integration
+
+package me_test
+
+import (
+	"context"
+	"testing"
+
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"corbie.sh/controlplane/api"
+	"corbie.sh/controlplane/me"
+	"corbie.sh/controlplane/tenant"
+	"corbie.sh/identity"
+	db "corbie.sh/store/postgres/gen"
+	"corbie.sh/testutil"
+)
+
+type revoker struct{ revoked []uuid.UUID }
+
+func (r *revoker) Revoke(_ context.Context, id uuid.UUID) error {
+	r.revoked = append(r.revoked, id)
+	return nil
+}
+
+func TestIntegrationAWorkspaceIsCreatedWithItsFirstOwner(t *testing.T) {
+	ctx := context.Background()
+	pool := testutil.NewPostgresPool(t)
+	q := db.New(pool)
+	tx, err := api.NewTxRunner(pool)
+	require.NoError(t, err)
+	sessions := &revoker{}
+	svc, err := me.NewService(q, tx, sessions)
+	require.NoError(t, err)
+	user, err := q.CreateUser(ctx, db.CreateUserParams{DisplayName: "Ada"})
+	require.NoError(t, err)
+	p := identity.Principal{Kind: identity.Human, UserID: user.ID, SessionID: uuid.New()}
+
+	created, err := svc.CreateWorkspace(ctx, p, "acme")
+	require.NoError(t, err)
+	assert.Equal(t, tenant.Active, created.State)
+	_, err = svc.CreateWorkspace(ctx, p, "acme")
+	require.ErrorIs(t, err, tenant.ErrSlugTaken)
+
+	got, err := svc.Get(ctx, p)
+	require.NoError(t, err)
+	assert.Equal(t, "Ada", got.User.DisplayName)
+	require.Len(t, got.Memberships, 1, "the failed creation left nothing behind")
+	assert.Equal(t, "acme", got.Memberships[0].Slug)
+	assert.Equal(t, "owner", got.Memberships[0].Role)
+
+	require.NoError(t, svc.SignOut(ctx, p))
+	assert.Equal(t, []uuid.UUID{p.SessionID}, sessions.revoked)
+}
