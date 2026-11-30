@@ -46,6 +46,7 @@ func stopProbeServer(ctx context.Context, logger *slog.Logger, ready *probes.Rea
 // lands (core/ARCHITECTURE.md, "Services"); the cloud binary includes all of them.
 func Core() []Command {
 	return []Command{
+		archiveCommand(),
 		edgeCommand(),
 		feedbackCommand(),
 		ledgerWriterCommand(),
