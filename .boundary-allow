@@ -19,4 +19,3 @@ service/scheduler/** | subscription | A NATS subscription: the drivers' JetStrea
 deploy/base/clickhouse-values.yaml | upgrade | Copied verbatim from mxRaven; the ClickHouse operator's `upgradeChannel` value, a rolling upgrade, not a purchase.
 deploy/base/nats-client-ingress.yaml | upgrade | Copied verbatim from mxRaven; a WebSocket upgrade in a comment, not a purchase.
 deploy/base/networkpolicies.yaml | upgrade | Copied verbatim from mxRaven; a WebSocket upgrade in a network-policy comment, not a purchase.
-openapi/components/schemas/mail-analytics.yaml | billable | Copied verbatim; billable units become usage units in a following commit (boundary log 1).
