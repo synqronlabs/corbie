@@ -32,7 +32,6 @@ import (
 // log and span finish.
 type dataRun struct {
 	s             *session
-	ctx           context.Context
 	span          trace.Span
 	logger        *slog.Logger
 	failureLogger *slog.Logger
@@ -80,7 +79,7 @@ type dataRun struct {
 }
 
 // newDataRun starts the transaction span and the run state.
-func (s *session) newDataRun(headerBytes int64) *dataRun {
+func (s *session) newDataRun(headerBytes int64) (*dataRun, context.Context) {
 	transactionRef := uuid.NewString()
 	s.transactionRef = transactionRef
 	s.dataSuccessResponse = ""
@@ -93,14 +92,14 @@ func (s *session) newDataRun(headerBytes int64) *dataRun {
 	)
 	logger := telemetry.LoggerWithTrace(s.logger, ctx)
 	return &dataRun{
-		s: s, ctx: ctx, span: span, logger: logger,
+		s: s, span: span, logger: logger,
 		failureLogger: logger.With("support_ref", transactionRef),
 		startedAt:     time.Now(), transactionRef: transactionRef, headerBytes: headerBytes,
-	}
+	}, ctx
 }
 
 // finish logs whichever failure needs a support reference and ends the command.
-func (d *dataRun) finish(resultErr *error) {
+func (d *dataRun) finish(ctx context.Context, resultErr *error) {
 	if mtaDataFailureNeedsSupportReference(*resultErr, d.commandReason) {
 		responseErr := *resultErr
 		*resultErr = smtpErrorWithSupportReference(*resultErr, d.transactionRef)
@@ -111,11 +110,11 @@ func (d *dataRun) finish(resultErr *error) {
 		fields := d.s.dataFailureLogFields(d.commandReason, d.failureCause, d.headerBytes, d.bodyBytes, d.bodyBytesKnown)
 		d.failureLogger.Error("smtp mta transaction failed", append(fields, d.failureFields...)...)
 	}
-	d.s.finishCommand(d.ctx, d.span, "DATA", d.startedAt, *resultErr, d.commandReason)
+	d.s.finishCommand(ctx, d.span, "DATA", d.startedAt, *resultErr, d.commandReason)
 }
 
 // admit applies the transaction-level checks and reserves the data rate limit.
-func (d *dataRun) admit() error {
+func (d *dataRun) admit(ctx context.Context) error {
 	s := d.s
 	if len(s.acceptedRecipients) == 0 {
 		d.commandReason = "no_valid_recipients"
@@ -137,7 +136,7 @@ func (d *dataRun) admit() error {
 			Message:      "unable to evaluate recipient routing",
 		}
 	}
-	reservation, err := s.reserveDataAdmission(d.ctx)
+	reservation, err := s.reserveDataAdmission(ctx)
 	if err != nil {
 		d.commandReason = "rate_limited"
 		recordSpanError(d.span, err)
@@ -288,12 +287,12 @@ func (d *dataRun) validateBody() error {
 }
 
 // handleFeedback publishes a feedback report and finishes the transaction.
-func (d *dataRun) handleFeedback() (bool, error) {
+func (d *dataRun) handleFeedback(ctx context.Context) (bool, error) {
 	s := d.s
 	if !s.hasFeedbackRecipients() {
 		return false, nil
 	}
-	reservation, err := s.reserveMessageAndTasks(d.ctx, nil)
+	reservation, err := s.reserveMessageAndTasks(ctx, nil)
 	if err != nil {
 		d.commandReason = "rate_limited"
 		recordSpanError(d.span, err)
@@ -304,7 +303,7 @@ func (d *dataRun) handleFeedback() (bool, error) {
 			d.logger.Warn("failed to release smtp mta feedback rate limit reservation", "err", releaseErr)
 		}
 	}()
-	if err := s.publishRawFeedbackReport(d.ctx, d.messagePath, d.headerBytes+d.bodyBytes, d.acceptedAt, d.transactionRef); err != nil {
+	if err := s.publishRawFeedbackReport(ctx, d.messagePath, d.headerBytes+d.bodyBytes, d.acceptedAt, d.transactionRef); err != nil {
 		d.commandReason = "feedback_publish_failed"
 		d.failureCause = err
 		recordSpanError(d.span, err)
@@ -314,7 +313,7 @@ func (d *dataRun) handleFeedback() (bool, error) {
 		return true, &ravenserver.SMTPError{Code: 451, EnhancedCode: ravenserver.EnhancedCode{4, 3, 0}, Message: "unable to process feedback report"}
 	}
 	s.acceptedMessages++
-	s.metrics.recordAcceptedMessage(d.ctx, d.headerBytes+d.bodyBytes, len(s.acceptedRecipients), 1)
+	s.metrics.recordAcceptedMessage(ctx, d.headerBytes+d.bodyBytes, len(s.acceptedRecipients), 1)
 	d.commandReason = "feedback_report_accepted"
 	s.dataSuccessResponse = "message_ref=" + d.transactionRef
 	d.span.SetAttributes(
@@ -326,10 +325,10 @@ func (d *dataRun) handleFeedback() (bool, error) {
 }
 
 // scanAndVerify runs the recipient scans and authentication concurrently.
-func (d *dataRun) scanAndVerify() error {
+func (d *dataRun) scanAndVerify(ctx context.Context) error {
 	s := d.s
 	if !s.hasSRSReturnRecipients() {
-		scans, err := s.startRecipientScans(d.ctx, fileMessageSource{root: s.scratchRoot(), path: d.messagePath})
+		scans, err := s.startRecipientScans(ctx, fileMessageSource{root: s.scratchRoot(), path: d.messagePath})
 		if err != nil {
 			d.commandReason = "recipient_context_resolution_failed"
 			d.failureCause = fmt.Errorf("resolve recipient contexts: %w", err)
@@ -341,7 +340,7 @@ func (d *dataRun) scanAndVerify() error {
 	if s.auth == nil {
 		return nil
 	}
-	authCtx, authSpan := s.startSpanFromContext(d.ctx, "smtp.mta.verify_authentication", attribute.String("corbie.smtp.mail_from", s.mailFrom))
+	authCtx, authSpan := s.startSpanFromContext(ctx, "smtp.mta.verify_authentication", attribute.String("corbie.smtp.mail_from", s.mailFrom))
 	authInput := s.authenticationInput()
 	authInput.SPF = s.prefetchedSPF(authCtx, authInput)
 	d.authResults = s.auth.Verify(authCtx, authInput, d.parsedHeaders, fileMessageSource{root: s.scratchRoot(), path: d.messagePath})
@@ -375,12 +374,12 @@ func (d *dataRun) authenticate() {
 }
 
 // handleSRSReturns publishes forwarding returns and finishes the transaction.
-func (d *dataRun) handleSRSReturns() (bool, error) {
+func (d *dataRun) handleSRSReturns(ctx context.Context) (bool, error) {
 	s := d.s
 	if !s.hasSRSReturnRecipients() {
 		return false, nil
 	}
-	if err := s.publishSRSReturns(d.ctx, d.copies, d.messagePath, d.parsedHeaders, d.acceptedAt, d.headerBytes+d.bodyBytes); err != nil {
+	if err := s.publishSRSReturns(ctx, d.copies, d.messagePath, d.parsedHeaders, d.acceptedAt, d.headerBytes+d.bodyBytes); err != nil {
 		d.failureCause = err
 		recordSpanError(d.span, err)
 		if errors.Is(err, errRateLimited) {
@@ -406,9 +405,9 @@ func (d *dataRun) handleSRSReturns() (bool, error) {
 
 // resolveContexts evaluates routing for every recipient, refuses a deferral or
 // a whole-message rejection, and computes the accepted copy's digest.
-func (d *dataRun) resolveContexts() error {
+func (d *dataRun) resolveContexts(ctx context.Context) error {
 	s := d.s
-	contexts, err := s.resolveRecipientContexts(d.ctx, d.authResults, d.scans, d.parsedHeaders, messageFacts{
+	contexts, err := s.resolveRecipientContexts(ctx, d.authResults, d.scans, d.parsedHeaders, messageFacts{
 		ref: d.transactionRef, headerBytes: d.headerBytes, bodyBytes: d.bodyBytes, has8Bit: d.bodyHas8Bit,
 		receivedAt: d.acceptedAt, bodyPath: d.bodyPath, content: mailfacts.ContentFromFile(d.parsedHeaders, func() (io.ReadCloser, error) {
 			return scratchfs.Open(s.scratchRoot(), d.bodyRelativePath)
@@ -425,7 +424,7 @@ func (d *dataRun) resolveContexts() error {
 		if recipientContext.decision.TerminalAction == actionDefer {
 			d.commandReason = "routing_defer"
 			recordSpanError(d.span, recipientContext.decision.SMTPResponse)
-			s.reportScriptFaults(d.ctx, contexts, d.transactionRef, d.acceptedAt)
+			s.reportScriptFaults(ctx, contexts, d.transactionRef, d.acceptedAt)
 			return recipientContext.decision.SMTPResponse
 		}
 	}
@@ -435,7 +434,7 @@ func (d *dataRun) resolveContexts() error {
 		}
 	}
 	if d.rejectCount == len(contexts) && d.rejectCount > 0 {
-		if err := s.persistRejectOutcomes(d.ctx, contexts, d.transactionRef, d.messagePath, "smtp_rejected"); err != nil {
+		if err := s.persistRejectOutcomes(ctx, contexts, d.transactionRef, d.messagePath, "smtp_rejected"); err != nil {
 			d.commandReason = "reject_audit_failed"
 			d.failureCause = err
 			recordSpanError(d.span, err)
@@ -455,7 +454,7 @@ func (d *dataRun) resolveContexts() error {
 		d.digest = digest
 	}
 	if d.rejectCount > 0 {
-		if err := s.persistRejectOutcomes(d.ctx, contexts, d.transactionRef, d.messagePath, "mixed_suppressed"); err != nil {
+		if err := s.persistRejectOutcomes(ctx, contexts, d.transactionRef, d.messagePath, "mixed_suppressed"); err != nil {
 			d.commandReason = "reject_audit_failed"
 			d.failureCause = err
 			recordSpanError(d.span, err)
@@ -466,17 +465,17 @@ func (d *dataRun) resolveContexts() error {
 }
 
 // prepareTasks turns every accepted context into its egress tasks.
-func (d *dataRun) prepareTasks() error {
+func (d *dataRun) prepareTasks(ctx context.Context) error {
 	s := d.s
 	d.taskCountsByListener = make(map[uuid.UUID]int)
 	d.egressTasks = make([]egressPublishTask, 0, len(d.contexts)*2)
 	d.notificationInputs = make([]mtaTaskInput, 0, len(d.contexts))
 	for _, recipientContext := range d.contexts {
-		if err := d.prepareContext(recipientContext); err != nil {
+		if err := d.prepareContext(ctx, recipientContext); err != nil {
 			return err
 		}
 	}
-	kept, withheld, err := s.withholdOutbound(d.ctx, d.egressTasks)
+	kept, withheld, err := s.withholdOutbound(ctx, d.egressTasks)
 	if err != nil {
 		d.commandReason = "tenant_hold_check_failed"
 		d.failureCause = err
@@ -484,7 +483,7 @@ func (d *dataRun) prepareTasks() error {
 		return &ravenserver.SMTPError{Code: 451, EnhancedCode: ravenserver.EnhancedCode{4, 3, 0}, Message: "unable to verify tenant state"}
 	}
 	d.egressTasks, d.withheldTasks = kept, withheld
-	reservation, err := s.reserveMessageAndTasks(d.ctx, d.taskCountsByListener)
+	reservation, err := s.reserveMessageAndTasks(ctx, d.taskCountsByListener)
 	if err != nil {
 		d.commandReason = "rate_limited"
 		recordSpanError(d.span, err)
@@ -495,7 +494,7 @@ func (d *dataRun) prepareTasks() error {
 }
 
 // prepareContext is one recipient context's contribution to the tasks.
-func (d *dataRun) prepareContext(recipientContext recipientContext) error {
+func (d *dataRun) prepareContext(ctx context.Context, recipientContext recipientContext) error {
 	s := d.s
 	d.span.SetAttributes(recipientContext.decision.traceAttributes()...)
 	outcome, err := recipientContext.decision.outcome(len(d.contexts))
@@ -506,7 +505,7 @@ func (d *dataRun) prepareContext(recipientContext recipientContext) error {
 		recordSpanError(d.span, d.failureCause)
 		return &ravenserver.SMTPError{Code: 451, EnhancedCode: ravenserver.EnhancedCode{4, 3, 0}, Message: "smtp mta routing action not implemented"}
 	}
-	s.metrics.recordContextOutcome(d.ctx, outcome.disposition, recipientContext.decision.TerminalAction, recipientContext.decision.UsedListenerDefault)
+	s.metrics.recordContextOutcome(ctx, outcome.disposition, recipientContext.decision.TerminalAction, recipientContext.decision.UsedListenerDefault)
 	if outcome.smtpError != nil {
 		d.commandReason = "routing_reject"
 		recordSpanError(d.span, outcome.smtpError)
@@ -541,7 +540,7 @@ func (d *dataRun) prepareContext(recipientContext recipientContext) error {
 		return nil
 	}
 	if outcome.autoReply {
-		return d.addAutoReply(recipientContext, acceptedTaskID)
+		return d.addAutoReply(ctx, recipientContext, acceptedTaskID)
 	}
 	if outcome.smtpDelivery != nil {
 		return d.addRelay(recipientContext, effectiveRecipient, acceptedTaskID, outcome.smtpDelivery)
@@ -612,9 +611,9 @@ func (d *dataRun) addSideEffectTasks(recipientContext recipientContext, effectiv
 }
 
 // addAutoReply builds the auto reply, applies its rate limit, and appends it.
-func (d *dataRun) addAutoReply(recipientContext recipientContext, acceptedTaskID string) error {
+func (d *dataRun) addAutoReply(ctx context.Context, recipientContext recipientContext, acceptedTaskID string) error {
 	s := d.s
-	taskResult, err := buildAutoReplyPublishTask(d.ctx, s.routes, mtaTaskInput{
+	taskResult, err := buildAutoReplyPublishTask(ctx, s.routes, mtaTaskInput{
 		acceptedAt:      d.acceptedAt,
 		scratchDir:      s.scratchRoot(),
 		sessionID:       s.sessionID,
@@ -637,16 +636,16 @@ func (d *dataRun) addAutoReply(recipientContext recipientContext, acceptedTaskID
 	}
 	if taskResult.suppressionReason != "" {
 		d.suppressedContexts++
-		s.metrics.recordAutoReplySuppression(d.ctx, taskResult.suppressionReason)
+		s.metrics.recordAutoReplySuppression(ctx, taskResult.suppressionReason)
 		d.logSuppressedAutoReply(recipientContext, taskResult.suppressionReason)
 		return nil
 	}
-	reservation, err := s.reserveAutoReplyRateLimit(d.ctx, recipientContext.recipient.route.TenantID, taskResult)
+	reservation, err := s.reserveAutoReplyRateLimit(ctx, recipientContext.recipient.route.TenantID, taskResult)
 	if err != nil {
 		d.copies.discard(taskResult.task.message.GetPayload().GetSpoolKey())
 		if errors.Is(err, errRateLimited) {
 			d.suppressedContexts++
-			s.metrics.recordAutoReplySuppression(d.ctx, "rate_limited")
+			s.metrics.recordAutoReplySuppression(ctx, "rate_limited")
 			d.logSuppressedAutoReply(recipientContext, "rate_limited")
 			return nil
 		}
@@ -739,9 +738,9 @@ func (d *dataRun) taskInput(recipientContext recipientContext, effectiveRecipien
 }
 
 // publishTasks publishes the accepted tasks and records the withheld ones.
-func (d *dataRun) publishTasks() error {
+func (d *dataRun) publishTasks(ctx context.Context) error {
 	s := d.s
-	publishedTasks, err := acceptEgressTasks(d.ctx, s.acceptor, d.copies, d.egressTasks, d.transactionRef)
+	publishedTasks, err := acceptEgressTasks(ctx, s.acceptor, d.copies, d.egressTasks, d.transactionRef)
 	if err != nil {
 		d.commandReason = "task_publish_failed"
 		d.failureCause = err
@@ -761,7 +760,7 @@ func (d *dataRun) publishTasks() error {
 			Message:      queueFailureMessage(d.forwardTaskCount+d.s3TaskCount, d.relayTaskCount, d.autoReplyTaskCount, false),
 		}
 	}
-	if err := recordWithheld(d.ctx, s.publisher, d.withheldTasks, d.acceptedAt); err != nil {
+	if err := recordWithheld(ctx, s.publisher, d.withheldTasks, d.acceptedAt); err != nil {
 		d.commandReason = "withheld_task_record_failed"
 		d.failureCause = err
 		recordSpanError(d.span, err)
@@ -771,7 +770,7 @@ func (d *dataRun) publishTasks() error {
 		if reservation == nil {
 			continue
 		}
-		if commitErr := reservation.Commit(d.ctx); commitErr != nil {
+		if commitErr := reservation.Commit(ctx); commitErr != nil {
 			d.logger.Warn("failed to commit auto reply rate limit reservation after publish", "err", commitErr)
 		}
 	}
@@ -779,23 +778,23 @@ func (d *dataRun) publishTasks() error {
 }
 
 // recordAcceptance publishes the acceptance ledger events and the metrics.
-func (d *dataRun) recordAcceptance() error {
+func (d *dataRun) recordAcceptance(ctx context.Context) error {
 	d.messageBytes = d.headerBytes + d.bodyBytes
 	inputs := d.acceptanceInputs()
-	if err := mailledger.PublishAcceptanceBatchRequired(d.ctx, d.s.publisher, d.transactionRef, inputs); err != nil {
+	if err := mailledger.PublishAcceptanceBatchRequired(ctx, d.s.publisher, d.transactionRef, inputs); err != nil {
 		d.commandReason = "acceptance_publish_failed"
 		d.failureCause = err
 		recordSpanError(d.span, err)
 		return &ravenserver.SMTPError{Code: 451, EnhancedCode: ravenserver.EnhancedCode{4, 3, 0}, Message: "unable to record accepted message"}
 	}
 	s := d.s
-	s.publishAcceptanceNotifications(d.ctx, d.notificationInputs, d.acceptedAt)
+	s.publishAcceptanceNotifications(ctx, d.notificationInputs, d.acceptedAt)
 	s.dataSuccessResponse = "message_ref=" + d.transactionRef
-	s.metrics.recordAcceptedMessage(d.ctx, d.messageBytes, len(s.acceptedRecipients), len(d.contexts))
-	s.metrics.recordEgressTaskCount(d.ctx, "relay", d.relayTaskCount)
-	s.metrics.recordEgressTaskCount(d.ctx, "auto_reply", d.autoReplyTaskCount)
-	s.metrics.recordEgressTaskCount(d.ctx, "forward", d.forwardTaskCount)
-	s.metrics.recordEgressTaskCount(d.ctx, "s3", d.s3TaskCount)
+	s.metrics.recordAcceptedMessage(ctx, d.messageBytes, len(s.acceptedRecipients), len(d.contexts))
+	s.metrics.recordEgressTaskCount(ctx, "relay", d.relayTaskCount)
+	s.metrics.recordEgressTaskCount(ctx, "auto_reply", d.autoReplyTaskCount)
+	s.metrics.recordEgressTaskCount(ctx, "forward", d.forwardTaskCount)
+	s.metrics.recordEgressTaskCount(ctx, "s3", d.s3TaskCount)
 	s.acceptedMessages++
 	d.recordAcceptanceTelemetry()
 	return nil

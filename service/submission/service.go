@@ -730,39 +730,39 @@ func (s *session) Rcpt(to string, _ *ravenserver.RcptOptions) (resultErr error) 
 // Data is Raven's completed-message handler for both DATA and the final BDAT chunk.
 // Rejections from either SMTP transfer mode therefore share rejectDataMessage.
 func (s *session) Data(headers ravenserver.MessageHeaders, body io.Reader) (resultErr error) {
-	r := s.newSubmissionRun(int64(len(headers)))
-	defer r.finish(&resultErr)
+	r, ctx := s.newSubmissionRun(int64(len(headers)))
+	defer r.finish(ctx, &resultErr)
 
-	if err := r.prepareEnvelope(headers); err != nil {
+	if err := r.prepareEnvelope(ctx, headers); err != nil {
 		return err
 	}
-	if err := r.resolveRoute(); err != nil {
+	if err := r.resolveRoute(ctx); err != nil {
 		return err
 	}
-	if done, err := r.rejectRouted(); done || err != nil {
+	if done, err := r.rejectRouted(ctx); done || err != nil {
 		return err
 	}
-	if err := r.finishEnvelope(); err != nil {
+	if err := r.finishEnvelope(ctx); err != nil {
 		return err
 	}
-	defer r.release()
-	if err := r.spoolBody(body); err != nil {
+	defer r.release(ctx)
+	if err := r.spoolBody(ctx, body); err != nil {
 		return err
 	}
 	defer os.Remove(r.bodyPath) //nolint:errcheck
 	defer s.capacity.FreeScratch(r.bodyBytes)
-	if err := r.prepareCopy(); err != nil {
+	if err := r.prepareCopy(ctx); err != nil {
 		return err
 	}
 	defer r.scratch.remove()
 	defer s.capacity.FreeScratch(r.scratch.size)
-	if err := r.queueTasks(); err != nil {
+	if err := r.queueTasks(ctx); err != nil {
 		return err
 	}
-	if err := r.publishAcceptance(); err != nil {
+	if err := r.publishAcceptance(ctx); err != nil {
 		return err
 	}
-	return r.record()
+	return r.record(ctx)
 }
 
 func tooManySubmissionRecipientsRejection(headerBytes int64, cause error) dataRejection {

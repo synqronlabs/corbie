@@ -742,11 +742,11 @@ func (s *session) Rcpt(to string, opts *ravenserver.RcptOptions) (resultErr erro
 
 // Data implements the Data control-plane operation for the calling tenant.
 func (s *session) Data(headers ravenserver.MessageHeaders, body io.Reader) (resultErr error) {
-	d := s.newDataRun(int64(len(headers)))
-	defer d.finish(&resultErr)
+	d, ctx := s.newDataRun(int64(len(headers)))
+	defer d.finish(ctx, &resultErr)
 	defer d.releaseReservations()
 
-	if err := d.admit(); err != nil {
+	if err := d.admit(ctx); err != nil {
 		return err
 	}
 	if err := d.readAndSpool(headers, body); err != nil {
@@ -758,29 +758,29 @@ func (s *session) Data(headers ravenserver.MessageHeaders, body io.Reader) (resu
 	defer s.capacity.FreeScratch(d.headerBytes + d.bodyBytes)
 	defer d.copies.remove()
 
-	if done, err := d.handleFeedback(); done || err != nil {
+	if done, err := d.handleFeedback(ctx); done || err != nil {
 		return err
 	}
-	if err := d.scanAndVerify(); err != nil {
+	if err := d.scanAndVerify(ctx); err != nil {
 		return err
 	}
 	if d.scans != nil {
 		defer d.scans.stop()
 	}
 	d.authenticate()
-	if done, err := d.handleSRSReturns(); done || err != nil {
+	if done, err := d.handleSRSReturns(ctx); done || err != nil {
 		return err
 	}
-	if err := d.resolveContexts(); err != nil {
+	if err := d.resolveContexts(ctx); err != nil {
 		return err
 	}
-	if err := d.prepareTasks(); err != nil {
+	if err := d.prepareTasks(ctx); err != nil {
 		return err
 	}
-	if err := d.publishTasks(); err != nil {
+	if err := d.publishTasks(ctx); err != nil {
 		return err
 	}
-	return d.recordAcceptance()
+	return d.recordAcceptance(ctx)
 }
 
 func (s *session) dataFailureLogFields(reason string, cause error, headerBytes, bodyBytes int64, bodyBytesKnown bool) []any {

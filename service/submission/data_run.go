@@ -28,7 +28,6 @@ import (
 // submissionRun is one submission DATA transaction's state across its phases.
 type submissionRun struct {
 	s              *session
-	ctx            context.Context
 	span           trace.Span
 	startedAt      time.Time
 	transactionRef string
@@ -62,7 +61,7 @@ type reservation interface {
 	Release(context.Context) error
 }
 
-func (s *session) newSubmissionRun(headerBytes int64) *submissionRun {
+func (s *session) newSubmissionRun(headerBytes int64) (*submissionRun, context.Context) {
 	transactionRef := uuid.NewString()
 	s.transactionRef = transactionRef
 	s.dataSuccessResponse = ""
@@ -74,38 +73,38 @@ func (s *session) newSubmissionRun(headerBytes int64) *submissionRun {
 		attribute.String("corbie.smtp.transaction_ref", transactionRef),
 	)
 	return &submissionRun{
-		s: s, ctx: ctx, span: span, startedAt: time.Now(),
+		s: s, span: span, startedAt: time.Now(),
 		transactionRef: transactionRef, headerBytes: headerBytes, messageBytes: headerBytes,
 		recipientHeaders: map[string]string{},
-	}
+	}, ctx
 }
 
-func (r *submissionRun) finish(resultErr *error) {
-	r.s.finishCommand(r.ctx, r.span, "DATA", r.startedAt, *resultErr, r.commandReason)
+func (r *submissionRun) finish(ctx context.Context, resultErr *error) {
+	r.s.finishCommand(ctx, r.span, "DATA", r.startedAt, *resultErr, r.commandReason)
 }
 
 // reject records the reason and answers with the rejection.
-func (r *submissionRun) reject(rejection dataRejection) error {
+func (r *submissionRun) reject(ctx context.Context, rejection dataRejection) error {
 	r.commandReason = rejection.reason
-	return r.s.rejectDataMessage(r.ctx, r.span, rejection)
+	return r.s.rejectDataMessage(ctx, r.span, rejection)
 }
 
 // prepareEnvelope authenticates, parses, and normalizes the headers and the
 // recipient list before routing.
-func (r *submissionRun) prepareEnvelope(headers ravenserver.MessageHeaders) error {
+func (r *submissionRun) prepareEnvelope(ctx context.Context, headers ravenserver.MessageHeaders) error {
 	s := r.s
-	if err := s.checkAuth(r.ctx, "DATA"); err != nil {
+	if err := s.checkAuth(ctx, "DATA"); err != nil {
 		r.commandReason = submissionCommandReason(err)
 		return err
 	}
 	r.parsedHeaders = mail.ParseHeaders(headers)
 	if err := validateSubmissionHeaders(r.parsedHeaders); err != nil {
 		r.commandReason = "invalid_headers"
-		return s.rejectInvalidSubmissionHeaders(r.ctx, r.span, &r.parsedHeaders, err, r.commandReason)
+		return s.rejectInvalidSubmissionHeaders(ctx, r.span, &r.parsedHeaders, err, r.commandReason)
 	}
 	r.clientMessageID = strings.TrimSpace(r.parsedHeaders.Get(messageIDHeader))
 	r.messageRef = submissionMessageRef(s.tenantID, s.listener.ID, r.clientMessageID, r.transactionRef)
-	verifiedFromDomains, err := s.validateFromHeaderDomains(r.ctx, r.parsedHeaders.Get("From"))
+	verifiedFromDomains, err := s.validateFromHeaderDomains(ctx, r.parsedHeaders.Get("From"))
 	if err != nil {
 		reason := sendingDomainRejectionReason(err)
 		smtpCode := 550
@@ -118,7 +117,7 @@ func (r *submissionRun) prepareEnvelope(headers ravenserver.MessageHeaders) erro
 			message = "unable to verify From header domain authorization"
 			logLevel = slog.LevelError
 		}
-		return r.reject(dataRejection{
+		return r.reject(ctx, dataRejection{
 			smtpError:   &ravenserver.SMTPError{Code: smtpCode, EnhancedCode: enhancedCode, Message: message},
 			cause:       err,
 			headerBytes: r.headerBytes,
@@ -137,7 +136,7 @@ func (r *submissionRun) prepareEnvelope(headers ravenserver.MessageHeaders) erro
 	stripReservedHeaders(&r.parsedHeaders)
 	updatedRecipients, bccRecipientCount, err := stripBccHeaders(&r.parsedHeaders, s.to)
 	if err != nil {
-		return r.reject(dataRejection{
+		return r.reject(ctx, dataRejection{
 			smtpError:   &ravenserver.SMTPError{Code: 451, EnhancedCode: ravenserver.EnhancedCode{4, 3, 0}, Message: "unable to process Bcc header"},
 			cause:       err,
 			headerBytes: r.headerBytes,
@@ -147,7 +146,7 @@ func (r *submissionRun) prepareEnvelope(headers ravenserver.MessageHeaders) erro
 		})
 	}
 	if err := validateSubmissionRecipientCount(updatedRecipients); err != nil {
-		return r.reject(tooManySubmissionRecipientsRejection(r.headerBytes, err))
+		return r.reject(ctx, tooManySubmissionRecipientsRejection(r.headerBytes, err))
 	}
 	s.to = updatedRecipients
 	r.span.SetAttributes(attribute.Int("corbie.smtp.recipient_count", len(s.to)))
@@ -159,14 +158,14 @@ func (r *submissionRun) prepareEnvelope(headers ravenserver.MessageHeaders) erro
 
 // resolveRoute evaluates routing and the terminal action, refusing an
 // unreachable one.
-func (r *submissionRun) resolveRoute() error {
+func (r *submissionRun) resolveRoute(ctx context.Context) error {
 	s := r.s
-	decision, err := s.resolveRoutingDecision(r.ctx, r.parsedHeaders, r.messageRef, r.headerBytes)
+	decision, err := s.resolveRoutingDecision(ctx, r.parsedHeaders, r.messageRef, r.headerBytes)
 	if err != nil {
 		if errors.Is(err, errSubmissionRecipientLimit) {
-			return r.reject(tooManySubmissionRecipientsRejection(r.headerBytes, err))
+			return r.reject(ctx, tooManySubmissionRecipientsRejection(r.headerBytes, err))
 		}
-		return r.reject(dataRejection{
+		return r.reject(ctx, dataRejection{
 			smtpError:   &ravenserver.SMTPError{Code: 451, EnhancedCode: ravenserver.EnhancedCode{4, 3, 0}, Message: "unable to resolve routing action"},
 			cause:       err,
 			headerBytes: r.headerBytes,
@@ -181,7 +180,7 @@ func (r *submissionRun) resolveRoute() error {
 		r.span.SetAttributes(attribute.Int("corbie.smtp.recipient_count", len(s.to)))
 	}
 	if err := validateSubmissionRecipientCount(s.to); err != nil {
-		return r.reject(tooManySubmissionRecipientsRejection(r.headerBytes, err))
+		return r.reject(ctx, tooManySubmissionRecipientsRejection(r.headerBytes, err))
 	}
 	r.routingAttrs = decision.traceAttributes()
 	r.span.SetAttributes(r.routingAttrs...)
@@ -195,7 +194,7 @@ func (r *submissionRun) resolveRoute() error {
 		if revision := decision.scriptRevision(); revision > 0 {
 			logFields = append(logFields, "routing_script_revision", revision)
 		}
-		return r.reject(dataRejection{
+		return r.reject(ctx, dataRejection{
 			smtpError:      &ravenserver.SMTPError{Code: 451, EnhancedCode: ravenserver.EnhancedCode{4, 3, 0}, Message: "unable to prepare terminal routing action"},
 			cause:          err,
 			headerBytes:    r.headerBytes,
@@ -210,7 +209,7 @@ func (r *submissionRun) resolveRoute() error {
 }
 
 // rejectRouted reports a terminal reject or defer before any body is read.
-func (r *submissionRun) rejectRouted() (bool, error) {
+func (r *submissionRun) rejectRouted(ctx context.Context) (bool, error) {
 	action := r.terminalAction
 	if action.smtpError == nil {
 		return false, nil
@@ -239,7 +238,7 @@ func (r *submissionRun) rejectRouted() (bool, error) {
 		attribute.String("corbie.smtp.disposition", action.disposition),
 		attribute.String("corbie.smtp.rejection_reason", r.commandReason),
 	)
-	s.metrics.recordMessageOutcome(r.ctx, s.listener.StreamType, outcome, r.routingDecision.TerminalAction, r.routingDecision.UsedListenerDefault, r.commandReason)
+	s.metrics.recordMessageOutcome(ctx, s.listener.StreamType, outcome, r.routingDecision.TerminalAction, r.routingDecision.UsedListenerDefault, r.commandReason)
 	recordSpanError(r.span, action.smtpError)
 	s.span.AddEvent("smtp submission message rejected", trace.WithAttributes(attrs...))
 	logFields := telemetry.AppendHashedField([]any{
@@ -263,17 +262,17 @@ func (r *submissionRun) rejectRouted() (bool, error) {
 	if action.auditReason != "" {
 		logFields = append(logFields, "routing_audit_reason", action.auditReason)
 	}
-	telemetry.LoggerWithTrace(s.logger, r.ctx).Warn("rejected smtp submission message", logFields...)
+	telemetry.LoggerWithTrace(s.logger, ctx).Warn("rejected smtp submission message", logFields...)
 	return true, action.smtpError
 }
 
 // finishEnvelope applies the throttle, header edits, and the header plan.
-func (r *submissionRun) finishEnvelope() error {
+func (r *submissionRun) finishEnvelope(ctx context.Context) error {
 	s := r.s
 	if r.terminalAction.smtpDelivery != nil && s.reputationThrottle != nil {
-		reserved, err := s.reputationThrottle.Reserve(r.ctx, s.tenantID, len(s.to))
+		reserved, err := s.reputationThrottle.Reserve(ctx, s.tenantID, len(s.to))
 		if err != nil {
-			return r.reject(dataRejection{
+			return r.reject(ctx, dataRejection{
 				smtpError:   smtpReputationRateLimitError(err),
 				cause:       err,
 				headerBytes: r.headerBytes,
@@ -285,7 +284,7 @@ func (r *submissionRun) finishEnvelope() error {
 		r.throttle = reserved
 	}
 	if err := applyHeaderOperations(&r.parsedHeaders, r.routingDecision.HeaderOperations); err != nil {
-		return r.reject(dataRejection{
+		return r.reject(ctx, dataRejection{
 			smtpError:   &ravenserver.SMTPError{Code: 451, EnhancedCode: ravenserver.EnhancedCode{4, 3, 0}, Message: "unable to apply message header modifications"},
 			cause:       err,
 			headerBytes: r.headerBytes,
@@ -300,11 +299,11 @@ func (r *submissionRun) finishEnvelope() error {
 	}
 	if err := validateSubmissionHeaders(r.parsedHeaders); err != nil {
 		r.commandReason = "invalid_headers_after_modification"
-		return s.rejectInvalidSubmissionHeaders(r.ctx, r.span, &r.parsedHeaders, err, r.commandReason)
+		return s.rejectInvalidSubmissionHeaders(ctx, r.span, &r.parsedHeaders, err, r.commandReason)
 	}
 	plan, err := prepareHeaders(&r.parsedHeaders, s.domain, len(s.to))
 	if err != nil {
-		return r.reject(dataRejection{
+		return r.reject(ctx, dataRejection{
 			smtpError:   &ravenserver.SMTPError{Code: 451, EnhancedCode: ravenserver.EnhancedCode{4, 3, 0}, Message: "unable to generate message identifier"},
 			cause:       err,
 			headerBytes: r.headerBytes,
@@ -316,7 +315,7 @@ func (r *submissionRun) finishEnvelope() error {
 	r.headerPlan = plan
 	if err := validateSubmissionHeaders(r.parsedHeaders); err != nil {
 		r.commandReason = "invalid_headers_after_message_id"
-		return s.rejectInvalidSubmissionHeaders(r.ctx, r.span, &r.parsedHeaders, err, r.commandReason)
+		return s.rejectInvalidSubmissionHeaders(ctx, r.span, &r.parsedHeaders, err, r.commandReason)
 	}
 	r.span.SetAttributes(attribute.String("corbie.smtp.x_mxr_id", plan.submissionMessageID))
 	if plan.finalMessageID != "" {
@@ -330,7 +329,7 @@ func (r *submissionRun) finishEnvelope() error {
 }
 
 // spoolBody writes and validates the body.
-func (r *submissionRun) spoolBody(body io.Reader) (runErr error) {
+func (r *submissionRun) spoolBody(ctx context.Context, body io.Reader) (runErr error) {
 	s := r.s
 	if body == nil {
 		body = strings.NewReader("")
@@ -339,7 +338,7 @@ func (r *submissionRun) spoolBody(body io.Reader) (runErr error) {
 	bodyPath, bodyBytes, bodyHas8Bit, err := streamBodyToSpool(s.scratchRoot(), r.bodyRelPath, body)
 	if err != nil {
 		if errors.Is(err, ravenio.Err8BitIn7BitMode) {
-			return r.reject(dataRejection{
+			return r.reject(ctx, dataRejection{
 				smtpError:   &ravenserver.SMTPError{Code: 554, EnhancedCode: ravenserver.EnhancedCode{5, 6, 0}, Message: "message body is not 7-bit clean; resend with BODY=8BITMIME"},
 				cause:       err,
 				headerBytes: r.headerBytes,
@@ -348,7 +347,7 @@ func (r *submissionRun) spoolBody(body io.Reader) (runErr error) {
 				logMessage:  "rejected smtp submission message body containing 8-bit data in 7BIT mode",
 			})
 		}
-		return r.reject(dataRejection{
+		return r.reject(ctx, dataRejection{
 			smtpError:   &ravenserver.SMTPError{Code: 451, EnhancedCode: ravenserver.EnhancedCode{4, 3, 0}, Message: "unable to spool message body"},
 			cause:       err,
 			headerBytes: r.headerBytes,
@@ -370,7 +369,7 @@ func (r *submissionRun) spoolBody(body io.Reader) (runErr error) {
 	r.span.SetAttributes(attribute.Int64("corbie.smtp.message_bytes", r.messageBytes))
 	bodyFile, openErr := scratchfs.Open(s.scratchRoot(), bodyPath)
 	if openErr != nil {
-		return r.reject(dataRejection{
+		return r.reject(ctx, dataRejection{
 			smtpError:    &ravenserver.SMTPError{Code: 451, EnhancedCode: ravenserver.EnhancedCode{4, 3, 0}, Message: "unable to open spooled message body"},
 			cause:        openErr,
 			headerBytes:  r.headerBytes,
@@ -388,7 +387,7 @@ func (r *submissionRun) spoolBody(body io.Reader) (runErr error) {
 	if mimeErr == nil {
 		return nil
 	}
-	return r.reject(dataRejection{
+	return r.reject(ctx, dataRejection{
 		smtpError:    &ravenserver.SMTPError{Code: 550, EnhancedCode: ravenserver.EnhancedCode{5, 6, 0}, Message: fmt.Sprintf("invalid message body: %v", mimeErr)},
 		cause:        mimeErr,
 		headerBytes:  r.headerBytes,
@@ -401,10 +400,10 @@ func (r *submissionRun) spoolBody(body io.Reader) (runErr error) {
 }
 
 // prepareCopy copies the accepted message into the spool.
-func (r *submissionRun) prepareCopy() error {
+func (r *submissionRun) prepareCopy(ctx context.Context) error {
 	scratch, err := prepareScratchCopy(r.s.scratchRoot(), r.s.tenantID, r.s.listener.ID, r.headerPlan, r.bodyPath, r.acceptedAt)
 	if err != nil {
-		return r.reject(dataRejection{
+		return r.reject(ctx, dataRejection{
 			smtpError:    &ravenserver.SMTPError{Code: 451, EnhancedCode: ravenserver.EnhancedCode{4, 3, 0}, Message: "unable to prepare message"},
 			cause:        err,
 			headerBytes:  r.headerBytes,
@@ -421,7 +420,7 @@ func (r *submissionRun) prepareCopy() error {
 }
 
 // queueTasks builds and publishes the egress tasks.
-func (r *submissionRun) queueTasks() error {
+func (r *submissionRun) queueTasks(ctx context.Context) error {
 	s := r.s
 	if r.terminalAction.disposition == "dropped" || r.terminalAction.smtpDelivery == nil {
 		return nil
@@ -447,9 +446,9 @@ func (r *submissionRun) queueTasks() error {
 	if err != nil {
 		if _, ok := errors.AsType[invalidSubmissionHeadersError](err); ok {
 			r.commandReason = "invalid_headers_after_message_id"
-			return s.rejectInvalidSubmissionHeaders(r.ctx, r.span, &r.parsedHeaders, err, r.commandReason)
+			return s.rejectInvalidSubmissionHeaders(ctx, r.span, &r.parsedHeaders, err, r.commandReason)
 		}
-		return r.reject(dataRejection{
+		return r.reject(ctx, dataRejection{
 			smtpError:    &ravenserver.SMTPError{Code: 451, EnhancedCode: ravenserver.EnhancedCode{4, 3, 0}, Message: "unable to prepare egress tasks"},
 			cause:        err,
 			headerBytes:  r.headerBytes,
@@ -470,12 +469,12 @@ func (r *submissionRun) queueTasks() error {
 		r.recipientHeaders[task.GetMetadata().GetTaskId()] = string(task.GetHeaderBlock())
 	}
 	r.span.SetAttributes(attribute.Int("corbie.smtp.egress_task_count", r.egressTasks))
-	acceptTasks, err := s.egressPublisher.acceptTasks(r.ctx, tasks, r.terminalAction.smtpDelivery, s.listener.StreamType, submissionDedupeSource(r.clientMessageID, r.transactionRef))
+	acceptTasks, err := s.egressPublisher.acceptTasks(ctx, tasks, r.terminalAction.smtpDelivery, s.listener.StreamType, submissionDedupeSource(r.clientMessageID, r.transactionRef))
 	if err == nil {
-		err = r.scratch.accept(r.ctx, s.egressPublisher.acceptor, r.acceptedAt, acceptTasks)
+		err = r.scratch.accept(ctx, s.egressPublisher.acceptor, r.acceptedAt, acceptTasks)
 	}
 	if err != nil {
-		return r.reject(dataRejection{
+		return r.reject(ctx, dataRejection{
 			smtpError:    &ravenserver.SMTPError{Code: 451, EnhancedCode: ravenserver.EnhancedCode{4, 3, 0}, Message: "unable to publish egress tasks"},
 			cause:        err,
 			headerBytes:  r.headerBytes,
@@ -500,9 +499,9 @@ func (r *submissionRun) queueTasks() error {
 }
 
 // publishAcceptance records the acceptance fact.
-func (r *submissionRun) publishAcceptance() error {
+func (r *submissionRun) publishAcceptance(ctx context.Context) error {
 	s := r.s
-	if err := mailledger.PublishAcceptanceBatchRequired(r.ctx, s.egressPublisher.pub, r.messageRef, []mailledger.AcceptanceInput{{
+	if err := mailledger.PublishAcceptanceBatchRequired(ctx, s.egressPublisher.pub, r.messageRef, []mailledger.AcceptanceInput{{
 		EventType:      events.MailEventType_MAIL_EVENT_TYPE_MESSAGE_SUBMISSION_ACCEPTED,
 		SourceService:  mailledger.SourceSMTPSubmission,
 		TenantID:       s.tenantID.String(),
@@ -514,7 +513,7 @@ func (r *submissionRun) publishAcceptance() error {
 		SizeBytes:      uint64(r.messageBytes), // #nosec G115 -- byte count just written is non-negative
 		OccurredAt:     r.acceptedAt,
 	}}); err != nil {
-		return r.reject(dataRejection{
+		return r.reject(ctx, dataRejection{
 			smtpError:    &ravenserver.SMTPError{Code: 451, EnhancedCode: ravenserver.EnhancedCode{4, 3, 0}, Message: "unable to record accepted message"},
 			cause:        err,
 			headerBytes:  r.headerBytes,
@@ -529,10 +528,10 @@ func (r *submissionRun) publishAcceptance() error {
 }
 
 // record sends the notifications, metrics, and log for an accepted message.
-func (r *submissionRun) record() error {
+func (r *submissionRun) record(ctx context.Context) error {
 	s := r.s
 	if len(r.notificationTasks) == 0 && r.terminalAction.disposition == "dropped" && s.notifications.Builder != nil && s.notifications.Publisher != nil {
-		r.notificationTasks = s.droppedAcceptanceTasks(r.ctx, r.scratch, egressTaskInput{
+		r.notificationTasks = s.droppedAcceptanceTasks(ctx, r.scratch, egressTaskInput{
 			tenantID: s.tenantID, listenerID: s.listener.ID, domain: s.domain,
 			acceptedAt: r.acceptedAt, copy: r.scratch, mailFrom: s.from,
 			bodyType: s.bodyType, requireTLS: s.requireTLS,
@@ -540,11 +539,11 @@ func (r *submissionRun) record() error {
 			bodyPath: r.bodyPath, streamType: s.listener.StreamType, routingDecision: r.routingDecision,
 		})
 	}
-	s.publishAcceptanceNotifications(r.ctx, r.scratch, r.notificationTasks, r.recipientHeaders, r.acceptedAt)
+	s.publishAcceptanceNotifications(ctx, r.scratch, r.notificationTasks, r.recipientHeaders, r.acceptedAt)
 	s.dataSuccessResponse = "message_ref=" + r.messageRef
-	s.metrics.recordMessageOutcome(r.ctx, s.listener.StreamType, r.terminalAction.disposition, r.routingDecision.TerminalAction, r.routingDecision.UsedListenerDefault, "")
+	s.metrics.recordMessageOutcome(ctx, s.listener.StreamType, r.terminalAction.disposition, r.routingDecision.TerminalAction, r.routingDecision.UsedListenerDefault, "")
 	s.metrics.recordAcceptedMessage(
-		r.ctx,
+		ctx,
 		s.listener.StreamType,
 		r.terminalAction.disposition,
 		r.routingDecision.TerminalAction,
@@ -554,12 +553,12 @@ func (r *submissionRun) record() error {
 		r.messageBytes,
 	)
 	s.acceptedMessages++
-	r.recordTelemetry()
+	r.recordTelemetry(ctx)
 	return nil
 }
 
 // recordTelemetry records the accepted span event and the debug log.
-func (r *submissionRun) recordTelemetry() {
+func (r *submissionRun) recordTelemetry(ctx context.Context) {
 	s := r.s
 	r.span.SetAttributes(
 		attribute.String("corbie.smtp.message_outcome", "accepted"),
@@ -617,15 +616,15 @@ func (r *submissionRun) recordTelemetry() {
 	if r.terminalAction.auditReason != "" {
 		logFields = append(logFields, "routing_audit_reason", r.terminalAction.auditReason)
 	}
-	telemetry.LoggerWithTrace(s.logger, r.ctx).Debug("accepted smtp submission message", logFields...)
+	telemetry.LoggerWithTrace(s.logger, ctx).Debug("accepted smtp submission message", logFields...)
 }
 
 // release frees the reputation throttle reservation.
-func (r *submissionRun) release() {
+func (r *submissionRun) release(ctx context.Context) {
 	if r.throttle == nil {
 		return
 	}
-	if err := r.throttle.Release(r.ctx); err != nil {
-		telemetry.LoggerWithTrace(r.s.logger, r.ctx).Warn("failed to release smtp submission reputation throttle reservation", "err", err)
+	if err := r.throttle.Release(ctx); err != nil {
+		telemetry.LoggerWithTrace(r.s.logger, ctx).Warn("failed to release smtp submission reputation throttle reservation", "err", err)
 	}
 }

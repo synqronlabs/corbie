@@ -120,7 +120,7 @@ func (s *session) acceptFeedback(ctx context.Context, span trace.Span, to, local
 			return "mixed_feedback_recipients", true, &ravenserver.SMTPError{Code: 503, EnhancedCode: ravenserver.EnhancedCode{5, 5, 1}, Message: "feedback recipients cannot be mixed with normal recipients"}
 		}
 		if ref, lookupErr := s.routes.GetFeedbackDeliveryRefByTokenHash(ctx, feedbacktoken.DeliveryTokenHash(token)); lookupErr == nil {
-			return s.acceptFeedbackToken(ctx, span, to, token, ref.BounceAddress, opts)
+			return s.acceptFeedbackToken(span, to, token, ref.BounceAddress, opts)
 		}
 	}
 	if !s.isConfiguredFeedbackRecipient(localPart, routeDomain) {
@@ -143,7 +143,7 @@ func (s *session) acceptFeedback(ctx context.Context, span trace.Span, to, local
 
 // acceptFeedbackToken accepts a feedback report whose address carries a delivery
 // token.
-func (s *session) acceptFeedbackToken(ctx context.Context, span trace.Span, to, token, bounceAddress string, opts *ravenserver.RcptOptions) (string, bool, error) {
+func (s *session) acceptFeedbackToken(span trace.Span, to, token, bounceAddress string, opts *ravenserver.RcptOptions) (string, bool, error) {
 	if !matchesFeedbackDeliveryAddress(to, bounceAddress) {
 		return "feedback_token_address_mismatch", true, &ravenserver.SMTPError{Code: 550, EnhancedCode: ravenserver.EnhancedCode{5, 1, 1}, Message: "invalid or expired feedback recipient"}
 	}
