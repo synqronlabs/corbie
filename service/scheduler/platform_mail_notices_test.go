@@ -58,7 +58,7 @@ func TestSchedulerQueuesDomainVerificationNotice(t *testing.T) {
 		return true
 	})).Return(db.SystemMailJob{}, nil).Once()
 
-	domain := db.Domain{ID: domainID, TenantID: tenantID, DomainName: "northwind.example", Status: ptr("pending")}
+	domain := db.Domain{ID: domainID, TenantID: tenantID, DomainName: "northwind.example", Status: new("pending")}
 	result := dnsVerificationResult{SPFVerified: true, DKIMMXR1Verified: true, DKIMMXR2Verified: true, DKIMVerified: true, DMARCVerified: true, Status: "verified"}
 	require.NoError(t, enqueueDomainStatusNotice(context.Background(), queries, schedulerMailSettings(), domain, "pending", "verified", result, time.Now().UTC()))
 
@@ -79,4 +79,5 @@ func TestSchedulerSkipsNoticeWhenNoOwnerAddress(t *testing.T) {
 	require.NoError(t, enqueueDomainStatusNotice(context.Background(), queries, schedulerMailSettings(), domain, "pending", "verified", result, time.Now().UTC()))
 }
 
-func ptr(value string) *string { return &value }
+//go:fix inline
+func ptr(value string) *string { return new(value) }
