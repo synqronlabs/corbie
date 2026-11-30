@@ -80,6 +80,18 @@ func (e *Errors) ogenFailure(ctx context.Context, err error) failure {
 	return failure{status: status, problem: NewProblem(ctx, status, code, detail)}
 }
 
+// WriteError answers, from middleware outside an operation, with the problem err maps to: the
+// same answer an operation's Fail gives, written directly.
+func (e *Errors) WriteError(w http.ResponseWriter, ctx context.Context, err error) {
+	e.write(w, ctx, e.failure(ctx, err))
+}
+
+// WriteProblem answers, from middleware outside an operation, with a problem that is not an
+// error's mapping: status, a stable code, and a detail safe to show the caller.
+func (e *Errors) WriteProblem(w http.ResponseWriter, ctx context.Context, status int, code, detail string) {
+	e.write(w, ctx, failure{status: status, problem: NewProblem(ctx, status, code, detail)})
+}
+
 // write sends f outside ogen's response encoding. A body that cannot be encoded is replaced by a
 // fixed internal-error body, so the caller always receives a problem.
 func (e *Errors) write(w http.ResponseWriter, ctx context.Context, f failure) {

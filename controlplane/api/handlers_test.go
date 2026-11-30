@@ -160,3 +160,17 @@ func TestWriteSendsTraceAndRetryAfter(t *testing.T) {
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
 	assert.Equal(t, traceID, body["trace_id"])
 }
+
+func TestMiddlewareWritesTheSameProblems(t *testing.T) {
+	e := newTestErrors(t, &bytes.Buffer{})
+
+	rec := httptest.NewRecorder()
+	e.WriteError(rec, context.Background(), ErrTenantHeld)
+	require.Equal(t, http.StatusLocked, rec.Code)
+	assert.Equal(t, "tenant_held", decodeProblem(t, rec).Code)
+
+	rec = httptest.NewRecorder()
+	e.WriteProblem(rec, context.Background(), http.StatusServiceUnavailable, "hold_check_unavailable", "try again")
+	require.Equal(t, http.StatusServiceUnavailable, rec.Code)
+	assert.Equal(t, "hold_check_unavailable", decodeProblem(t, rec).Code)
+}
