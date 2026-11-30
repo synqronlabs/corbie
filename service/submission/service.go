@@ -361,10 +361,10 @@ func (s *session) publishAcceptanceNotifications(ctx context.Context, scratch *s
 }
 
 // submissionHeaderFixups maps the submission listener's RFC 5322 repair switch
-// to raven's header fixups. Repair is enabled by default because clients such
-// as ZITADEL emit non-compliant headers (for example, a Return-Path after
-// regular headers and without angle brackets) that raven correctly rejects.
-// All available fixes are applied; the switch exists so the listener can be
+// to raven's header fixups. Repair is enabled by default because some mail
+// clients emit non-compliant headers (for example, a Return-Path after regular
+// headers and without angle brackets) that raven correctly rejects. All
+// available fixes are applied; the switch exists so the listener can be
 // returned to strict validation if a client depends on its own signature.
 func submissionHeaderFixups(cfg config.SMTPSubmissionHeaderFixups) ravenserver.HeaderFixupOptions {
 	if !cfg.Enabled {

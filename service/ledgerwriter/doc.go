@@ -5,7 +5,7 @@
 // evidence. It owns fast durable inserts only: it does not interpret DSNs, apply
 // suppressions, train spam/ham, compute message hashes or mailbox HMACs, decide
 // billability, call one-click URLs, store raw .eml content, or run ClickHouse DDL
-// (cmd/clickhouse-migrate owns migrations).
+// (corbie migrate owns the ClickHouse DDL).
 //
 // # Event contract
 //
