@@ -1,3 +1,7 @@
+# Network policies for the base's dependencies. The namespace is the overlay's,
+# so a peer is named by pod labels: a peer with only a podSelector is a pod in
+# this namespace. Infrastructural peers from another namespace (the metrics
+# scraper, the ingress controller) are the overlay's to add.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata: {name: nats-ingress}
@@ -9,14 +13,11 @@ spec:
   policyTypes: [Ingress]
   ingress:
     - from:
-        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: mxraven-staging}}
+        - podSelector: {}
       ports: [{protocol: TCP, port: 4222}]
     - from:
-        - podSelector: {matchLabels: {mxraven.email/tier: client}}
+        - podSelector: {matchLabels: {corbie.sh/tier: client}}
       ports: [{protocol: TCP, port: 7422}]
-    - from:
-        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: observability}}
-      ports: [{protocol: TCP, port: 7777}]
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -25,74 +26,57 @@ spec:
   podSelector: {matchLabels: {app.kubernetes.io/name: nats, app.kubernetes.io/instance: nats-client}}
   policyTypes: [Ingress]
   ingress:
-    # Traefik terminates public TLS and proxies the websocket upgrade. The tier
-    # publishes no other externally reachable port.
-    - from:
-        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
-          podSelector: {matchLabels: {app.kubernetes.io/name: traefik}}
-      ports: [{protocol: TCP, port: 8080}]
+    # The public ingress terminates TLS and proxies the websocket upgrade. It
+    # runs in the ingress controller's own namespace, which the overlay chooses,
+    # so the websocket port accepts any source; the Ingress is the public entry
+    # to this port anyway. The tier publishes no other externally reachable port.
+    - ports: [{protocol: TCP, port: 8080}]
     # The authorization callout is the only in-cluster client of this tier: it
     # answers the tier's authorization requests over the plain client port.
     - from:
-        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: mxraven-staging}}
-          podSelector: {matchLabels: {app.kubernetes.io/name: nats-auth-callout}}
+        - podSelector: {matchLabels: {app.kubernetes.io/name: natscallout}}
       ports: [{protocol: TCP, port: 4222}]
     # The stream owner reconciles the tier's mirror of CLIENT_NOTIFY over the same
     # plain client port, and the control plane manages the per-listener consumers on
     # it. They are the only other in-cluster clients of this tier.
     - from:
-        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: mxraven-staging}}
-          podSelector: {matchLabels: {app.kubernetes.io/name: nats-bootstrap}}
+        - podSelector: {matchLabels: {app.kubernetes.io/name: nats}}
       ports: [{protocol: TCP, port: 4222}]
     - from:
-        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: mxraven-staging}}
-          podSelector: {matchLabels: {app.kubernetes.io/name: control-plane}}
+        - podSelector: {matchLabels: {app.kubernetes.io/name: controlplane}}
       ports: [{protocol: TCP, port: 4222}]
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata: {name: clickhouse-ingress}
 spec:
-  podSelector: {matchLabels: {app: mxraven-clickhouse}}
+  podSelector: {matchLabels: {app: corbie-clickhouse}}
   policyTypes: [Ingress]
   ingress:
+    # The ClickHouse operator that reconciles this cluster is installed into the
+    # same namespace, so one rule covers it and the services that query it.
     - from:
-        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: mxraven-staging}}
-      ports:
-        - {protocol: TCP, port: 8123}
-        - {protocol: TCP, port: 9000}
-        - {protocol: TCP, port: 9009}
-    - from:
-        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: clickhouse-operator-system}}
+        - podSelector: {}
       ports:
         - {protocol: TCP, port: 8123}
         - {protocol: TCP, port: 9000}
         - {protocol: TCP, port: 9001}
         - {protocol: TCP, port: 9002}
-    - from:
-        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: observability}}
-      ports: [{protocol: TCP, port: 9363}]
+        - {protocol: TCP, port: 9009}
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata: {name: clickhouse-keeper-ingress}
 spec:
-  podSelector: {matchLabels: {app: mxraven-keeper}}
+  podSelector: {matchLabels: {app: corbie-keeper}}
   policyTypes: [Ingress]
   ingress:
     - from:
-        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: mxraven-staging}}
-      ports:
-        - {protocol: TCP, port: 2181}
-        - {protocol: TCP, port: 9234}
-    - from:
-        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: clickhouse-operator-system}}
+        - podSelector: {}
       ports:
         - {protocol: TCP, port: 2181}
         - {protocol: TCP, port: 9123}
-    - from:
-        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: observability}}
-      ports: [{protocol: TCP, port: 9090}]
+        - {protocol: TCP, port: 9234}
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -102,13 +86,10 @@ spec:
   policyTypes: [Ingress]
   ingress:
     - from:
-        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: mxraven-staging}}
+        - podSelector: {}
       ports:
         - {protocol: TCP, port: 2379}
         - {protocol: TCP, port: 2380}
-    - from:
-        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: observability}}
-      ports: [{protocol: TCP, port: 2381}]
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -118,8 +99,7 @@ spec:
   policyTypes: [Ingress]
   ingress:
     - from:
-        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: mxraven-staging}}
-        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: observability}}
+        - podSelector: {}
       ports: [{protocol: TCP, port: 6379}]
 ---
 apiVersion: networking.k8s.io/v1
@@ -132,7 +112,7 @@ spec:
   policyTypes: [Ingress]
   ingress:
     - from:
-        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: mxraven-staging}}
+        - podSelector: {}
       ports:
         - {protocol: TCP, port: 3310}
         - {protocol: TCP, port: 11332}
@@ -147,7 +127,7 @@ spec:
   policyTypes: [Ingress]
   ingress:
     - from:
-        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: mxraven-staging}}
+        - podSelector: {}
       ports:
         - {protocol: UDP, port: 53}
         - {protocol: TCP, port: 53}
@@ -156,12 +136,9 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata: {name: authoritative-dns-ingress}
 spec:
-  podSelector: {matchLabels: {app.kubernetes.io/name: mxraven-coredns}}
+  podSelector: {matchLabels: {app.kubernetes.io/name: corbie-coredns}}
   policyTypes: [Ingress]
   ingress:
     - ports:
         - {protocol: UDP, port: 53}
         - {protocol: TCP, port: 53}
-    - from:
-        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: observability}}
-      ports: [{protocol: TCP, port: 9153}]

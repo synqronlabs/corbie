@@ -5,15 +5,17 @@
 # and advertises this hostname, so the client URL and the advertised address
 # agree.
 #
-# Prerequisite: a `nats.staging.<domain>` DNS record pointing at the ingress.
-# That record is managed outside this repository (Cloudflare), like the other
-# staging service hostnames.
+# The hostname is an overlay concern. `nats.example.invalid` is a placeholder
+# that cannot resolve, so nothing reaches this Ingress until an overlay patches
+# the host here, the certificate's dnsNames below, and the tier's `advertise`
+# in nats-client-values.yaml, and publishes the DNS record that points at the
+# ingress.
 apiVersion: cert-manager.io/v1
 kind: Certificate
 metadata: {name: nats-client-public}
 spec:
   secretName: nats-client-public-tls
-  dnsNames: [nats.staging.__STAGING_PUBLIC_DOMAIN__]
+  dnsNames: [nats.example.invalid]
   issuerRef: {name: letsencrypt-production, kind: ClusterIssuer}
 ---
 apiVersion: networking.k8s.io/v1
@@ -27,9 +29,9 @@ spec:
   ingressClassName: traefik
   tls:
     - secretName: nats-client-public-tls
-      hosts: [nats.staging.__STAGING_PUBLIC_DOMAIN__]
+      hosts: [nats.example.invalid]
   rules:
-    - host: nats.staging.__STAGING_PUBLIC_DOMAIN__
+    - host: nats.example.invalid
       http:
         paths:
           - path: /

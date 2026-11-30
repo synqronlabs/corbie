@@ -1,24 +1,24 @@
 apiVersion: cert-manager.io/v1
 kind: Issuer
-metadata: {name: runtime-selfsigned-bootstrap}
+metadata: {name: corbie-selfsigned-bootstrap}
 spec: {selfSigned: {}}
 ---
 apiVersion: cert-manager.io/v1
 kind: Certificate
-metadata: {name: runtime-root-ca}
+metadata: {name: corbie-root-ca}
 spec:
   isCA: true
-  commonName: mxRaven staging runtime CA
-  secretName: runtime-root-ca
+  commonName: Corbie runtime CA
+  secretName: corbie-root-ca
   duration: 43800h
   renewBefore: 720h
   privateKey: {algorithm: ECDSA, size: 256}
-  issuerRef: {name: runtime-selfsigned-bootstrap, kind: Issuer}
+  issuerRef: {name: corbie-selfsigned-bootstrap, kind: Issuer}
 ---
 apiVersion: cert-manager.io/v1
 kind: Issuer
-metadata: {name: runtime-ca}
-spec: {ca: {secretName: runtime-root-ca}}
+metadata: {name: corbie-ca}
+spec: {ca: {secretName: corbie-root-ca}}
 ---
 apiVersion: cert-manager.io/v1
 kind: Certificate
@@ -29,10 +29,10 @@ spec:
   renewBefore: 360h
   privateKey: {algorithm: ECDSA, size: 256}
   dnsNames:
+    # Short names only: the namespace is the overlay's, and a pod in the base's
+    # namespace resolves every one of these. An overlay that reaches the hub from
+    # another namespace patches this list with its fully qualified names.
     - nats
-    - nats.mxraven-staging
-    - nats.mxraven-staging.svc
-    - nats.mxraven-staging.svc.cluster.local
+    - nats-headless
     - nats-0.nats-headless
-    - nats-0.nats-headless.mxraven-staging.svc.cluster.local
-  issuerRef: {name: runtime-ca, kind: Issuer}
+  issuerRef: {name: corbie-ca, kind: Issuer}

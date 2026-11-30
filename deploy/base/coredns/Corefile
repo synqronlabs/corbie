@@ -1,13 +1,13 @@
-mxraven.email:53 {
-    etcd mxraven.email {
+corbie.mx:53 {
+    etcd corbie.mx {
         path /skydns
         endpoint {$COREDNS_ETCD_ENDPOINT}
         min-lease-ttl 60
         max-lease-ttl 1h
     }
 
-    dnssec mxraven.email {
-        key file /etc/coredns/dnssec/Kmxraven.email
+    dnssec corbie.mx {
+        key file /etc/coredns/dnssec/Kcorbie.mx
     }
 
     errors
@@ -16,8 +16,8 @@ mxraven.email:53 {
     cache 30
 }
 
-# Add delegated reverse zones here when mxRaven controls the corresponding IP
-# blocks. PTR data is projected into the same etcd path by pkg/dnsstore.
+# Add delegated reverse zones here when Corbie controls the corresponding IP
+# blocks. PTR data is projected into the same etcd path by the dns package.
 # 2.0.192.in-addr.arpa:53 {
 #     etcd 2.0.192.in-addr.arpa {
 #         path /skydns
