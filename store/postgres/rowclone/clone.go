@@ -6,14 +6,14 @@ import (
 	db "corbie.sh/store/postgres/gen"
 )
 
-// APIKeys returns a shallow copy of API key rows so callers cannot mutate the
-// source slice. A nil input yields nil.
-func APIKeys(keys []db.ApiKey) []db.ApiKey {
+// ListenerCredentials returns a shallow copy of listener credential rows so callers cannot mutate
+// the source slice. A nil input yields nil.
+func ListenerCredentials(keys []db.ListenerCredential) []db.ListenerCredential {
 	if keys == nil {
 		return nil
 	}
 
-	cloned := make([]db.ApiKey, len(keys))
+	cloned := make([]db.ListenerCredential, len(keys))
 	copy(cloned, keys)
 	return cloned
 }

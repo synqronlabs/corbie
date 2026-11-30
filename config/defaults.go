@@ -35,7 +35,7 @@ const (
 	// verifications.
 	DefaultNATSAuthCalloutCacheEntries = 4096
 	// DefaultNATSAuthCalloutValkeyKeyPrefix namespaces this service's failure
-	// budget. It is its own namespace because the identity is the API key prefix,
+	// budget. It is its own namespace because the identity is the credential username,
 	// not a client address.
 	DefaultNATSAuthCalloutValkeyKeyPrefix = "mxraven:nats-auth-callout:budget"
 	// DefaultNATSAuthCalloutValkeyHashTag keeps every budget key in one cluster

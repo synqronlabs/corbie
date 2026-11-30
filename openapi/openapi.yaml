@@ -14,7 +14,7 @@ tags:
   - name: Members
     description: A workspace's members and invites.
   - name: API tokens
-    description: Workspace API tokens for machines.
+    description: API tokens for machines.
   - name: Connected apps
     description: Third-party apps installed in a workspace through the device flow.
   - name: Tenants
@@ -35,8 +35,8 @@ tags:
     description: Tenant domain onboarding and DNS verification state.
   - name: Sending Domain Policies
     description: Submission-listener authorization for tenant domains.
-  - name: API Keys
-    description: Submission-listener SMTP credentials.
+  - name: Listener credentials
+    description: SMTP and client-notification credentials for a listener.
   - name: SMTP Relays
   - name: Storage Integrations
   - name: Webhook Endpoints
@@ -150,10 +150,10 @@ paths:
     $ref: "./paths/sending-domain-policies.yaml#/sendingDomainPolicy"
   /v1/tenants/{slug}/domains/{domain_id}/listener-grants:
     $ref: "./paths/sending-domain-policies.yaml#/domainListenerGrants"
-  /v1/tenants/{slug}/listeners/{listener_id}/api-keys:
-    $ref: "./paths/api-keys.yaml#/apiKeys"
-  /v1/tenants/{slug}/listeners/{listener_id}/api-keys/{api_key_id}:
-    $ref: "./paths/api-keys.yaml#/apiKey"
+  /v1/tenants/{slug}/listeners/{listener_id}/credentials:
+    $ref: "./paths/listener-credentials.yaml#/listenerCredentials"
+  /v1/tenants/{slug}/listeners/{listener_id}/credentials/{credential_id}:
+    $ref: "./paths/listener-credentials.yaml#/listenerCredential"
   /v1/tenants/{slug}/smtp-relays:
     $ref: "./paths/secret-integrations.yaml#/smtpRelays"
   /v1/tenants/{slug}/smtp-relays/{relay_id}:
@@ -297,8 +297,8 @@ components:
       $ref: "./components/parameters.yaml#/InboundRouteID"
     DomainID:
       $ref: "./components/parameters.yaml#/DomainID"
-    APIKeyID:
-      $ref: "./components/parameters.yaml#/APIKeyID"
+    ListenerCredentialID:
+      $ref: "./components/parameters.yaml#/ListenerCredentialID"
     EmailAddress:
       $ref: "./components/parameters.yaml#/EmailAddress"
     ResourceRef:
@@ -418,7 +418,7 @@ components:
       $ref: "./components/schemas/sending-domain-policies.yaml#/SendingDomainPolicy"
     ReplaceSendingDomainPolicyRequest:
       $ref: "./components/schemas/sending-domain-policies.yaml#/ReplaceSendingDomainPolicyRequest"
-    APIKey:
-      $ref: "./components/schemas/api-keys.yaml#/APIKey"
-    IssuedAPIKey:
-      $ref: "./components/schemas/api-keys.yaml#/IssuedAPIKey"
+    ListenerCredential:
+      $ref: "./components/schemas/listener-credentials.yaml#/ListenerCredential"
+    IssuedListenerCredential:
+      $ref: "./components/schemas/listener-credentials.yaml#/IssuedListenerCredential"

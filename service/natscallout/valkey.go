@@ -29,7 +29,7 @@ type ValkeyOptions struct {
 }
 
 // ValkeyLockouts is the shared, cross-process budget. The failure counter uses
-// the repository limiter keyed by API key prefix, so a credential that is being
+// the repository limiter keyed by credential username, so a credential that is being
 // guessed at is throttled across all callout replicas; the lock is a plain key
 // with a TTL.
 type ValkeyLockouts struct {

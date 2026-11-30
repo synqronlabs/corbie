@@ -64,7 +64,7 @@ func (id testIdentity) request(t *testing.T, secret string) []byte {
 	return id.requestFor(t, "mxr_key", secret)
 }
 
-// requestFor builds a request for a specific API key prefix. The prefix is the
+// requestFor builds a request for a specific listener credential prefix. The prefix is the
 // failure budget's identity, so tests that exercise lockouts need to vary it.
 func (id testIdentity) requestFor(t *testing.T, prefix, secret string) []byte {
 	t.Helper()
@@ -95,7 +95,7 @@ func TestHandlerLockIsScopedToTheFailingCredential(t *testing.T) {
 	identity := newTestIdentity(t)
 	budget, err := NewMemoryLockouts(LockoutPolicy{LockoutDuration: time.Minute, RatePerMinute: 1, Burst: 1})
 	require.NoError(t, err)
-	store := &fakeStore{candidates: []APIKeyCandidate{
+	store := &fakeStore{candidates: []CredentialCandidate{
 		candidate(t, "correct-secret", "tenant-1", "listener-1", ListenerTypeMTA, true),
 		candidate(t, "other-secret", "tenant-2", "listener-2", ListenerTypeMTA, true),
 	}}
@@ -123,7 +123,7 @@ func TestHandlerLockIsScopedToTheFailingCredential(t *testing.T) {
 
 func TestHandlerIssuesListenerScopedUserJWT(t *testing.T) {
 	identity := newTestIdentity(t)
-	store := &fakeStore{candidates: []APIKeyCandidate{
+	store := &fakeStore{candidates: []CredentialCandidate{
 		candidate(t, "correct-secret", "tenant-1", "listener-1", ListenerTypeMTA, true),
 	}}
 	handler := identity.handler(t, store, nil)
@@ -152,7 +152,7 @@ func TestHandlerIssuesListenerScopedUserJWT(t *testing.T) {
 func TestHandlerGrantsOnlyItsOwnConsumersPullAndAckSubjects(t *testing.T) {
 	identity := newTestIdentity(t)
 	const listenerID = "listener-1"
-	store := &fakeStore{candidates: []APIKeyCandidate{
+	store := &fakeStore{candidates: []CredentialCandidate{
 		candidate(t, "correct-secret", "tenant-1", listenerID, ListenerTypeSubmission, true),
 	}}
 	handler := identity.handler(t, store, nil)
@@ -199,7 +199,7 @@ func TestHandlerGrantsOnlyItsOwnConsumersPullAndAckSubjects(t *testing.T) {
 
 func TestHandlerRefusesInvalidCredentialsWithoutRevealingWhy(t *testing.T) {
 	identity := newTestIdentity(t)
-	store := &fakeStore{candidates: []APIKeyCandidate{
+	store := &fakeStore{candidates: []CredentialCandidate{
 		candidate(t, "correct-secret", "tenant-1", "listener-1", ListenerTypeMTA, true),
 	}}
 	handler := identity.handler(t, store, nil)
@@ -217,7 +217,7 @@ func TestHandlerRefusesInvalidCredentialsWithoutRevealingWhy(t *testing.T) {
 
 func TestHandlerRefusesWhenNotificationsAreDisabled(t *testing.T) {
 	identity := newTestIdentity(t)
-	store := &fakeStore{candidates: []APIKeyCandidate{
+	store := &fakeStore{candidates: []CredentialCandidate{
 		candidate(t, "correct-secret", "tenant-1", "listener-1", ListenerTypeSubmission, false),
 	}}
 	handler := identity.handler(t, store, nil)
@@ -238,7 +238,7 @@ func TestHandlerFailsClosedOnStoreAndBudgetFailures(t *testing.T) {
 	require.Error(t, err)
 	assert.Nil(t, response, "an infrastructure failure must produce no verdict at all")
 
-	budgetFailure := identity.handler(t, &fakeStore{candidates: []APIKeyCandidate{
+	budgetFailure := identity.handler(t, &fakeStore{candidates: []CredentialCandidate{
 		candidate(t, "correct-secret", "tenant-1", "listener-1", ListenerTypeMTA, true),
 	}}, failingLockouts{err: assert.AnError})
 	response, err = budgetFailure.Handle(context.Background(), identity.request(t, "correct-secret"), "")
@@ -262,7 +262,7 @@ func TestHandlerSealsBothDirectionsWhenXKeyIsConfigured(t *testing.T) {
 	calloutPublic, err := identity.calloutXKey.PublicKey()
 	require.NoError(t, err)
 
-	verifier := newTestVerifier(t, &fakeStore{candidates: []APIKeyCandidate{
+	verifier := newTestVerifier(t, &fakeStore{candidates: []CredentialCandidate{
 		candidate(t, "correct-secret", "tenant-1", "listener-1", ListenerTypeMTA, true),
 	}}, nil, time.Minute)
 	handler, err := NewHandler(verifier, identity.issuer, identity.calloutXKey, HandlerConfig{JWTLifetime: time.Hour})
@@ -292,7 +292,7 @@ func TestHandlerSealsBothDirectionsWhenXKeyIsConfigured(t *testing.T) {
 
 func TestHandlerRefusesUnsealedRequestWhenSealingIsConfigured(t *testing.T) {
 	identity := newTestIdentity(t)
-	verifier := newTestVerifier(t, &fakeStore{candidates: []APIKeyCandidate{
+	verifier := newTestVerifier(t, &fakeStore{candidates: []CredentialCandidate{
 		candidate(t, "correct-secret", "tenant-1", "listener-1", ListenerTypeMTA, true),
 	}}, nil, time.Minute)
 	handler, err := NewHandler(verifier, identity.issuer, identity.calloutXKey, HandlerConfig{JWTLifetime: time.Hour})
@@ -307,7 +307,7 @@ func TestHandlerRefusesUnsealedRequestWhenSealingIsConfigured(t *testing.T) {
 
 func TestHandlerRefusesSealedResponseWithoutLocalXKey(t *testing.T) {
 	identity := newTestIdentity(t)
-	handler := identity.handler(t, &fakeStore{candidates: []APIKeyCandidate{
+	handler := identity.handler(t, &fakeStore{candidates: []CredentialCandidate{
 		candidate(t, "correct-secret", "tenant-1", "listener-1", ListenerTypeMTA, true),
 	}}, nil)
 

@@ -59,7 +59,7 @@ const (
 var eventIDNamespace = uuid.MustParse("9489c9c1-0a34-59bc-a6cb-e2a4a17c65de")
 
 type querier interface {
-	ListAPIKeysByPrefix(context.Context, string) ([]db.ApiKey, error)
+	ListListenerCredentialsByUsername(context.Context, string) ([]db.ListenerCredential, error)
 	InsertFeedbackSignal(context.Context, db.InsertFeedbackSignalParams) (db.FeedbackSignal, error)
 	InsertFeedbackLearningEvent(context.Context, db.InsertFeedbackLearningEventParams) (db.FeedbackLearningEvent, error)
 	UpdateFeedbackLearningEventStatus(context.Context, db.UpdateFeedbackLearningEventStatusParams) (db.FeedbackLearningEvent, error)

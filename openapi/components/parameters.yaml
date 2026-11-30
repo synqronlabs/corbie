@@ -95,11 +95,11 @@ DomainID:
     type: string
     format: uuid
 
-APIKeyID:
-  name: api_key_id
+ListenerCredentialID:
+  name: credential_id
   in: path
   required: true
-  description: API key identifier.
+  description: Listener credential identifier.
   schema:
     type: string
     format: uuid

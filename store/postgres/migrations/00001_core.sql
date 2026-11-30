@@ -459,8 +459,8 @@ CREATE TABLE limit_profile_limits (
     max_mta_listeners integer DEFAULT '-1'::integer NOT NULL,
     max_domains integer DEFAULT '-1'::integer NOT NULL,
     max_inbound_routes integer DEFAULT '-1'::integer NOT NULL,
-    max_api_keys integer DEFAULT '-1'::integer NOT NULL,
-    max_api_keys_per_listener integer DEFAULT '-1'::integer NOT NULL,
+    max_listener_credentials integer DEFAULT '-1'::integer NOT NULL,
+    max_listener_credentials_per_listener integer DEFAULT '-1'::integer NOT NULL,
     max_script_source_bytes integer DEFAULT 131072 CONSTRAINT limit_profile_limits_max_routing_rules_not_null NOT NULL,
     max_script_revisions_per_listener integer DEFAULT 50 CONSTRAINT limit_profile_limits_max_routing_rules_per_listener_not_null NOT NULL,
     max_smtp_relays integer DEFAULT '-1'::integer NOT NULL,
@@ -494,8 +494,8 @@ CREATE TABLE limit_profile_limits (
     max_recipient_set_members integer DEFAULT 10000 NOT NULL,
     max_recipient_set_members_per_set integer DEFAULT 5000 CONSTRAINT limit_profile_limits_max_recipient_set_members_per__not_null NOT NULL,
     max_http_endpoints integer DEFAULT '-1'::integer CONSTRAINT limit_profile_limits_max_webhook_endpoints_not_null NOT NULL,
-    CONSTRAINT limit_profile_limits_max_api_keys_check CHECK ((max_api_keys >= '-1'::integer)),
-    CONSTRAINT limit_profile_limits_max_api_keys_per_listener_check CHECK ((max_api_keys_per_listener >= '-1'::integer)),
+    CONSTRAINT limit_profile_limits_max_listener_credentials_check CHECK ((max_listener_credentials >= '-1'::integer)),
+    CONSTRAINT limit_profile_limits_max_listener_credentials_per_listener_check CHECK ((max_listener_credentials_per_listener >= '-1'::integer)),
     CONSTRAINT limit_profile_limits_max_auto_reply_templates_check CHECK ((max_auto_reply_templates >= '-1'::integer)),
     CONSTRAINT limit_profile_limits_max_dedicated_ip_addresses_check CHECK ((max_dedicated_ip_addresses >= '-1'::integer)),
     CONSTRAINT limit_profile_limits_max_dedicated_ip_leases_check CHECK ((max_dedicated_ip_leases >= '-1'::integer)),
@@ -561,8 +561,8 @@ CREATE TABLE tenant_limit_overrides (
     max_mta_listeners integer,
     max_domains integer,
     max_inbound_routes integer,
-    max_api_keys integer,
-    max_api_keys_per_listener integer,
+    max_listener_credentials integer,
+    max_listener_credentials_per_listener integer,
     max_script_source_bytes integer,
     max_script_revisions_per_listener integer,
     max_smtp_relays integer,
@@ -596,8 +596,8 @@ CREATE TABLE tenant_limit_overrides (
     max_recipient_set_members integer,
     max_recipient_set_members_per_set integer,
     max_http_endpoints integer,
-    CONSTRAINT tenant_limit_overrides_max_api_keys_check CHECK ((max_api_keys >= '-1'::integer)),
-    CONSTRAINT tenant_limit_overrides_max_api_keys_per_listener_check CHECK ((max_api_keys_per_listener >= '-1'::integer)),
+    CONSTRAINT tenant_limit_overrides_max_listener_credentials_check CHECK ((max_listener_credentials >= '-1'::integer)),
+    CONSTRAINT tenant_limit_overrides_max_listener_credentials_per_listener_check CHECK ((max_listener_credentials_per_listener >= '-1'::integer)),
     CONSTRAINT tenant_limit_overrides_max_auto_reply_templates_check CHECK ((max_auto_reply_templates >= '-1'::integer)),
     CONSTRAINT tenant_limit_overrides_max_dedicated_ip_addresses_check CHECK ((max_dedicated_ip_addresses >= '-1'::integer)),
     CONSTRAINT tenant_limit_overrides_max_dedicated_ip_leases_check CHECK ((max_dedicated_ip_leases >= '-1'::integer)),
@@ -932,25 +932,25 @@ ALTER TABLE ONLY submission_listener_domain_grants
 ALTER TABLE ONLY submission_listener_domain_grants
     ADD CONSTRAINT submission_listener_domain_grants_tenant_listener_fk FOREIGN KEY (tenant_id, listener_id) REFERENCES listeners(tenant_id, id) ON DELETE CASCADE;
 
--- api_keys
-CREATE TABLE api_keys (
+-- listener_credentials
+CREATE TABLE listener_credentials (
     id uuid DEFAULT uuidv7() NOT NULL,
     tenant_id uuid NOT NULL,
     listener_id uuid NOT NULL,
-    key_prefix character varying(20) NOT NULL,
-    key_hash character varying(255) NOT NULL,
+    username character varying(20) NOT NULL,
+    secret_hash character varying(255) NOT NULL,
     created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP
 );
-ALTER TABLE ONLY api_keys
-    ADD CONSTRAINT api_keys_key_prefix_unique UNIQUE (key_prefix);
-ALTER TABLE ONLY api_keys
-    ADD CONSTRAINT api_keys_pkey PRIMARY KEY (id);
-CREATE INDEX idx_api_keys_prefix ON api_keys USING btree (key_prefix);
-CREATE INDEX idx_api_keys_resource_search_trgm ON api_keys USING gin (lower((((((((id)::text || ' '::text) || (key_prefix)::text) || ' '::text) || (key_prefix)::text) || ' '::text) || 'Submission API key'::text)) gin_trgm_ops);
-ALTER TABLE ONLY api_keys
-    ADD CONSTRAINT api_keys_listener_id_fkey FOREIGN KEY (listener_id) REFERENCES listeners(id) ON DELETE CASCADE;
-ALTER TABLE ONLY api_keys
-    ADD CONSTRAINT api_keys_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE;
+ALTER TABLE ONLY listener_credentials
+    ADD CONSTRAINT listener_credentials_username_key UNIQUE (username);
+ALTER TABLE ONLY listener_credentials
+    ADD CONSTRAINT listener_credentials_pkey PRIMARY KEY (id);
+CREATE INDEX idx_listener_credentials_username ON listener_credentials USING btree (username);
+CREATE INDEX idx_listener_credentials_resource_search_trgm ON listener_credentials USING gin (lower((((((((id)::text || ' '::text) || (username)::text) || ' '::text) || (username)::text) || ' '::text) || 'Listener credential'::text)) gin_trgm_ops);
+ALTER TABLE ONLY listener_credentials
+    ADD CONSTRAINT listener_credentials_listener_id_fkey FOREIGN KEY (listener_id) REFERENCES listeners(id) ON DELETE CASCADE;
+ALTER TABLE ONLY listener_credentials
+    ADD CONSTRAINT listener_credentials_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE;
 
 -- feedback_signals
 CREATE TABLE feedback_signals (
@@ -1876,7 +1876,7 @@ INSERT INTO control_plane_operation_rate_limits (operation_id, requests_per_minu
     ('addRecipientSetMember', 60, 10),
     ('batchAddRecipientSetMembers', 20, 5),
     ('batchDeleteRecipientSetMembers', 20, 5),
-    ('createAPIKey', 60, 10),
+    ('createListenerCredential', 60, 10),
     ('createAutoReplyTemplate', 60, 10),
     ('createDomain', 20, 5),
     ('createInboundRoute', 20, 5),
@@ -1888,7 +1888,7 @@ INSERT INTO control_plane_operation_rate_limits (operation_id, requests_per_minu
     ('createStorageIntegration', 20, 5),
     ('createTenantSuppression', 60, 10),
     ('createWebhookEndpoint', 20, 5),
-    ('deleteAPIKey', 60, 10),
+    ('deleteListenerCredential', 60, 10),
     ('deleteAutoReplyTemplate', 60, 10),
     ('deleteDomain', 60, 10),
     ('deleteInboundRoute', 60, 10),
@@ -1939,7 +1939,7 @@ INSERT INTO control_plane_operation_rate_limits (operation_id, requests_per_minu
     ('getTenantSuppression', 600, 120),
     ('getWebhookEndpoint', 600, 120),
     ('getWebhookEndpointByRef', 600, 120),
-    ('listAPIKeys', 600, 120),
+    ('listListenerCredentials', 600, 120),
     ('listAuditLog', 60, 10),
     ('listAutoReplyTemplates', 600, 120),
     ('listDomainListenerGrants', 600, 120),

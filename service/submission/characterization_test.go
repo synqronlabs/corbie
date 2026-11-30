@@ -19,8 +19,8 @@ import (
 
 	"corbie.sh/accept"
 	events "corbie.sh/api/proto/gen/corbie/v1"
-	"corbie.sh/apikeys"
 	"corbie.sh/config"
+	"corbie.sh/credentials"
 	"corbie.sh/delivery/relaygrant"
 	mailledger "corbie.sh/ledger"
 	"corbie.sh/mail/srs"
@@ -91,7 +91,7 @@ func runSubmissionCharacterization(t *testing.T, tc charCase) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	passwordHash, err := apikeys.Hash(opts.Password)
+	passwordHash, err := credentials.Hash(opts.Password)
 	if err != nil {
 		t.Fatal(err)
 	}

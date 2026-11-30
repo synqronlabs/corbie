@@ -23,7 +23,7 @@ import (
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	tracetest "go.opentelemetry.io/otel/sdk/trace/tracetest"
 
-	"corbie.sh/apikeys"
+	"corbie.sh/credentials"
 	"corbie.sh/routing/runtime/routingtest"
 	db "corbie.sh/store/postgres/gen"
 	dbmocks "corbie.sh/store/postgres/gen/mocks"
@@ -871,15 +871,15 @@ func TestStripBccHeadersAndAddEnvelopeRecipientsRetainsEmptyBccForBlindOnly(t *t
 func TestAuthVerifierVerifyResolvesSubmissionListener(t *testing.T) {
 	tenantID := uuid.New()
 	listenerID := uuid.New()
-	passwordHash, err := apikeys.Hash("dev-secret")
+	passwordHash, err := credentials.Hash("dev-secret")
 	require.NoError(t, err)
 
 	queries := &dbmocks.MockQuerier{}
-	queries.EXPECT().ListAPIKeysByPrefix(mock.Anything, "mxr_tx_demo").Return([]db.ApiKey{{
+	queries.EXPECT().ListListenerCredentialsByUsername(mock.Anything, "mxr_tx_demo").Return([]db.ListenerCredential{{
 		TenantID:   tenantID,
 		ListenerID: listenerID,
-		KeyPrefix:  "mxr_tx_demo",
-		KeyHash:    passwordHash,
+		Username:   "mxr_tx_demo",
+		SecretHash: passwordHash,
 	}}, nil).Once()
 	queries.EXPECT().GetListener(mock.Anything, listenerID).Return(db.Listener{
 		ID:           listenerID,
@@ -901,22 +901,22 @@ func TestAuthVerifierVerifyResolvesSubmissionListener(t *testing.T) {
 
 func TestAuthVerifierRejectsAmbiguousCredentials(t *testing.T) {
 	tenantID := uuid.New()
-	passwordHash, err := apikeys.Hash("dev-secret")
+	passwordHash, err := credentials.Hash("dev-secret")
 	require.NoError(t, err)
 
 	queries := &dbmocks.MockQuerier{}
-	queries.EXPECT().ListAPIKeysByPrefix(mock.Anything, "mxr_tx_demo").Return([]db.ApiKey{
+	queries.EXPECT().ListListenerCredentialsByUsername(mock.Anything, "mxr_tx_demo").Return([]db.ListenerCredential{
 		{
 			TenantID:   tenantID,
 			ListenerID: uuid.New(),
-			KeyPrefix:  "mxr_tx_demo",
-			KeyHash:    passwordHash,
+			Username:   "mxr_tx_demo",
+			SecretHash: passwordHash,
 		},
 		{
 			TenantID:   tenantID,
 			ListenerID: uuid.New(),
-			KeyPrefix:  "mxr_tx_demo",
-			KeyHash:    passwordHash,
+			Username:   "mxr_tx_demo",
+			SecretHash: passwordHash,
 		},
 	}, nil).Once()
 
@@ -938,7 +938,7 @@ func TestAuthVerifierRejectsDelegatedIdentity(t *testing.T) {
 		Password:         "dev-secret",
 	})
 	require.Error(t, err)
-	queries.AssertNotCalled(t, "ListAPIKeysByPrefix", mock.Anything, mock.Anything)
+	queries.AssertNotCalled(t, "ListListenerCredentialsByUsername", mock.Anything, mock.Anything)
 }
 
 func TestSubmissionMetricsRecordLifecycleFailuresAndSizes(t *testing.T) {

@@ -15,8 +15,8 @@ import (
 	"github.com/google/uuid"
 
 	ledger "corbie.sh/api/proto/gen/corbie/v1"
-	"corbie.sh/apikeys"
 	"corbie.sh/config"
+	"corbie.sh/credentials"
 	mailledger "corbie.sh/ledger"
 	db "corbie.sh/store/postgres/gen"
 	"corbie.sh/telemetry"
@@ -177,15 +177,15 @@ func (s *Service) authenticateLearningRequest(ctx context.Context, r *http.Reque
 	if !ok || username == "" || password == "" {
 		return learningAuthResult{}, errLearningUnauthorized
 	}
-	candidates, err := s.queries.ListAPIKeysByPrefix(ctx, username)
+	candidates, err := s.queries.ListListenerCredentialsByUsername(ctx, username)
 	if err != nil {
-		return learningAuthResult{}, fmt.Errorf("list learning api keys: %w", err)
+		return learningAuthResult{}, fmt.Errorf("list learning listener credentials: %w", err)
 	}
 
-	matches := make([]db.ApiKey, 0, 1)
+	matches := make([]db.ListenerCredential, 0, 1)
 	var verifyErr error
 	for _, candidate := range candidates {
-		ok, err := apikeys.Verify(password, candidate.KeyHash)
+		ok, err := credentials.Verify(password, candidate.SecretHash)
 		if err != nil {
 			verifyErr = err
 			continue
@@ -197,7 +197,7 @@ func (s *Service) authenticateLearningRequest(ctx context.Context, r *http.Reque
 	switch len(matches) {
 	case 0:
 		if verifyErr != nil && len(candidates) > 0 {
-			return learningAuthResult{}, fmt.Errorf("verify learning api key: %w", verifyErr)
+			return learningAuthResult{}, fmt.Errorf("verify learning listener credential: %w", verifyErr)
 		}
 		return learningAuthResult{}, errLearningUnauthorized
 	case 1:

@@ -8,10 +8,10 @@ import (
 	"time"
 )
 
-// Failure-budget vocabulary. The identity is the API key prefix, not a client
+// Failure-budget vocabulary. The identity is the credential username, not a client
 // address: the callout sits behind an ingress, so every client's server-visible
 // address is the ingress pod, and keying a shared budget on it would let one
-// attacker's bad keys lock out every client. An API key prefix is chosen by the
+// attacker's bad cases lock out every client. A credential username is chosen by the
 // caller but cannot be swapped for another tenant's, so counting failures per
 // prefix throttles the credential under attack without punishing anyone else.
 const (
@@ -29,13 +29,13 @@ const (
 	unknownCredential = "unknown"
 )
 
-// CredentialKey returns the budget key for one API key prefix and kind.
-func CredentialKey(keyPrefix, kind string) string {
-	keyPrefix = strings.TrimSpace(keyPrefix)
-	if keyPrefix == "" {
-		keyPrefix = unknownCredential
+// CredentialKey returns the budget key for one credential username and kind.
+func CredentialKey(username, kind string) string {
+	username = strings.TrimSpace(username)
+	if username == "" {
+		username = unknownCredential
 	}
-	return budgetKeyPrefix + keyPrefix + ":" + kind
+	return budgetKeyPrefix + username + ":" + kind
 }
 
 // LockoutPolicy is the failure policy for client authentication. It bounds
@@ -63,13 +63,13 @@ func (p LockoutPolicy) validate() error {
 }
 
 // Lockouts is the failure budget for client authentication attempts. The
-// identity passed in is an API key prefix.
+// identity passed in is a credential username.
 type Lockouts interface {
 	// Locked reports whether the credential is temporarily locked.
-	Locked(ctx context.Context, keyPrefix string) (bool, error)
+	Locked(ctx context.Context, username string) (bool, error)
 	// RecordFailure records one failed authentication. It reports whether the
 	// credential is now locked, having exceeded the budget.
-	RecordFailure(ctx context.Context, keyPrefix string) (bool, error)
+	RecordFailure(ctx context.Context, username string) (bool, error)
 }
 
 // MemoryLockouts is an in-process budget for development and tests. It is not
@@ -97,10 +97,10 @@ func NewMemoryLockouts(policy LockoutPolicy) (*MemoryLockouts, error) {
 }
 
 // Locked implements Lockouts.
-func (m *MemoryLockouts) Locked(_ context.Context, keyPrefix string) (bool, error) {
+func (m *MemoryLockouts) Locked(_ context.Context, username string) (bool, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	key := CredentialKey(keyPrefix, AuthLockKind)
+	key := CredentialKey(username, AuthLockKind)
 	expiresAt, ok := m.locks[key]
 	if !ok {
 		return false, nil
@@ -113,10 +113,10 @@ func (m *MemoryLockouts) Locked(_ context.Context, keyPrefix string) (bool, erro
 }
 
 // RecordFailure implements Lockouts.
-func (m *MemoryLockouts) RecordFailure(_ context.Context, keyPrefix string) (bool, error) {
+func (m *MemoryLockouts) RecordFailure(_ context.Context, username string) (bool, error) {
 	now := m.now()
 	window := time.Minute
-	key := CredentialKey(keyPrefix, AuthFailureKind)
+	key := CredentialKey(username, AuthFailureKind)
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -132,6 +132,6 @@ func (m *MemoryLockouts) RecordFailure(_ context.Context, keyPrefix string) (boo
 	if len(recent) <= m.policy.Burst {
 		return false, nil
 	}
-	m.locks[CredentialKey(keyPrefix, AuthLockKind)] = now.Add(m.policy.LockoutDuration)
+	m.locks[CredentialKey(username, AuthLockKind)] = now.Add(m.policy.LockoutDuration)
 	return true, nil
 }

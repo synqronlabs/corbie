@@ -7,7 +7,7 @@ import (
 )
 
 // NATSAuthCallout configures the client notification authorization callout that
-// admits API-key authenticated clients to the client-facing NATS tier.
+// admits credential-authenticated clients to the client-facing NATS tier.
 type NATSAuthCallout struct {
 	// Account is the client-facing account name a minted user JWT targets.
 	Account string      `koanf:"account"`
@@ -48,7 +48,7 @@ type NATSAuthCalloutFailedAuth struct {
 
 // NATSAuthCalloutValkey holds the failure budget backend. It may point at the
 // same Valkey instance the submission service uses, but its key namespace is its
-// own: the budget is keyed by API key prefix rather than by client address.
+// own: the budget is keyed by credential username rather than by client address.
 type NATSAuthCalloutValkey struct {
 	Addresses             []string  `koanf:"addresses"`
 	Username              string    `koanf:"username"`

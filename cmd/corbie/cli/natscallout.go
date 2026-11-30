@@ -250,7 +250,7 @@ func (a *natscalloutApp) newHandler(ctx context.Context) (*natscallout.Handler, 
 	}
 	store, err := natscallout.NewDBStore(db.New(a.pool))
 	if err != nil {
-		return nil, fmt.Errorf("create api key store: %w", err)
+		return nil, fmt.Errorf("create listener credential store: %w", err)
 	}
 	lockouts, closeLockouts, err := newNatscalloutLockouts(ctx, a.cfg)
 	if err != nil {

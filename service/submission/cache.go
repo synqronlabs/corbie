@@ -15,8 +15,8 @@ import (
 )
 
 const (
-	submissionAPIKeyCacheSize = 2048
-	submissionAPIKeyTTL       = time.Minute
+	submissionCredentialCacheSize = 2048
+	submissionCredentialTTL       = time.Minute
 
 	submissionListenerCacheSize = 1024
 	submissionListenerTTL       = 5 * time.Minute
@@ -87,7 +87,7 @@ type recipientSetSnapshotResolver interface {
 
 type cachedSubmissionStore struct {
 	queries        submissionQueryStore
-	apiKeys        *expirable.LRU[string, []db.ApiKey]
+	credentials    *expirable.LRU[string, []db.ListenerCredential]
 	listeners      *expirable.LRU[uuid.UUID, db.Listener]
 	domains        *expirable.LRU[submissionDomainCacheKey, db.Domain]
 	domainPolicies *expirable.LRU[uuid.UUID, []db.ListSubmissionListenerDomainGrantsRow]
@@ -105,7 +105,7 @@ type submissionDomainCacheKey struct {
 func newCachedSubmissionStore(queries submissionQueryStore) *cachedSubmissionStore {
 	return &cachedSubmissionStore{
 		queries:        queries,
-		apiKeys:        expirable.NewLRU[string, []db.ApiKey](submissionAPIKeyCacheSize, nil, submissionAPIKeyTTL),
+		credentials:    expirable.NewLRU[string, []db.ListenerCredential](submissionCredentialCacheSize, nil, submissionCredentialTTL),
 		listeners:      expirable.NewLRU[uuid.UUID, db.Listener](submissionListenerCacheSize, nil, submissionListenerTTL),
 		domains:        expirable.NewLRU[submissionDomainCacheKey, db.Domain](submissionDomainCacheSize, nil, submissionDomainTTL),
 		domainPolicies: expirable.NewLRU[uuid.UUID, []db.ListSubmissionListenerDomainGrantsRow](submissionDomainPolicyCacheSize, nil, submissionDomainPolicyTTL),
@@ -177,20 +177,20 @@ func (s *cachedSubmissionStore) GetListener(ctx context.Context, id uuid.UUID) (
 	return dbclone.Listener(listener), nil
 }
 
-// ListAPIKeysByPrefix lists aPI keys by prefix visible to the calling tenant.
-func (s *cachedSubmissionStore) ListAPIKeysByPrefix(ctx context.Context, keyPrefix string) ([]db.ApiKey, error) {
-	if cached, ok := s.apiKeys.Get(keyPrefix); ok {
-		return dbclone.APIKeys(cached), nil
+// ListListenerCredentialsByUsername lists listener credentials by username, visible to the calling tenant.
+func (s *cachedSubmissionStore) ListListenerCredentialsByUsername(ctx context.Context, username string) ([]db.ListenerCredential, error) {
+	if cached, ok := s.credentials.Get(username); ok {
+		return dbclone.ListenerCredentials(cached), nil
 	}
 
-	apiKeys, err := s.queries.ListAPIKeysByPrefix(ctx, keyPrefix)
+	credentials, err := s.queries.ListListenerCredentialsByUsername(ctx, username)
 	if err != nil {
 		return nil, err
 	}
 
-	apiKeys = dbclone.APIKeys(apiKeys)
-	s.apiKeys.Add(keyPrefix, apiKeys)
-	return dbclone.APIKeys(apiKeys), nil
+	credentials = dbclone.ListenerCredentials(credentials)
+	s.credentials.Add(username, credentials)
+	return dbclone.ListenerCredentials(credentials), nil
 }
 
 // ListIPPoolsByStreamType lists iP pools by stream type visible to the calling tenant.

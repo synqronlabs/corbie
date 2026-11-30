@@ -10,10 +10,10 @@ import (
 	"sync"
 	"time"
 
-	"corbie.sh/apikeys"
+	"corbie.sh/credentials"
 )
 
-// Listener types that may carry an API key. They mirror the control-plane
+// Listener types that may carry an listener credential. They mirror the control-plane
 // listener types: submission listeners are outbound, MTA listeners are inbound.
 const (
 	// ListenerTypeSubmission is an outbound submission listener.
@@ -26,7 +26,7 @@ const (
 // to the server must not tell a caller whether the prefix, the secret, or the
 // listener setting was wrong.
 var (
-	// ErrInvalidCredentials means the presented key matched no API key.
+	// ErrInvalidCredentials means the presented key matched no listener credential.
 	ErrInvalidCredentials = errors.New("invalid credentials")
 	// ErrAmbiguousCredentials means the prefix matched more than one verifiable key.
 	ErrAmbiguousCredentials = errors.New("ambiguous credentials")
@@ -36,11 +36,11 @@ var (
 	ErrCredentialLocked = errors.New("credential temporarily locked after authentication failures")
 )
 
-// APIKeyCandidate is one API key row as the store sees it, reduced to the fields
+// CredentialCandidate is one listener credential row as the store sees it, reduced to the fields
 // the authorization decision depends on.
-type APIKeyCandidate struct {
-	// KeyHash is the encoded hash of the key secret.
-	KeyHash string
+type CredentialCandidate struct {
+	// SecretHash is the encoded hash of the credential secret.
+	SecretHash string
 	// TenantID and ListenerID identify the listener the key authenticates.
 	TenantID   string
 	ListenerID string
@@ -51,12 +51,12 @@ type APIKeyCandidate struct {
 	NotificationsEnabled bool
 }
 
-// Store reads API-key candidates. It is deliberately narrow: the authorization
+// Store reads listener credential candidates. It is deliberately narrow: the authorization
 // decision lives in this package so both the database-backed store and the test
 // double exercise the same rules.
 type Store interface {
-	// ListAPIKeysByPrefix returns every key row registered under a prefix.
-	ListAPIKeysByPrefix(ctx context.Context, prefix string) ([]APIKeyCandidate, error)
+	// ListListenerCredentialsByUsername returns every key row registered under a prefix.
+	ListListenerCredentialsByUsername(ctx context.Context, prefix string) ([]CredentialCandidate, error)
 }
 
 // VerifierConfig bounds the verification cache. Both values are security
@@ -72,15 +72,15 @@ type VerifierConfig struct {
 
 // Credential is one authentication attempt from a connecting client.
 type Credential struct {
-	// Prefix is the API key prefix the client presented as its username. It is
+	// Prefix is the listener credential prefix the client presented as its username. It is
 	// also the failure budget's identity: the credential is what is being guessed
 	// at, and a client cannot present another tenant's prefix to lock them out.
 	Prefix string
-	// Secret is the API key secret the client presented as its password.
+	// Secret is the listener credential secret the client presented as its password.
 	Secret string
 }
 
-// Verifier resolves a presented API key to exactly one listener grant.
+// Verifier resolves a presented listener credential to exactly one listener grant.
 type Verifier struct {
 	store    Store
 	lockouts Lockouts
@@ -114,14 +114,14 @@ func NewVerifier(store Store, lockouts Lockouts, config VerifierConfig) (*Verifi
 		store:    store,
 		lockouts: lockouts,
 		config:   config,
-		verify:   apikeys.Verify,
+		verify:   credentials.Verify,
 		now:      time.Now,
 		cache:    make(map[string]cacheEntry),
 	}, nil
 }
 
 // Verify resolves a credential to a grant. Every refusal is recorded against
-// the shared failure budget for that API key prefix; a successful verification
+// the shared failure budget for that listener credential prefix; a successful verification
 // is cached for CacheTTL.
 func (v *Verifier) Verify(ctx context.Context, cred Credential) (Grant, error) {
 	prefix := strings.TrimSpace(cred.Prefix)
@@ -143,19 +143,19 @@ func (v *Verifier) Verify(ctx context.Context, cred Credential) (Grant, error) {
 		return grant, nil
 	}
 
-	candidates, err := v.store.ListAPIKeysByPrefix(ctx, prefix)
+	candidates, err := v.store.ListListenerCredentialsByUsername(ctx, prefix)
 	if err != nil {
-		return Grant{}, fmt.Errorf("nats auth callout: list api keys for prefix: %w", err)
+		return Grant{}, fmt.Errorf("nats auth callout: list listener credentials for prefix: %w", err)
 	}
 
-	var matched *APIKeyCandidate
+	var matched *CredentialCandidate
 	matches := 0
 	var verifyErr error
 	for i := range candidates {
-		ok, err := v.verify(cred.Secret, candidates[i].KeyHash)
+		ok, err := v.verify(cred.Secret, candidates[i].SecretHash)
 		if err != nil {
 			if verifyErr == nil {
-				verifyErr = fmt.Errorf("nats auth callout: verify api key hash: %w", err)
+				verifyErr = fmt.Errorf("nats auth callout: verify listener credential hash: %w", err)
 			}
 			continue
 		}
@@ -176,7 +176,7 @@ func (v *Verifier) Verify(ctx context.Context, cred Credential) (Grant, error) {
 	case !matched.NotificationsEnabled:
 		return Grant{}, v.refuse(ctx, prefix, ErrNotificationsDisabled)
 	case matched.TenantID == "" || matched.ListenerID == "":
-		return Grant{}, fmt.Errorf("nats auth callout: api key for listener %q has no tenant binding", matched.ListenerID)
+		return Grant{}, fmt.Errorf("nats auth callout: listener credential for listener %q has no tenant binding", matched.ListenerID)
 	}
 
 	grant := Grant{TenantID: matched.TenantID, ListenerID: matched.ListenerID}
@@ -188,11 +188,11 @@ func (v *Verifier) Verify(ctx context.Context, cred Credential) (Grant, error) {
 // and returns the refusal, so a caller cannot forget the accounting. A budget
 // outage fails closed: the attempt is refused as an unavailable decision rather
 // than being allowed.
-func (v *Verifier) refuse(ctx context.Context, keyPrefix string, reason error) error {
+func (v *Verifier) refuse(ctx context.Context, username string, reason error) error {
 	if v.lockouts == nil {
 		return reason
 	}
-	locked, err := v.lockouts.RecordFailure(ctx, keyPrefix)
+	locked, err := v.lockouts.RecordFailure(ctx, username)
 	if err != nil {
 		return err
 	}

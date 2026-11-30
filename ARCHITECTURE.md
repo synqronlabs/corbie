@@ -132,7 +132,7 @@ bus/               NATS JetStream publish and consume, callout key material
 secrets/           OpenBao-backed stores (Vault API): workspace resource secrets, DKIM keys
 dns/               CoreDNS etcd record projection
 ratelimit/         token, concurrency, and pending reservations (memory and Valkey)
-apikeys/           listener API key hashing
+credentials/       listener credential hashing (Argon2id, bcrypt)
 httpguard/         dialing untrusted URLs only after rejecting non-public addresses
 tlsreload/         validated certificate rotation
 rspamd/            Rspamd HTTP client
@@ -199,7 +199,7 @@ controlplane/
   signin/        the public sign-in operations
   domain/        sending and receiving domains, DKIM, DNS instructions   (reference resource)
   listener/  routingscript/  inboundroute/  recipientset/  autoreply/  forwarding/  relay/
-  storage/  webhook/  apikey/  apitoken/  suppression/  ratelimit/  quota/  analytics/
+  storage/  webhook/  credential/  apitoken/  suppression/  ratelimit/  quota/  analytics/
   deliverability/  ippool/  audit/      (deliverability: measured reputation)
   relaycreds/    answers edge agents' requests for a relay's smarthost credentials, over NATS
 ```

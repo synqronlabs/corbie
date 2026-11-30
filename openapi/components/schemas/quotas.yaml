@@ -15,8 +15,8 @@ QuotaValues:
     max_mta_listeners: { $ref: "#/QuotaLimitInt32" }
     max_domains: { $ref: "#/QuotaLimitInt32" }
     max_inbound_routes: { $ref: "#/QuotaLimitInt32" }
-    max_api_keys: { $ref: "#/QuotaLimitInt32" }
-    max_api_keys_per_listener: { $ref: "#/QuotaLimitInt32" }
+    max_listener_credentials: { $ref: "#/QuotaLimitInt32" }
+    max_listener_credentials_per_listener: { $ref: "#/QuotaLimitInt32" }
     max_script_source_bytes: { $ref: "#/QuotaLimitInt32" }
     max_script_revisions_per_listener: { $ref: "#/QuotaLimitInt32" }
     max_smtp_relays: { $ref: "#/QuotaLimitInt32" }
@@ -119,13 +119,13 @@ TenantQuota:
     usage:
       type: object
       additionalProperties: false
-      required: [submission_listeners, mta_listeners, domains, inbound_routes, api_keys, script_source_bytes, smtp_relays, storage_integrations, http_endpoints, auto_reply_templates, identity_providers, manual_tenant_suppressions, recipient_sets, recipient_set_members, dedicated_ip_leases, dedicated_ip_addresses]
+      required: [submission_listeners, mta_listeners, domains, inbound_routes, listener_credentials, script_source_bytes, smtp_relays, storage_integrations, http_endpoints, auto_reply_templates, identity_providers, manual_tenant_suppressions, recipient_sets, recipient_set_members, dedicated_ip_leases, dedicated_ip_addresses]
       properties:
         submission_listeners: { $ref: "#/NonNegativeInt64" }
         mta_listeners: { $ref: "#/NonNegativeInt64" }
         domains: { $ref: "#/NonNegativeInt64" }
         inbound_routes: { $ref: "#/NonNegativeInt64" }
-        api_keys: { $ref: "#/NonNegativeInt64" }
+        listener_credentials: { $ref: "#/NonNegativeInt64" }
         script_source_bytes: { $ref: "#/NonNegativeInt64" }
         smtp_relays: { $ref: "#/NonNegativeInt64" }
         storage_integrations: { $ref: "#/NonNegativeInt64" }
@@ -137,7 +137,7 @@ TenantQuota:
         recipient_set_members: { $ref: "#/NonNegativeInt64" }
         dedicated_ip_leases: { $ref: "#/NonNegativeInt64" }
         dedicated_ip_addresses: { $ref: "#/NonNegativeInt64" }
-        api_keys_per_listener:
+        listener_credentials_per_listener:
           $ref: "#/ListenerScopedQuotaUsage"
         script_revisions_per_listener:
           $ref: "#/ListenerScopedQuotaUsage"
@@ -182,8 +182,8 @@ EffectiveTenantQuotas:
     max_mta_listeners: { $ref: "#/QuotaLimitInt32" }
     max_domains: { $ref: "#/QuotaLimitInt32" }
     max_inbound_routes: { $ref: "#/QuotaLimitInt32" }
-    max_api_keys: { $ref: "#/QuotaLimitInt32" }
-    max_api_keys_per_listener: { $ref: "#/QuotaLimitInt32" }
+    max_listener_credentials: { $ref: "#/QuotaLimitInt32" }
+    max_listener_credentials_per_listener: { $ref: "#/QuotaLimitInt32" }
     max_script_source_bytes: { $ref: "#/QuotaLimitInt32" }
     max_script_revisions_per_listener: { $ref: "#/QuotaLimitInt32" }
     max_smtp_relays: { $ref: "#/QuotaLimitInt32" }

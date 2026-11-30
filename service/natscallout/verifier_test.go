@@ -10,26 +10,26 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"corbie.sh/apikeys"
 	messaging "corbie.sh/bus"
+	"corbie.sh/credentials"
 )
 
 // fakeStore returns canned candidates and records how often it was asked.
 type fakeStore struct {
 	mu         sync.Mutex
-	candidates []APIKeyCandidate
+	candidates []CredentialCandidate
 	err        error
 	calls      int
 }
 
-func (s *fakeStore) ListAPIKeysByPrefix(context.Context, string) ([]APIKeyCandidate, error) {
+func (s *fakeStore) ListListenerCredentialsByUsername(context.Context, string) ([]CredentialCandidate, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.calls++
 	if s.err != nil {
 		return nil, s.err
 	}
-	return append([]APIKeyCandidate(nil), s.candidates...), nil
+	return append([]CredentialCandidate(nil), s.candidates...), nil
 }
 
 func (s *fakeStore) callCount() int {
@@ -38,13 +38,13 @@ func (s *fakeStore) callCount() int {
 	return s.calls
 }
 
-// candidate builds an API key row whose hash verifies the given secret.
-func candidate(t *testing.T, secret, tenantID, listenerID, listenerType string, enabled bool) APIKeyCandidate {
+// candidate builds an listener credential row whose hash verifies the given secret.
+func candidate(t *testing.T, secret, tenantID, listenerID, listenerType string, enabled bool) CredentialCandidate {
 	t.Helper()
-	hash, err := apikeys.Hash(secret)
+	hash, err := credentials.Hash(secret)
 	require.NoError(t, err)
-	return APIKeyCandidate{
-		KeyHash:              hash,
+	return CredentialCandidate{
+		SecretHash:           hash,
 		TenantID:             tenantID,
 		ListenerID:           listenerID,
 		ListenerType:         listenerType,
@@ -62,7 +62,7 @@ func newTestVerifier(t *testing.T, store Store, lockouts Lockouts, ttl time.Dura
 func TestVerifierResolvesExactlyOneListenerForBothListenerTypes(t *testing.T) {
 	for _, listenerType := range []string{ListenerTypeSubmission, ListenerTypeMTA} {
 		t.Run(listenerType, func(t *testing.T) {
-			store := &fakeStore{candidates: []APIKeyCandidate{
+			store := &fakeStore{candidates: []CredentialCandidate{
 				candidate(t, "correct-secret", "tenant-1", "listener-1", listenerType, true),
 			}}
 			verifier := newTestVerifier(t, store, nil, time.Minute)
@@ -75,7 +75,7 @@ func TestVerifierResolvesExactlyOneListenerForBothListenerTypes(t *testing.T) {
 }
 
 func TestVerifierRejectsUnknownAndAmbiguousCredentials(t *testing.T) {
-	store := &fakeStore{candidates: []APIKeyCandidate{
+	store := &fakeStore{candidates: []CredentialCandidate{
 		candidate(t, "first-secret", "tenant-1", "listener-1", ListenerTypeSubmission, true),
 		candidate(t, "second-secret", "tenant-2", "listener-2", ListenerTypeSubmission, true),
 	}}
@@ -86,7 +86,7 @@ func TestVerifierRejectsUnknownAndAmbiguousCredentials(t *testing.T) {
 
 	// Two candidates cannot both verify unless a secret was reused, which is the
 	// ambiguous case: admitting either one would be a coin flip.
-	ambiguousStore := &fakeStore{candidates: []APIKeyCandidate{
+	ambiguousStore := &fakeStore{candidates: []CredentialCandidate{
 		candidate(t, "shared-secret", "tenant-1", "listener-1", ListenerTypeSubmission, true),
 		candidate(t, "shared-secret", "tenant-2", "listener-2", ListenerTypeMTA, true),
 	}}
@@ -96,7 +96,7 @@ func TestVerifierRejectsUnknownAndAmbiguousCredentials(t *testing.T) {
 }
 
 func TestVerifierRejectsListenerWithoutNotificationsEnabled(t *testing.T) {
-	store := &fakeStore{candidates: []APIKeyCandidate{
+	store := &fakeStore{candidates: []CredentialCandidate{
 		candidate(t, "correct-secret", "tenant-1", "listener-1", ListenerTypeMTA, false),
 	}}
 	verifier := newTestVerifier(t, store, nil, time.Minute)
@@ -106,7 +106,7 @@ func TestVerifierRejectsListenerWithoutNotificationsEnabled(t *testing.T) {
 }
 
 func TestVerifierCachesSuccessButNeverCachesFailure(t *testing.T) {
-	store := &fakeStore{candidates: []APIKeyCandidate{
+	store := &fakeStore{candidates: []CredentialCandidate{
 		candidate(t, "correct-secret", "tenant-1", "listener-1", ListenerTypeSubmission, true),
 	}}
 	verifier := newTestVerifier(t, store, nil, time.Minute)
@@ -127,7 +127,7 @@ func TestVerifierCachesSuccessButNeverCachesFailure(t *testing.T) {
 }
 
 func TestVerifierCacheExpiryBoundsRevocationLatency(t *testing.T) {
-	store := &fakeStore{candidates: []APIKeyCandidate{
+	store := &fakeStore{candidates: []CredentialCandidate{
 		candidate(t, "correct-secret", "tenant-1", "listener-1", ListenerTypeSubmission, true),
 	}}
 	verifier := newTestVerifier(t, store, nil, 30*time.Second)
@@ -146,7 +146,7 @@ func TestVerifierCacheExpiryBoundsRevocationLatency(t *testing.T) {
 }
 
 func TestVerifierFailureBudgetIsScopedToTheCredential(t *testing.T) {
-	// The budget is keyed by API key prefix and stored in Valkey, so the literal
+	// The budget is keyed by listener credential prefix and stored in Valkey, so the literal
 	// key strings are the contract: they are what makes the counter shared across
 	// callout replicas and isolated between credentials.
 	assert.Equal(t, "nats-auth-callout:key:mxr_tx_a1b2:auth_failure", CredentialKey("mxr_tx_a1b2", AuthFailureKind))
@@ -160,7 +160,7 @@ func TestVerifierFailureBudgetIsScopedToTheCredential(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	store := &fakeStore{candidates: []APIKeyCandidate{
+	store := &fakeStore{candidates: []CredentialCandidate{
 		candidate(t, "correct-secret", "tenant-1", "listener-1", ListenerTypeSubmission, true),
 		candidate(t, "other-secret", "tenant-2", "listener-2", ListenerTypeMTA, true),
 	}}
@@ -196,7 +196,7 @@ func TestVerifierFailureBudgetIsScopedToTheCredential(t *testing.T) {
 }
 
 func TestVerifierFailsClosedWhenTheBudgetIsUnavailable(t *testing.T) {
-	store := &fakeStore{candidates: []APIKeyCandidate{
+	store := &fakeStore{candidates: []CredentialCandidate{
 		candidate(t, "correct-secret", "tenant-1", "listener-1", ListenerTypeSubmission, true),
 	}}
 	verifier := newTestVerifier(t, store, failingLockouts{err: errors.New("valkey unavailable")}, time.Minute)

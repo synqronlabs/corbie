@@ -30,9 +30,9 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	events "corbie.sh/api/proto/gen/corbie/v1"
-	"corbie.sh/apikeys"
 	messaging "corbie.sh/bus"
 	"corbie.sh/config"
+	"corbie.sh/credentials"
 	mailledger "corbie.sh/ledger"
 	"corbie.sh/mail/mailaddr"
 	"corbie.sh/mail/mailbody"
@@ -103,7 +103,7 @@ type Acceptance struct {
 }
 
 // New constructs the STARTTLS submission service, which authenticates callers against
-// workspace-scoped API keys in the primary database. scripts evaluates listener routing scripts;
+// workspace-scoped listener credentials in the primary database. scripts evaluates listener routing scripts;
 // without it every message defers with 451.
 func New(ctx context.Context, logger *slog.Logger, boot *config.Bootstrap, secretProvider config.SecretProvider, queries db.Querier, messageClient *messaging.Client, listenerCfg config.SMTPSubmission, acceptance Acceptance, scripts *routingruntime.Runtime, notificationOptions ...mailnotify.ProducerOptions) (*Service, error) {
 	if boot == nil {
@@ -1553,7 +1553,7 @@ type authVerifier interface {
 }
 
 type authStore interface {
-	ListAPIKeysByPrefix(ctx context.Context, keyPrefix string) ([]db.ApiKey, error)
+	ListListenerCredentialsByUsername(ctx context.Context, username string) ([]db.ListenerCredential, error)
 	GetListener(ctx context.Context, id uuid.UUID) (db.Listener, error)
 }
 
@@ -1603,17 +1603,17 @@ func (a databaseAuthVerifier) Verify(ctx context.Context, creds *sasl.Credential
 		}
 	}
 
-	candidates, err := a.queries.ListAPIKeysByPrefix(ctx, creds.AuthenticationID)
+	candidates, err := a.queries.ListListenerCredentialsByUsername(ctx, creds.AuthenticationID)
 	if err != nil {
-		return result, fmt.Errorf("listing api keys for prefix %q: %w", creds.AuthenticationID, err)
+		return result, fmt.Errorf("listing listener credentials for prefix %q: %w", creds.AuthenticationID, err)
 	}
 
-	matches := make([]db.ApiKey, 0, 1)
+	matches := make([]db.ListenerCredential, 0, 1)
 	var verifyErr error
 	for _, candidate := range candidates {
-		ok, err := apikeys.Verify(creds.Password, candidate.KeyHash)
+		ok, err := credentials.Verify(creds.Password, candidate.SecretHash)
 		if err != nil {
-			verifyErr = fmt.Errorf("verifying api key hash for listener %s: %w", candidate.ListenerID, err)
+			verifyErr = fmt.Errorf("verifying listener credential hash for listener %s: %w", candidate.ListenerID, err)
 			continue
 		}
 		if ok {
@@ -1637,7 +1637,7 @@ func (a databaseAuthVerifier) Verify(ctx context.Context, creds *sasl.Credential
 			return result, fmt.Errorf("listener %s has type %q", listener.ID, listener.ListenerType)
 		}
 		if listener.TenantID != matched.TenantID {
-			return result, fmt.Errorf("listener %s tenant %s does not match api key tenant %s", listener.ID, listener.TenantID, matched.TenantID)
+			return result, fmt.Errorf("listener %s tenant %s does not match listener credential tenant %s", listener.ID, listener.TenantID, matched.TenantID)
 		}
 
 		result.tenantID = matched.TenantID

@@ -29,7 +29,7 @@
 // asynchronous feedback uses api/corbie/feedback/v1 signals: hard bounce, spam
 // complaint, and policy violation.
 //
-// Tenant spam/ham learning is submitted with the same Basic-auth API key
+// Tenant spam/ham learning is submitted with the same Basic-auth listener credential
 // username/secret issued for SMTP submission and content type message/rfc822.
 // The submitted .eml is not stored: the service hashes the raw body and looks
 // for rendered_eml_sha256 first, then accepted_eml_sha256, in ClickHouse

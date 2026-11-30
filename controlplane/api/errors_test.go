@@ -82,7 +82,7 @@ func TestFailMapsATableErrorToTheDeclaredType(t *testing.T) {
 	e := newTestErrors(t, &logs)
 	ctx, traceID := tracedContext(t)
 
-	res := Fail[gen.CreateAPIKeyRes](ctx, e, fmt.Errorf("load: %w", errDomainNotFound))
+	res := Fail[gen.CreateListenerCredentialRes](ctx, e, fmt.Errorf("load: %w", errDomainNotFound))
 
 	notFound, ok := res.(*gen.NotFoundHeaders)
 	require.True(t, ok, "got %T", res)
@@ -108,7 +108,7 @@ func TestFailHidesAnUnmappedError(t *testing.T) {
 	var logs bytes.Buffer
 	e := newTestErrors(t, &logs)
 
-	res := Fail[gen.CreateAPIKeyRes](context.Background(), e, errors.New("pq: relation secret_table missing"))
+	res := Fail[gen.CreateListenerCredentialRes](context.Background(), e, errors.New("pq: relation secret_table missing"))
 
 	internal, ok := res.(*gen.InternalServerErrorHeaders)
 	require.True(t, ok, "got %T", res)
@@ -121,7 +121,7 @@ func TestFailMapsTheBuiltInKinds(t *testing.T) {
 	e := newTestErrors(t, &bytes.Buffer{})
 	ctx := context.Background()
 
-	invalid := Fail[gen.CreateAPIKeyRes](ctx, e, Invalid("the request is invalid",
+	invalid := Fail[gen.CreateListenerCredentialRes](ctx, e, Invalid("the request is invalid",
 		FieldError{Pointer: "/display_name", Code: "required", Detail: "display_name is required"}))
 	unprocessable, ok := invalid.(*gen.UnprocessableContentHeaders)
 	require.True(t, ok, "got %T", invalid)
@@ -135,12 +135,12 @@ func TestFailMapsTheBuiltInKinds(t *testing.T) {
 	assert.Equal(t, "tenant_held", locked.Response.Code)
 	assert.Equal(t, http.StatusLocked, locked.Response.Status)
 
-	page := Fail[gen.CreateAPIKeyRes](ctx, e, ErrInvalidPageToken)
+	page := Fail[gen.CreateListenerCredentialRes](ctx, e, ErrInvalidPageToken)
 	badRequest, ok := page.(*gen.BadRequestHeaders)
 	require.True(t, ok, "got %T", page)
 	assert.Equal(t, "invalid_page_token", badRequest.Response.Code)
 
-	limited := Fail[gen.CreateAPIKeyRes](ctx, e, &ratelimit.Error{RetryAfter: 1500 * time.Millisecond})
+	limited := Fail[gen.CreateListenerCredentialRes](ctx, e, &ratelimit.Error{RetryAfter: 1500 * time.Millisecond})
 	tooMany, ok := limited.(*gen.TooManyRequestsHeaders)
 	require.True(t, ok, "got %T", limited)
 	assert.Equal(t, "rate_limited", tooMany.Response.Code)

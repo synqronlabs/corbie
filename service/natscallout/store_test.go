@@ -12,14 +12,14 @@ import (
 	db "corbie.sh/store/postgres/gen"
 )
 
-// fakeAPIKeyQuerier returns canned rows and records the prefix it was asked for.
-type fakeAPIKeyQuerier struct {
-	rows   []db.ListAPIKeyNotificationCandidatesByPrefixRow
+// fakeCredentialQuerier returns canned rows and records the prefix it was asked for.
+type fakeCredentialQuerier struct {
+	rows   []db.ListListenerCredentialNotificationCandidatesByUsernameRow
 	err    error
 	prefix string
 }
 
-func (q *fakeAPIKeyQuerier) ListAPIKeyNotificationCandidatesByPrefix(_ context.Context, prefix string) ([]db.ListAPIKeyNotificationCandidatesByPrefixRow, error) {
+func (q *fakeCredentialQuerier) ListListenerCredentialNotificationCandidatesByUsername(_ context.Context, prefix string) ([]db.ListListenerCredentialNotificationCandidatesByUsernameRow, error) {
 	q.prefix = prefix
 	if q.err != nil {
 		return nil, q.err
@@ -30,9 +30,9 @@ func (q *fakeAPIKeyQuerier) ListAPIKeyNotificationCandidatesByPrefix(_ context.C
 func TestDBStoreMapsCandidatesAndSkipsUnknownListenerTypes(t *testing.T) {
 	tenantID := uuid.New()
 	listenerID := uuid.New()
-	querier := &fakeAPIKeyQuerier{rows: []db.ListAPIKeyNotificationCandidatesByPrefixRow{
+	querier := &fakeCredentialQuerier{rows: []db.ListListenerCredentialNotificationCandidatesByUsernameRow{
 		{
-			KeyHash:              "hash-1",
+			SecretHash:           "hash-1",
 			TenantID:             tenantID,
 			ListenerID:           listenerID,
 			ListenerType:         ListenerTypeMTA,
@@ -41,7 +41,7 @@ func TestDBStoreMapsCandidatesAndSkipsUnknownListenerTypes(t *testing.T) {
 		{
 			// A listener type this service does not authorize must be dropped
 			// rather than defaulted into notification access.
-			KeyHash:              "hash-2",
+			SecretHash:           "hash-2",
 			TenantID:             tenantID,
 			ListenerID:           uuid.New(),
 			ListenerType:         "forwarding",
@@ -52,12 +52,12 @@ func TestDBStoreMapsCandidatesAndSkipsUnknownListenerTypes(t *testing.T) {
 	store, err := NewDBStore(querier)
 	require.NoError(t, err)
 
-	candidates, err := store.ListAPIKeysByPrefix(context.Background(), "mxr_key")
+	candidates, err := store.ListListenerCredentialsByUsername(context.Background(), "mxr_key")
 	require.NoError(t, err)
 	assert.Equal(t, "mxr_key", querier.prefix)
 	require.Len(t, candidates, 1)
-	assert.Equal(t, APIKeyCandidate{
-		KeyHash:              "hash-1",
+	assert.Equal(t, CredentialCandidate{
+		SecretHash:           "hash-1",
 		TenantID:             tenantID.String(),
 		ListenerID:           listenerID.String(),
 		ListenerType:         ListenerTypeMTA,
@@ -71,10 +71,10 @@ func TestDBStoreRequiresAQuerier(t *testing.T) {
 }
 
 func TestDBStoreWrapsQueryFailure(t *testing.T) {
-	store, err := NewDBStore(&fakeAPIKeyQuerier{err: errors.New("connection reset")})
+	store, err := NewDBStore(&fakeCredentialQuerier{err: errors.New("connection reset")})
 	require.NoError(t, err)
 
-	_, err = store.ListAPIKeysByPrefix(context.Background(), "mxr_key")
+	_, err = store.ListListenerCredentialsByUsername(context.Background(), "mxr_key")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "connection reset")
 }

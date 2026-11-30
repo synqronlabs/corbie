@@ -27,8 +27,8 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	events "corbie.sh/api/proto/gen/corbie/v1"
-	"corbie.sh/apikeys"
 	"corbie.sh/config"
+	"corbie.sh/credentials"
 )
 
 func TestSMTPSubmissionE2EAcceptsMessageWithDevelopmentFixtures(t *testing.T) {
@@ -432,7 +432,7 @@ func startDevelopmentSubmission(t *testing.T, opts DevelopmentOptions, sourceAbu
 	sink, err := newDevelopmentSink(resolved.OutputDir)
 	require.NoError(t, err)
 
-	passwordHash, err := apikeys.Hash(resolved.Password)
+	passwordHash, err := credentials.Hash(resolved.Password)
 	require.NoError(t, err)
 
 	queryStore := newDevelopmentQueryStore(resolved, passwordHash)

@@ -21,7 +21,7 @@ func TestResolveNATSAuthCalloutAppliesSharedBudgetDefaults(t *testing.T) {
 
 	// The policy values mirror the submission source-abuse defaults so the two
 	// surfaces behave consistently, but the identity is this service's own: the
-	// budget is keyed by API key prefix, not by client address.
+	// budget is keyed by credential username, not by client address.
 	assert.Equal(t, float64(DefaultSMTPSubmissionFailedAuthRate), cfg.FailedAuth.RatePerMinute)
 	assert.Equal(t, DefaultSMTPSubmissionFailedAuthBurst, cfg.FailedAuth.Burst)
 	assert.Equal(t, DefaultSMTPSubmissionAuthLockoutSeconds, cfg.FailedAuth.LockoutSeconds)

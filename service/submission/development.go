@@ -168,10 +168,10 @@ func developmentRoutingPools() map[string]string {
 }
 
 type developmentQueryStore struct {
-	listener db.Listener
-	apiKeys  []db.ApiKey
-	domains  map[string]db.Domain
-	pools    []db.IpPool
+	listener    db.Listener
+	credentials []db.ListenerCredential
+	domains     map[string]db.Domain
+	pools       []db.IpPool
 }
 
 func newDevelopmentQueryStore(opts DevelopmentOptions, passwordHash string) *developmentQueryStore {
@@ -196,12 +196,12 @@ func newDevelopmentQueryStore(opts DevelopmentOptions, passwordHash string) *dev
 
 	return &developmentQueryStore{
 		listener: listener,
-		apiKeys: []db.ApiKey{{
+		credentials: []db.ListenerCredential{{
 			ID:         uuid.New(),
 			TenantID:   listener.TenantID,
 			ListenerID: listener.ID,
-			KeyPrefix:  opts.Username,
-			KeyHash:    passwordHash,
+			Username:   opts.Username,
+			SecretHash: passwordHash,
 		}},
 		domains: domains,
 		pools: []db.IpPool{{
@@ -213,12 +213,12 @@ func newDevelopmentQueryStore(opts DevelopmentOptions, passwordHash string) *dev
 	}
 }
 
-// ListAPIKeysByPrefix lists aPI keys by prefix visible to the calling tenant.
-func (s *developmentQueryStore) ListAPIKeysByPrefix(_ context.Context, keyPrefix string) ([]db.ApiKey, error) {
-	matches := make([]db.ApiKey, 0, 1)
-	for _, apiKey := range s.apiKeys {
-		if apiKey.KeyPrefix == keyPrefix {
-			matches = append(matches, apiKey)
+// ListListenerCredentialsByUsername lists listener credentials by username, visible to the calling tenant.
+func (s *developmentQueryStore) ListListenerCredentialsByUsername(_ context.Context, username string) ([]db.ListenerCredential, error) {
+	matches := make([]db.ListenerCredential, 0, 1)
+	for _, credential := range s.credentials {
+		if credential.Username == username {
+			matches = append(matches, credential)
 		}
 	}
 	return matches, nil

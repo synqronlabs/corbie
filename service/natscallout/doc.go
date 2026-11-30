@@ -16,14 +16,14 @@
 // go with listener lifecycle, and their credentials are the control-plane API
 // keys that already authenticate SMTP submission. This service is the bridge. It
 // subscribes to the server's authorization callout subject
-// ($SYS.REQ.USER.AUTH), verifies the API key a connecting client presented, and
+// ($SYS.REQ.USER.AUTH), verifies the listener credential a connecting client presented, and
 // answers with a signed, short-lived NATS user JWT scoped to exactly one
 // listener's notification consumer.
 //
 // # Authorization decisions
 //
 // A connection is admitted only when the presented key verifies against exactly
-// one API key row and the referenced listener has notifications enabled. The
+// one listener credential row and the referenced listener has notifications enabled. The
 // user JWT it receives grants the minimum needed to drain that listener's
 // durable consumer: pull and consumer-info subjects for its own durable,
 // acknowledgements, the notification subjects it may receive, and one
@@ -34,7 +34,7 @@
 //
 // # Failure budget
 //
-// Failed credentials are counted against a budget keyed by the API key prefix.
+// Failed credentials are counted against a budget keyed by the credential username.
 // The identity is the credential, not the client address: the callout sits
 // behind an ingress, so the server-visible address is the ingress pod, and a
 // source-keyed budget would let one attacker's bad keys lock out every client.
@@ -54,7 +54,7 @@
 //
 // # Wire protection
 //
-// The client's API key secret travels in the authorization request. With xkey
+// The client's credential secret travels in the authorization request. With xkey
 // configured, the request is sealed to this service's public curve key and the
 // response is sealed to the one-time curve key the server generated for that
 // connection, so a leaked subscription on $SYS.REQ.USER.AUTH cannot read the

@@ -21,21 +21,21 @@ import (
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	oteltrace "go.opentelemetry.io/otel/trace"
 
-	"corbie.sh/apikeys"
 	"corbie.sh/config"
+	"corbie.sh/credentials"
 	db "corbie.sh/store/postgres/gen"
 )
 
 func TestHandleLearningRequestReportsTraceIDWhenEvidenceIsMissing(t *testing.T) {
 	tenantID := uuid.New()
 	secret := "learn-secret"
-	hash, err := apikeys.Hash(secret)
+	hash, err := credentials.Hash(secret)
 	require.NoError(t, err)
 	queries := &testLearningQueries{
-		apiKeys: []db.ApiKey{{
-			TenantID:  tenantID,
-			KeyPrefix: "mxr_tx_demo",
-			KeyHash:   hash,
+		credentials: []db.ListenerCredential{{
+			TenantID:   tenantID,
+			Username:   "mxr_tx_demo",
+			SecretHash: hash,
 		}},
 	}
 	svc := testLearningService(t, queries, &recordingLearningEvidenceStore{}, NewRspamdLearningBridge(&recordingRspamdLearner{}))
@@ -62,7 +62,7 @@ func TestProcessLearningRequestLearnsVerifiedTenantMessage(t *testing.T) {
 	tenantID := uuid.New()
 	listenerID := uuid.New()
 	secret := "learn-secret"
-	hash, err := apikeys.Hash(secret)
+	hash, err := credentials.Hash(secret)
 	require.NoError(t, err)
 	raw := []byte("Subject: learn\r\n\r\nbody\r\n")
 	rawHash := sha256.Sum256(raw)
@@ -81,10 +81,10 @@ func TestProcessLearningRequestLearnsVerifiedTenantMessage(t *testing.T) {
 		found: true,
 	}
 	queries := &testLearningQueries{
-		apiKeys: []db.ApiKey{{
-			TenantID:  tenantID,
-			KeyPrefix: "mxr_tx_demo",
-			KeyHash:   hash,
+		credentials: []db.ListenerCredential{{
+			TenantID:   tenantID,
+			Username:   "mxr_tx_demo",
+			SecretHash: hash,
 		}},
 	}
 	svc := testLearningService(t, queries, evidence, NewRspamdLearningBridge(learner))
@@ -116,13 +116,13 @@ func TestProcessLearningRequestLearnsVerifiedTenantMessage(t *testing.T) {
 
 func TestProcessLearningRequestRejectsMissingEvidence(t *testing.T) {
 	secret := "learn-secret"
-	hash, err := apikeys.Hash(secret)
+	hash, err := credentials.Hash(secret)
 	require.NoError(t, err)
 	svc := testLearningService(t, &testLearningQueries{
-		apiKeys: []db.ApiKey{{
-			TenantID:  uuid.New(),
-			KeyPrefix: "mxr_tx_demo",
-			KeyHash:   hash,
+		credentials: []db.ListenerCredential{{
+			TenantID:   uuid.New(),
+			Username:   "mxr_tx_demo",
+			SecretHash: hash,
 		}},
 	}, &recordingLearningEvidenceStore{}, NewRspamdLearningBridge(&recordingRspamdLearner{}))
 
@@ -134,12 +134,12 @@ func TestProcessLearningRequestRejectsMissingEvidence(t *testing.T) {
 
 func TestProcessLearningRequestRejectsAmbiguousCredentials(t *testing.T) {
 	secret := "learn-secret"
-	hash, err := apikeys.Hash(secret)
+	hash, err := credentials.Hash(secret)
 	require.NoError(t, err)
 	svc := testLearningService(t, &testLearningQueries{
-		apiKeys: []db.ApiKey{
-			{TenantID: uuid.New(), KeyPrefix: "mxr_tx_demo", KeyHash: hash},
-			{TenantID: uuid.New(), KeyPrefix: "mxr_tx_demo", KeyHash: hash},
+		credentials: []db.ListenerCredential{
+			{TenantID: uuid.New(), Username: "mxr_tx_demo", SecretHash: hash},
+			{TenantID: uuid.New(), Username: "mxr_tx_demo", SecretHash: hash},
 		},
 	}, &recordingLearningEvidenceStore{}, NewRspamdLearningBridge(&recordingRspamdLearner{}))
 
@@ -153,15 +153,15 @@ func TestProcessLearningRequestMarksAuditFailedWhenRspamdFails(t *testing.T) {
 	tenantID := uuid.New()
 	listenerID := uuid.New()
 	secret := "learn-secret"
-	hash, err := apikeys.Hash(secret)
+	hash, err := credentials.Hash(secret)
 	require.NoError(t, err)
 	raw := []byte("Subject: learn\r\n\r\nbody\r\n")
 	rawHash := sha256.Sum256(raw)
 	queries := &testLearningQueries{
-		apiKeys: []db.ApiKey{{
-			TenantID:  tenantID,
-			KeyPrefix: "mxr_tx_demo",
-			KeyHash:   hash,
+		credentials: []db.ListenerCredential{{
+			TenantID:   tenantID,
+			Username:   "mxr_tx_demo",
+			SecretHash: hash,
 		}},
 	}
 	svc := testLearningService(t, queries, &recordingLearningEvidenceStore{
@@ -283,7 +283,7 @@ func bytesReader(value []byte) io.Reader {
 }
 
 type testLearningQueries struct {
-	apiKeys            []db.ApiKey
+	credentials        []db.ListenerCredential
 	learningInserts    []db.InsertFeedbackLearningEventParams
 	learningUpdates    []db.UpdateFeedbackLearningEventStatusParams
 	reputationState    db.TenantReputationState
@@ -292,10 +292,10 @@ type testLearningQueries struct {
 	reputationDeltas   []db.ApplyTenantReputationDeltaParams
 }
 
-func (q *testLearningQueries) ListAPIKeysByPrefix(_ context.Context, keyPrefix string) ([]db.ApiKey, error) {
-	out := make([]db.ApiKey, 0, len(q.apiKeys))
-	for _, key := range q.apiKeys {
-		if key.KeyPrefix == keyPrefix {
+func (q *testLearningQueries) ListListenerCredentialsByUsername(_ context.Context, username string) ([]db.ListenerCredential, error) {
+	out := make([]db.ListenerCredential, 0, len(q.credentials))
+	for _, key := range q.credentials {
+		if key.Username == username {
 			out = append(out, key)
 		}
 	}

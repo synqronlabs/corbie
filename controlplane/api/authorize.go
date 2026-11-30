@@ -135,7 +135,7 @@ func (a *Authorizer) member(ctx context.Context, policy gen.OperationPolicy, p i
 	return p, nil
 }
 
-// machine authorizes a workspace API token: only on its own workspace's operations, within its
+// machine authorizes an API token: only on its own workspace's operations, within its
 // scopes, and while it is neither revoked nor expired.
 func (a *Authorizer) machine(ctx context.Context, policy gen.OperationPolicy, token string) (identity.Principal, error) {
 	row, err := a.store.GetAPITokenByHash(ctx, identity.HashToken(token))

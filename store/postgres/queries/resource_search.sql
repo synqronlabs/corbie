@@ -38,18 +38,18 @@ WITH candidates AS (
     UNION ALL
 
     SELECT
-        'api_key'::text,
+        'listener_credential'::text,
         ak.id::text,
         ak.listener_id::text,
-        ak.key_prefix::text,
-        ak.key_prefix::text,
-        'Submission API key'::text
-    FROM api_keys ak
+        ak.username::text,
+        ak.username::text,
+        'Listener credential'::text
+    FROM listener_credentials ak
     WHERE ak.tenant_id = sqlc.arg('tenant_id')
-      AND 'api_key' = ANY(sqlc.arg('resource_types')::text[])
+      AND 'listener_credential' = ANY(sqlc.arg('resource_types')::text[])
       AND lower(
-          ak.id::text || ' ' || ak.key_prefix || ' ' || ak.key_prefix || ' ' ||
-          'Submission API key'
+          ak.id::text || ' ' || ak.username || ' ' || ak.username || ' ' ||
+          'Listener credential'
       ) LIKE '%' || sqlc.arg('query')::text || '%'
 
     UNION ALL
@@ -227,18 +227,18 @@ WITH candidates AS (
     UNION ALL
 
     SELECT
-        'api_key'::text,
+        'listener_credential'::text,
         ak.id::text,
         ak.listener_id::text,
-        ak.key_prefix::text,
-        ak.key_prefix::text,
-        'Submission API key'::text
-    FROM api_keys ak
+        ak.username::text,
+        ak.username::text,
+        'Listener credential'::text
+    FROM listener_credentials ak
     WHERE ak.tenant_id = sqlc.arg('tenant_id')
-      AND 'api_key' = ANY(sqlc.arg('resource_types')::text[])
+      AND 'listener_credential' = ANY(sqlc.arg('resource_types')::text[])
       AND lower(
-          ak.id::text || ' ' || ak.key_prefix || ' ' || ak.key_prefix || ' ' ||
-          'Submission API key'
+          ak.id::text || ' ' || ak.username || ' ' || ak.username || ' ' ||
+          'Listener credential'
       ) LIKE '%' || sqlc.arg('query')::text || '%'
 
     UNION ALL

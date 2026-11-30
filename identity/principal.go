@@ -12,7 +12,7 @@ type Kind int
 const (
 	// Human is a person signed in with a session.
 	Human Kind = iota + 1
-	// Machine is a workspace API token.
+	// Machine is an API token.
 	Machine
 	// App is a connected app's installation in one workspace.
 	App

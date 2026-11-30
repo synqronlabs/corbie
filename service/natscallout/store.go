@@ -7,36 +7,36 @@ import (
 	db "corbie.sh/store/postgres/gen"
 )
 
-// APIKeyQuerier is the narrow database surface the store needs. Keeping it
+// CredentialQuerier is the narrow database surface the store needs. Keeping it
 // narrow means the authorization path cannot accidentally start reading
 // unrelated listener state.
-type APIKeyQuerier interface {
-	ListAPIKeyNotificationCandidatesByPrefix(ctx context.Context, keyPrefix string) ([]db.ListAPIKeyNotificationCandidatesByPrefixRow, error)
+type CredentialQuerier interface {
+	ListListenerCredentialNotificationCandidatesByUsername(ctx context.Context, username string) ([]db.ListListenerCredentialNotificationCandidatesByUsernameRow, error)
 }
 
-// DBStore reads API-key candidates from the control-plane schema. It performs no
+// DBStore reads listener credential candidates from the control-plane schema. It performs no
 // verification: hashing and the admit/refuse decision belong to the verifier so
 // there is exactly one implementation of the rule.
 type DBStore struct {
-	queries APIKeyQuerier
+	queries CredentialQuerier
 }
 
 // NewDBStore returns a store backed by the control-plane queries.
-func NewDBStore(queries APIKeyQuerier) (*DBStore, error) {
+func NewDBStore(queries CredentialQuerier) (*DBStore, error) {
 	if queries == nil {
 		return nil, fmt.Errorf("nats auth callout: querier is required")
 	}
 	return &DBStore{queries: queries}, nil
 }
 
-// ListAPIKeysByPrefix implements Store.
-func (s *DBStore) ListAPIKeysByPrefix(ctx context.Context, prefix string) ([]APIKeyCandidate, error) {
-	rows, err := s.queries.ListAPIKeyNotificationCandidatesByPrefix(ctx, prefix)
+// ListListenerCredentialsByUsername implements Store.
+func (s *DBStore) ListListenerCredentialsByUsername(ctx context.Context, prefix string) ([]CredentialCandidate, error) {
+	rows, err := s.queries.ListListenerCredentialNotificationCandidatesByUsername(ctx, prefix)
 	if err != nil {
-		return nil, fmt.Errorf("nats auth callout: list notification api keys: %w", err)
+		return nil, fmt.Errorf("nats auth callout: list notification listener credentials: %w", err)
 	}
 
-	candidates := make([]APIKeyCandidate, 0, len(rows))
+	candidates := make([]CredentialCandidate, 0, len(rows))
 	for _, row := range rows {
 		// A listener type outside the two known values cannot be authorized:
 		// skipping it is what keeps an unknown future type from inheriting
@@ -46,8 +46,8 @@ func (s *DBStore) ListAPIKeysByPrefix(ctx context.Context, prefix string) ([]API
 		default:
 			continue
 		}
-		candidates = append(candidates, APIKeyCandidate{
-			KeyHash:              row.KeyHash,
+		candidates = append(candidates, CredentialCandidate{
+			SecretHash:           row.SecretHash,
 			TenantID:             row.TenantID.String(),
 			ListenerID:           row.ListenerID.String(),
 			ListenerType:         row.ListenerType,

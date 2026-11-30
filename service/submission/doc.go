@@ -33,11 +33,11 @@
 // without both.
 //
 // Authentication is database-backed rather than config-backed: the username is
-// an API-key prefix, candidates are loaded and verified with pkg/apikeys, and
-// exactly one match must resolve to one submission listener and tenant. The
+// a listener credential username, candidates are loaded and verified with pkg/credentials,
+// and exactly one match must resolve to one submission listener and tenant. The
 // SASL authorization identity must equal the authentication identity, the
 // listener must be a submission listener, and the listener tenant must match
-// the API key tenant. The verified binding is stored for the connection and
+// the credential tenant. The verified binding is stored for the connection and
 // copied into Raven replacement sessions, including EHLO after AUTH.
 //
 // # Abuse controls and sender authorization
@@ -107,7 +107,7 @@
 //
 // # Caches
 //
-// cache.go holds bounded expirable LRUs for API key candidates, listeners,
+// cache.go holds bounded expirable LRUs for listener credential candidates, listeners,
 // sending-domain policies, verified domains, and auth results, plus 5 s caches
 // for tenant suspension, the outbound abuse pause, and non-empty shared IP pool
 // lists. Dedicated-pool lifecycle and lease checks run once per message, not

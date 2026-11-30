@@ -10,8 +10,8 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/synqronlabs/raven/sasl"
 
-	"corbie.sh/apikeys"
 	"corbie.sh/config"
+	"corbie.sh/credentials"
 
 	db "corbie.sh/store/postgres/gen"
 	dbclone "corbie.sh/store/postgres/rowclone"
@@ -20,16 +20,16 @@ import (
 func TestAuthVerifierCachesSuccessfulCredentials(t *testing.T) {
 	tenantID := uuid.New()
 	listenerID := uuid.New()
-	passwordHash, err := apikeys.Hash("dev-secret")
+	passwordHash, err := credentials.Hash("dev-secret")
 	require.NoError(t, err)
 
 	store := &countingSubmissionStore{
-		apiKeysByPrefix: map[string][]db.ApiKey{
+		credentialsByUsername: map[string][]db.ListenerCredential{
 			"mxr_tx_demo": {{
 				TenantID:   tenantID,
 				ListenerID: listenerID,
-				KeyPrefix:  "mxr_tx_demo",
-				KeyHash:    passwordHash,
+				Username:   "mxr_tx_demo",
+				SecretHash: passwordHash,
 			}},
 		},
 		listeners: map[uuid.UUID]db.Listener{
@@ -55,7 +55,7 @@ func TestAuthVerifierCachesSuccessfulCredentials(t *testing.T) {
 	resolved, err = verifier.Verify(context.Background(), creds)
 	require.NoError(t, err)
 	assert.Equal(t, tenantID, resolved.tenantID)
-	assert.Equal(t, 1, store.apiKeyLookups)
+	assert.Equal(t, 1, store.credentialLookups)
 	assert.Equal(t, 1, store.listenerLookups)
 }
 
@@ -65,8 +65,8 @@ func TestCachedSubmissionStoreCachesPositiveLookups(t *testing.T) {
 	domainStatus := verifiedSendingDomainStatus
 
 	store := &countingSubmissionStore{
-		apiKeysByPrefix: map[string][]db.ApiKey{
-			"mxr_tx_demo": {{KeyPrefix: "mxr_tx_demo"}},
+		credentialsByUsername: map[string][]db.ListenerCredential{
+			"mxr_tx_demo": {{Username: "mxr_tx_demo"}},
 		},
 		listeners: map[uuid.UUID]db.Listener{
 			listenerID: {
@@ -94,14 +94,14 @@ func TestCachedSubmissionStoreCachesPositiveLookups(t *testing.T) {
 	cached := newCachedSubmissionStore(store)
 	ctx := context.Background()
 
-	apiKeys, err := cached.ListAPIKeysByPrefix(ctx, "mxr_tx_demo")
+	credentials, err := cached.ListListenerCredentialsByUsername(ctx, "mxr_tx_demo")
 	require.NoError(t, err)
-	require.Len(t, apiKeys, 1)
-	apiKeys[0].KeyPrefix = "mutated"
+	require.Len(t, credentials, 1)
+	credentials[0].Username = "mutated"
 
-	apiKeys, err = cached.ListAPIKeysByPrefix(ctx, "mxr_tx_demo")
+	credentials, err = cached.ListListenerCredentialsByUsername(ctx, "mxr_tx_demo")
 	require.NoError(t, err)
-	assert.Equal(t, "mxr_tx_demo", apiKeys[0].KeyPrefix)
+	assert.Equal(t, "mxr_tx_demo", credentials[0].Username)
 
 	listener, err := cached.GetListener(ctx, listenerID)
 	require.NoError(t, err)
@@ -139,7 +139,7 @@ func TestCachedSubmissionStoreCachesPositiveLookups(t *testing.T) {
 	_, mutated := snapshot["vip"]["mutated@example.com"]
 	assert.False(t, mutated)
 
-	assert.Equal(t, 1, store.apiKeyLookups)
+	assert.Equal(t, 1, store.credentialLookups)
 	assert.Equal(t, 1, store.listenerLookups)
 	assert.Equal(t, 1, store.domainLookups)
 	assert.Equal(t, 1, store.ipPoolLookups)
@@ -240,14 +240,14 @@ func TestCachedSubmissionStoreDoesNotCacheEmptyIPPools(t *testing.T) {
 }
 
 type countingSubmissionStore struct {
-	apiKeysByPrefix  map[string][]db.ApiKey
-	listeners        map[uuid.UUID]db.Listener
-	domains          map[submissionDomainCacheKey]db.Domain
-	domainPolicies   map[uuid.UUID][]db.ListSubmissionListenerDomainGrantsRow
-	poolsByStream    map[string][]db.IpPool
-	recipientSetRows map[uuid.UUID][]db.ListRecipientSetMembersByTenantRow
+	credentialsByUsername map[string][]db.ListenerCredential
+	listeners             map[uuid.UUID]db.Listener
+	domains               map[submissionDomainCacheKey]db.Domain
+	domainPolicies        map[uuid.UUID][]db.ListSubmissionListenerDomainGrantsRow
+	poolsByStream         map[string][]db.IpPool
+	recipientSetRows      map[uuid.UUID][]db.ListRecipientSetMembersByTenantRow
 
-	apiKeyLookups       int
+	credentialLookups   int
 	listenerLookups     int
 	domainLookups       int
 	domainPolicyLookups int
@@ -270,9 +270,9 @@ func (s *countingSubmissionStore) GetListener(_ context.Context, id uuid.UUID) (
 	return dbclone.Listener(s.listeners[id]), nil
 }
 
-func (s *countingSubmissionStore) ListAPIKeysByPrefix(_ context.Context, keyPrefix string) ([]db.ApiKey, error) {
-	s.apiKeyLookups++
-	return dbclone.APIKeys(s.apiKeysByPrefix[keyPrefix]), nil
+func (s *countingSubmissionStore) ListListenerCredentialsByUsername(_ context.Context, username string) ([]db.ListenerCredential, error) {
+	s.credentialLookups++
+	return dbclone.ListenerCredentials(s.credentialsByUsername[username]), nil
 }
 
 func (s *countingSubmissionStore) ListIPPoolsByStreamType(_ context.Context, streamType string) ([]db.IpPool, error) {

@@ -52,7 +52,7 @@ is what the client tier is.
 - **The client tier stays a leafnode with its own accounts and its own JetStream domain.** Browsers
   are the untrusted audience, so they get a separate server, separate accounts, and a mirror of
   `CLIENT_NOTIFY`; their pulls and acknowledgements never touch the bus. That is what bounds what a
-  stolen API key can do, and it is why the tier is not simply another account.
+  stolen credential can do, and it is why the tier is not simply another account.
 - **Edge agents** run outside Kubernetes, on the machines that hold sending IPs.
 
 The hop to the bus is on the accept path: every spool write and every task publication crosses it,

@@ -28,7 +28,7 @@ var configureScopes = []string{
 	"smtp_relays.read", "smtp_relays.write", "smtp_relays.delete",
 	"storage_integrations.read", "storage_integrations.write", "storage_integrations.delete",
 	"webhook_endpoints.read", "webhook_endpoints.write", "webhook_endpoints.delete",
-	"api_keys.read", "api_keys.write", "api_keys.delete",
+	"listener_credentials.read", "listener_credentials.write", "listener_credentials.delete",
 	"connected_apps.read",
 }
 

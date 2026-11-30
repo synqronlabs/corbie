@@ -54,8 +54,8 @@ SELECT
     limits.max_mta_listeners,
     limits.max_domains,
     limits.max_inbound_routes,
-    limits.max_api_keys,
-    limits.max_api_keys_per_listener,
+    limits.max_listener_credentials,
+    limits.max_listener_credentials_per_listener,
     limits.max_script_source_bytes,
     limits.max_script_revisions_per_listener,
     limits.max_smtp_relays,
@@ -101,8 +101,8 @@ INSERT INTO limit_profile_limits (
     max_mta_listeners,
     max_domains,
     max_inbound_routes,
-    max_api_keys,
-    max_api_keys_per_listener,
+    max_listener_credentials,
+    max_listener_credentials_per_listener,
     max_script_source_bytes,
     max_script_revisions_per_listener,
     max_smtp_relays,
@@ -140,8 +140,8 @@ INSERT INTO limit_profile_limits (
     sqlc.arg('max_mta_listeners'),
     sqlc.arg('max_domains'),
     sqlc.arg('max_inbound_routes'),
-    sqlc.arg('max_api_keys'),
-    sqlc.arg('max_api_keys_per_listener'),
+    sqlc.arg('max_listener_credentials'),
+    sqlc.arg('max_listener_credentials_per_listener'),
     sqlc.arg('max_script_source_bytes'),
     sqlc.arg('max_script_revisions_per_listener'),
     sqlc.arg('max_smtp_relays'),
@@ -179,8 +179,8 @@ ON CONFLICT (profile_id) DO UPDATE SET
     max_mta_listeners = EXCLUDED.max_mta_listeners,
     max_domains = EXCLUDED.max_domains,
     max_inbound_routes = EXCLUDED.max_inbound_routes,
-    max_api_keys = EXCLUDED.max_api_keys,
-    max_api_keys_per_listener = EXCLUDED.max_api_keys_per_listener,
+    max_listener_credentials = EXCLUDED.max_listener_credentials,
+    max_listener_credentials_per_listener = EXCLUDED.max_listener_credentials_per_listener,
     max_script_source_bytes = EXCLUDED.max_script_source_bytes,
     max_script_revisions_per_listener = EXCLUDED.max_script_revisions_per_listener,
     max_smtp_relays = EXCLUDED.max_smtp_relays,
@@ -234,8 +234,8 @@ SELECT
     q.max_mta_listeners,
     q.max_domains,
     q.max_inbound_routes,
-    q.max_api_keys,
-    q.max_api_keys_per_listener,
+    q.max_listener_credentials,
+    q.max_listener_credentials_per_listener,
     q.max_script_source_bytes,
     q.max_script_revisions_per_listener,
     q.max_smtp_relays,
@@ -287,8 +287,8 @@ SELECT
     q.max_mta_listeners,
     q.max_domains,
     q.max_inbound_routes,
-    q.max_api_keys,
-    q.max_api_keys_per_listener,
+    q.max_listener_credentials,
+    q.max_listener_credentials_per_listener,
     q.max_script_source_bytes,
     q.max_script_revisions_per_listener,
     q.max_smtp_relays,
@@ -361,8 +361,8 @@ INSERT INTO tenant_limit_overrides (
     max_mta_listeners,
     max_domains,
     max_inbound_routes,
-    max_api_keys,
-    max_api_keys_per_listener,
+    max_listener_credentials,
+    max_listener_credentials_per_listener,
     max_script_source_bytes,
     max_script_revisions_per_listener,
     max_smtp_relays,
@@ -400,8 +400,8 @@ INSERT INTO tenant_limit_overrides (
     sqlc.narg('max_mta_listeners'),
     sqlc.narg('max_domains'),
     sqlc.narg('max_inbound_routes'),
-    sqlc.narg('max_api_keys'),
-    sqlc.narg('max_api_keys_per_listener'),
+    sqlc.narg('max_listener_credentials'),
+    sqlc.narg('max_listener_credentials_per_listener'),
     sqlc.narg('max_script_source_bytes'),
     sqlc.narg('max_script_revisions_per_listener'),
     sqlc.narg('max_smtp_relays'),
@@ -439,8 +439,8 @@ ON CONFLICT (tenant_id) DO UPDATE SET
     max_mta_listeners = EXCLUDED.max_mta_listeners,
     max_domains = EXCLUDED.max_domains,
     max_inbound_routes = EXCLUDED.max_inbound_routes,
-    max_api_keys = EXCLUDED.max_api_keys,
-    max_api_keys_per_listener = EXCLUDED.max_api_keys_per_listener,
+    max_listener_credentials = EXCLUDED.max_listener_credentials,
+    max_listener_credentials_per_listener = EXCLUDED.max_listener_credentials_per_listener,
     max_script_source_bytes = EXCLUDED.max_script_source_bytes,
     max_script_revisions_per_listener = EXCLUDED.max_script_revisions_per_listener,
     max_smtp_relays = EXCLUDED.max_smtp_relays,
@@ -511,8 +511,8 @@ SELECT
     COALESCE(o.max_mta_listeners, q.max_mta_listeners)::int AS max_mta_listeners,
     COALESCE(o.max_domains, q.max_domains)::int AS max_domains,
     COALESCE(o.max_inbound_routes, q.max_inbound_routes)::int AS max_inbound_routes,
-    COALESCE(o.max_api_keys, q.max_api_keys)::int AS max_api_keys,
-    COALESCE(o.max_api_keys_per_listener, q.max_api_keys_per_listener)::int AS max_api_keys_per_listener,
+    COALESCE(o.max_listener_credentials, q.max_listener_credentials)::int AS max_listener_credentials,
+    COALESCE(o.max_listener_credentials_per_listener, q.max_listener_credentials_per_listener)::int AS max_listener_credentials_per_listener,
     COALESCE(o.max_script_source_bytes, q.max_script_source_bytes)::int AS max_script_source_bytes,
     COALESCE(o.max_script_revisions_per_listener, q.max_script_revisions_per_listener)::int AS max_script_revisions_per_listener,
     COALESCE(o.max_smtp_relays, q.max_smtp_relays)::int AS max_smtp_relays,
@@ -554,7 +554,7 @@ SELECT
     (SELECT COUNT(*) FROM listeners l WHERE l.tenant_id = sqlc.arg('tenant_id') AND l.listener_type = 'mta')::bigint AS mta_listeners,
     (SELECT COUNT(*) FROM domains d WHERE d.tenant_id = sqlc.arg('tenant_id'))::bigint AS domains,
     (SELECT COUNT(*) FROM inbound_routes ir WHERE ir.tenant_id = sqlc.arg('tenant_id'))::bigint AS inbound_routes,
-    (SELECT COUNT(*) FROM api_keys ak WHERE ak.tenant_id = sqlc.arg('tenant_id'))::bigint AS api_keys,
+    (SELECT COUNT(*) FROM listener_credentials ak WHERE ak.tenant_id = sqlc.arg('tenant_id'))::bigint AS listener_credentials,
     (
         SELECT COALESCE(MAX(octet_length(script.source)), 0)
         FROM listeners l
@@ -592,12 +592,12 @@ SELECT
             'listener_display_name', l.display_name
         )
         FROM listeners l
-        LEFT JOIN api_keys ak ON ak.listener_id = l.id
+        LEFT JOIN listener_credentials ak ON ak.listener_id = l.id
         WHERE l.tenant_id = sqlc.arg('tenant_id')
         GROUP BY l.id, l.display_name
         ORDER BY COUNT(ak.id) DESC, l.id ASC
         LIMIT 1
-    ) AS api_keys_per_listener,
+    ) AS listener_credentials_per_listener,
     (
         SELECT jsonb_build_object(
             'usage', COUNT(script.id),
@@ -626,9 +626,9 @@ SELECT
         LIMIT 1
     ) AS recipient_set_members_per_set;
 
--- name: CountAPIKeysByListener :one
+-- name: CountListenerCredentialsByListener :one
 SELECT COUNT(*)::bigint
-FROM api_keys
+FROM listener_credentials
 WHERE listener_id = $1;
 
 -- name: CountListenerScriptRevisions :one
