@@ -254,6 +254,10 @@ linters:
               desc: core never imports Paddle (ARCHITECTURE.md rule 7)
             - pkg: github.com/zitadel
               desc: ZITADEL is not ported (docs/porting/rules.md)
+          # The OIDC library is the one module of that organization core uses: the sign-in client
+          # and the connected-apps server (docs/design/identity.md). The longer match wins.
+          allow:
+            - github.com/zitadel/oidc/v3
     exhaustive:
       # A default branch that rejects the remaining members is exhaustive, and
       # proto *_UNSPECIFIED zero values are not meaningful switch cases.
