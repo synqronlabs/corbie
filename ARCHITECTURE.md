@@ -49,7 +49,7 @@ and Kubernetes runs one image with different arguments. `corbie version` prints 
 | `corbie ledgerwriter` | `service/ledgerwriter` | Persists mail ledger events into ClickHouse. |
 | `corbie rawmessage` | `service/rawmessage` | Authorizes raw `.eml` downloads and streams them from the spool. |
 | `corbie natscallout` | `service/natscallout` | Authenticates client notification connections on the client NATS tier. |
-| `corbie scheduler` | `service/scheduler` | Runs durable reconciliation jobs: DNS, IP pools, secret cleanup. |
+| `corbie scheduler` | `service/scheduler` | Runs durable reconciliation jobs: domain DNS provisioning, deprovisioning, and verification, inbound-route DNS verification, and the domain status notices. |
 | `corbie migrate` | `store/postgres/migrations`, `store/clickhouse/migrations` | Applies schema. |
 | `corbie nats` | `bus` | Bootstraps JetStream streams and prints callout keys. |
 | `corbie-cloud billing` | `cloud/billing/worker` | Usage snapshots and period settlement with Paddle. |

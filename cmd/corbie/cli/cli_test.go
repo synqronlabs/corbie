@@ -134,7 +134,7 @@ func TestMigrateCommandRejectsArguments(t *testing.T) {
 }
 
 func TestServiceCommandsRejectArguments(t *testing.T) {
-	for _, name := range []string{"archive", "edge", "feedback", "ledgerwriter", "mta", "natscallout", "outcomes", "rawmessage", "submission"} {
+	for _, name := range []string{"archive", "edge", "feedback", "ledgerwriter", "mta", "natscallout", "outcomes", "rawmessage", "scheduler", "submission"} {
 		t.Run(name, func(t *testing.T) {
 			if code, _, stderr := run(t, cli.Core(), name, "extra"); code != cli.ExitUsage || !strings.Contains(stderr, name+" takes no arguments") {
 				t.Fatalf("%s extra: code %d, stderr %q", name, code, stderr)
