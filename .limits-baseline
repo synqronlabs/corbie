@@ -60,10 +60,6 @@ service/submission/service.go | metrics.recordAcceptedMessage | revive:argument-
 service/submission/service.go | newMetrics | funlen
 service/submission/service.go | newService | funlen
 service/submission/service.go | newService | revive:argument-limit
-service/submission/service.go | session.Data | funlen
-service/submission/service.go | session.Data | gocognit
-service/submission/service.go | session.Data | gocyclo
-service/submission/service.go | session.Data | nestif
 service/submission/service.go | session.Mail | funlen
 service/submission/service.go | session.verifyCredentials | funlen
 service/submission/service.go | session.verifyCredentials | gocognit
