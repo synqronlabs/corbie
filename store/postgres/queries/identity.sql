@@ -1,0 +1,50 @@
+-- name: GetUserIdentityBySubject :one
+SELECT sqlc.embed(i), u.status AS user_status
+FROM user_identities i
+JOIN users u ON u.id = i.user_id
+WHERE i.issuer = $1 AND i.subject = $2;
+
+-- name: CreateUser :one
+INSERT INTO users (display_name, email)
+VALUES ($1, $2)
+RETURNING *;
+
+-- name: CreateUserIdentity :one
+INSERT INTO user_identities (user_id, issuer, subject, provider_kind, email, email_verified)
+VALUES ($1, $2, $3, $4, $5, $6)
+RETURNING *;
+
+-- name: TouchUserIdentity :one
+-- Records a sign-in through the identity, with the email the provider reports now.
+UPDATE user_identities
+SET email = $2, email_verified = $3, last_seen_at = CURRENT_TIMESTAMP
+WHERE id = $1
+RETURNING *;
+
+-- name: GetUser :one
+SELECT * FROM users
+WHERE id = $1;
+
+-- name: CreateAuthSession :one
+INSERT INTO auth_sessions (token_hash, user_id, identity_id, expires_at)
+VALUES ($1, $2, $3, $4)
+RETURNING *;
+
+-- name: GetAuthSessionByTokenHash :one
+-- The session a bearer token names, with its user's state. Expiry and revocation are the caller's
+-- to check, so it can tell them apart in its logs.
+SELECT sqlc.embed(s), u.status AS user_status, u.is_platform_admin
+FROM auth_sessions s
+JOIN users u ON u.id = s.user_id
+WHERE s.token_hash = $1;
+
+-- name: TouchAuthSession :exec
+-- Moves the idle timeout forward, at most once a minute per session.
+UPDATE auth_sessions
+SET last_seen_at = CURRENT_TIMESTAMP
+WHERE id = $1 AND last_seen_at < CURRENT_TIMESTAMP - interval '1 minute';
+
+-- name: RevokeAuthSession :exec
+UPDATE auth_sessions
+SET revoked_at = CURRENT_TIMESTAMP
+WHERE id = $1 AND revoked_at IS NULL;

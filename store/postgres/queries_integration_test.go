@@ -5,9 +5,11 @@ package postgres_test
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -157,4 +159,70 @@ func TestIntegrationTenantHoldWrites(t *testing.T) {
 	all, err := q.ReleaseTenantHolds(ctx, tenant.ID)
 	require.NoError(t, err)
 	assert.Len(t, all, 1)
+}
+
+func TestIntegrationIdentityQueries(t *testing.T) {
+	ctx := context.Background()
+	q := db.New(testutil.NewPostgresPool(t))
+	tenant, err := q.CreateTenant(ctx, "acme")
+	require.NoError(t, err)
+	email := "ada@example.com"
+	user, err := q.CreateUser(ctx, db.CreateUserParams{DisplayName: "Ada", Email: &email})
+	require.NoError(t, err)
+	identity, err := q.CreateUserIdentity(ctx, db.CreateUserIdentityParams{
+		UserID: user.ID, Issuer: "https://issuer.example", Subject: "42", ProviderKind: "oidc", Email: &email, EmailVerified: true,
+	})
+	require.NoError(t, err)
+	found, err := q.GetUserIdentityBySubject(ctx, db.GetUserIdentityBySubjectParams{Issuer: "https://issuer.example", Subject: "42"})
+	require.NoError(t, err)
+	assert.Equal(t, identity.ID, found.UserIdentity.ID)
+	assert.Equal(t, "active", found.UserStatus)
+
+	session, err := q.CreateAuthSession(ctx, db.CreateAuthSessionParams{
+		TokenHash: []byte("session-hash"), UserID: user.ID, IdentityID: identity.ID,
+		ExpiresAt: time.Now().Add(time.Hour),
+	})
+	require.NoError(t, err)
+	require.NoError(t, q.RevokeAuthSession(ctx, session.ID))
+	byHash, err := q.GetAuthSessionByTokenHash(ctx, []byte("session-hash"))
+	require.NoError(t, err)
+	assert.True(t, byHash.AuthSession.RevokedAt.Valid)
+
+	_, err = q.CreateMember(ctx, db.CreateMemberParams{TenantID: tenant.ID, UserID: user.ID, Role: "owner"})
+	require.NoError(t, err)
+	owners, err := q.CountOwners(ctx, tenant.ID)
+	require.NoError(t, err)
+	assert.Equal(t, int64(1), owners)
+	memberships, err := q.ListMembershipsByUser(ctx, user.ID)
+	require.NoError(t, err)
+	require.Len(t, memberships, 1)
+	assert.Equal(t, "acme", memberships[0].Slug)
+	members, err := q.ListMembersPage(ctx, db.ListMembersPageParams{TenantID: tenant.ID, RowLimit: 10})
+	require.NoError(t, err)
+	require.Len(t, members, 1)
+
+	token, err := q.CreateAPIToken(ctx, db.CreateAPITokenParams{TenantID: tenant.ID, Name: "ci", TokenHash: []byte("token-hash"), Scopes: []string{"domains.read"}, CreatedBy: pgtype.UUID{Bytes: user.ID, Valid: true}})
+	require.NoError(t, err)
+	revoked, err := q.RevokeAPIToken(ctx, db.RevokeAPITokenParams{TenantID: tenant.ID, ID: token.ID})
+	require.NoError(t, err)
+	assert.Equal(t, int64(1), revoked)
+	revoked, err = q.RevokeAPIToken(ctx, db.RevokeAPITokenParams{TenantID: tenant.ID, ID: token.ID})
+	require.NoError(t, err)
+	assert.Zero(t, revoked, "revoking twice changes nothing")
+	listed, err := q.ListAPITokensPage(ctx, db.ListAPITokensPageParams{TenantID: tenant.ID, RowLimit: 10})
+	require.NoError(t, err)
+	assert.Empty(t, listed, "a revoked token is not listed")
+
+	invite, err := q.CreateInvite(ctx, db.CreateInviteParams{
+		TenantID: tenant.ID, Role: "operator", Email: "bob@example.com", TokenHash: []byte("invite-hash"),
+		ExpiresAt: time.Now().Add(time.Hour),
+	})
+	require.NoError(t, err)
+	require.NoError(t, q.MarkInviteAwaitingConfirmation(ctx, db.MarkInviteAwaitingConfirmationParams{
+		ID: invite.ID, AcceptedBy: pgtype.UUID{Bytes: user.ID, Valid: true}, AcceptedIdentityID: pgtype.UUID{Bytes: identity.ID, Valid: true},
+	}))
+	locked, err := q.LockInviteByTokenHash(ctx, []byte("invite-hash"))
+	require.NoError(t, err)
+	assert.Equal(t, "pending", locked.Status, "an acceptance awaiting confirmation stays pending")
+	assert.True(t, locked.AcceptedBy.Valid)
 }
