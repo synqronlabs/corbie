@@ -125,7 +125,7 @@ func (a *controlPlaneApp) connect(ctx context.Context, cfg *config.App, boot *co
 	if a.bus, err = bus.Connect(cfg.NATS.ConnectionConfig(cfg.Env)); err != nil {
 		return fmt.Errorf("connect to nats: %w", err)
 	}
-	if err := a.openAPI(ctx, boot, etcdCfg, controlPlane); err != nil {
+	if err := a.openAPI(ctx, boot, etcdCfg, controlPlane, cfg.Env); err != nil {
 		return err
 	}
 	return a.openBroker(boot, cfg.Accept.RelayGrants)
@@ -153,6 +153,9 @@ func resolveControlPlaneSecrets(ctx context.Context, provider config.SecretProvi
 	if cfg.ControlPlane.Identity, err = config.ResolveControlPlaneIdentitySecrets(ctx, provider, controlPlaneService, cfg.ControlPlane.Identity); err != nil {
 		return fmt.Errorf("resolve sign-in secrets: %w", err)
 	}
+	if cfg.ControlPlane.ConnectedApps, err = config.ResolveControlPlaneConnectedApps(ctx, provider, controlPlaneService, cfg.ControlPlane.ConnectedApps); err != nil {
+		return fmt.Errorf("resolve connected-app settings: %w", err)
+	}
 	if cfg.Accept.RelayGrants, err = config.ResolveHMACKeyRingSecrets(ctx, provider, controlPlaneService, "accept.relay_grants", cfg.Accept.RelayGrants); err != nil {
 		return fmt.Errorf("resolve relay grant secrets: %w", err)
 	}
@@ -160,7 +163,7 @@ func resolveControlPlaneSecrets(ctx context.Context, provider config.SecretProvi
 }
 
 // openAPI builds the resources, the control-plane handler, and its HTTP server.
-func (a *controlPlaneApp) openAPI(ctx context.Context, boot *config.Bootstrap, etcdCfg config.Etcd, controlPlane config.ControlPlane) error {
+func (a *controlPlaneApp) openAPI(ctx context.Context, boot *config.Bootstrap, etcdCfg config.Etcd, controlPlane config.ControlPlane, env string) error {
 	tenants, err := a.openTenants(ctx)
 	if err != nil {
 		return err
@@ -170,7 +173,11 @@ func (a *controlPlaneApp) openAPI(ctx context.Context, boot *config.Bootstrap, e
 		return err
 	}
 	opts := server.Options{Logger: a.logger, Holds: db.New(a.pool), Tenants: tenants, Domains: domains}
-	if err := a.openIdentity(controlPlane.Identity, controlPlane.RateLimits.Valkey, &opts); err != nil {
+	crypto, err := a.openConnectedApps(controlPlane.ConnectedApps, controlPlane.Identity.PublicURL, env, &opts)
+	if err != nil {
+		return fmt.Errorf("open connected apps: %w", err)
+	}
+	if err := a.openIdentity(controlPlane.Identity, controlPlane.RateLimits.Valkey, &opts, crypto); err != nil {
 		return fmt.Errorf("open identity: %w", err)
 	}
 	opts.Readiness = []probes.Check{

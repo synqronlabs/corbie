@@ -14,6 +14,7 @@ import (
 	"corbie.sh/controlplane/api"
 	"corbie.sh/controlplane/api/gen"
 	"corbie.sh/controlplane/apitoken"
+	"corbie.sh/controlplane/connectedapp"
 	"corbie.sh/controlplane/domain"
 	"corbie.sh/controlplane/invite"
 	"corbie.sh/controlplane/me"
@@ -48,11 +49,12 @@ type Options struct {
 	// Domains answers the domain and sending-domain policy operations.
 	Domains *domain.Service
 	// Members, APITokens, Me, and SignIn answer the identity operations.
-	Members   *member.Service
-	Invites   *invite.Service
-	APITokens *apitoken.Service
-	Me        *me.Service
-	SignIn    *idsignin.Flow
+	Members       *member.Service
+	Invites       *invite.Service
+	APITokens     *apitoken.Service
+	Me            *me.Service
+	SignIn        *idsignin.Flow
+	ConnectedApps *connectedapp.Service
 	// ErrorTables are the resources' error-to-problem tables, joined with the server's own into the
 	// one mapping (core/ARCHITECTURE.md, "Errors map to HTTP once").
 	ErrorTables [][]api.Mapping
@@ -74,24 +76,27 @@ type handler struct {
 	*apitokenAPI
 	*meAPI
 	*signinAPI
+	*connectedAppsAPI
 	unimplemented
 }
 
 // The resources' handlers are all named Handler; these aliases give each embedded field its own
 // name.
 type (
-	tenantAPI   = tenant.Handler
-	domainAPI   = domain.Handler
-	memberAPI   = member.Handler
-	inviteAPI   = invite.Handler
-	apitokenAPI = apitoken.Handler
-	meAPI       = me.Handler
-	signinAPI   = signin.Handler
+	tenantAPI        = tenant.Handler
+	domainAPI        = domain.Handler
+	memberAPI        = member.Handler
+	inviteAPI        = invite.Handler
+	apitokenAPI      = apitoken.Handler
+	meAPI            = me.Handler
+	signinAPI        = signin.Handler
+	connectedAppsAPI = connectedapp.Handler
 )
 
 // resourceErrors are the tables the server joins into the one mapping, beside the caller's.
 var resourceErrors = [][]api.Mapping{
-	errorTable, api.IdentityErrors, tenant.Errors, domain.Errors, member.Errors, invite.Errors, apitoken.Errors, signin.Errors,
+	errorTable, api.IdentityErrors, tenant.Errors, domain.Errors, member.Errors, invite.Errors,
+	apitoken.Errors, signin.Errors, connectedapp.Errors,
 }
 
 // compose builds the handler every operation is answered by.
@@ -101,20 +106,22 @@ func compose(opts Options, problems *api.Errors) (handler, error) {
 		return handler{}, fmt.Errorf("server: %w", err)
 	}
 	return handler{
-		tenantAPI:   tenant.NewHandler(opts.Tenants, problems),
-		domainAPI:   domain.NewHandler(opts.Domains, problems),
-		memberAPI:   member.NewHandler(opts.Members, problems),
-		inviteAPI:   invite.NewHandler(opts.Invites, problems),
-		apitokenAPI: apitoken.NewHandler(opts.APITokens, problems),
-		meAPI:       me.NewHandler(opts.Me, problems),
-		signinAPI:   signIn,
+		tenantAPI:        tenant.NewHandler(opts.Tenants, problems),
+		domainAPI:        domain.NewHandler(opts.Domains, problems),
+		memberAPI:        member.NewHandler(opts.Members, problems),
+		inviteAPI:        invite.NewHandler(opts.Invites, problems),
+		apitokenAPI:      apitoken.NewHandler(opts.APITokens, problems),
+		meAPI:            me.NewHandler(opts.Me, problems),
+		signinAPI:        signIn,
+		connectedAppsAPI: connectedapp.NewHandler(opts.ConnectedApps, problems),
 	}, nil
 }
 
 // required reports whether every dependency is set.
 func (opts Options) required() bool {
 	return opts.Logger != nil && opts.Holds != nil && opts.Tenants != nil && opts.Domains != nil &&
-		opts.Members != nil && opts.Invites != nil && opts.APITokens != nil && opts.Me != nil && opts.SignIn != nil
+		opts.Members != nil && opts.Invites != nil && opts.APITokens != nil && opts.Me != nil &&
+		opts.SignIn != nil && opts.ConnectedApps != nil
 }
 
 // unimplemented answers 501 for the operations no resource serves yet. It is embedded one level

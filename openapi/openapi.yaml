@@ -15,6 +15,8 @@ tags:
     description: A workspace's members and invites.
   - name: API tokens
     description: Workspace API tokens for machines.
+  - name: Connected apps
+    description: Third-party apps installed in a workspace through the device flow.
   - name: Tenants
     description: Workspace lifecycle and holds.
   - name: Listeners
@@ -80,6 +82,12 @@ paths:
     $ref: "./paths/api-tokens.yaml#/apiTokens"
   /v1/tenants/{slug}/api-tokens/{token_id}:
     $ref: "./paths/api-tokens.yaml#/apiToken"
+  /v1/connected-apps/verification:
+    $ref: "./paths/connected-apps.yaml#/connectedAppVerification"
+  /v1/tenants/{slug}/connected-apps:
+    $ref: "./paths/connected-apps.yaml#/connectedApps"
+  /v1/tenants/{slug}/connected-apps/{installation_id}:
+    $ref: "./paths/connected-apps.yaml#/connectedApp"
   /v1/tenants:
     $ref: "./paths/tenant-lifecycle.yaml#/tenants"
   /v1/tenants/{slug}:

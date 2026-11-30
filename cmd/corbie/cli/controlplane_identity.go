@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/valkey-io/valkey-go"
+	"github.com/zitadel/oidc/v3/pkg/op"
 
 	"corbie.sh/config"
 	"corbie.sh/controlplane/api"
@@ -30,7 +31,7 @@ const valkeyConnectTimeout = 5 * time.Second
 
 // openIdentity builds sign-in, sessions, the identity resources, and the security handler, and
 // sets them on opts. Sign-in keeps its state in the Valkey that rate limiting configures.
-func (a *controlPlaneApp) openIdentity(cfg config.ControlPlaneIdentity, store config.ControlPlaneRateLimitValkey, opts *server.Options) error {
+func (a *controlPlaneApp) openIdentity(cfg config.ControlPlaneIdentity, store config.ControlPlaneRateLimitValkey, opts *server.Options, crypto op.Crypto) error {
 	var err error
 	if a.valkey, err = openValkey(store); err != nil {
 		return err
@@ -59,7 +60,13 @@ func (a *controlPlaneApp) openIdentity(cfg config.ControlPlaneIdentity, store co
 	if opts.Me, err = me.NewService(queries, tx, sessions); err != nil {
 		return err
 	}
-	opts.Security, err = api.NewAuthorizer(sessions, queries, a.logger, nil)
+	var apps *identity.AppTokens
+	if crypto != nil {
+		if apps, err = identity.NewAppTokens(queries, crypto, nil); err != nil {
+			return err
+		}
+	}
+	opts.Security, err = api.NewAuthorizer(sessions, apps, queries, a.logger, nil)
 	return err
 }
 

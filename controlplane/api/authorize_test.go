@@ -107,7 +107,7 @@ func newFixture(t *testing.T) fixture {
 	var err error
 	f.sessions, err = identity.NewSessions(f.store, 0, 0, func() time.Time { return *f.clock })
 	require.NoError(t, err)
-	f.auth, err = api.NewAuthorizer(f.sessions, f.store, slog.New(slog.DiscardHandler), func() time.Time { return *f.clock })
+	f.auth, err = api.NewAuthorizer(f.sessions, nil, f.store, slog.New(slog.DiscardHandler), func() time.Time { return *f.clock })
 	require.NoError(t, err)
 	f.store.tenants["acme"] = db.Tenant{ID: uuid.New(), Slug: "acme", Status: "active"}
 	f.store.tenants["other"] = db.Tenant{ID: uuid.New(), Slug: "other", Status: "active"}
@@ -249,4 +249,61 @@ func TestRolesCoverTheContract(t *testing.T) {
 		assert.False(t, slices.Contains(operator, scope), "an operator has %s", scope)
 	}
 	assert.Empty(t, identity.Scopes("auditor"))
+}
+
+// appAuthStore is the app-token rows one test sees.
+type appAuthStore struct {
+	row  db.GetAppTokenRow
+	role string
+}
+
+func (s *appAuthStore) GetAppToken(context.Context, uuid.UUID) (db.GetAppTokenRow, error) {
+	return s.row, nil
+}
+
+func (s *appAuthStore) GetMemberRole(context.Context, db.GetMemberRoleParams) (string, error) {
+	if s.role == "" {
+		return "", pgx.ErrNoRows
+	}
+	return s.role, nil
+}
+
+func (s *appAuthStore) TouchAppToken(context.Context, uuid.UUID) error { return nil }
+func (s *appAuthStore) TouchInstallation(context.Context, uuid.UUID) error {
+	return nil
+}
+
+type plainDecrypter string
+
+func (d plainDecrypter) Decrypt(string) (string, error) { return string(d), nil }
+
+func TestAppTokensActOnlyInTheirInstallationWithinTheIntersection(t *testing.T) {
+	f := newFixture(t)
+	tokenID, installationID := uuid.New(), uuid.New()
+	apps, err := identity.NewAppTokens(&appAuthStore{
+		row: db.GetAppTokenRow{
+			AppToken: db.AppToken{ID: tokenID, ExpiresAt: epoch.Add(time.Hour)},
+			AppInstallation: db.AppInstallation{
+				ID: installationID, TenantID: f.store.tenants["acme"].ID, Status: "active",
+				ApprovedBy: uuid.New(), GrantedScopes: []string{"domains.read", "tenant.read"},
+			},
+			ClientStatus: "active",
+		},
+		role: "operator",
+	}, plainDecrypter(tokenID.String()+":"+installationID.String()), func() time.Time { return epoch })
+	require.NoError(t, err)
+	f.auth, err = api.NewAuthorizer(f.sessions, apps, f.store, slog.New(slog.DiscardHandler), func() time.Time { return epoch })
+	require.NoError(t, err)
+
+	p, err := f.call(gen.ListDomainsOperation, "acme", "opaque-app-token")
+	require.NoError(t, err)
+	assert.Equal(t, identity.App, p.Kind)
+	assert.Equal(t, installationID, p.InstallationID)
+
+	_, err = f.call(gen.ListDomainsOperation, "other", "opaque-app-token")
+	require.ErrorIs(t, err, identity.ErrNoWorkspace, "an installation acts in one workspace")
+	_, err = f.call(gen.CreateAPITokenOperation, "acme", "opaque-app-token")
+	require.ErrorIs(t, err, identity.ErrForbidden, "an app acts only within its granted scopes")
+	_, err = f.call(gen.GetMeOperation, "", "opaque-app-token")
+	require.ErrorIs(t, err, identity.ErrUnauthenticated, "an app is not a person")
 }

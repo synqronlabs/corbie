@@ -17,10 +17,12 @@ import (
 	"github.com/nats-io/nats.go/jetstream"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/zitadel/oidc/v3/pkg/op"
 
 	"corbie.sh/bus"
 	"corbie.sh/controlplane/api/gen"
 	"corbie.sh/controlplane/apitoken"
+	"corbie.sh/controlplane/connectedapp"
 	"corbie.sh/controlplane/domain"
 	"corbie.sh/controlplane/invite"
 	"corbie.sh/controlplane/me"
@@ -137,6 +139,8 @@ func identityOptions(t *testing.T, opts Options) Options {
 	require.NoError(t, err)
 	opts.SignIn, err = signin.NewFlow(nil, []string{"https://app.example.com/"}, struct{ signin.Store }{},
 		struct{ signin.Users }{}, struct{ signin.Sessions }{}, slog.New(slog.DiscardHandler))
+	require.NoError(t, err)
+	opts.ConnectedApps, err = connectedapp.NewService(struct{ connectedapp.Store }{}, noTx{}, op.NewAES256GCMCrypto([32]byte{}, "test"), nil)
 	require.NoError(t, err)
 	return opts
 }

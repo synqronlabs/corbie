@@ -1,0 +1,92 @@
+connectedAppVerification:
+  get:
+    tags: [Connected apps]
+    operationId: getConnectedAppVerification
+    summary: Look up a device code for the consent screen
+    description: >-
+      Shows the app asking to be installed, the scopes it requests, and the workspaces the signed-in
+      member may approve it in. An unknown, expired, used, or denied code is not found.
+    x-user-bound: true
+    x-required-scopes: []
+    parameters:
+      - name: user_code
+        in: query
+        required: true
+        schema: { type: string, minLength: 1, maxLength: 64 }
+    responses:
+      "200": {description: The consent screen's data., headers: {X-Trace-ID: {$ref: "../components/headers.yaml#/TraceID"}}, content: {application/json: {schema: {$ref: "../components/schemas/connected-apps.yaml#/ConnectedAppVerification"}}}}
+      "400": {$ref: "../components/responses.yaml#/BadRequest"}
+      "401": {$ref: "../components/responses.yaml#/Unauthorized"}
+      "404": {$ref: "../components/responses.yaml#/NotFound"}
+      "429": {$ref: "../components/responses.yaml#/TooManyRequests"}
+      "500": {$ref: "../components/responses.yaml#/InternalServerError"}
+      "503": {$ref: "../components/responses.yaml#/ServiceUnavailable"}
+  post:
+    tags: [Connected apps]
+    operationId: decideConnectedAppVerification
+    summary: Approve or deny a device code
+    description: >-
+      Approving installs the app in the chosen workspace with the granted scopes, which must be a
+      non-empty subset of what the app requested and what the member may grant. Denying ends the
+      flow. A member may approve only in a workspace they belong to.
+    x-user-bound: true
+    x-required-scopes: []
+    requestBody: {required: true, content: {application/json: {schema: {$ref: "../components/schemas/connected-apps.yaml#/ConnectedAppDecisionRequest"}}}}
+    responses:
+      "204": {description: The decision is recorded., headers: {X-Trace-ID: {$ref: "../components/headers.yaml#/TraceID"}}}
+      "400": {$ref: "../components/responses.yaml#/BadRequest"}
+      "401": {$ref: "../components/responses.yaml#/Unauthorized"}
+      "404": {$ref: "../components/responses.yaml#/NotFound"}
+      "409": {$ref: "../components/responses.yaml#/Conflict"}
+      "413": {$ref: "../components/responses.yaml#/ContentTooLarge"}
+      "415": {$ref: "../components/responses.yaml#/UnsupportedMediaType"}
+      "422": {$ref: "../components/responses.yaml#/UnprocessableContent"}
+      "429": {$ref: "../components/responses.yaml#/TooManyRequests"}
+      "500": {$ref: "../components/responses.yaml#/InternalServerError"}
+      "503": {$ref: "../components/responses.yaml#/ServiceUnavailable"}
+
+connectedApps:
+  parameters:
+    - $ref: "../components/parameters.yaml#/TenantSlug"
+  get:
+    tags: [Connected apps]
+    operationId: listConnectedApps
+    summary: List connected apps
+    description: The apps installed in the workspace, newest approval first.
+    x-tenant-bound: true
+    x-required-scopes: [connected_apps.read]
+    responses:
+      "200": {description: The workspace's installations., headers: {X-Trace-ID: {$ref: "../components/headers.yaml#/TraceID"}}, content: {application/json: {schema: {type: array, items: {$ref: "../components/schemas/connected-apps.yaml#/ConnectedAppInstallation"}}}}}
+      "400": {$ref: "../components/responses.yaml#/BadRequest"}
+      "401": {$ref: "../components/responses.yaml#/Unauthorized"}
+      "403": {$ref: "../components/responses.yaml#/Forbidden"}
+      "404": {$ref: "../components/responses.yaml#/NotFound"}
+      "423": {$ref: "../components/responses.yaml#/Locked"}
+      "429": {$ref: "../components/responses.yaml#/TooManyRequests"}
+      "500": {$ref: "../components/responses.yaml#/InternalServerError"}
+      "503": {$ref: "../components/responses.yaml#/ServiceUnavailable"}
+
+connectedApp:
+  parameters:
+    - $ref: "../components/parameters.yaml#/TenantSlug"
+    - {name: installation_id, in: path, required: true, schema: {type: string, format: uuid}}
+  delete:
+    tags: [Connected apps]
+    operationId: revokeConnectedApp
+    summary: Revoke a connected app
+    description: >-
+      Ends the installation and every token it holds. The app's next request is refused; the
+      installation stays as history.
+    x-tenant-bound: true
+    x-required-scopes: [connected_apps.write]
+    responses:
+      "204": {description: The installation is revoked., headers: {X-Trace-ID: {$ref: "../components/headers.yaml#/TraceID"}}}
+      "400": {$ref: "../components/responses.yaml#/BadRequest"}
+      "401": {$ref: "../components/responses.yaml#/Unauthorized"}
+      "403": {$ref: "../components/responses.yaml#/Forbidden"}
+      "404": {$ref: "../components/responses.yaml#/NotFound"}
+      "409": {$ref: "../components/responses.yaml#/Conflict"}
+      "423": {$ref: "../components/responses.yaml#/Locked"}
+      "429": {$ref: "../components/responses.yaml#/TooManyRequests"}
+      "500": {$ref: "../components/responses.yaml#/InternalServerError"}
+      "503": {$ref: "../components/responses.yaml#/ServiceUnavailable"}

@@ -47,6 +47,7 @@ func stopProbeServer(ctx context.Context, logger *slog.Logger, ready *probes.Rea
 func Core() []Command {
 	return []Command{
 		archiveCommand(),
+		connectedAppsCommand(),
 		controlPlaneCommand(),
 		edgeCommand(),
 		feedbackCommand(),

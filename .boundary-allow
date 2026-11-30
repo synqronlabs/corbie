@@ -21,3 +21,7 @@ deploy/base/nats-client-ingress.yaml | upgrade | Copied verbatim from mxRaven; a
 deploy/base/networkpolicies.yaml | upgrade | Copied verbatim from mxRaven; a WebSocket upgrade in a network-policy comment, not a purchase.
 go.mod | zitadel | The OpenID Connect library github.com/zitadel/oidc/v3 and its schema dependency, allowed by depguard; not the ZITADEL product (docs/design/identity.md, "Library").
 identity/signin/provider.go | zitadel | Imports the OpenID Connect library's relying party; not the ZITADEL product (docs/design/identity.md, "Library").
+cmd/corbie/cli/controlplane_connected.go | zitadel | Imports the OpenID Connect library's device-flow server and token encryption; not the ZITADEL product (docs/design/identity.md, "Library").
+cmd/corbie/cli/controlplane_identity.go | zitadel | Imports the OpenID Connect library's encryption for app access tokens; not the ZITADEL product (docs/design/identity.md, "Library").
+controlplane/connectedapp/** | zitadel | The device-flow server, token encryption, and their tests use the OpenID Connect library; not the ZITADEL product (docs/design/identity.md, "Library").
+controlplane/server/server_test.go | zitadel | The test builds the connected-app resource with the OpenID Connect library's token encryption; not the ZITADEL product (docs/design/identity.md, "Library").

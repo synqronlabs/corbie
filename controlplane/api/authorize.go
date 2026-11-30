@@ -46,20 +46,23 @@ type AuthStore interface {
 // follow still filter by it.
 type Authorizer struct {
 	sessions *identity.Sessions
+	apps     *identity.AppTokens
 	store    AuthStore
 	logger   *slog.Logger
 	now      func() time.Time
 }
 
-// NewAuthorizer returns the Authorizer; now, which decides API token expiry, defaults to time.Now.
-func NewAuthorizer(sessions *identity.Sessions, store AuthStore, logger *slog.Logger, now func() time.Time) (*Authorizer, error) {
+// NewAuthorizer returns the Authorizer; now, which decides API and app token expiry, defaults to
+// time.Now. A nil apps leaves connected-app tokens refused, which is what a control plane without
+// connected apps does.
+func NewAuthorizer(sessions *identity.Sessions, apps *identity.AppTokens, store AuthStore, logger *slog.Logger, now func() time.Time) (*Authorizer, error) {
 	if sessions == nil || store == nil || logger == nil {
 		return nil, errors.New("api: sessions, store, and logger are required")
 	}
 	if now == nil {
 		now = time.Now
 	}
-	return &Authorizer{sessions: sessions, store: store, logger: logger, now: now}, nil
+	return &Authorizer{sessions: sessions, apps: apps, store: store, logger: logger, now: now}, nil
 }
 
 // HandleBearerAuth authorizes one operation and puts the principal in the context.
@@ -80,7 +83,7 @@ func (a *Authorizer) HandleBearerAuth(ctx context.Context, operation gen.Operati
 	case identity.HasPrefix(auth.Token, identity.PrefixAPIToken):
 		p, err = a.machine(ctx, policy, auth.Token)
 	default:
-		err = identity.ErrUnauthenticated
+		p, err = a.app(ctx, policy, auth.Token)
 	}
 	if err != nil {
 		a.refused(ctx, operation, err)
@@ -162,6 +165,30 @@ func (a *Authorizer) machine(ctx context.Context, policy gen.OperationPolicy, to
 		return identity.Principal{}, fmt.Errorf("api: touch API token: %w", err)
 	}
 	return identity.Principal{Kind: identity.Machine, TokenID: row.ID, TenantID: row.TenantID, Scopes: row.Scopes}, nil
+}
+
+// app authorizes a connected app's access token: only on its own workspace's operations, with the
+// intersection of the approving member's current scopes and the installation's granted scopes. A
+// revoked installation, a suspended client, or a removed membership all fail in Authenticate.
+func (a *Authorizer) app(ctx context.Context, policy gen.OperationPolicy, token string) (identity.Principal, error) {
+	if a.apps == nil || !policy.TenantBound {
+		return identity.Principal{}, identity.ErrUnauthenticated
+	}
+	p, err := a.apps.Authenticate(ctx, token)
+	if err != nil {
+		return identity.Principal{}, err
+	}
+	workspace, err := a.workspace(ctx)
+	if err != nil {
+		return identity.Principal{}, err
+	}
+	if workspace.ID != p.TenantID {
+		return identity.Principal{}, identity.ErrNoWorkspace
+	}
+	if !identity.Covers(p.Scopes, policy.Scopes) {
+		return identity.Principal{}, identity.ErrForbidden
+	}
+	return p, nil
 }
 
 // workspace reads the workspace the operation's path names.
