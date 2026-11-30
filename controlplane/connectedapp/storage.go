@@ -26,7 +26,7 @@ type deviceStore interface {
 	GetAppClientByClientID(ctx context.Context, clientID string) (db.AppClient, error)
 	CreateDeviceAuthorization(ctx context.Context, arg db.CreateDeviceAuthorizationParams) (db.AppDeviceAuthorization, error)
 	GetDeviceAuthorizationByDeviceCode(ctx context.Context, deviceCodeHash []byte) (db.GetDeviceAuthorizationByDeviceCodeRow, error)
-	DeleteExpiredDeviceAuthorizations(ctx context.Context) error
+	DeleteExpiredDeviceAuthorizations(ctx context.Context) (int64, error)
 }
 
 // Storage implements the OIDC library's storage interfaces for the device
@@ -80,7 +80,7 @@ func (s *Storage) StoreDeviceAuthorization(ctx context.Context, clientID, device
 	}
 	// A user code is low entropy, so expired flows are purged whenever a new
 	// one starts rather than kept around.
-	if err := s.store.DeleteExpiredDeviceAuthorizations(ctx); err != nil {
+	if _, err := s.store.DeleteExpiredDeviceAuthorizations(ctx); err != nil {
 		return fmt.Errorf("connectedapp: purge expired flows: %w", err)
 	}
 	_, err = s.store.CreateDeviceAuthorization(ctx, db.CreateDeviceAuthorizationParams{

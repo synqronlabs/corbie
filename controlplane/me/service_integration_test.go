@@ -20,21 +20,13 @@ import (
 	"corbie.sh/testutil"
 )
 
-type revoker struct{ revoked []uuid.UUID }
-
-func (r *revoker) Revoke(_ context.Context, id uuid.UUID) error {
-	r.revoked = append(r.revoked, id)
-	return nil
-}
-
 func TestIntegrationAWorkspaceIsCreatedWithItsFirstOwner(t *testing.T) {
 	ctx := context.Background()
 	pool := testutil.NewPostgresPool(t)
 	q := db.New(pool)
 	tx, err := api.NewTxRunner(pool)
 	require.NoError(t, err)
-	sessions := &revoker{}
-	svc, err := me.NewService(q, tx, sessions, me.MailSettings{
+	svc, err := me.NewService(q, tx, me.MailSettings{
 		Enabled:          true,
 		SupportAddress:   "support@example.test",
 		SiteBaseURL:      "https://site.example.test",
@@ -82,5 +74,8 @@ func TestIntegrationAWorkspaceIsCreatedWithItsFirstOwner(t *testing.T) {
 	assert.Equal(t, "operator", got.Invites[0].Role)
 
 	require.NoError(t, svc.SignOut(ctx, p))
-	assert.Equal(t, []uuid.UUID{p.SessionID}, sessions.revoked)
+	var actor, action, resource string
+	require.NoError(t, pool.QueryRow(ctx, `SELECT actor_id, action, resource_id FROM audit_log WHERE action = 'session.sign_out'`).Scan(&actor, &action, &resource))
+	assert.Equal(t, user.ID.String(), actor)
+	assert.Equal(t, p.SessionID.String(), resource)
 }

@@ -38,6 +38,7 @@ import (
 	"corbie.sh/mail/mailbody"
 	mailnotify "corbie.sh/notify"
 	"corbie.sh/routing/actionvalidation"
+	"corbie.sh/scratchfs"
 	db "corbie.sh/store/postgres/gen"
 	dbclone "corbie.sh/store/postgres/rowclone"
 	"corbie.sh/telemetry"
@@ -243,7 +244,7 @@ func newService(
 		tracer = otel.Tracer(instrumentationName)
 	}
 
-	resolvedScratchDir, err := ensureMessageSpoolRoot(scratch.dir)
+	resolvedScratchDir, err := ensureScratchRoot(scratch.dir)
 	if err != nil {
 		return nil, fmt.Errorf("smtp submission: scratch directory: %w", err)
 	}
@@ -1010,7 +1011,7 @@ func (s *session) Data(headers ravenserver.MessageHeaders, body io.Reader) (resu
 	if body == nil {
 		body = strings.NewReader("")
 	}
-	bodyRelPath := bodySpoolRelativePath(s.tenantID, s.listener.ID, headerPlan.submissionMessageID, acceptedAt)
+	bodyRelPath := bodyScratchRelativePath(s.tenantID, s.listener.ID, headerPlan.submissionMessageID, acceptedAt)
 	bodyPath, bodyBytes, bodyHas8Bit, err := streamBodyToSpool(s.scratchRoot(), bodyRelPath, body)
 	if err != nil {
 		if errors.Is(err, ravenio.Err8BitIn7BitMode) {
@@ -1053,7 +1054,7 @@ func (s *session) Data(headers ravenserver.MessageHeaders, body io.Reader) (resu
 	messageBytes = headerBytes + bodyBytes
 	span.SetAttributes(attribute.Int64("corbie.smtp.message_bytes", messageBytes))
 
-	bodyFile, openErr := os.Open(bodyPath)
+	bodyFile, openErr := scratchfs.Open(s.scratchRoot(), bodyPath)
 	if openErr != nil {
 		return rejectData(dataRejection{
 			smtpError: &ravenserver.SMTPError{

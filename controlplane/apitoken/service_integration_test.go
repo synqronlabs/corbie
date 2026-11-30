@@ -21,9 +21,12 @@ import (
 
 func TestIntegrationTokensAreScopedShownOnceAndRevocable(t *testing.T) {
 	ctx := context.Background()
-	q := db.New(testutil.NewPostgresPool(t))
+	pool := testutil.NewPostgresPool(t)
+	q := db.New(pool)
+	tx, err := api.NewTxRunner(pool)
+	require.NoError(t, err)
 	now := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
-	svc, err := apitoken.NewService(q, func() time.Time { return now })
+	svc, err := apitoken.NewService(q, tx, func() time.Time { return now })
 	require.NoError(t, err)
 	acmeRow, err := q.CreateTenant(ctx, "acme")
 	require.NoError(t, err)
@@ -57,9 +60,9 @@ func TestIntegrationTokensAreScopedShownOnceAndRevocable(t *testing.T) {
 	_, _, err = svc.Create(ctx, acme, operator, apitoken.Request{Name: " ", Scopes: []string{"domains.read"}})
 	require.ErrorAs(t, err, &invalid)
 
-	require.ErrorIs(t, svc.Revoke(ctx, other, row.ID), apitoken.ErrNotFound, "another workspace cannot revoke it")
-	require.NoError(t, svc.Revoke(ctx, acme, row.ID))
-	require.ErrorIs(t, svc.Revoke(ctx, acme, row.ID), apitoken.ErrNotFound)
+	require.ErrorIs(t, svc.Revoke(ctx, other, operator, row.ID), apitoken.ErrNotFound, "another workspace cannot revoke it")
+	require.NoError(t, svc.Revoke(ctx, acme, operator, row.ID))
+	require.ErrorIs(t, svc.Revoke(ctx, acme, operator, row.ID), apitoken.ErrNotFound)
 
 	page, err := api.ParsePage(10, "", "api-tokens", 2, false)
 	require.NoError(t, err)

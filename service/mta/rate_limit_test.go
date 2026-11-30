@@ -118,7 +118,8 @@ func TestPublishSRSReturnsPreservesRateLimitCause(t *testing.T) {
 	require.NoError(t, os.WriteFile(messagePath, []byte("Subject: delivery status\r\n\r\nreport"), 0o600))
 
 	sess := &session{
-		limits: &rejectingAdmissionLimiter{err: errRateLimited},
+		scratchDir: filepath.Dir(messagePath),
+		limits:     &rejectingAdmissionLimiter{err: errRateLimited},
 		limitCfg: config.SMTPMTARateLimits{
 			Enabled: true,
 			DefaultPolicy: config.SMTPMTARateLimitPolicy{

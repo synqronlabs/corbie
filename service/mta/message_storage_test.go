@@ -22,7 +22,8 @@ func TestSpoolStorageRestrictsFileAndDirectoryPermissions(t *testing.T) {
 	require.NoError(t, err)
 	assertRestrictedSpoolFile(t, bodyPath)
 
-	sourcePath := filepath.Join(t.TempDir(), "source.eml")
+	require.NoError(t, os.MkdirAll(spoolRoot, 0o700))
+	sourcePath := filepath.Join(spoolRoot, "source.eml")
 	require.NoError(t, os.WriteFile(sourcePath, []byte("From: a@example.test\r\n\r\nbody\r\n"), 0o600))
 
 	copiedPath, _, err := copyRawMessageFileToSpool(spoolRoot, "tenants/t/listeners/l/2026/05/02/session/copied.eml", sourcePath, nil)
@@ -49,7 +50,8 @@ func TestSpoolStorageRestrictsFileAndDirectoryPermissions(t *testing.T) {
 
 func TestCopyRawMessageFileToSpoolPrependsHeaders(t *testing.T) {
 	spoolRoot := filepath.Join(t.TempDir(), "spool")
-	sourcePath := filepath.Join(t.TempDir(), "source.eml")
+	require.NoError(t, os.MkdirAll(spoolRoot, 0o700))
+	sourcePath := filepath.Join(spoolRoot, "source.eml")
 	message := []byte("Received: from client\r\n\r\nbody\r\n")
 	require.NoError(t, os.WriteFile(sourcePath, message, 0o600))
 	prefix := "Authentication-Results: mx.example.test; spf=pass\r\n"
@@ -67,7 +69,7 @@ func TestCopyRawMessageFileToSpoolPrependsHeaders(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, append([]byte(prefix), message...), copied)
 
-	digest, err := digestFileWithPrefix(sourcePath, []byte(prefix))
+	digest, err := digestFileWithPrefix(spoolRoot, sourcePath, []byte(prefix))
 	require.NoError(t, err)
 	assert.Equal(t, sha256.Sum256(copied), digest, "prefixed digest must identify the emitted copy")
 }

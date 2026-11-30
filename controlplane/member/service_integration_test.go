@@ -7,6 +7,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -21,6 +22,7 @@ import (
 type fixture struct {
 	svc       *member.Service
 	q         *db.Queries
+	pool      *pgxpool.Pool
 	workspace tenant.Tenant
 }
 
@@ -34,7 +36,7 @@ func newFixture(t *testing.T) fixture {
 	require.NoError(t, err)
 	row, err := q.CreateTenant(context.Background(), "acme")
 	require.NoError(t, err)
-	return fixture{svc: svc, q: q, workspace: tenant.Tenant{ID: row.ID, Slug: row.Slug, State: tenant.Active}}
+	return fixture{svc: svc, q: q, pool: pool, workspace: tenant.Tenant{ID: row.ID, Slug: row.Slug, State: tenant.Active}}
 }
 
 // join adds a user with the role and returns the principal they act as.
@@ -79,6 +81,12 @@ func TestIntegrationOnlyOwnersChangeOwners(t *testing.T) {
 	members, err := f.svc.List(ctx, f.workspace, page)
 	require.NoError(t, err)
 	assert.Len(t, members, 2)
+
+	var roleChanges, removals int
+	require.NoError(t, f.pool.QueryRow(ctx, `SELECT count(*) FROM audit_log WHERE action = 'member.role'`).Scan(&roleChanges))
+	require.NoError(t, f.pool.QueryRow(ctx, `SELECT count(*) FROM audit_log WHERE action = 'member.remove'`).Scan(&removals))
+	assert.Equal(t, 1, roleChanges)
+	assert.Equal(t, 1, removals)
 }
 
 // TestIntegrationConcurrentOwnerRemovalsKeepAnOwner is the concurrent test the design asks for: two

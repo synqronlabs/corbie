@@ -82,7 +82,15 @@ func (s *Service) Create(ctx context.Context, t tenant.Tenant, inviter identity.
 		if created, err = q.CreateInvite(ctx, params); err != nil {
 			return fmt.Errorf("invite: create: %w", err)
 		}
-		return queueMail(ctx, q, t, created)
+		if err := queueMail(ctx, q, t, created); err != nil {
+			return err
+		}
+		actorID, actorKind := identity.AuditActor(inviter)
+		return identity.RecordAudit(ctx, q, identity.AuditEvent{
+			TenantID: &t.ID, ActorID: actorID, ActorKind: actorKind,
+			Action: "invite.create", ResourceType: "workspace_invite", ResourceID: created.ID.String(), Status: "success",
+			Details: map[string]any{"role": string(role), "email": address},
+		})
 	})
 	return created, err
 }
@@ -138,7 +146,7 @@ func Cursor(inv db.WorkspaceInvite) []string {
 
 // Revoke revokes a pending invite, cancels its mail if it has not been sent, and makes a link
 // already sent useless.
-func (s *Service) Revoke(ctx context.Context, t tenant.Tenant, id uuid.UUID) error {
+func (s *Service) Revoke(ctx context.Context, t tenant.Tenant, actor identity.Principal, id uuid.UUID) error {
 	return s.tx.RunInTx(ctx, func(q db.Querier) error {
 		n, err := q.RevokeInvite(ctx, db.RevokeInviteParams{TenantID: t.ID, ID: id})
 		if err != nil {
@@ -155,7 +163,11 @@ func (s *Service) Revoke(ctx context.Context, t tenant.Tenant, id uuid.UUID) err
 		if err := q.ClearSystemMailJobTokensByResource(ctx, db.ClearSystemMailJobTokensByResourceParams(resource)); err != nil {
 			return fmt.Errorf("invite: clear token: %w", err)
 		}
-		return nil
+		actorID, actorKind := identity.AuditActor(actor)
+		return identity.RecordAudit(ctx, q, identity.AuditEvent{
+			TenantID: &t.ID, ActorID: actorID, ActorKind: actorKind,
+			Action: "invite.revoke", ResourceType: "workspace_invite", ResourceID: id.String(), Status: "success",
+		})
 	})
 }
 

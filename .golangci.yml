@@ -100,12 +100,10 @@ linters:
       - path: _test\.go$
         linters:
           - forcetypeassert
-      # G304: mailfacts reads a message's body from the scratch path the SMTP
-      # services compose from validated tenant, listener, and message identifiers,
-      # never from request input. Carried from mxRaven; it goes when the body is
-      # read through an os.Root (docs/porting/followups.md, 42). So do the copied
-      # mail-path services, at the call sites mxRaven reviewed.
-      - path: '^(mail/mailfacts/content|service/mta/(forwarding|header_edits|message_storage|reject_outcomes|service)|service/submission/(message_storage|service)|service/rawmessage/service)\.go$'
+      # G304: fsyncing a directory needs a directory handle, which os.Root does
+      # not expose. These files open only the scratch directories they already
+      # created and read nothing through them (docs/porting/followups.md, 42).
+      - path: '^service/(mta|submission)/sync_directory\.go$'
         linters:
           - gosec
         text: 'G304'

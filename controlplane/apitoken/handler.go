@@ -88,7 +88,11 @@ func (h *Handler) RevokeAPIToken(ctx context.Context, params gen.RevokeAPITokenP
 	if err != nil {
 		return api.Fail[gen.RevokeAPITokenRes](ctx, h.errs, err), nil
 	}
-	if err := h.svc.Revoke(ctx, t, uuid.UUID(params.TokenID)); err != nil {
+	actor, ok := identity.FromContext(ctx)
+	if !ok {
+		return api.Fail[gen.RevokeAPITokenRes](ctx, h.errs, errNoPrincipal), nil
+	}
+	if err := h.svc.Revoke(ctx, t, actor, uuid.UUID(params.TokenID)); err != nil {
 		return api.Fail[gen.RevokeAPITokenRes](ctx, h.errs, err), nil
 	}
 	return &gen.RevokeAPITokenNoContent{XTraceID: api.TraceID(ctx)}, nil

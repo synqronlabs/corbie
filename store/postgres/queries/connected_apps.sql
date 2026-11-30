@@ -75,7 +75,7 @@ UPDATE app_device_authorizations
 SET status = 'consumed'
 WHERE id = sqlc.arg('id') AND status = 'approved';
 
--- name: DeleteExpiredDeviceAuthorizations :exec
+-- name: DeleteExpiredDeviceAuthorizations :execrows
 DELETE FROM app_device_authorizations
 WHERE expires_at < CURRENT_TIMESTAMP - interval '1 day';
 

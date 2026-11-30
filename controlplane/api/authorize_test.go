@@ -105,7 +105,7 @@ func newFixture(t *testing.T) fixture {
 	now := epoch
 	f := fixture{store: newStore(), clock: &now}
 	var err error
-	f.sessions, err = identity.NewSessions(f.store, 0, 0, func() time.Time { return *f.clock })
+	f.sessions, err = identity.NewSessions(f.store, nil, 0, 0, func() time.Time { return *f.clock })
 	require.NoError(t, err)
 	f.auth, err = api.NewAuthorizer(f.sessions, nil, f.store, slog.New(slog.DiscardHandler), func() time.Time { return *f.clock })
 	require.NoError(t, err)

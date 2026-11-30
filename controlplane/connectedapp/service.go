@@ -46,7 +46,7 @@ type Store interface {
 	ApproveDeviceAuthorization(ctx context.Context, arg db.ApproveDeviceAuthorizationParams) (db.AppDeviceAuthorization, error)
 	DenyDeviceAuthorization(ctx context.Context, id uuid.UUID) (int64, error)
 	ConsumeDeviceAuthorization(ctx context.Context, id uuid.UUID) (int64, error)
-	DeleteExpiredDeviceAuthorizations(ctx context.Context) error
+	DeleteExpiredDeviceAuthorizations(ctx context.Context) (int64, error)
 	CreateInstallation(ctx context.Context, arg db.CreateInstallationParams) (db.AppInstallation, error)
 	GetInstallationByID(ctx context.Context, id uuid.UUID) (db.GetInstallationByIDRow, error)
 	ListInstallationsByTenant(ctx context.Context, tenantID uuid.UUID) ([]db.ListInstallationsByTenantRow, error)
@@ -231,6 +231,14 @@ func (s *Service) install(ctx context.Context, row db.GetDeviceAuthorizationByUs
 		if err != nil {
 			return fmt.Errorf("connectedapp: install: %w", err)
 		}
+		actorID, actorKind := identity.AuditActor(p)
+		if err := identity.RecordAudit(ctx, q, identity.AuditEvent{
+			TenantID: &tenantID, ActorID: actorID, ActorKind: actorKind,
+			Action: "app.install", ResourceType: "app_installation", ResourceID: installation.ID.String(), Status: "success",
+			Details: map[string]any{"client_id": row.AppDeviceAuthorization.AppClientID.String(), "scopes": granted},
+		}); err != nil {
+			return err
+		}
 		return markApproved(ctx, q, approval{
 			flowID: row.AppDeviceAuthorization.ID, tenantID: tenantID, granted: granted,
 			principal: p, installationID: installation.ID,
@@ -288,7 +296,7 @@ func (s *Service) Installations(ctx context.Context, t tenant.Tenant) ([]Install
 
 // RevokeInstallation ends the app's access to the workspace and revokes every
 // token it holds.
-func (s *Service) RevokeInstallation(ctx context.Context, t tenant.Tenant, id uuid.UUID) error {
+func (s *Service) RevokeInstallation(ctx context.Context, t tenant.Tenant, actor identity.Principal, id uuid.UUID) error {
 	return s.tx.RunInTx(ctx, func(q db.Querier) error {
 		n, err := q.RevokeInstallation(ctx, db.RevokeInstallationParams{ID: id, TenantID: t.ID})
 		if err != nil {
@@ -300,7 +308,11 @@ func (s *Service) RevokeInstallation(ctx context.Context, t tenant.Tenant, id uu
 		if err := q.RevokeInstallationTokens(ctx, id); err != nil {
 			return fmt.Errorf("connectedapp: revoke installation tokens: %w", err)
 		}
-		return nil
+		actorID, actorKind := identity.AuditActor(actor)
+		return identity.RecordAudit(ctx, q, identity.AuditEvent{
+			TenantID: &t.ID, ActorID: actorID, ActorKind: actorKind,
+			Action: "app.revoke", ResourceType: "app_installation", ResourceID: id.String(), Status: "success",
+		})
 	})
 }
 
@@ -327,14 +339,26 @@ func (s *Service) RegisterClient(ctx context.Context, clientID, displayName, hom
 	if err != nil {
 		return db.AppClient{}, err
 	}
-	app, err := s.store.CreateAppClient(ctx, db.CreateAppClientParams{
-		ClientID: clientID, DisplayName: displayName, HomepageUrl: strings.TrimSpace(homepageURL), Scopes: requested,
+	var app db.AppClient
+	err = s.tx.RunInTx(ctx, func(q db.Querier) error {
+		var err error
+		app, err = q.CreateAppClient(ctx, db.CreateAppClientParams{
+			ClientID: clientID, DisplayName: displayName, HomepageUrl: strings.TrimSpace(homepageURL), Scopes: requested,
+		})
+		if api.IsUniqueViolation(err) {
+			return api.Invalid("client_id is already registered", api.FieldError{Pointer: "/client_id", Code: "conflict"})
+		}
+		if err != nil {
+			return fmt.Errorf("connectedapp: register client: %w", err)
+		}
+		return identity.RecordAudit(ctx, q, identity.AuditEvent{
+			ActorID: "operator", ActorKind: identity.AuditSystem,
+			Action: "app.register", ResourceType: "app_client", ResourceID: app.ClientID, Status: "success",
+			Details: map[string]any{"display_name": app.DisplayName, "scopes": app.Scopes},
+		})
 	})
-	if api.IsUniqueViolation(err) {
-		return db.AppClient{}, api.Invalid("client_id is already registered", api.FieldError{Pointer: "/client_id", Code: "conflict"})
-	}
 	if err != nil {
-		return db.AppClient{}, fmt.Errorf("connectedapp: register client: %w", err)
+		return db.AppClient{}, err
 	}
 	return app, nil
 }
@@ -350,14 +374,19 @@ func (s *Service) Clients(ctx context.Context) ([]db.AppClient, error) {
 
 // SuspendClient stops a registered app from starting a flow or using a token.
 func (s *Service) SuspendClient(ctx context.Context, clientID string) error {
-	n, err := s.store.SuspendAppClient(ctx, clientID)
-	if err != nil {
-		return fmt.Errorf("connectedapp: suspend client: %w", err)
-	}
-	if n == 0 {
-		return ErrNotFound
-	}
-	return nil
+	return s.tx.RunInTx(ctx, func(q db.Querier) error {
+		n, err := q.SuspendAppClient(ctx, clientID)
+		if err != nil {
+			return fmt.Errorf("connectedapp: suspend client: %w", err)
+		}
+		if n == 0 {
+			return ErrNotFound
+		}
+		return identity.RecordAudit(ctx, q, identity.AuditEvent{
+			ActorID: "operator", ActorKind: identity.AuditSystem,
+			Action: "app.suspend", ResourceType: "app_client", ResourceID: clientID, Status: "success",
+		})
+	})
 }
 
 // deviceByUserCode resolves a user code the member typed. User codes are

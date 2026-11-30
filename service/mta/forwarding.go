@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"fmt"
-	"os"
 	"strings"
 	"time"
 
@@ -19,6 +18,7 @@ import (
 	"corbie.sh/mail/feedbackreport"
 	"corbie.sh/mail/smtputf8"
 	"corbie.sh/mail/srs"
+	"corbie.sh/scratchfs"
 	db "corbie.sh/store/postgres/gen"
 	"corbie.sh/telemetry"
 )
@@ -45,7 +45,7 @@ func newForwardingSRSValidator(cfg config.SMTPForwarding) (*srs.Rewriter, error)
 }
 
 func (s *session) publishSRSReturns(ctx context.Context, copies *scratchCopies, messagePath string, parsedHeaders mail.Headers, acceptedAt time.Time, sizeBytes int64) error {
-	raw, err := os.ReadFile(messagePath)
+	raw, err := scratchfs.ReadFile(s.scratchRoot(), messagePath)
 	if err != nil {
 		return fmt.Errorf("read SRS return message: %w", err)
 	}

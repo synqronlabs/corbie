@@ -27,11 +27,6 @@ type Store interface {
 	ListPendingInvitesByEmail(ctx context.Context, email string) ([]db.ListPendingInvitesByEmailRow, error)
 }
 
-// SessionRevoker ends a session. *identity.Sessions implements it.
-type SessionRevoker interface {
-	Revoke(ctx context.Context, id uuid.UUID) error
-}
-
 // MailSettings is what the welcome message needs from the platform mail
 // identity. A disabled platform mail queues nothing.
 type MailSettings struct {
@@ -47,18 +42,17 @@ const welcomeMailAttempts = 10
 
 // Service holds the operations.
 type Service struct {
-	store    Store
-	tx       api.TxRunner
-	sessions SessionRevoker
-	mail     MailSettings
+	store Store
+	tx    api.TxRunner
+	mail  MailSettings
 }
 
 // NewService checks the dependencies and returns the Service.
-func NewService(store Store, tx api.TxRunner, sessions SessionRevoker, mail MailSettings) (*Service, error) {
-	if store == nil || tx == nil || sessions == nil {
-		return nil, errors.New("me: store, transactions, and sessions are required")
+func NewService(store Store, tx api.TxRunner, mail MailSettings) (*Service, error) {
+	if store == nil || tx == nil {
+		return nil, errors.New("me: store and transactions are required")
 	}
-	return &Service{store: store, tx: tx, sessions: sessions, mail: mail}, nil
+	return &Service{store: store, tx: tx, mail: mail}, nil
 }
 
 // Me is the signed-in person, the workspaces they belong to, and the invites
@@ -90,9 +84,17 @@ func (s *Service) Get(ctx context.Context, p identity.Principal) (Me, error) {
 	return Me{User: user, Memberships: memberships, Invites: invites}, nil
 }
 
-// SignOut revokes the session the request was made with.
+// SignOut revokes the session the request was made with and records the event.
 func (s *Service) SignOut(ctx context.Context, p identity.Principal) error {
-	return s.sessions.Revoke(ctx, p.SessionID)
+	return s.tx.RunInTx(ctx, func(q db.Querier) error {
+		if err := q.RevokeAuthSession(ctx, p.SessionID); err != nil {
+			return fmt.Errorf("me: revoke session: %w", err)
+		}
+		return identity.RecordAudit(ctx, q, identity.AuditEvent{
+			ActorID: p.UserID.String(), ActorKind: identity.AuditHuman,
+			Action: "session.sign_out", ResourceType: "session", ResourceID: p.SessionID.String(), Status: "success",
+		})
+	})
 }
 
 // CreateWorkspace creates an active workspace with the person as its first owner, together.

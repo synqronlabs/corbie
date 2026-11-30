@@ -64,7 +64,7 @@ func testRawMessageSource(t *testing.T, raw []byte) rawMessageSource {
 
 	path := filepath.Join(t.TempDir(), "message.eml")
 	require.NoError(t, os.WriteFile(path, raw, 0o644))
-	return fileMessageSource{path: path}
+	return fileMessageSource{root: filepath.Dir(path), path: filepath.Base(path)}
 }
 
 func TestNewDKIMExpressionEnvTracksAlignedPasses(t *testing.T) {

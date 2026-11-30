@@ -27,6 +27,18 @@ const (
 	Awaiting
 )
 
+// String is the outcome as the audit detail names it.
+func (o Outcome) String() string {
+	switch o {
+	case Joined:
+		return "joined"
+	case Awaiting:
+		return "awaiting"
+	default:
+		return "unknown"
+	}
+}
+
 // Acceptance is an accepted invite's workspace and role.
 type Acceptance struct {
 	Outcome  Outcome
@@ -62,10 +74,20 @@ func (s *Service) Accept(ctx context.Context, p identity.Principal, token string
 		accepted := acceptance(inv.ID, p.UserID, p.IdentityID)
 		if !signedIn.EmailVerified || signedIn.Email == nil || !strings.EqualFold(*signedIn.Email, inv.Email) {
 			out.Outcome = Awaiting
-			return q.MarkInviteAwaitingConfirmation(ctx, db.MarkInviteAwaitingConfirmationParams(accepted))
+			if err := q.MarkInviteAwaitingConfirmation(ctx, db.MarkInviteAwaitingConfirmationParams(accepted)); err != nil {
+				return err
+			}
+		} else {
+			out.Outcome = Joined
+			if err := join(ctx, q, inv, p.UserID, accepted); err != nil {
+				return err
+			}
 		}
-		out.Outcome = Joined
-		return join(ctx, q, inv, p.UserID, accepted)
+		return identity.RecordAudit(ctx, q, identity.AuditEvent{
+			TenantID: &inv.TenantID, ActorID: p.UserID.String(), ActorKind: identity.AuditHuman,
+			Action: "invite.accept", ResourceType: "workspace_invite", ResourceID: inv.ID.String(), Status: "success",
+			Details: map[string]any{"identity_id": p.IdentityID.String(), "role": inv.Role, "outcome": out.Outcome.String()},
+		})
 	})
 	return out, err
 }
@@ -146,6 +168,14 @@ func (s *Service) Confirm(ctx context.Context, t tenant.Tenant, confirmer identi
 		userID := uuid.UUID(inv.AcceptedBy.Bytes)
 		accepted := acceptance(inv.ID, userID, uuid.UUID(inv.AcceptedIdentityID.Bytes))
 		if err := join(ctx, q, inv, userID, accepted); err != nil {
+			return err
+		}
+		actorID, actorKind := identity.AuditActor(confirmer)
+		if err := identity.RecordAudit(ctx, q, identity.AuditEvent{
+			TenantID: &t.ID, ActorID: actorID, ActorKind: actorKind,
+			Action: "invite.confirm", ResourceType: "workspace_invite", ResourceID: inv.ID.String(), Status: "success",
+			Details: map[string]any{"member_id": userID.String(), "identity_id": uuid.UUID(inv.AcceptedIdentityID.Bytes).String(), "role": inv.Role},
+		}); err != nil {
 			return err
 		}
 		member, err = q.GetMember(ctx, db.GetMemberParams{TenantID: t.ID, UserID: userID})

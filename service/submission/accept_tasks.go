@@ -42,7 +42,7 @@ func prepareScratchCopy(root string, tenantID, listenerID uuid.UUID, plan header
 		return nil, errors.New("submission header block is empty")
 	}
 	messageID := uuid.New()
-	relativePath := messageSpoolRelativePath(tenantID, listenerID, plan.submissionMessageID, messageID.String(), acceptedAt)
+	relativePath := messageScratchRelativePath(tenantID, listenerID, plan.submissionMessageID, messageID.String(), acceptedAt)
 	path, size, err := writeRenderedMessageFromFile(root, relativePath, plan.headerBlock, bodyPath)
 	if err != nil {
 		return nil, err
@@ -53,7 +53,7 @@ func prepareScratchCopy(root string, tenantID, listenerID uuid.UUID, plan header
 // remove deletes the copy from scratch.
 func (c *scratchCopy) remove() {
 	if c != nil {
-		removeSpoolFiles([]string{c.path})
+		removeScratchFiles([]string{c.path})
 	}
 }
 

@@ -133,9 +133,9 @@ func identityOptions(t *testing.T, opts Options) Options {
 	require.NoError(t, err)
 	opts.Invites, err = invite.NewService(struct{ invite.Store }{}, noTx{}, nil)
 	require.NoError(t, err)
-	opts.APITokens, err = apitoken.NewService(struct{ apitoken.Store }{}, nil)
+	opts.APITokens, err = apitoken.NewService(struct{ apitoken.Store }{}, noTx{}, nil)
 	require.NoError(t, err)
-	opts.Me, err = me.NewService(struct{ me.Store }{}, noTx{}, struct{ me.SessionRevoker }{}, me.MailSettings{})
+	opts.Me, err = me.NewService(struct{ me.Store }{}, noTx{}, me.MailSettings{})
 	require.NoError(t, err)
 	opts.SignIn, err = signin.NewFlow(nil, []string{"https://app.example.com/"}, struct{ signin.Store }{},
 		struct{ signin.Users }{}, struct{ signin.Sessions }{}, slog.New(slog.DiscardHandler))

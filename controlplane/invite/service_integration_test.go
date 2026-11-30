@@ -102,6 +102,10 @@ func TestIntegrationAVerifiedInviteeJoinsOnce(t *testing.T) {
 
 	_, err = f.svc.Accept(ctx, f.person(t, "eve@example.com", true), token)
 	require.ErrorIs(t, err, invite.ErrNotFound, "a token is single-use")
+
+	var actor string
+	require.NoError(t, f.pool.QueryRow(ctx, `SELECT actor_id FROM audit_log WHERE action = 'invite.accept'`).Scan(&actor))
+	assert.Equal(t, bob.UserID.String(), actor, "the audit log records who accepted")
 }
 
 func TestIntegrationAnUnverifiedAcceptanceWaitsForConfirmation(t *testing.T) {
@@ -138,10 +142,10 @@ func TestIntegrationInvitesKeepTheirRules(t *testing.T) {
 	revoked, err := f.svc.Create(ctx, f.workspace, f.owner, "dave@example.com", identity.RoleOperator)
 	require.NoError(t, err)
 	token := f.send(t)
-	require.NoError(t, f.svc.Revoke(ctx, f.workspace, revoked.ID))
+	require.NoError(t, f.svc.Revoke(ctx, f.workspace, f.owner, revoked.ID))
 	_, err = f.svc.Accept(ctx, f.person(t, "dave@example.com", true), token)
 	require.ErrorIs(t, err, invite.ErrNotFound, "revoking makes a sent link useless")
-	require.ErrorIs(t, f.svc.Revoke(ctx, f.workspace, revoked.ID), invite.ErrNotFound)
+	require.ErrorIs(t, f.svc.Revoke(ctx, f.workspace, f.owner, revoked.ID), invite.ErrNotFound)
 
 	_, err = f.svc.Create(ctx, f.workspace, f.owner, "erin@example.com", identity.RoleOperator)
 	require.NoError(t, err)

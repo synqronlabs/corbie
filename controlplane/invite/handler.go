@@ -78,11 +78,11 @@ func (h *Handler) CreateInvite(ctx context.Context, req *gen.CreateInviteRequest
 
 // RevokeInvite revokes a pending invite.
 func (h *Handler) RevokeInvite(ctx context.Context, params gen.RevokeInviteParams) (gen.RevokeInviteRes, error) {
-	t, err := tenant.Current(ctx)
+	t, p, err := caller(ctx)
 	if err != nil {
 		return api.Fail[gen.RevokeInviteRes](ctx, h.errs, err), nil
 	}
-	if err := h.svc.Revoke(ctx, t, uuid.UUID(params.InviteID)); err != nil {
+	if err := h.svc.Revoke(ctx, t, p, uuid.UUID(params.InviteID)); err != nil {
 		return api.Fail[gen.RevokeInviteRes](ctx, h.errs, err), nil
 	}
 	return &gen.RevokeInviteNoContent{XTraceID: api.TraceID(ctx)}, nil

@@ -225,6 +225,7 @@ func (s *Service) registerDrivers(opts Options, logger *slog.Logger) {
 	if opts.Holds != nil {
 		s.registerDriver(newHoldReconcileDriver(logger, opts.Queries, opts.Holds))
 	}
+	s.registerDriver(newRetentionDriver(logger, opts.Queries, opts.TxRunner))
 }
 
 // Run polls durable jobs, runs driver scans, and serves subscriptions until

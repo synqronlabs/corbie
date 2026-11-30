@@ -100,7 +100,7 @@ func newFixture(t *testing.T) fixture {
 	now := epoch
 	f := fixture{store: newStore(), clock: &now}
 	var err error
-	f.sessions, err = identity.NewSessions(f.store, 0, 0, func() time.Time { return *f.clock })
+	f.sessions, err = identity.NewSessions(f.store, nil, 0, 0, func() time.Time { return *f.clock })
 	require.NoError(t, err)
 	f.store.tenants["acme"] = db.Tenant{ID: uuid.New(), Slug: "acme", Status: "active"}
 	f.store.tenants["other"] = db.Tenant{ID: uuid.New(), Slug: "other", Status: "active"}
@@ -173,6 +173,6 @@ func TestSessionsEndWhenExpiredIdleRevokedOrDisabled(t *testing.T) {
 }
 
 func TestNewSessionsRefusesAnIdleTimeoutPastTheLifetime(t *testing.T) {
-	_, err := identity.NewSessions(newStore(), time.Hour, 2*time.Hour, nil)
+	_, err := identity.NewSessions(newStore(), nil, time.Hour, 2*time.Hour, nil)
 	require.Error(t, err)
 }

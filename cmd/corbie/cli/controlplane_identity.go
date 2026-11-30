@@ -41,7 +41,7 @@ func (a *controlPlaneApp) openIdentity(cfg config.ControlPlaneIdentity, platform
 	if err != nil {
 		return err
 	}
-	sessions, err := identity.NewSessions(queries, cfg.Sessions.Absolute(), cfg.Sessions.Idle(), nil)
+	sessions, err := identity.NewSessions(queries, tx, cfg.Sessions.Absolute(), cfg.Sessions.Idle(), nil)
 	if err != nil {
 		return err
 	}
@@ -54,10 +54,10 @@ func (a *controlPlaneApp) openIdentity(cfg config.ControlPlaneIdentity, platform
 	if opts.Invites, err = invite.NewService(queries, tx, nil); err != nil {
 		return err
 	}
-	if opts.APITokens, err = apitoken.NewService(queries, nil); err != nil {
+	if opts.APITokens, err = apitoken.NewService(queries, tx, nil); err != nil {
 		return err
 	}
-	if opts.Me, err = me.NewService(queries, tx, sessions, me.MailSettings{
+	if opts.Me, err = me.NewService(queries, tx, me.MailSettings{
 		Enabled:          platformMail.Enabled,
 		SupportAddress:   platformMail.SupportAddress,
 		SiteBaseURL:      platformMail.SiteBaseURL,

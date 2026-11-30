@@ -5,7 +5,6 @@ import (
 	"errors"
 	"io"
 	"net/url"
-	"os"
 	"regexp"
 	"strings"
 	"sync"
@@ -73,11 +72,15 @@ type Content interface {
 	Links() Links
 }
 
+// BodyOpener opens the message body for one walk. The caller opens it inside
+// its scratch root, so the mail library never names a filesystem path.
+type BodyOpener func() (io.ReadCloser, error)
+
 // ContentFromFile returns a Content over a spooled message body. One value is
 // shared by every recipient context of the message, so the body is parsed
 // once per message, not once per recipient.
-func ContentFromFile(headers mail.Headers, bodyPath string) Content {
-	return &spoolContent{headers: headers, bodyPath: bodyPath}
+func ContentFromFile(headers mail.Headers, open BodyOpener) Content {
+	return &spoolContent{headers: headers, open: open}
 }
 
 // ContentFromParts returns a Content over already-decoded parts, for the
@@ -103,8 +106,8 @@ func (c *staticContent) Attachments() []Attachment { return c.parts.attachments 
 func (c *staticContent) Links() Links { return c.links }
 
 type spoolContent struct {
-	headers  mail.Headers
-	bodyPath string
+	headers mail.Headers
+	open    BodyOpener
 
 	textOnce sync.Once
 	text     walkedParts
@@ -117,7 +120,7 @@ type spoolContent struct {
 // Text stops at the first text/plain part, so the common case reads only the
 // start of the body; it walks further only to find an HTML fallback.
 func (c *spoolContent) Text(maxBytes int) (string, bool) {
-	c.textOnce.Do(func() { c.text = walkBody(c.headers, c.bodyPath, false) })
+	c.textOnce.Do(func() { c.text = walkBody(c.headers, c.open, false) })
 	return c.text.text(maxBytes)
 }
 
@@ -136,7 +139,7 @@ func (c *spoolContent) Links() Links {
 
 func (c *spoolContent) walkFull() {
 	c.fullOnce.Do(func() {
-		c.full = walkBody(c.headers, c.bodyPath, true)
+		c.full = walkBody(c.headers, c.open, true)
 		c.links = c.full.links()
 	})
 }
@@ -173,9 +176,12 @@ var errWalkDone = errors.New("body walk done")
 // full it stops at the first text/plain part; with full it also measures
 // attachments and keeps the first text/plain and text/html parts for links.
 // A malformed or truncated body yields whatever was collected before it.
-func walkBody(headers mail.Headers, bodyPath string, full bool) walkedParts {
+func walkBody(headers mail.Headers, open BodyOpener, full bool) walkedParts {
 	var parts walkedParts
-	file, err := os.Open(bodyPath)
+	if open == nil {
+		return parts
+	}
+	file, err := open()
 	if err != nil {
 		return parts
 	}

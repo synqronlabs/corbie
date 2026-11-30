@@ -32,28 +32,27 @@ var Errors = []api.Mapping{
 	{Err: ErrNotFound, Status: http.StatusNotFound, Code: "api_token_not_found", Detail: "API token not found"},
 }
 
-// Store is what the token operations use. *db.Queries implements it.
+// Store is what the list reads. *db.Queries implements it.
 type Store interface {
-	CreateAPIToken(ctx context.Context, arg db.CreateAPITokenParams) (db.ApiToken, error)
 	ListAPITokensPage(ctx context.Context, arg db.ListAPITokensPageParams) ([]db.ApiToken, error)
-	RevokeAPIToken(ctx context.Context, arg db.RevokeAPITokenParams) (int64, error)
 }
 
 // Service holds the token operations.
 type Service struct {
 	store Store
+	tx    api.TxRunner
 	now   func() time.Time
 }
 
 // NewService checks the dependencies and returns the Service; now defaults to time.Now.
-func NewService(store Store, now func() time.Time) (*Service, error) {
-	if store == nil {
-		return nil, errors.New("apitoken: a store is required")
+func NewService(store Store, tx api.TxRunner, now func() time.Time) (*Service, error) {
+	if store == nil || tx == nil {
+		return nil, errors.New("apitoken: store and transactions are required")
 	}
 	if now == nil {
 		now = time.Now
 	}
-	return &Service{store: store, now: now}, nil
+	return &Service{store: store, tx: tx, now: now}, nil
 }
 
 // Request is a new token's name, scopes, and optional expiry.
@@ -94,9 +93,21 @@ func (s *Service) Create(ctx context.Context, t tenant.Tenant, creator identity.
 		return "", db.ApiToken{}, err
 	}
 	params.TokenHash = hash
-	row, err := s.store.CreateAPIToken(ctx, params)
+	var row db.ApiToken
+	err = s.tx.RunInTx(ctx, func(q db.Querier) error {
+		var err error
+		if row, err = q.CreateAPIToken(ctx, params); err != nil {
+			return fmt.Errorf("apitoken: create: %w", err)
+		}
+		actorID, actorKind := identity.AuditActor(creator)
+		return identity.RecordAudit(ctx, q, identity.AuditEvent{
+			TenantID: &t.ID, ActorID: actorID, ActorKind: actorKind,
+			Action: "api_token.create", ResourceType: "api_token", ResourceID: row.ID.String(), Status: "success",
+			Details: map[string]any{"name": row.Name, "scopes": row.Scopes},
+		})
+	})
 	if err != nil {
-		return "", db.ApiToken{}, fmt.Errorf("apitoken: create: %w", err)
+		return "", db.ApiToken{}, err
 	}
 	return token, row, nil
 }
@@ -129,13 +140,19 @@ func Cursor(row db.ApiToken) []string {
 }
 
 // Revoke ends the workspace's token; its next request is refused.
-func (s *Service) Revoke(ctx context.Context, t tenant.Tenant, id uuid.UUID) error {
-	n, err := s.store.RevokeAPIToken(ctx, db.RevokeAPITokenParams{TenantID: t.ID, ID: id})
-	if err != nil {
-		return fmt.Errorf("apitoken: revoke: %w", err)
-	}
-	if n == 0 {
-		return ErrNotFound
-	}
-	return nil
+func (s *Service) Revoke(ctx context.Context, t tenant.Tenant, actor identity.Principal, id uuid.UUID) error {
+	return s.tx.RunInTx(ctx, func(q db.Querier) error {
+		n, err := q.RevokeAPIToken(ctx, db.RevokeAPITokenParams{TenantID: t.ID, ID: id})
+		if err != nil {
+			return fmt.Errorf("apitoken: revoke: %w", err)
+		}
+		if n == 0 {
+			return ErrNotFound
+		}
+		actorID, actorKind := identity.AuditActor(actor)
+		return identity.RecordAudit(ctx, q, identity.AuditEvent{
+			TenantID: &t.ID, ActorID: actorID, ActorKind: actorKind,
+			Action: "api_token.revoke", ResourceType: "api_token", ResourceID: id.String(), Status: "success",
+		})
+	})
 }

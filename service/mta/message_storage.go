@@ -14,6 +14,7 @@ import (
 	ravenserver "github.com/synqronlabs/raven/server"
 
 	"corbie.sh/mail/mailbody"
+	"corbie.sh/scratchfs"
 )
 
 type rawMessageReader interface {
@@ -27,6 +28,7 @@ type rawMessageSource interface {
 }
 
 type fileMessageSource struct {
+	root string
 	path string
 }
 
@@ -35,14 +37,14 @@ func (s fileMessageSource) Open() (rawMessageReader, error) {
 	if strings.TrimSpace(s.path) == "" {
 		return nil, fmt.Errorf("smtp mta message source path is empty")
 	}
-	reader, err := os.Open(s.path)
+	reader, err := scratchfs.Open(s.root, s.path)
 	if err != nil {
 		return nil, fmt.Errorf("open smtp mta message source %q: %w", s.path, err)
 	}
 	return reader, nil
 }
 
-func ensureMessageSpoolRoot(root string) (string, error) {
+func ensureScratchRoot(root string) (string, error) {
 	trimmedRoot := strings.TrimSpace(root)
 	if trimmedRoot == "" {
 		return "", fmt.Errorf("smtp mta message spool root is empty")
@@ -63,7 +65,7 @@ func ensureMessageSpoolRoot(root string) (string, error) {
 // returns the absolute path, the number of bytes written, and whether the body
 // contains any byte with the high bit set.
 func streamBodyToSpool(spoolRoot, relativePath string, src io.Reader) (string, int64, bool, error) {
-	cleanRoot, err := ensureMessageSpoolRoot(spoolRoot)
+	cleanRoot, err := ensureScratchRoot(spoolRoot)
 	if err != nil {
 		return "", 0, false, err
 	}
@@ -78,7 +80,7 @@ func streamBodyToSpool(spoolRoot, relativePath string, src io.Reader) (string, i
 		return "", 0, false, fmt.Errorf("create smtp mta spool directory for %q: %w", finalPath, err)
 	}
 
-	f, err := os.OpenFile(finalPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	f, err := scratchfs.OpenFile(cleanRoot, finalPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return "", 0, false, fmt.Errorf("create smtp mta spool file %q: %w", finalPath, err)
 	}
@@ -96,8 +98,8 @@ func streamBodyToSpool(spoolRoot, relativePath string, src io.Reader) (string, i
 	return finalPath, n, sink.Has8Bit(), nil
 }
 
-func mtaBodySpoolRelativePath(sessionID string, now time.Time) string {
-	sessionToken := sanitizeSpoolToken(sessionID)
+func mtaBodyScratchRelativePath(sessionID string, now time.Time) string {
+	sessionToken := sanitizeScratchToken(sessionID)
 	if sessionToken == "" {
 		sessionToken = uuid.NewString()
 	}
@@ -114,8 +116,8 @@ func mtaBodySpoolRelativePath(sessionID string, now time.Time) string {
 	)
 }
 
-func mtaMessageSpoolRelativePath(sessionID string, now time.Time) string {
-	sessionToken := sanitizeSpoolToken(sessionID)
+func mtaMessageScratchRelativePath(sessionID string, now time.Time) string {
+	sessionToken := sanitizeScratchToken(sessionID)
 	if sessionToken == "" {
 		sessionToken = uuid.NewString()
 	}
@@ -132,12 +134,12 @@ func mtaMessageSpoolRelativePath(sessionID string, now time.Time) string {
 }
 
 func mtaTaskSpoolRelativePath(tenantID, listenerID uuid.UUID, sessionID, taskID string, now time.Time) string {
-	sessionToken := sanitizeSpoolToken(sessionID)
+	sessionToken := sanitizeScratchToken(sessionID)
 	if sessionToken == "" {
 		sessionToken = uuid.NewString()
 	}
 
-	taskToken := sanitizeSpoolToken(taskID)
+	taskToken := sanitizeScratchToken(taskID)
 	if taskToken == "" {
 		taskToken = uuid.NewString()
 	}
@@ -156,7 +158,7 @@ func mtaTaskSpoolRelativePath(tenantID, listenerID uuid.UUID, sessionID, taskID 
 }
 
 func writeRawMessageToSpool(spoolRoot, relativePath string, headers ravenserver.MessageHeaders, bodyPath string) (resultPath string, digest [sha256.Size]byte, err error) {
-	cleanRoot, err := ensureMessageSpoolRoot(spoolRoot)
+	cleanRoot, err := ensureScratchRoot(spoolRoot)
 	if err != nil {
 		return "", digest, err
 	}
@@ -171,7 +173,7 @@ func writeRawMessageToSpool(spoolRoot, relativePath string, headers ravenserver.
 		return "", digest, fmt.Errorf("create smtp mta message spool directory for %q: %w", resultPath, err)
 	}
 
-	bodyFile, err := os.Open(bodyPath)
+	bodyFile, err := scratchfs.Open(cleanRoot, bodyPath)
 	if err != nil {
 		return "", digest, fmt.Errorf("open smtp mta spool file %q: %w", bodyPath, err)
 	}
@@ -181,7 +183,7 @@ func writeRawMessageToSpool(spoolRoot, relativePath string, headers ravenserver.
 		}
 	}()
 
-	messageFile, err := os.OpenFile(resultPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	messageFile, err := scratchfs.OpenFile(cleanRoot, resultPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return "", digest, fmt.Errorf("create smtp mta message spool file %q: %w", resultPath, err)
 	}
@@ -225,7 +227,7 @@ func writeRawMessageToSpool(spoolRoot, relativePath string, headers ravenserver.
 // prepend when non-empty. The returned total includes the prefix, so downstream
 // size and hash claims describe the bytes this copy actually contains.
 func copyRawMessageFileToSpool(spoolRoot, relativePath, sourcePath string, prepend []byte) (resultPath string, total int64, err error) {
-	cleanRoot, err := ensureMessageSpoolRoot(spoolRoot)
+	cleanRoot, err := ensureScratchRoot(spoolRoot)
 	if err != nil {
 		return "", 0, err
 	}
@@ -244,7 +246,7 @@ func copyRawMessageFileToSpool(spoolRoot, relativePath, sourcePath string, prepe
 		return "", 0, fmt.Errorf("create smtp mta message spool directory for %q: %w", resultPath, err)
 	}
 
-	sourceFile, err := os.Open(trimmedSourcePath)
+	sourceFile, err := scratchfs.Open(cleanRoot, trimmedSourcePath)
 	if err != nil {
 		return "", 0, fmt.Errorf("open smtp mta source message %q: %w", trimmedSourcePath, err)
 	}
@@ -254,7 +256,7 @@ func copyRawMessageFileToSpool(spoolRoot, relativePath, sourcePath string, prepe
 		}
 	}()
 
-	messageFile, err := os.OpenFile(resultPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	messageFile, err := scratchfs.OpenFile(cleanRoot, resultPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return "", 0, fmt.Errorf("create smtp mta message spool file %q: %w", resultPath, err)
 	}
@@ -284,9 +286,9 @@ func copyRawMessageFileToSpool(spoolRoot, relativePath, sourcePath string, prepe
 // digestFileWithPrefix returns the SHA-256 of prefix followed by the contents of
 // path. It identifies the emitted message copy, which differs from the canonical
 // spool by the prepended Authentication-Results header.
-func digestFileWithPrefix(path string, prefix []byte) ([sha256.Size]byte, error) {
+func digestFileWithPrefix(root, path string, prefix []byte) ([sha256.Size]byte, error) {
 	var digest [sha256.Size]byte
-	file, err := os.Open(path)
+	file, err := scratchfs.Open(root, path)
 	if err != nil {
 		return digest, fmt.Errorf("open smtp mta message for digest %q: %w", path, err)
 	}
@@ -300,7 +302,7 @@ func digestFileWithPrefix(path string, prefix []byte) ([sha256.Size]byte, error)
 	return digest, nil
 }
 
-func removeSpoolFiles(paths []string) {
+func removeScratchFiles(paths []string) {
 	for _, path := range paths {
 		trimmedPath := strings.TrimSpace(path)
 		if trimmedPath == "" {
@@ -310,37 +312,9 @@ func removeSpoolFiles(paths []string) {
 	}
 }
 
-func sanitizeSpoolToken(value string) string {
+func sanitizeScratchToken(value string) string {
 	token := strings.TrimSpace(strings.Trim(value, "<>"))
 	token = strings.ReplaceAll(token, "/", "_")
 	token = strings.ReplaceAll(token, `\\`, "_")
 	return token
-}
-
-func syncDirectoryTree(startDir, stopDir string) error {
-	currentDir := filepath.Clean(startDir)
-	rootDir := filepath.Clean(stopDir)
-
-	for {
-		dir, err := os.Open(currentDir)
-		if err != nil {
-			return fmt.Errorf("open smtp mta spool directory %q: %w", currentDir, err)
-		}
-		syncErr := dir.Sync()
-		closeErr := dir.Close()
-		if syncErr != nil {
-			return fmt.Errorf("sync smtp mta spool directory %q: %w", currentDir, syncErr)
-		}
-		if closeErr != nil {
-			return fmt.Errorf("close smtp mta spool directory %q: %w", currentDir, closeErr)
-		}
-		if currentDir == rootDir {
-			return nil
-		}
-		nextDir := filepath.Dir(currentDir)
-		if nextDir == currentDir {
-			return nil
-		}
-		currentDir = nextDir
-	}
 }

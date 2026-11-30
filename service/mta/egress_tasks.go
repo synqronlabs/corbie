@@ -139,7 +139,7 @@ func buildMTASideEffectTasks(input mtaTaskInput, sideEffects []actionInstance) (
 			err = fmt.Errorf("%w %q", errUnsupportedMTAAction, sideEffect.ActionType)
 		}
 		if err != nil {
-			removeSpoolFiles(spoolPathsForTasks(tasks))
+			removeScratchFiles(spoolPathsForTasks(tasks))
 			return nil, err
 		}
 		tasks = append(tasks, task)

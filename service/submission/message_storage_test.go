@@ -15,7 +15,7 @@ import (
 func TestEnsureMessageSpoolRootCreatesDirectory(t *testing.T) {
 	rootPath := filepath.Join(t.TempDir(), "spool")
 
-	resolved, err := ensureMessageSpoolRoot(rootPath)
+	resolved, err := ensureScratchRoot(rootPath)
 	require.NoError(t, err)
 
 	assert.Equal(t, rootPath, resolved)
@@ -48,8 +48,8 @@ func TestMessageSpoolRelativePathIsUniqueAcrossSubmissionRetries(t *testing.T) {
 	listenerID := uuid.New()
 	acceptedAt := time.Date(2026, time.September, 12, 10, 0, 0, 0, time.UTC)
 
-	first := messageSpoolRelativePath(tenantID, listenerID, "<client@example.test>", "<client@example.test>", acceptedAt)
-	second := messageSpoolRelativePath(tenantID, listenerID, "<client@example.test>", "<client@example.test>", acceptedAt)
+	first := messageScratchRelativePath(tenantID, listenerID, "<client@example.test>", "<client@example.test>", acceptedAt)
+	second := messageScratchRelativePath(tenantID, listenerID, "<client@example.test>", "<client@example.test>", acceptedAt)
 
 	assert.NotEqual(t, first, second)
 	assert.Contains(t, first, "client@example.test")

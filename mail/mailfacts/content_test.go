@@ -2,6 +2,7 @@ package mailfacts
 
 import (
 	"encoding/base64"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -11,6 +12,11 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/synqronlabs/raven/mail"
 )
+
+func openFile(t *testing.T, path string) BodyOpener {
+	t.Helper()
+	return func() (io.ReadCloser, error) { return os.Open(path) }
+}
 
 func writeBody(t *testing.T, body string) string {
 	t.Helper()
@@ -62,7 +68,7 @@ PNGDATA
 
 func TestContentFromFileReadsTextAttachmentsAndLinks(t *testing.T) {
 	headers, path := invoiceMessage(t)
-	content := ContentFromFile(headers, path)
+	content := ContentFromFile(headers, openFile(t, path))
 
 	text, ok := content.Text(MaxBodyTextBytes)
 	require.True(t, ok)
@@ -92,7 +98,7 @@ Content-Type: text/html
 <html><head><style>.x{}</style></head><body><p>Hello <b>there</b></p><p>Second   line</p><script>alert(1)</script></body></html>
 --b--
 `
-	content := ContentFromFile(multipartHeaders("b"), writeBody(t, body))
+	content := ContentFromFile(multipartHeaders("b"), func() (io.ReadCloser, error) { return os.Open(writeBody(t, body)) })
 	text, ok := content.Text(MaxBodyTextBytes)
 	require.True(t, ok)
 	assert.Equal(t, "Hello there\n\nSecond line", text)
@@ -110,7 +116,7 @@ Content-Disposition: attachment; filename="a.zip"
 PK
 --b--
 `
-	content := ContentFromFile(multipartHeaders("b"), writeBody(t, body))
+	content := ContentFromFile(multipartHeaders("b"), func() (io.ReadCloser, error) { return os.Open(writeBody(t, body)) })
 	_, ok := content.Text(100)
 	assert.False(t, ok)
 	require.Len(t, content.Attachments(), 1)
@@ -123,7 +129,7 @@ func TestContentCapsAttachments(t *testing.T) {
 		body.WriteString("--b\nContent-Type: text/csv\nContent-Disposition: attachment; filename=\"f" + string(rune('a'+i%26)) + ".csv\"\n\nx\n")
 	}
 	body.WriteString("--b--\n")
-	content := ContentFromFile(multipartHeaders("b"), writeBody(t, body.String()))
+	content := ContentFromFile(multipartHeaders("b"), func() (io.ReadCloser, error) { return os.Open(writeBody(t, body.String())) })
 	assert.LessOrEqual(t, len(content.Attachments()), MaxAttachments)
 }
 

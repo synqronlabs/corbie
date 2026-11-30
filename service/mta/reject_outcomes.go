@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"fmt"
-	"os"
 	"strings"
 	"time"
 
@@ -14,12 +13,13 @@ import (
 	ledger "corbie.sh/api/proto/gen/corbie/v1"
 	mailledger "corbie.sh/ledger"
 	"corbie.sh/routing/actionvalidation"
+	"corbie.sh/scratchfs"
 	db "corbie.sh/store/postgres/gen"
 	"corbie.sh/telemetry"
 )
 
 func (s *session) persistRejectOutcomes(ctx context.Context, contexts []recipientContext, messageRef, messagePath, disposition string) error {
-	raw, err := os.ReadFile(messagePath)
+	raw, err := scratchfs.ReadFile(s.scratchRoot(), messagePath)
 	if err != nil {
 		return fmt.Errorf("read message for reject outcome: %w", err)
 	}

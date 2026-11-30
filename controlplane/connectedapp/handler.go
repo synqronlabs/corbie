@@ -97,7 +97,11 @@ func (h *Handler) RevokeConnectedApp(ctx context.Context, params gen.RevokeConne
 	if err != nil {
 		return api.Fail[gen.RevokeConnectedAppRes](ctx, h.errs, err), nil
 	}
-	if err := h.svc.RevokeInstallation(ctx, t, uuid.UUID(params.InstallationID)); err != nil {
+	actor, ok := identity.FromContext(ctx)
+	if !ok {
+		return api.Fail[gen.RevokeConnectedAppRes](ctx, h.errs, errNoPrincipal), nil
+	}
+	if err := h.svc.RevokeInstallation(ctx, t, actor, uuid.UUID(params.InstallationID)); err != nil {
 		return api.Fail[gen.RevokeConnectedAppRes](ctx, h.errs, err), nil
 	}
 	return &gen.RevokeConnectedAppNoContent{XTraceID: api.TraceID(ctx)}, nil

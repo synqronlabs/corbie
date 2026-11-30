@@ -11,9 +11,10 @@ import (
 	"github.com/google/uuid"
 
 	"corbie.sh/mail/mailbody"
+	"corbie.sh/scratchfs"
 )
 
-func ensureMessageSpoolRoot(root string) (string, error) {
+func ensureScratchRoot(root string) (string, error) {
 	trimmedRoot := strings.TrimSpace(root)
 	if trimmedRoot == "" {
 		return "", fmt.Errorf("submission message spool root is empty")
@@ -34,7 +35,7 @@ func ensureMessageSpoolRoot(root string) (string, error) {
 // returns the absolute path, the number of bytes written, and whether the body
 // contains any byte with the high bit set.
 func streamBodyToSpool(spoolRoot, relativePath string, src io.Reader) (string, int64, bool, error) {
-	cleanRoot, err := ensureMessageSpoolRoot(spoolRoot)
+	cleanRoot, err := ensureScratchRoot(spoolRoot)
 	if err != nil {
 		return "", 0, false, err
 	}
@@ -49,7 +50,7 @@ func streamBodyToSpool(spoolRoot, relativePath string, src io.Reader) (string, i
 		return "", 0, false, fmt.Errorf("create submission spool directory for %q: %w", finalPath, err)
 	}
 
-	f, err := os.OpenFile(finalPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	f, err := scratchfs.OpenFile(cleanRoot, finalPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return "", 0, false, fmt.Errorf("create body spool file %q: %w", finalPath, err)
 	}
@@ -71,7 +72,7 @@ func streamBodyToSpool(spoolRoot, relativePath string, src io.Reader) (string, i
 // to a new file at spoolRoot/relativePath. Returns the absolute path and total
 // bytes written.
 func writeRenderedMessageFromFile(spoolRoot, relativePath string, headerBlock []byte, bodyPath string) (resultPath string, total int64, err error) {
-	cleanRoot, err := ensureMessageSpoolRoot(spoolRoot)
+	cleanRoot, err := ensureScratchRoot(spoolRoot)
 	if err != nil {
 		return "", 0, err
 	}
@@ -86,7 +87,7 @@ func writeRenderedMessageFromFile(spoolRoot, relativePath string, headerBlock []
 		return "", 0, fmt.Errorf("create submission spool directory for %q: %w", resultPath, err)
 	}
 
-	bodyFile, err := os.Open(bodyPath)
+	bodyFile, err := scratchfs.Open(cleanRoot, bodyPath)
 	if err != nil {
 		return "", 0, fmt.Errorf("open body spool file %q: %w", bodyPath, err)
 	}
@@ -96,7 +97,7 @@ func writeRenderedMessageFromFile(spoolRoot, relativePath string, headerBlock []
 		}
 	}()
 
-	f, err := os.OpenFile(resultPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	f, err := scratchfs.OpenFile(cleanRoot, resultPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return "", 0, fmt.Errorf("create rendered message file %q: %w", resultPath, err)
 	}
@@ -140,10 +141,10 @@ func writeRenderedMessageFromFile(spoolRoot, relativePath string, headerBlock []
 	return resultPath, total, nil
 }
 
-// bodySpoolRelativePath returns the relative spool path for the temporary body
+// bodyScratchRelativePath returns the relative spool path for the temporary body
 // file that is created while processing a single submission.
-func bodySpoolRelativePath(tenantID, listenerID uuid.UUID, submissionMessageID string, now time.Time) string {
-	submissionToken := sanitizeSpoolToken(submissionMessageID)
+func bodyScratchRelativePath(tenantID, listenerID uuid.UUID, submissionMessageID string, now time.Time) string {
+	submissionToken := sanitizeScratchToken(submissionMessageID)
 	if submissionToken == "" {
 		submissionToken = uuid.NewString()
 	}
@@ -159,7 +160,7 @@ func bodySpoolRelativePath(tenantID, listenerID uuid.UUID, submissionMessageID s
 	)
 }
 
-func removeSpoolFiles(paths []string) {
+func removeScratchFiles(paths []string) {
 	for _, path := range paths {
 		trimmedPath := strings.TrimSpace(path)
 		if trimmedPath == "" {
@@ -169,13 +170,13 @@ func removeSpoolFiles(paths []string) {
 	}
 }
 
-func messageSpoolRelativePath(tenantID, listenerID uuid.UUID, submissionMessageID, taskMessageID string, now time.Time) string {
-	submissionToken := sanitizeSpoolToken(submissionMessageID)
+func messageScratchRelativePath(tenantID, listenerID uuid.UUID, submissionMessageID, taskMessageID string, now time.Time) string {
+	submissionToken := sanitizeScratchToken(submissionMessageID)
 	if submissionToken == "" {
 		submissionToken = uuid.NewString()
 	}
 
-	taskToken := sanitizeSpoolToken(taskMessageID)
+	taskToken := sanitizeScratchToken(taskMessageID)
 	if taskToken == "" {
 		taskToken = uuid.NewString()
 	}
@@ -194,37 +195,9 @@ func messageSpoolRelativePath(tenantID, listenerID uuid.UUID, submissionMessageI
 	)
 }
 
-func sanitizeSpoolToken(value string) string {
+func sanitizeScratchToken(value string) string {
 	token := strings.TrimSpace(strings.Trim(value, "<>"))
 	token = strings.ReplaceAll(token, "/", "_")
 	token = strings.ReplaceAll(token, `\\`, "_")
 	return token
-}
-
-func syncDirectoryTree(startDir, stopDir string) error {
-	currentDir := filepath.Clean(startDir)
-	rootDir := filepath.Clean(stopDir)
-
-	for {
-		dir, err := os.Open(currentDir)
-		if err != nil {
-			return fmt.Errorf("open submission spool directory %q: %w", currentDir, err)
-		}
-		syncErr := dir.Sync()
-		closeErr := dir.Close()
-		if syncErr != nil {
-			return fmt.Errorf("sync submission spool directory %q: %w", currentDir, syncErr)
-		}
-		if closeErr != nil {
-			return fmt.Errorf("close submission spool directory %q: %w", currentDir, closeErr)
-		}
-		if currentDir == rootDir {
-			return nil
-		}
-		nextDir := filepath.Dir(currentDir)
-		if nextDir == currentDir {
-			return nil
-		}
-		currentDir = nextDir
-	}
 }

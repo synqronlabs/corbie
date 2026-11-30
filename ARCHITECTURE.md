@@ -160,8 +160,8 @@ test files, because an external test package imports the package it tests.
    depguard rule: raven's `mail`, `io`, and `server` packages, `google/uuid`, `x/net/html`,
    `x/net/publicsuffix`, `golang-jwt`, and `bluemonday` (and `testify` in tests). Adding a library
    changes this list in the same commit. Nothing in `mail/*` reaches the network or a storage
-   service; `mail/mailfacts` still reads a message body from a local path until the spool moves
-   to the object store (`docs/porting/followups.md`).
+   service; `mail/mailfacts` reads a message body only through the opener its caller supplies, and
+   the SMTP services open that file through their scratch root.
 2. `routing/*` imports `mail/*`, its own packages, and `store`, `secrets`, and `config` where it
    reads live configuration, and `httpguard`, through which every call a script makes to a
    registered endpoint dials, so that no caller can reach a private address. It also imports the

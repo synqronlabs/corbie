@@ -101,6 +101,14 @@ func (s *Service) ReplaceRole(ctx context.Context, t tenant.Tenant, actor identi
 		if _, err := q.UpdateMemberRole(ctx, db.UpdateMemberRoleParams{TenantID: t.ID, UserID: userID, Role: string(role)}); err != nil {
 			return fmt.Errorf("member: update role: %w", err)
 		}
+		actorID, actorKind := identity.AuditActor(actor)
+		if err := identity.RecordAudit(ctx, q, identity.AuditEvent{
+			TenantID: &t.ID, ActorID: actorID, ActorKind: actorKind,
+			Action: "member.role", ResourceType: "member", ResourceID: userID.String(), Status: "success",
+			Details: map[string]any{"from": string(current.Role), "to": string(role)},
+		}); err != nil {
+			return err
+		}
 		current.Role = role
 		updated = current
 		return nil
@@ -127,7 +135,12 @@ func (s *Service) Remove(ctx context.Context, t tenant.Tenant, actor identity.Pr
 		if _, err := q.DeleteMember(ctx, db.DeleteMemberParams{TenantID: t.ID, UserID: userID}); err != nil {
 			return fmt.Errorf("member: delete: %w", err)
 		}
-		return nil
+		actorID, actorKind := identity.AuditActor(actor)
+		return identity.RecordAudit(ctx, q, identity.AuditEvent{
+			TenantID: &t.ID, ActorID: actorID, ActorKind: actorKind,
+			Action: "member.remove", ResourceType: "member", ResourceID: userID.String(), Status: "success",
+			Details: map[string]any{"role": string(current.Role)},
+		})
 	})
 }
 

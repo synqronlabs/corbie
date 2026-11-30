@@ -42,6 +42,7 @@ import (
 	mailpolicy "corbie.sh/routing/policy"
 	"corbie.sh/routing/recipientsets"
 	"corbie.sh/rspamd"
+	"corbie.sh/scratchfs"
 	db "corbie.sh/store/postgres/gen"
 	"corbie.sh/telemetry"
 	"corbie.sh/tlsreload"
@@ -320,7 +321,7 @@ func newService(
 		tracer = otel.Tracer(instrumentationName)
 	}
 
-	resolvedScratchDir, err := ensureMessageSpoolRoot(scratchDir)
+	resolvedScratchDir, err := ensureScratchRoot(scratchDir)
 	if err != nil {
 		return nil, fmt.Errorf("smtp mta: scratch directory: %w", err)
 	}
@@ -1041,7 +1042,8 @@ func (s *session) Data(headers ravenserver.MessageHeaders, body io.Reader) (resu
 		bodyReader = &io.LimitedReader{R: body, N: bodyLimit + 1}
 	}
 	acceptedAt := time.Now().UTC()
-	bodyPath, bodyBytes, bodyHas8Bit, err := streamBodyToSpool(s.scratchRoot(), mtaBodySpoolRelativePath(s.sessionID, acceptedAt), bodyReader)
+	bodyRelativePath := mtaBodyScratchRelativePath(s.sessionID, acceptedAt)
+	bodyPath, bodyBytes, bodyHas8Bit, err := streamBodyToSpool(s.scratchRoot(), bodyRelativePath, bodyReader)
 	if err != nil {
 		commandReason = "body_spool_failed"
 		failureCause = err
@@ -1067,7 +1069,7 @@ func (s *session) Data(headers ravenserver.MessageHeaders, body io.Reader) (resu
 	}
 
 	if !s.hasFeedbackRecipients() && !s.hasSRSReturnRecipients() {
-		bodyFile, err := os.Open(bodyPath)
+		bodyFile, err := scratchfs.Open(s.scratchRoot(), bodyPath)
 		if err != nil {
 			commandReason = "body_open_failed"
 			failureCause = err
@@ -1103,7 +1105,7 @@ func (s *session) Data(headers ravenserver.MessageHeaders, body io.Reader) (resu
 			}
 		}
 	}
-	messagePath, messageDigest, err := writeRawMessageToSpool(s.scratchRoot(), mtaMessageSpoolRelativePath(s.sessionID, acceptedAt), headers, bodyPath)
+	messagePath, messageDigest, err := writeRawMessageToSpool(s.scratchRoot(), mtaMessageScratchRelativePath(s.sessionID, acceptedAt), headers, bodyPath)
 	if err != nil {
 		commandReason = "message_spool_failed"
 		failureCause = err
@@ -1117,7 +1119,7 @@ func (s *session) Data(headers ravenserver.MessageHeaders, body io.Reader) (resu
 	defer os.Remove(messagePath) //nolint:errcheck
 	s.capacity.UseScratch(headerBytes + bodyBytes)
 	defer s.capacity.FreeScratch(headerBytes + bodyBytes)
-	rawMessage := fileMessageSource{path: messagePath}
+	rawMessage := fileMessageSource{root: s.scratchRoot(), path: messagePath}
 	copies := newScratchCopies(s.scratchRoot(), s.sessionID, acceptedAt)
 	copies.capacity = s.capacity
 	defer copies.remove()
@@ -1239,7 +1241,9 @@ func (s *session) Data(headers ravenserver.MessageHeaders, body io.Reader) (resu
 
 	contexts, err := s.resolveRecipientContexts(ctx, authResults, scans, parsedHeaders, messageFacts{
 		ref: transactionRef, headerBytes: headerBytes, bodyBytes: bodyBytes, has8Bit: bodyHas8Bit,
-		receivedAt: acceptedAt, bodyPath: bodyPath, content: mailfacts.ContentFromFile(parsedHeaders, bodyPath),
+		receivedAt: acceptedAt, bodyPath: bodyPath, content: mailfacts.ContentFromFile(parsedHeaders, func() (io.ReadCloser, error) {
+			return scratchfs.Open(s.scratchRoot(), bodyRelativePath)
+		}),
 	})
 	if err != nil {
 		commandReason = "recipient_context_resolution_failed"
@@ -1287,7 +1291,7 @@ func (s *session) Data(headers ravenserver.MessageHeaders, body io.Reader) (resu
 	acceptedEMLSHA256 := messageDigest
 	if authenticationResultsHeader != "" {
 		var digestErr error
-		acceptedEMLSHA256, digestErr = digestFileWithPrefix(messagePath, []byte(authenticationResultsHeader))
+		acceptedEMLSHA256, digestErr = digestFileWithPrefix(s.scratchRoot(), messagePath, []byte(authenticationResultsHeader))
 		if digestErr != nil {
 			commandReason = "message_digest_failed"
 			failureCause = digestErr
@@ -1814,7 +1818,7 @@ func (s *session) publishRawFeedbackReport(ctx context.Context, messagePath stri
 	if maxBytes := s.feedback.MaxReportBytes; maxBytes > 0 && sizeBytes > maxBytes {
 		return fmt.Errorf("%w: size %d exceeds max %d", errFeedbackReportTooLarge, sizeBytes, maxBytes)
 	}
-	raw, err := os.ReadFile(messagePath)
+	raw, err := scratchfs.ReadFile(s.scratchRoot(), messagePath)
 	if err != nil {
 		return fmt.Errorf("read feedback report spool: %w", err)
 	}

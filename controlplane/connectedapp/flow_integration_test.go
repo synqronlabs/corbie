@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/zitadel/oidc/v3/pkg/oidc"
@@ -39,6 +40,7 @@ type fixture struct {
 	queries   *db.Queries
 	workspace tenant.Tenant
 	owner     identity.Principal
+	pool      *pgxpool.Pool
 }
 
 func newFixture(t *testing.T) fixture {
@@ -77,7 +79,7 @@ func newFixture(t *testing.T) fixture {
 
 	_, err = svc.RegisterClient(ctx, clientID, "Acme exporter", "https://acme.example", []string{"tenant.read", "domains.read"})
 	require.NoError(t, err)
-	return fixture{svc: svc, apps: apps, oauth: oauth, queries: queries, workspace: workspace, owner: owner}
+	return fixture{svc: svc, apps: apps, oauth: oauth, queries: queries, workspace: workspace, owner: owner, pool: pool}
 }
 
 // newPerson signs a user in with a verified identity.
@@ -237,10 +239,16 @@ func TestIntegrationRevokingAnInstallationEndsAppAccess(t *testing.T) {
 	installations, err := f.svc.Installations(ctx, f.workspace)
 	require.NoError(t, err)
 	require.Len(t, installations, 1)
-	require.NoError(t, f.svc.RevokeInstallation(ctx, f.workspace, installations[0].ID))
+	require.NoError(t, f.svc.RevokeInstallation(ctx, f.workspace, f.owner, installations[0].ID))
 
 	_, err = f.apps.Authenticate(ctx, access)
 	require.ErrorIs(t, err, identity.ErrUnauthenticated)
+
+	var installed, revoked int
+	require.NoError(t, f.pool.QueryRow(ctx, `SELECT count(*) FROM audit_log WHERE action = 'app.install'`).Scan(&installed))
+	require.NoError(t, f.pool.QueryRow(ctx, `SELECT count(*) FROM audit_log WHERE action = 'app.revoke'`).Scan(&revoked))
+	assert.Equal(t, 1, installed)
+	assert.Equal(t, 1, revoked)
 }
 
 func TestIntegrationRevokingATokenEndsItsPair(t *testing.T) {

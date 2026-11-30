@@ -26,18 +26,27 @@ type SessionStore interface {
 	RevokeAuthSession(ctx context.Context, id uuid.UUID) error
 }
 
+// SessionTx runs work inside one transaction. *pgxpool.Pool through the control
+// plane's transaction runner implements it; a nil runner keeps the session
+// write and skips the audit row, which only tests use.
+type SessionTx interface {
+	RunInTx(ctx context.Context, fn func(db.Querier) error) error
+}
+
 // Sessions issues and checks sessions: each has an absolute lifetime and ends sooner when unused for
 // the idle timeout. Revocation takes effect on the next request.
 type Sessions struct {
 	store    SessionStore
+	tx       SessionTx
 	lifetime time.Duration
 	idle     time.Duration
 	now      func() time.Time
 }
 
 // NewSessions returns Sessions with the given lifetimes; a zero duration takes the default, and
-// now defaults to time.Now.
-func NewSessions(store SessionStore, lifetime, idle time.Duration, now func() time.Time) (*Sessions, error) {
+// now defaults to time.Now. tx, when set, writes the sign-in audit row in the
+// same transaction as the session.
+func NewSessions(store SessionStore, tx SessionTx, lifetime, idle time.Duration, now func() time.Time) (*Sessions, error) {
 	if store == nil {
 		return nil, errors.New("identity: a session store is required")
 	}
@@ -53,7 +62,7 @@ func NewSessions(store SessionStore, lifetime, idle time.Duration, now func() ti
 	if now == nil {
 		now = time.Now
 	}
-	return &Sessions{store: store, lifetime: lifetime, idle: idle, now: now}, nil
+	return &Sessions{store: store, tx: tx, lifetime: lifetime, idle: idle, now: now}, nil
 }
 
 // Session is a checked session.
@@ -72,7 +81,24 @@ func (s *Sessions) Create(ctx context.Context, userID, identityID uuid.UUID) (st
 		return "", time.Time{}, err
 	}
 	expires := s.now().Add(s.lifetime).UTC()
-	if _, err := s.store.CreateAuthSession(ctx, db.CreateAuthSessionParams{TokenHash: hash, UserID: userID, IdentityID: identityID, ExpiresAt: expires}); err != nil {
+	params := db.CreateAuthSessionParams{TokenHash: hash, UserID: userID, IdentityID: identityID, ExpiresAt: expires}
+	if s.tx != nil {
+		if err := s.tx.RunInTx(ctx, func(q db.Querier) error {
+			row, err := q.CreateAuthSession(ctx, params)
+			if err != nil {
+				return fmt.Errorf("identity: create session: %w", err)
+			}
+			return RecordAudit(ctx, q, AuditEvent{
+				ActorID: userID.String(), ActorKind: AuditHuman,
+				Action: "session.sign_in", ResourceType: "session", ResourceID: row.ID.String(), Status: "success",
+				Details: map[string]any{"identity_id": identityID.String()},
+			})
+		}); err != nil {
+			return "", time.Time{}, err
+		}
+		return token, expires, nil
+	}
+	if _, err := s.store.CreateAuthSession(ctx, params); err != nil {
 		return "", time.Time{}, fmt.Errorf("identity: create session: %w", err)
 	}
 	return token, expires, nil

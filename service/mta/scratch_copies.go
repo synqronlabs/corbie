@@ -101,14 +101,14 @@ func (c *scratchCopies) pending() []*scratchCopy {
 func (c *scratchCopies) discard(path string) {
 	if prepared, ok := c.byPath(path); ok {
 		prepared.discarded = true
-		removeSpoolFiles([]string{prepared.path})
+		removeScratchFiles([]string{prepared.path})
 	}
 }
 
 // remove deletes every copy from scratch.
 func (c *scratchCopies) remove() {
 	for _, prepared := range c.order {
-		removeSpoolFiles([]string{prepared.path})
+		removeScratchFiles([]string{prepared.path})
 		c.capacity.FreeScratch(prepared.size)
 	}
 }

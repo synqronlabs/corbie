@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"corbie.sh/routing/actionvalidation"
+	"corbie.sh/scratchfs"
 )
 
 // maxEditableHeaderBlock bounds the header block read for an inbound header
@@ -28,7 +29,7 @@ func copyEditedMessageToSpool(spoolRoot, relativePath, sourcePath string, prepen
 	if len(ops) == 0 {
 		return copyRawMessageFileToSpool(spoolRoot, relativePath, sourcePath, prepend)
 	}
-	source, err := os.Open(sourcePath)
+	source, err := scratchfs.Open(spoolRoot, sourcePath)
 	if err != nil {
 		return "", 0, fmt.Errorf("open smtp mta source message %q: %w", sourcePath, err)
 	}
@@ -54,7 +55,7 @@ func copyEditedMessageToSpool(spoolRoot, relativePath, sourcePath string, prepen
 	}
 	edited := editHeaderBlock(block, ops)
 
-	cleanRoot, err := ensureMessageSpoolRoot(spoolRoot)
+	cleanRoot, err := ensureScratchRoot(spoolRoot)
 	if err != nil {
 		return "", 0, err
 	}
@@ -62,7 +63,7 @@ func copyEditedMessageToSpool(spoolRoot, relativePath, sourcePath string, prepen
 	if err := os.MkdirAll(filepath.Dir(resultPath), 0o700); err != nil {
 		return "", 0, fmt.Errorf("create smtp mta message spool directory for %q: %w", resultPath, err)
 	}
-	out, err := os.OpenFile(resultPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	out, err := scratchfs.OpenFile(cleanRoot, resultPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return "", 0, fmt.Errorf("create smtp mta message spool file %q: %w", resultPath, err)
 	}
