@@ -75,7 +75,7 @@ Status categories are consistent across resources:
 | --- | --- |
 | `400` | Structurally malformed path, query, headers, body, or page token |
 | `401` | Missing/invalid authentication or an unusable authenticated principal |
-| `403` | Authenticated principal lacks tenant, account, platform, or scope access |
+| `403` | Authenticated principal lacks tenant, platform, or scope access |
 | `404` | Route or tenant-authorized resource does not exist |
 | `405` | Route exists but does not support the request method |
 | `409` | Current resource state, uniqueness, or lifecycle conflict |
@@ -106,8 +106,7 @@ domain-specific responses.
 - Standard W3C trace context headers are accepted by OpenTelemetry middleware;
   clients do not supply `X-Trace-ID` as a request identifier.
 - Bearer authentication remains declared globally. Authorization metadata uses
-  `x-platform-only`, `x-account-bound`, `x-tenant-bound`, and
-  `x-required-scopes` and must match the fail-closed operation policy registry.
+  `x-platform-only`, `x-tenant-bound`, and `x-required-scopes` and must match the fail-closed operation policy registry.
 - Tenant authorization is necessary but not sufficient: handlers still verify
   ownership of referenced secondary resources before reading or mutating them.
 
@@ -119,5 +118,5 @@ domain-specific responses.
   ownership, state transitions, quotas, and side effects remain explicit Go
   logic.
 - Ogen-generated Go remains an internal server transport boundary. Publishing
-  supported client packages is a separate Phase 7 decision and does not block
-  resource migration.
+  supported client packages is a separate decision and does not block resource
+  ports.

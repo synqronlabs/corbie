@@ -2,7 +2,7 @@
 
 parser:
   # Ogen uses the same resolver for local external files and remote URLs.
-  # validate_refs.rb runs first and permits only repository-relative refs.
+  # tools/openapirefs runs first and permits only refs to files inside this directory.
   allow_remote: true
   allow_cross_type_constraints: false
 
