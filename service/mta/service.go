@@ -17,7 +17,6 @@ import (
 	routingruntime "corbie.sh/routing/runtime"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
 	"github.com/synqronlabs/raven/mail"
 	ravenserver "github.com/synqronlabs/raven/server"
 	"github.com/synqronlabs/raven/spf"
@@ -31,7 +30,6 @@ import (
 	messaging "corbie.sh/bus"
 	"corbie.sh/config"
 	mailledger "corbie.sh/ledger"
-	"corbie.sh/mail/feedbacktoken"
 	"corbie.sh/mail/mailaddr"
 	"corbie.sh/mail/mailbody"
 	"corbie.sh/mail/mailfacts"
@@ -716,238 +714,33 @@ func (s *session) Rcpt(to string, opts *ravenserver.RcptOptions) (resultErr erro
 
 	parsedRecipient, err := mailaddr.ParseEnvelope(to)
 	if err != nil {
-		if limitErr := s.applyRateLimit(ctx, []rateLimitBucket{sourceRateLimitBucket(s.limitCfg, s.sourceIP(), "invalid_recipient", 0)}); limitErr != nil {
-			commandReason = "rate_limited_invalid_recipient"
-			recordSpanError(span, limitErr)
-			return smtpRateLimitCommandError(limitErr)
-		}
-		commandReason = "invalid_recipient_syntax"
-		rejectedErr := &ravenserver.SMTPError{
-			Code:         553,
-			EnhancedCode: ravenserver.EnhancedCode{5, 1, 3},
-			Message:      "invalid recipient address",
-		}
-		recordSpanError(span, err)
-		telemetry.LoggerWithTrace(s.logger, ctx).Debug(
-			"rejected smtp mta recipient",
-			telemetry.AppendMailboxFields([]any{
-				"reason", "invalid_recipient_syntax",
-				"err", err,
-			}, "recipient", to)...,
-		)
-		return rejectedErr
+		commandReason, resultErr = s.rejectInvalidRecipient(ctx, span, to, err)
+		return resultErr
 	}
-
 	routeDomain := strings.ToLower(strings.TrimSpace(parsedRecipient.Domain))
-	if s.forwardingSRS != nil && strings.EqualFold(routeDomain, s.forwardingDomain) {
-		if strings.TrimSpace(s.mailFrom) != "" && strings.TrimSpace(s.mailFrom) != "<>" {
-			commandReason = "srs_return_non_null_sender"
-			return &ravenserver.SMTPError{Code: 550, EnhancedCode: ravenserver.EnhancedCode{5, 7, 1}, Message: "SRS return messages require a null reverse path"}
-		}
-		if len(s.acceptedRecipients) > 0 {
-			commandReason = "mixed_srs_return_recipients"
-			return &ravenserver.SMTPError{Code: 503, EnhancedCode: ravenserver.EnhancedCode{5, 5, 1}, Message: "SRS return recipients cannot be mixed with other recipients"}
-		}
-		tokenHash, validateErr := s.forwardingSRS.ValidateOpaque(to, time.Now().UTC())
-		if validateErr != nil {
-			commandReason = "invalid_srs_return_recipient"
-			return &ravenserver.SMTPError{Code: 550, EnhancedCode: ravenserver.EnhancedCode{5, 1, 1}, Message: "invalid or expired SRS return recipient"}
-		}
-		ref, lookupErr := s.routes.GetForwardingSRSRefByTokenHash(ctx, tokenHash)
-		if lookupErr != nil {
-			if errors.Is(lookupErr, pgx.ErrNoRows) {
-				commandReason = "unknown_srs_return_recipient"
-				return &ravenserver.SMTPError{Code: 550, EnhancedCode: ravenserver.EnhancedCode{5, 1, 1}, Message: "invalid or expired SRS return recipient"}
-			}
-			commandReason = "srs_return_lookup_failed"
-			recordSpanError(span, lookupErr)
-			return &ravenserver.SMTPError{Code: 451, EnhancedCode: ravenserver.EnhancedCode{4, 3, 0}, Message: "unable to resolve SRS return recipient"}
-		}
-		if !strings.EqualFold(strings.TrimSpace(ref.SrsAddress), strings.TrimSpace(to)) {
-			commandReason = "srs_return_address_mismatch"
-			return &ravenserver.SMTPError{Code: 550, EnhancedCode: ravenserver.EnhancedCode{5, 1, 1}, Message: "invalid or expired SRS return recipient"}
-		}
-		if _, parseErr := mailaddr.ParseEnvelope(ref.OriginalMailFrom); parseErr != nil {
-			commandReason = "invalid_srs_return_target"
-			recordSpanError(span, parseErr)
-			return &ravenserver.SMTPError{Code: 451, EnhancedCode: ravenserver.EnhancedCode{4, 3, 0}, Message: "unable to resolve SRS return recipient"}
-		}
-		if err := s.checkTenantSuspension(ctx, ref.TenantID); err != nil {
-			commandReason = "tenant_suspended"
-			recordSpanError(span, err)
-			return err
-		}
-		if err := s.checkRecipientLimit(); err != nil {
-			commandReason = "recipient_limit_exceeded"
-			recordSpanError(span, err)
-			return err
-		}
-		if err := s.reserveAcceptedRecipient(ctx, ref.TenantID, ref.ListenerID); err != nil {
-			commandReason = "rate_limited"
-			recordSpanError(span, err)
-			return smtpRateLimitCommandError(err)
-		}
-		recipientOptions := ravenserver.RcptOptions{}
-		if opts != nil {
-			recipientOptions = *opts
-		}
-		s.acceptedRecipients = append(s.acceptedRecipients, acceptedRecipient{
-			address:   to,
-			options:   recipientOptions,
-			srsReturn: &ref,
-		})
-		s.startSPFPrefetch()
-		commandReason = "srs_return_recipient"
-		return nil
+
+	reason, handled, err := s.acceptSRSReturn(ctx, span, to, routeDomain, opts)
+	if handled {
+		commandReason, resultErr = reason, err
+		return resultErr
 	}
 	if s.hasSRSReturnRecipients() {
 		commandReason = "mixed_srs_return_recipients"
 		return &ravenserver.SMTPError{Code: 503, EnhancedCode: ravenserver.EnhancedCode{5, 5, 1}, Message: "SRS return recipients cannot be mixed with other recipients"}
 	}
-	if feedbackToken := feedbacktoken.DeliveryTokenFromAddress(to); feedbackToken != "" {
-		if s.hasNormalRecipients() {
-			commandReason = "mixed_feedback_recipients"
-			return &ravenserver.SMTPError{Code: 503, EnhancedCode: ravenserver.EnhancedCode{5, 5, 1}, Message: "feedback recipients cannot be mixed with normal recipients"}
-		}
-		if ref, err := s.routes.GetFeedbackDeliveryRefByTokenHash(ctx, feedbacktoken.DeliveryTokenHash(feedbackToken)); err == nil {
-			if !matchesFeedbackDeliveryAddress(to, ref.BounceAddress) {
-				commandReason = "feedback_token_address_mismatch"
-				return &ravenserver.SMTPError{Code: 550, EnhancedCode: ravenserver.EnhancedCode{5, 1, 1}, Message: "invalid or expired feedback recipient"}
-			}
-			if err := s.checkRecipientLimit(); err != nil {
-				commandReason = "recipient_limit_exceeded"
-				recordSpanError(span, err)
-				return err
-			}
-			recipientOptions := ravenserver.RcptOptions{}
-			if opts != nil {
-				recipientOptions = *opts
-			}
-			s.acceptedRecipients = append(s.acceptedRecipients, acceptedRecipient{
-				address:       to,
-				options:       recipientOptions,
-				feedback:      true,
-				feedbackToken: feedbackToken,
-			})
-			commandReason = "feedback_token_recipient"
-			return nil
-		}
-	}
-	if s.isConfiguredFeedbackRecipient(parsedRecipient.LocalPart, routeDomain) {
-		if s.hasNormalRecipients() {
-			commandReason = "mixed_feedback_recipients"
-			return &ravenserver.SMTPError{Code: 503, EnhancedCode: ravenserver.EnhancedCode{5, 5, 1}, Message: "feedback recipients cannot be mixed with normal recipients"}
-		}
-		if err := s.checkRecipientLimit(); err != nil {
-			commandReason = "recipient_limit_exceeded"
-			recordSpanError(span, err)
-			return err
-		}
-		recipientOptions := ravenserver.RcptOptions{}
-		if opts != nil {
-			recipientOptions = *opts
-		}
-		s.acceptedRecipients = append(s.acceptedRecipients, acceptedRecipient{
-			address:  to,
-			options:  recipientOptions,
-			feedback: true,
-		})
-		commandReason = "feedback_report_recipient"
-		return nil
+
+	reason, handled, err = s.acceptFeedback(ctx, span, to, parsedRecipient.LocalPart, routeDomain, opts)
+	if handled {
+		commandReason, resultErr = reason, err
+		return resultErr
 	}
 	if s.hasFeedbackRecipients() {
 		commandReason = "mixed_feedback_recipients"
 		return &ravenserver.SMTPError{Code: 503, EnhancedCode: ravenserver.EnhancedCode{5, 5, 1}, Message: "feedback recipients cannot be mixed with normal recipients"}
 	}
-	rejectUnservedRoute := func() error {
-		if limitErr := s.applyRateLimit(ctx, []rateLimitBucket{sourceRateLimitBucket(s.limitCfg, s.sourceIP(), "invalid_recipient", 0)}); limitErr != nil {
-			commandReason = "rate_limited_invalid_recipient"
-			recordSpanError(span, limitErr)
-			return smtpRateLimitCommandError(limitErr)
-		}
-		commandReason = "unknown_route_domain"
-		rejectedErr := &ravenserver.SMTPError{
-			Code:         550,
-			EnhancedCode: ravenserver.EnhancedCode{5, 1, 1},
-			Message:      "recipient domain not served here",
-		}
-		telemetry.LoggerWithTrace(s.logger, ctx).Debug(
-			"rejected smtp mta recipient",
-			telemetry.AppendMailboxFields([]any{
-				"route_domain", routeDomain,
-				"reason", "unknown_route_domain",
-			}, "recipient", to)...,
-		)
-		return rejectedErr
-	}
-	route, err := s.routes.GetInboundRouteByDomain(ctx, routeDomain)
-	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return rejectUnservedRoute()
-		}
 
-		commandReason = "route_lookup_failed"
-		wrappedErr := fmt.Errorf("lookup inbound route for %q: %w", routeDomain, err)
-		recordSpanError(span, wrappedErr)
-		telemetry.LoggerWithTrace(s.logger, ctx).Error(
-			"failed to resolve smtp mta route",
-			telemetry.AppendMailboxFields([]any{
-				"route_domain", routeDomain,
-				"err", wrappedErr,
-			}, "recipient", to)...,
-		)
-		return &ravenserver.SMTPError{
-			Code:         451,
-			EnhancedCode: ravenserver.EnhancedCode{4, 3, 0},
-			Message:      "unable to resolve recipient route",
-		}
-	}
-
-	if route.IsVerified == nil || !*route.IsVerified {
-		return rejectUnservedRoute()
-	}
-
-	if err := s.checkTenantSuspension(ctx, route.TenantID); err != nil {
-		commandReason = "tenant_suspended"
-		recordSpanError(span, err)
-		return err
-	}
-
-	if err := s.checkRecipientLimit(); err != nil {
-		commandReason = "recipient_limit_exceeded"
-		recordSpanError(span, err)
-		return err
-	}
-	if err := s.reserveAcceptedRecipient(ctx, route.TenantID, route.MtaListenerID); err != nil {
-		commandReason = "rate_limited"
-		recordSpanError(span, err)
-		return smtpRateLimitCommandError(err)
-	}
-
-	recipientOptions := ravenserver.RcptOptions{}
-	if opts != nil {
-		recipientOptions = *opts
-	}
-	s.acceptedRecipients = append(s.acceptedRecipients, acceptedRecipient{
-		address: to,
-		options: recipientOptions,
-		route:   route,
-	})
-	s.startSPFPrefetch()
-
-	span.SetAttributes(
-		attribute.String("corbie.smtp.tenant_id", route.TenantID.String()),
-		attribute.String("corbie.smtp.listener_id", route.MtaListenerID.String()),
-		attribute.String("corbie.smtp.route_domain", route.DomainName),
-	)
-	telemetry.LoggerWithTrace(s.logger, ctx).Debug(
-		"smtp recipient accepted",
-		"route_domain", route.DomainName,
-		"tenant_id", route.TenantID.String(),
-		"listener_id", route.MtaListenerID.String(),
-		"recipient_count", len(s.acceptedRecipients),
-	)
-	return nil
+	commandReason, resultErr = s.acceptRoutedRecipient(ctx, span, to, routeDomain, opts)
+	return resultErr
 }
 
 // Data implements the Data control-plane operation for the calling tenant.

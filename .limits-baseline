@@ -96,10 +96,6 @@ service/mta/service.go | session.Data | funlen
 service/mta/service.go | session.Data | gocognit
 service/mta/service.go | session.Data | gocyclo
 service/mta/service.go | session.Data | nestif
-service/mta/service.go | session.Rcpt | funlen
-service/mta/service.go | session.Rcpt | gocognit
-service/mta/service.go | session.Rcpt | gocyclo
-service/mta/service.go | session.Rcpt | nestif
 service/mta/service.go | session.recipientFacts | revive:argument-limit
 service/archive/service.go | Service.emitStatus | revive:argument-limit
 service/archive/service.go | Service.handleMessage | funlen
