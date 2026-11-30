@@ -1,0 +1,44 @@
+package cli
+
+import (
+	"context"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"corbie.sh/natsauth"
+)
+
+func TestOpenBaoPathsCoverEveryServiceAndCallout(t *testing.T) {
+	credentials, err := natsauth.NewCredentials()
+	require.NoError(t, err)
+	credentials.IssuerSeed = "issuer-seed"
+	credentials.XKeySeed = "xkey-seed"
+	credentials.HubIssuerSeed = "hub-issuer-seed"
+	credentials.HubXKeySeed = "hub-xkey-seed"
+
+	paths := map[string]map[string]any{}
+	err = writeOpenBaoPaths(context.Background(), func(_ context.Context, path string, data map[string]any) error {
+		paths[path] = data
+		return nil
+	}, credentials, "nats://nats:4222", "nats://nats-client:4222")
+	require.NoError(t, err)
+
+	for _, name := range natsauth.ServiceNames() {
+		data := paths["services/"+name+"/nats"]
+		require.NotNil(t, data, name)
+		assert.Equal(t, name, data["username"])
+		assert.Equal(t, credentials.Services[name], data["password"])
+		assert.Equal(t, "nats://nats:4222", data["url"])
+	}
+	assert.Equal(t, "nats-bootstrap-tier", paths["services/nats/nats_client_tier"]["username"])
+	assert.Equal(t, "nats://nats-client:4222", paths["services/nats/nats_client_tier"]["url"])
+	assert.Equal(t, "nats-control-plane-tier", paths["services/controlplane/nats_client_tier"]["username"])
+	assert.Equal(t, "nats-auth-callout", paths["services/natscallout/nats"]["username"])
+	assert.Equal(t, credentials.AuthCallout, paths["services/natscallout/nats"]["password"])
+	assert.Equal(t, "issuer-seed", paths["services/natscallout/keys"]["issuer_seed"])
+	assert.Equal(t, "xkey-seed", paths["services/natscallout/keys"]["xkey_seed"])
+	assert.Equal(t, "hub-issuer-seed", paths["services/natscallout/hub"]["issuer_seed"])
+	assert.Equal(t, "hub-xkey-seed", paths["services/natscallout/hub"]["xkey_seed"])
+}

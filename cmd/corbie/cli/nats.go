@@ -8,12 +8,16 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/nats-io/nkeys"
 
 	"corbie.sh/bus"
 	"corbie.sh/bus/natskeys"
+	"corbie.sh/config"
+	"corbie.sh/kube"
 	"corbie.sh/natsauth"
+	"corbie.sh/store/spool"
 )
 
 const (
@@ -47,6 +51,10 @@ func runNats(ctx context.Context, env Env, args []string) error {
 	envName := fs.String("env", "development", "stream profile environment")
 	hubHost := fs.String("hub-host", natsHubHost, "hub host the client tier dials")
 	caFile := fs.String("ca-file", natsTierCAFile, "CA file the client tier uses for the hub")
+	hubURL := fs.String("hub-url", "nats://nats:4222", "hub URL written to the service credentials")
+	tierURL := fs.String("tier-url", "nats://nats-client:4222", "client tier URL written to the service credentials")
+	spoolMaxAge := fs.Duration("spool-max-age", 14*24*time.Hour, "SPOOL object-store retention")
+	spoolMaxBytes := fs.Int64("spool-max-bytes", 2<<30, "SPOOL object-store byte budget")
 	if err := ParseFlags(fs, args); err != nil {
 		return err
 	}
@@ -59,104 +67,267 @@ func runNats(ctx context.Context, env Env, args []string) error {
 	if *printKeys {
 		return natskeys.WriteKeys(env.Stdout)
 	}
-	if strings.TrimSpace(*outputDir) == "" {
-		return fmt.Errorf("%w: set --output-dir, or --print-keys to print key material", ErrUsage)
+	if strings.TrimSpace(*outputDir) != "" {
+		profile, err := bus.StreamProfileForEnvironment(*envName)
+		if err != nil {
+			return err
+		}
+		credentials, err := natsauth.NewCredentials()
+		if err != nil {
+			return err
+		}
+		if err := fillCallout(&credentials); err != nil {
+			return err
+		}
+		return writeRendered(*outputDir, profile, credentials, *hubHost, *caFile, env)
 	}
-	profile, err := bus.StreamProfileForEnvironment(*envName)
-	if err != nil {
-		return err
-	}
-	credentials, err := natsauth.NewCredentials()
-	if err != nil {
-		return err
-	}
-	seeds, err := calloutSeeds()
-	if err != nil {
-		return err
-	}
-	credentials.IssuerSeed, credentials.XKeySeed = seeds.issuerSeed, seeds.xkeySeed
-	credentials.IssuerPublic, credentials.XKeyPublic = seeds.issuerPublic, seeds.xkeyPublic
+	return runNatsInCluster(ctx, env, natsRunOptions{
+		hubHost: *hubHost, caFile: *caFile, hubURL: *hubURL, tierURL: *tierURL,
+		spoolMaxAge: *spoolMaxAge, spoolMaxBytes: *spoolMaxBytes,
+	})
+}
 
+func writeRendered(dir string, profile bus.StreamProfile, credentials natsauth.Credentials, hubHost, caFile string, env Env) error {
 	var hub, client bytes.Buffer
 	if err := natsauth.RenderHub(&hub, profile, credentials); err != nil {
 		return err
 	}
-	if err := natsauth.RenderClient(&client, credentials, *hubHost, *caFile); err != nil {
+	if err := natsauth.RenderClient(&client, credentials, hubHost, caFile); err != nil {
 		return err
 	}
-	if err := os.MkdirAll(*outputDir, natsDirMode); err != nil {
+	if err := os.MkdirAll(dir, natsDirMode); err != nil {
 		return fmt.Errorf("create output directory: %w", err)
 	}
-	if err := writeSecretFile(filepath.Join(*outputDir, natsAuthFile), hub.Bytes()); err != nil {
+	if err := writeSecretFile(filepath.Join(dir, natsAuthFile), hub.Bytes()); err != nil {
 		return err
 	}
-	if err := writeSecretFile(filepath.Join(*outputDir, natsClientFile), client.Bytes()); err != nil {
+	if err := writeSecretFile(filepath.Join(dir, natsClientFile), client.Bytes()); err != nil {
 		return err
 	}
-	if err := writeSecretFile(filepath.Join(*outputDir, natsCredsFile), credentialsFile(credentials)); err != nil {
+	if err := writeSecretFile(filepath.Join(dir, natsCredsFile), credentialsFile(credentials)); err != nil {
 		return err
 	}
 	env.printf("wrote %s, %s, and %s\n", natsAuthFile, natsClientFile, natsCredsFile)
 	return nil
 }
 
-type calloutKeyMaterial struct {
-	issuerSeed, issuerPublic string
-	xkeySeed, xkeyPublic     string
+// runNatsInCluster is the job path: preserve or create the credentials, write
+// the auth Secrets and OpenBao paths, wait for both tiers, then bootstrap.
+type natsRunOptions struct {
+	hubHost       string
+	caFile        string
+	hubURL        string
+	tierURL       string
+	spoolMaxAge   time.Duration
+	spoolMaxBytes int64
 }
 
-// calloutSeeds reuses ISSUER_SEED and XKEY_SEED when set, so a re-render keeps
-// the server configuration and the callout's stored seeds in step. With neither
-// set it generates a fresh pair, which is only correct on first bootstrap.
-func calloutSeeds() (calloutKeyMaterial, error) {
-	issuerSeed := strings.TrimSpace(os.Getenv("ISSUER_SEED"))
-	xkeySeed := strings.TrimSpace(os.Getenv("XKEY_SEED"))
-	if (issuerSeed == "") != (xkeySeed == "") {
-		return calloutKeyMaterial{}, fmt.Errorf("set both ISSUER_SEED and XKEY_SEED, or neither")
-	}
-	var material calloutKeyMaterial
-	if issuerSeed == "" {
-		issuer, err := nkeys.CreateAccount()
-		if err != nil {
-			return calloutKeyMaterial{}, fmt.Errorf("create issuer key: %w", err)
-		}
-		defer issuer.Wipe()
-		seed, err := issuer.Seed()
-		if err != nil {
-			return calloutKeyMaterial{}, fmt.Errorf("read issuer seed: %w", err)
-		}
-		issuerSeed = string(seed)
-	}
-	if xkeySeed == "" {
-		xkey, err := nkeys.CreateCurveKeys()
-		if err != nil {
-			return calloutKeyMaterial{}, fmt.Errorf("create xkey: %w", err)
-		}
-		defer xkey.Wipe()
-		seed, err := xkey.Seed()
-		if err != nil {
-			return calloutKeyMaterial{}, fmt.Errorf("read xkey seed: %w", err)
-		}
-		xkeySeed = string(seed)
-	}
-	issuer, err := nkeys.FromSeed([]byte(issuerSeed))
+func runNatsInCluster(ctx context.Context, env Env, opts natsRunOptions) error {
+	d, err := openNATSDeployment(ctx)
 	if err != nil {
-		return calloutKeyMaterial{}, fmt.Errorf("read issuer seed: %w", err)
+		return err
 	}
-	defer issuer.Wipe()
-	xkey, err := nkeys.FromCurveSeed([]byte(xkeySeed))
+	defer func() { _ = d.vault.Close() }()
+	hub, clientAuth, err := renderNATS(d.profile, d.credentials, opts.hubHost, opts.caFile)
 	if err != nil {
-		return calloutKeyMaterial{}, fmt.Errorf("read xkey seed: %w", err)
+		return err
 	}
-	defer xkey.Wipe()
-	if material.issuerPublic, err = issuer.PublicKey(); err != nil {
-		return calloutKeyMaterial{}, fmt.Errorf("read issuer public key: %w", err)
+	if err := writeOpenBao(ctx, d.vault, d.boot, d.credentials, opts.hubURL, opts.tierURL); err != nil {
+		return err
 	}
-	if material.xkeyPublic, err = xkey.PublicKey(); err != nil {
-		return calloutKeyMaterial{}, fmt.Errorf("read xkey public key: %w", err)
+	if err := writeKubeSecrets(ctx, d.client, hub, clientAuth, d.credentials); err != nil {
+		return err
 	}
-	material.issuerSeed, material.xkeySeed = issuerSeed, xkeySeed
-	return material, nil
+	return d.bootstrap(ctx, env, opts.spoolMaxAge, opts.spoolMaxBytes)
+}
+
+type natsDeployment struct {
+	client      *kube.Client
+	boot        *config.Bootstrap
+	cfg         *config.App
+	vault       *config.ManagedVaultClient
+	provider    config.SecretProvider
+	credentials natsauth.Credentials
+	profile     bus.StreamProfile
+}
+
+func openNATSDeployment(ctx context.Context) (*natsDeployment, error) {
+	client, err := kube.InCluster()
+	if err != nil {
+		return nil, err
+	}
+	boot, err := config.LoadBootstrap()
+	if err != nil {
+		return nil, fmt.Errorf("load bootstrap config: %w", err)
+	}
+	cfg, err := config.Load(ctx, "")
+	if err != nil {
+		return nil, fmt.Errorf("load config: %w", err)
+	}
+	profile, err := bus.StreamProfileForEnvironment(boot.Env)
+	if err != nil {
+		return nil, err
+	}
+	vault, err := config.NewManagedVaultClient(ctx, boot)
+	if err != nil {
+		return nil, fmt.Errorf("open vault client: %w", err)
+	}
+	provider, err := config.NewRuntimeSecretProviderWithVaultClient(ctx, boot, vault.Client())
+	if err != nil {
+		_ = vault.Close()
+		return nil, fmt.Errorf("open secret provider: %w", err)
+	}
+	credentials, found, err := existingCredentials(ctx, client)
+	if err != nil {
+		_ = vault.Close()
+		return nil, err
+	}
+	if !found {
+		if credentials, err = natsauth.NewCredentials(); err != nil {
+			_ = vault.Close()
+			return nil, err
+		}
+	}
+	if err := fillCallout(&credentials); err != nil {
+		_ = vault.Close()
+		return nil, err
+	}
+	return &natsDeployment{
+		client: client, boot: boot, cfg: cfg, vault: vault, provider: provider,
+		credentials: credentials, profile: profile,
+	}, nil
+}
+
+func renderNATS(profile bus.StreamProfile, credentials natsauth.Credentials, hubHost, caFile string) ([]byte, []byte, error) {
+	var hub, client bytes.Buffer
+	if err := natsauth.RenderHub(&hub, profile, credentials); err != nil {
+		return nil, nil, err
+	}
+	if err := natsauth.RenderClient(&client, credentials, hubHost, caFile); err != nil {
+		return nil, nil, err
+	}
+	return hub.Bytes(), client.Bytes(), nil
+}
+
+// bootstrap waits for both tiers and creates their streams, buckets, spool,
+// and mirror.
+func (d *natsDeployment) bootstrap(ctx context.Context, env Env, spoolMaxAge time.Duration, spoolMaxBytes int64) error {
+	hubCfg, err := config.ResolveNATSSecrets(ctx, d.provider, natsService, d.cfg.NATS)
+	if err != nil {
+		return fmt.Errorf("resolve hub connection: %w", err)
+	}
+	waitCtx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+	defer cancel()
+	if err := waitForEndpoint(waitCtx, hubCfg.URL); err != nil {
+		return err
+	}
+	hubClient, err := bus.Connect(hubCfg.ConnectionConfig(d.cfg.Env))
+	if err != nil {
+		return fmt.Errorf("connect to hub: %w", err)
+	}
+	defer hubClient.Close()
+	if err := hubClient.BootstrapStreams(ctx); err != nil {
+		return err
+	}
+	if err := hubClient.BootstrapBuckets(ctx); err != nil {
+		return err
+	}
+	if err := spool.CreateBucket(ctx, hubClient.JetStream(), spool.BucketConfig{
+		MaxAge: spoolMaxAge, MaxBytes: spoolMaxBytes, Replicas: d.profile.Replicas(),
+	}); err != nil {
+		return err
+	}
+	tierCfg, err := config.ResolveNATSTierSecrets(ctx, d.provider, natsService, d.cfg.NATSTier)
+	if err != nil {
+		return fmt.Errorf("resolve tier connection: %w", err)
+	}
+	if !tierCfg.Configured() {
+		env.printf("wrote NATS credentials and bootstrapped the hub; no client tier configured\n")
+		return nil
+	}
+	if err := waitForEndpoint(waitCtx, tierCfg.URL); err != nil {
+		return err
+	}
+	tierClient, err := bus.Connect(tierCfg.ConnectionConfig(d.cfg.Env))
+	if err != nil {
+		return fmt.Errorf("connect to client tier: %w", err)
+	}
+	defer tierClient.Close()
+	mirror, err := bus.ClientNotifyMirrorSpecification(d.profile, tierCfg.OriginDomain)
+	if err != nil {
+		return err
+	}
+	if err := tierClient.BootstrapMirror(ctx, mirror); err != nil {
+		return err
+	}
+	env.printf("wrote NATS credentials and bootstrapped the hub and client tier\n")
+	return nil
+}
+
+func fillCallout(c *natsauth.Credentials) error {
+	var err error
+	if c.IssuerSeed, c.IssuerPublic, err = ensureKey(c.IssuerSeed, "ISSUER_SEED", false); err != nil {
+		return err
+	}
+	if c.XKeySeed, c.XKeyPublic, err = ensureKey(c.XKeySeed, "XKEY_SEED", true); err != nil {
+		return err
+	}
+	if c.HubIssuerSeed, c.HubIssuerPublic, err = ensureKey(c.HubIssuerSeed, "HUB_ISSUER_SEED", false); err != nil {
+		return err
+	}
+	if c.HubXKeySeed, c.HubXKeyPublic, err = ensureKey(c.HubXKeySeed, "HUB_XKEY_SEED", true); err != nil {
+		return err
+	}
+	placeholder, err := nkeys.CreateUser()
+	if err != nil {
+		return fmt.Errorf("create hub placeholder user: %w", err)
+	}
+	if c.HubPlaceholderPublic, err = placeholder.PublicKey(); err != nil {
+		return fmt.Errorf("read hub placeholder public key: %w", err)
+	}
+	return nil
+}
+
+// ensureKey reuses seed, then envName, and otherwise generates a pair.
+func ensureKey(seed, envName string, curve bool) (string, string, error) {
+	seed = strings.TrimSpace(seed)
+	if seed == "" {
+		seed = strings.TrimSpace(os.Getenv(envName))
+	}
+	if seed == "" {
+		var pair nkeys.KeyPair
+		var err error
+		if curve {
+			pair, err = nkeys.CreateCurveKeys()
+		} else {
+			pair, err = nkeys.CreateAccount()
+		}
+		if err != nil {
+			return "", "", fmt.Errorf("create %s: %w", envName, err)
+		}
+		defer pair.Wipe()
+		raw, err := pair.Seed()
+		if err != nil {
+			return "", "", fmt.Errorf("read %s seed: %w", envName, err)
+		}
+		seed = string(raw)
+	}
+	var pair nkeys.KeyPair
+	var err error
+	if curve {
+		pair, err = nkeys.FromCurveSeed([]byte(seed))
+	} else {
+		pair, err = nkeys.FromSeed([]byte(seed))
+	}
+	if err != nil {
+		return "", "", fmt.Errorf("read %s: %w", envName, err)
+	}
+	defer pair.Wipe()
+	public, err := pair.PublicKey()
+	if err != nil {
+		return "", "", fmt.Errorf("read %s public key: %w", envName, err)
+	}
+	return seed, public, nil
 }
 
 // credentialsFile is the same shell-assignable shape mxRaven's script wrote,
@@ -173,6 +344,9 @@ func credentialsFile(c natsauth.Credentials) []byte {
 	fmt.Fprintf(&b, "NATS_AUTH_CALLOUT_PASSWORD=%s\n", c.AuthCallout)
 	fmt.Fprintf(&b, "NATS_AUTH_CALLOUT_ISSUER_SEED=%s\n", c.IssuerSeed)
 	fmt.Fprintf(&b, "NATS_AUTH_CALLOUT_XKEY_SEED=%s\n", c.XKeySeed)
+	fmt.Fprintf(&b, "NATS_HUB_AUTH_CALLOUT_PASSWORD=%s\n", c.HubCallout)
+	fmt.Fprintf(&b, "NATS_HUB_AUTH_CALLOUT_ISSUER_SEED=%s\n", c.HubIssuerSeed)
+	fmt.Fprintf(&b, "NATS_HUB_AUTH_CALLOUT_XKEY_SEED=%s\n", c.HubXKeySeed)
 	return []byte(b.String())
 }
 

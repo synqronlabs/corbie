@@ -44,9 +44,11 @@ func TestNatsCommandWritesTheThreeSecretFiles(t *testing.T) {
 	assert.NotContains(t, string(creds), "NATS_AUTH_CALLOUT_ISSUER_SEED=\n")
 }
 
-func TestNatsCommandRequiresAnOutput(t *testing.T) {
+func TestNatsCommandRequiresAClusterWithoutAnOutputDirectory(t *testing.T) {
+	t.Setenv("KUBERNETES_SERVICE_HOST", "")
+	t.Setenv("KUBERNETES_SERVICE_PORT", "")
 	var stdout, stderr bytes.Buffer
 	err := runNats(context.Background(), Env{Program: "corbie", Stdout: &stdout, Stderr: &stderr}, nil)
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "output-dir")
+	assert.Contains(t, err.Error(), "cluster")
 }

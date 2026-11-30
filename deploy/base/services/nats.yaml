@@ -50,7 +50,7 @@ metadata:
   labels: {app.kubernetes.io/name: nats, app.kubernetes.io/part-of: corbie}
 spec:
   backoffLimit: 0
-  activeDeadlineSeconds: 300
+  activeDeadlineSeconds: 900
   ttlSecondsAfterFinished: 3600
   template:
     metadata:
@@ -63,11 +63,12 @@ spec:
         runAsUser: 65534
         runAsGroup: 65534
       initContainers:
-        # Both tiers must be serving before the job can bootstrap streams on the hub and
-        # the tier's mirror: it reconciles the mirror over the tier's plain client port.
-        - name: wait-for-dependencies
+        # Only OpenBao must be up before the job starts. The job writes the auth
+        # Secrets first, which is what lets the two NATS tiers start, and then it
+        # waits for them itself before bootstrapping streams and the mirror.
+        - name: wait-for-openbao
           image: busybox:1.37.0
-          command: [sh, -ec, "until nc -z nats 4222; do sleep 2; done; until nc -z nats-client-headless 4222; do sleep 2; done; until nc -z openbao 8200; do sleep 2; done"]
+          command: [sh, -ec, "until nc -z openbao 8200; do sleep 2; done"]
       containers:
         - name: nats
           image: corbie

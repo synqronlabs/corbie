@@ -24,3 +24,4 @@ cmd/corbie/cli/controlplane_connected.go | zitadel | Imports the OpenID Connect 
 cmd/corbie/cli/controlplane_identity.go | zitadel | Imports the OpenID Connect library's encryption for app access tokens; not the ZITADEL product (docs/design/identity.md, "Library").
 controlplane/connectedapp/** | zitadel | The device-flow server, token encryption, and their tests use the OpenID Connect library; not the ZITADEL product (docs/design/identity.md, "Library").
 controlplane/server/server_test.go | zitadel | The test builds the connected-app resource with the OpenID Connect library's token encryption; not the ZITADEL product (docs/design/identity.md, "Library").
+natsauth/hub_integration_test.go | subscription | A NATS client subscription in the error handler; nothing is bought.

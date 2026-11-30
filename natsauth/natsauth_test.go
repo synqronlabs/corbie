@@ -17,6 +17,10 @@ func testCredentials(t *testing.T) Credentials {
 	require.NoError(t, err)
 	c.IssuerPublic = "A" + strings.Repeat("A", 55)
 	c.XKeyPublic = "X" + strings.Repeat("A", 55)
+	c.HubCallout = "hub-callout-password"
+	c.HubIssuerPublic = "H" + strings.Repeat("A", 55)
+	c.HubXKeyPublic = "Y" + strings.Repeat("A", 55)
+	c.HubPlaceholderPublic = "U" + strings.Repeat("A", 55)
 	return c
 }
 

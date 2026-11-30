@@ -58,12 +58,23 @@ type Credentials struct {
 	ControlPlaneTier string
 	// AuthCallout is the tier's callout identity.
 	AuthCallout string
-	// IssuerSeed and XKeySeed are the callout's signing and sealing seeds.
+	// IssuerSeed and XKeySeed are the tier callout's signing and sealing seeds.
 	IssuerSeed string
 	XKeySeed   string
-	// IssuerPublic and XKeyPublic are derived from the seeds.
+	// IssuerPublic and XKeyPublic are derived from the tier callout seeds.
 	IssuerPublic string
 	XKeyPublic   string
+	// HubCallout is the hub callout's static user password.
+	HubCallout string
+	// HubIssuerSeed/HubXKeySeed are the hub callout's signing and sealing seeds.
+	HubIssuerSeed string
+	HubXKeySeed   string
+	// HubIssuerPublic/HubXKeyPublic are derived from the hub callout seeds.
+	HubIssuerPublic string
+	HubXKeyPublic   string
+	// HubPlaceholderPublic is the nkey user in the SYS account whose seed is
+	// discarded. The server needs an nkey user so it sends a nonce to agents.
+	HubPlaceholderPublic string
 }
 
 // NewCredentials generates every password. It does not generate the callout
@@ -79,7 +90,7 @@ func NewCredentials() (Credentials, error) {
 		}
 		c.Services[name] = password
 	}
-	for _, target := range []*string{&c.ClientTier, &c.BootstrapTier, &c.ControlPlaneTier, &c.AuthCallout} {
+	for _, target := range []*string{&c.ClientTier, &c.BootstrapTier, &c.ControlPlaneTier, &c.AuthCallout, &c.HubCallout} {
 		password, err := randomPassword()
 		if err != nil {
 			return Credentials{}, err
@@ -100,11 +111,12 @@ func randomPassword() (string, error) {
 // RenderHub writes the hub's authorization block. It must be valid for the
 // nats-server version the chart runs.
 func RenderHub(w io.Writer, profile bus.StreamProfile, c Credentials) error {
-	if err := validateServices(c); err != nil {
+	if err := validateHub(c); err != nil {
 		return err
 	}
-	users := append(hubUsers(profile, c), tierLeafnodeUser(c))
-	if _, err := io.WriteString(w, "authorization {\n  users = [\n"); err != nil {
+	users := hubUsers(profile, c)
+	users = append(users, hubCalloutUser(c), tierLeafnodeUser(c))
+	if _, err := io.WriteString(w, "accounts {\n  BUS {\n    jetstream: enabled\n    users = [\n"); err != nil {
 		return err
 	}
 	for i, u := range users {
@@ -112,7 +124,21 @@ func RenderHub(w io.Writer, profile bus.StreamProfile, c Credentials) error {
 			return err
 		}
 	}
-	_, err := io.WriteString(w, "  ]\n}\n")
+	if _, err := io.WriteString(w, "    ]\n  }\n"); err != nil {
+		return err
+	}
+	if _, err := fmt.Fprintf(w, "  SYS {\n    users = [ { nkey: %q, permissions: { publish: { deny: %q }, subscribe: { deny: %q } } } ]\n  }\n}\n",
+		c.HubPlaceholderPublic, ">", ">"); err != nil {
+		return err
+	}
+	if _, err := io.WriteString(w, "system_account: SYS\nauthorization {\n  auth_callout {\n"); err != nil {
+		return err
+	}
+	if _, err := fmt.Fprintf(w, "    issuer: %q\n    xkey: %q\n    account: BUS\n    auth_users: [%s]\n",
+		c.HubIssuerPublic, c.HubXKeyPublic, quotedList(staticUserNames())); err != nil {
+		return err
+	}
+	_, err := io.WriteString(w, "  }\n}\n")
 	return err
 }
 
@@ -229,6 +255,17 @@ func validateServices(c Credentials) error {
 	return nil
 }
 
+func validateHub(c Credentials) error {
+	if err := validateServices(c); err != nil {
+		return err
+	}
+	if strings.TrimSpace(c.HubCallout) == "" || strings.TrimSpace(c.HubPlaceholderPublic) == "" ||
+		strings.TrimSpace(c.HubIssuerPublic) == "" || strings.TrimSpace(c.HubXKeyPublic) == "" {
+		return fmt.Errorf("natsauth: hub callout material is required")
+	}
+	return nil
+}
+
 func validateCallout(c Credentials) error {
 	if strings.TrimSpace(c.IssuerPublic) == "" || strings.TrimSpace(c.XKeyPublic) == "" {
 		return fmt.Errorf("natsauth: callout public keys are required")
@@ -239,7 +276,7 @@ func validateCallout(c Credentials) error {
 func hubUsers(profile bus.StreamProfile, c Credentials) []user {
 	return []user{
 		serviceUser("nats", c.Services["nats"], bootstrapPublish(profile), nil),
-		serviceUser("controlplane", c.Services["controlplane"], controlPlanePublish(), []string{"relay.credentials.*"}),
+		serviceUser("controlplane", c.Services["controlplane"], controlPlanePublish(), []string{"relay.credentials.*", InboxPrefix + "controlplane.>"}),
 		serviceUser("scheduler", c.Services["scheduler"], schedulerPublish(), nil),
 		serviceUser("submission", c.Services["submission"], acceptPublish(false), nil),
 		serviceUser("mta", c.Services["mta"], acceptPublish(true), nil),
@@ -256,6 +293,21 @@ func serviceUser(name, password string, publish, subscribe []string) user {
 		subscribe = []string{InboxPrefix + name + ".>"}
 	}
 	return user{name: name, password: password, publish: publish, subscribe: subscribe}
+}
+
+func hubCalloutUser(c Credentials) user {
+	return user{
+		name: "nats-auth-callout", password: c.HubCallout,
+		subscribe: []string{"$SYS.REQ.USER.AUTH", InboxPrefix + "nats-auth-callout.>"},
+	}
+}
+
+// staticUserNames are the users exempt from the hub callout. Every static user
+// must appear here, or the server sends it to the callout and it is refused as
+// an unknown API key.
+func staticUserNames() []string {
+	names := append([]string{}, ServiceNames()...)
+	return append(names, "nats-auth-callout", "nats-client-tier")
 }
 
 func tierLeafnodeUser(c Credentials) user {
@@ -321,9 +373,9 @@ func controlPlanePublish() []string {
 		[]string{
 			bus.DNSVerificationSubject, bus.TenantReconciliationSubject,
 			"$JS.API.STREAM.INFO." + bus.ClientNotifyStreamName,
-			"$JS.API.CONSUMER.CREATE." + bus.ClientNotifyStreamName + ".>",
-			"$JS.API.CONSUMER.INFO." + bus.ClientNotifyStreamName + ".>",
-			"$JS.API.CONSUMER.DELETE." + bus.ClientNotifyStreamName + ".>",
+			"$JS.API.CONSUMER.CREATE." + bus.ClientNotifyStreamName + ".*." + bus.ClientNotifySubjectWildcard,
+			"$JS.API.CONSUMER.INFO." + bus.ClientNotifyStreamName + ".*",
+			"$JS.API.CONSUMER.DELETE." + bus.ClientNotifyStreamName + ".*",
 		},
 		kvWriteGrant(bus.EdgeHoldsBucket)...,
 	)
@@ -405,6 +457,7 @@ func consumerGrant(stream, consumer, filter string) []string {
 func objectWriteGrant(bucket string) []string {
 	return []string{
 		"$JS.API.STREAM.INFO.OBJ_" + bucket,
+		"$JS.API.DIRECT.GET.OBJ_" + bucket + ".>",
 		"$O." + bucket + ".C.>", "$O." + bucket + ".M.>",
 	}
 }
