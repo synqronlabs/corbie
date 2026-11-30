@@ -1,0 +1,100 @@
+// Package server builds the control plane's HTTP handler: the generated API with every resource's
+// handler composed by embedding, behind the middleware every core operation shares, the probes,
+// and the routes cloud mounts with a chain of their own (core/ARCHITECTURE.md, "Control plane").
+package server
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+
+	"corbie.sh/controlplane/api"
+	"corbie.sh/controlplane/api/gen"
+	"corbie.sh/telemetry/probes"
+)
+
+// HoldReader reads whether a workspace is under an access hold. *db.Queries implements it.
+type HoldReader interface {
+	TenantAccessHeldBySlug(ctx context.Context, slug string) (bool, error)
+}
+
+// A Mount is a set of routes the core API does not serve, such as the hosted product's own API
+// (core/ARCHITECTURE.md, extension point 1), on a ServeMux pattern of its own. Its handler brings
+// its own chain: the hold middleware is not on it, so an access hold never blocks the hosted routes
+// a held workspace needs in order to lift its hold.
+type Mount struct {
+	Pattern string
+	Handler http.Handler
+}
+
+// Options are what the server is built from. Logger and Holds are required.
+type Options struct {
+	Logger *slog.Logger
+	Holds  HoldReader
+	// ErrorTables are the resources' error-to-problem tables, joined with the server's own into the
+	// one mapping (core/ARCHITECTURE.md, "Errors map to HTTP once").
+	ErrorTables [][]api.Mapping
+	// Security authenticates each operation's bearer token. Until identity provides one (T20),
+	// leave it nil: every authenticated operation is then refused.
+	Security gen.SecurityHandler
+	// Readiness are the dependency checks /readyz reports.
+	Readiness []probes.Check
+	Mounts    []Mount
+}
+
+// handler is the composed API: every core resource's Handler is embedded here, and an operation no
+// resource implements yet answers 501 not_implemented.
+type handler struct {
+	gen.UnimplementedHandler
+}
+
+// New builds the control plane's handler. A missing dependency fails here, not on a request.
+func New(opts Options) (http.Handler, error) {
+	if opts.Logger == nil || opts.Holds == nil {
+		return nil, errors.New("server: logger and holds are required")
+	}
+	problems, err := api.NewErrors(opts.Logger, append([][]api.Mapping{errorTable}, opts.ErrorTables...)...)
+	if err != nil {
+		return nil, fmt.Errorf("server: %w", err)
+	}
+	security := opts.Security
+	if security == nil {
+		security = refuseAll{}
+	}
+	apiServer, err := gen.NewServer(handler{}, security,
+		append(problems.ServerOptions(), gen.WithMiddleware(holdWrites(opts.Holds, opts.Logger)))...)
+	if err != nil {
+		return nil, fmt.Errorf("server: build the generated API: %w", err)
+	}
+	mux := http.NewServeMux()
+	mux.Handle("GET /healthz", probes.HealthHandler())
+	mux.Handle("GET /readyz", probes.ReadinessHandler(probes.Options{Logger: opts.Logger, Checks: opts.Readiness}))
+	mux.Handle("/v1/", api.Classify(apiServer, instrument(opts.Logger, problems, routeName,
+		limitWrites(gatePolicy(problems, apiServer)))))
+	for _, m := range opts.Mounts {
+		if m.Pattern == "" || m.Handler == nil {
+			return nil, errors.New("server: a mount needs a pattern and a handler")
+		}
+		mux.Handle(m.Pattern, instrument(opts.Logger, problems, func(*http.Request) string { return m.Pattern }, m.Handler))
+	}
+	return mux, nil
+}
+
+// routeName is a core request's route for logs, spans, and metrics: the contract's path pattern,
+// never the path itself, which can carry addresses.
+func routeName(r *http.Request) string {
+	if route, ok := api.RouteFromContext(r.Context()); ok {
+		return route.Pattern
+	}
+	return "/v1"
+}
+
+// refuseAll is the security handler until identity exists: no bearer token is valid, so every
+// authenticated operation answers 401 and nothing is reachable without authorization.
+type refuseAll struct{}
+
+func (refuseAll) HandleBearerAuth(context.Context, gen.OperationName, gen.BearerAuth) (context.Context, error) {
+	return nil, errors.New("server: no authentication is configured")
+}
