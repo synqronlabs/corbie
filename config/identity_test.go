@@ -1,0 +1,95 @@
+package config
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+func validIdentity() ControlPlaneIdentity {
+	return ControlPlaneIdentity{
+		PublicURL:     "https://api.example.com/",
+		DashboardURLs: []string{"https://app.example.com/auth/callback"},
+		Providers: []ControlPlaneIdentityProvider{
+			{ID: "google", Kind: "oidc", Issuer: "https://accounts.google.com", ClientID: "c", ClientSecretRef: SecretRef{Path: "services/{service}/oidc/google", Field: "secret"}},
+			{ID: "github", Kind: "github", DisplayName: "GitHub", ClientID: "c", ClientSecretRef: SecretRef{Path: "services/{service}/oidc/github", Field: "secret"}},
+		},
+	}
+}
+
+func TestResolveControlPlaneIdentity(t *testing.T) {
+	resolved, err := ResolveControlPlaneIdentity("production", validIdentity())
+	require.NoError(t, err)
+	assert.Equal(t, "https://api.example.com", resolved.PublicURL)
+	assert.Equal(t, "google", resolved.Providers[0].DisplayName, "the display name defaults to the ID")
+	assert.Equal(t, 720*time.Hour, ControlPlaneIdentitySessions{AbsoluteHours: 720}.Absolute())
+
+	cases := map[string]func(*ControlPlaneIdentity){
+		"no public URL":       func(c *ControlPlaneIdentity) { c.PublicURL = "" },
+		"plain HTTP":          func(c *ControlPlaneIdentity) { c.DashboardURLs = []string{"http://app.example.com/"} },
+		"no dashboard":        func(c *ControlPlaneIdentity) { c.DashboardURLs = nil },
+		"no provider":         func(c *ControlPlaneIdentity) { c.Providers = nil },
+		"repeated provider":   func(c *ControlPlaneIdentity) { c.Providers[1].ID = "google" },
+		"unknown kind":        func(c *ControlPlaneIdentity) { c.Providers[0].Kind = "saml" },
+		"OIDC without issuer": func(c *ControlPlaneIdentity) { c.Providers[0].Issuer = "" },
+		"no client secret":    func(c *ControlPlaneIdentity) { c.Providers[0].ClientSecretRef = SecretRef{} },
+		"bad ID":              func(c *ControlPlaneIdentity) { c.Providers[0].ID = "Google!" },
+		"negative session":    func(c *ControlPlaneIdentity) { c.Sessions.IdleHours = -1 },
+	}
+	for name, change := range cases {
+		t.Run(name, func(t *testing.T) {
+			cfg := validIdentity()
+			change(&cfg)
+			_, err := ResolveControlPlaneIdentity("production", cfg)
+			require.Error(t, err)
+		})
+	}
+	dev := validIdentity()
+	dev.PublicURL = "http://localhost:8080"
+	_, err = ResolveControlPlaneIdentity("development", dev)
+	require.NoError(t, err, "development may use plain HTTP")
+}
+
+func TestResolveControlPlaneIdentitySecretsReadsEachProvider(t *testing.T) {
+	provider := &LocalSecretProvider{data: map[string]any{"services": map[string]any{"controlplane": map[string]any{
+		"oidc": map[string]any{"google": map[string]any{"secret": "g"}, "github": map[string]any{"secret": "h"}},
+	}}}}
+	resolved, err := ResolveControlPlaneIdentitySecrets(context.Background(), provider, ControlPlaneServiceName, validIdentity())
+	require.NoError(t, err)
+	assert.Equal(t, "g", resolved.Providers[0].ClientSecret)
+	assert.Equal(t, "h", resolved.Providers[1].ClientSecret)
+}
+
+func TestLoadReadsTheIdentitySection(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	require.NoError(t, os.WriteFile(path, []byte(`
+env: development
+control_plane:
+  identity:
+    public_url: http://localhost:8080
+    dashboard_urls: [http://localhost:3000/auth/callback]
+    sessions: {absolute_hours: 24, idle_hours: 2}
+    providers:
+      - id: dex
+        kind: oidc
+        display_name: Dex
+        issuer: http://dex:5556/dex
+        client_id: corbie
+        client_secret_ref: {path: "services/{service}/oidc/dex", field: secret}
+        scopes: [openid, email]
+`), 0o600))
+	t.Setenv("APP_CONFIG_FILE", path)
+	cfg, err := Load(context.Background(), "")
+	require.NoError(t, err)
+	identity := cfg.ControlPlane.Identity
+	require.Len(t, identity.Providers, 1)
+	assert.Equal(t, "dex", identity.Providers[0].ID)
+	assert.Equal(t, "secret", identity.Providers[0].ClientSecretRef.Field)
+	assert.Equal(t, []string{"openid", "email"}, identity.Providers[0].Scopes)
+	assert.Equal(t, 2*time.Hour, identity.Sessions.Idle())
+}

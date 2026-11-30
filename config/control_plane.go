@@ -15,6 +15,7 @@ type ControlPlane struct {
 	Addr         string                   `koanf:"addr"`
 	RateLimits   ControlPlaneRateLimits   `koanf:"rate_limits"`
 	DNS          ControlPlaneDNS          `koanf:"dns"`
+	Identity     ControlPlaneIdentity     `koanf:"identity"`
 	PlatformMail ControlPlanePlatformMail `koanf:"platform_mail"`
 	// ForwardingVerification is the retired name of PlatformMail. It is read only
 	// so a configuration that still uses the old section fails with a rename
