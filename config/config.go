@@ -58,7 +58,6 @@ type App struct {
 	NATS            NATS            `koanf:"nats"`
 	NATSTier        NATSTier        `koanf:"nats_client_tier"`
 	ClickHouse      ClickHouse      `koanf:"clickhouse"`
-	MessageSpool    MessageSpool    `koanf:"message_spool"`
 	Accept          Accept          `koanf:"accept"`
 	Etcd            Etcd            `koanf:"etcd"`
 	SMTPSubmission  SMTPSubmission  `koanf:"smtp_submission"`

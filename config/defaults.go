@@ -146,8 +146,6 @@ const (
 	DefaultLedgerWriterAckWaitSeconds               = 120
 	DefaultLedgerWriterMaxPending                   = 4096
 	DefaultLedgerWriterInsertTimeout                = 30
-	DefaultMessageSpoolRoot                         = "temp/mxraven-spool"
-	DefaultMessageSpoolWorkRoot                     = "temp/mxraven-work"
 	DefaultAcceptScratchDir                         = "temp/corbie-scratch"
 	DefaultAcceptScratchMaxBytes                    = int64(4 << 30)
 	DefaultAcceptMaxSessions                        = 500
@@ -181,8 +179,6 @@ var appDefaults = withSectionDefaults(map[string]any{
 	"etcd.dial_timeout_seconds":                                          5,
 	"etcd.dns_path_prefix":                                               "/skydns",
 	"nats.connect_timeout_seconds":                                       10,
-	"message_spool.root_path":                                            DefaultMessageSpoolRoot,
-	"message_spool.work_root_path":                                       DefaultMessageSpoolWorkRoot,
 	"accept.scratch.dir":                                                 DefaultAcceptScratchDir,
 	"accept.scratch.max_bytes":                                           DefaultAcceptScratchMaxBytes,
 	"accept.max_sessions":                                                DefaultAcceptMaxSessions,

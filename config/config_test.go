@@ -80,9 +80,6 @@ func TestLoad_Development_WithLocalFile(t *testing.T) {
 			"    - \"http://localhost:22379\"\n"+
 			"  dial_timeout_seconds: 7\n"+
 			"  dns_path_prefix: \"/mxraven-dns\"\n"+
-			"message_spool:\n"+
-			"  root_path: \"/tmp/mxraven-spool\"\n"+
-			"  work_root_path: \"/tmp/mxraven-work\"\n"+
 			"smtp_submission:\n"+
 			"  domain: \"submission.example.test\"\n"+
 			"  addr: \":2587\"\n"+
@@ -154,8 +151,6 @@ func TestLoad_Development_WithLocalFile(t *testing.T) {
 	assert.Equal(t, []string{"http://localhost:12379", "http://localhost:22379"}, cfg.Etcd.Endpoints)
 	assert.Equal(t, 7, cfg.Etcd.DialTimeoutSeconds)
 	assert.Equal(t, "/mxraven-dns", cfg.Etcd.DNSPathPrefix)
-	assert.Equal(t, "/tmp/mxraven-spool", cfg.MessageSpool.RootPath)
-	assert.Equal(t, "/tmp/mxraven-work", cfg.MessageSpool.WorkRootPath)
 	assert.Equal(t, "submission.example.test", cfg.SMTPSubmission.Domain)
 	assert.Equal(t, ":2587", cfg.SMTPSubmission.Addr)
 	assert.Equal(t, "dev/services/smtp-submission/tls", cfg.SMTPSubmission.TLS.SecretPath)
@@ -212,8 +207,6 @@ func TestLoad_Development_MissingLocalFile(t *testing.T) {
 	assert.Equal(t, []string{"http://localhost:2379"}, cfg.Etcd.Endpoints)
 	assert.Equal(t, 5, cfg.Etcd.DialTimeoutSeconds)
 	assert.Equal(t, "/skydns", cfg.Etcd.DNSPathPrefix)
-	assert.Equal(t, DefaultMessageSpoolRoot, cfg.MessageSpool.RootPath)
-	assert.Equal(t, DefaultMessageSpoolWorkRoot, cfg.MessageSpool.WorkRootPath)
 	assert.Equal(t, "localhost", cfg.SMTPSubmission.Domain)
 	assert.Equal(t, ":587", cfg.SMTPSubmission.Addr)
 	assert.Equal(t, DefaultSMTPSubmissionProbeAddr, cfg.SMTPSubmission.Probes.Addr)
