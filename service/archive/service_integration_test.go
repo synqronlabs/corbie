@@ -44,6 +44,7 @@ func TestIntegrationS3EgressConsumesFromNATSAndStoresObjectInSilo(t *testing.T) 
 	require.True(t, ok)
 
 	cfg := integrationS3Config()
+	cfg.ScratchDir = t.TempDir()
 	service, err := New(Options{
 		Config:    cfg,
 		Logger:    slog.New(slog.NewTextHandler(io.Discard, nil)),
@@ -57,8 +58,7 @@ func TestIntegrationS3EgressConsumesFromNATSAndStoresObjectInSilo(t *testing.T) 
 			EndpointURL:    silo.Endpoint,
 			ForcePathStyle: true,
 		}},
-		Messages:   stored.Reader(),
-		ScratchDir: t.TempDir(),
+		Messages: stored.Reader(),
 	})
 	require.NoError(t, err)
 	consumer, err := service.Start(ctx)

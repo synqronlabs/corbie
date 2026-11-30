@@ -17,11 +17,21 @@ func TestResolveS3EgressNormalizesAndDefaults(t *testing.T) {
 	require.NoError(t, err)
 
 	assert.Equal(t, "s3-node", resolved.NodeID)
+	assert.Equal(t, "/var/lib/corbie/archive", resolved.ScratchDir)
 	assert.Equal(t, DefaultS3EgressStreamName, resolved.StreamName)
 	assert.Equal(t, DefaultS3EgressSubject, resolved.Subject)
 	assert.Equal(t, DefaultS3PerBucketRate, resolved.PerBucketRatePerSecond)
 	assert.Equal(t, DefaultS3PerBucketBurst, resolved.PerBucketBurst)
 	assert.Equal(t, DefaultS3PerBucketConcurrency, resolved.PerBucketMaxConcurrency)
+}
+
+func TestResolveS3EgressRequiresAnAbsoluteScratchDir(t *testing.T) {
+	for _, dir := range []string{"", "  ", "scratch"} {
+		cfg := validS3EgressConfig()
+		cfg.ScratchDir = dir
+		_, err := ResolveS3Egress(cfg)
+		require.ErrorContains(t, err, "s3_egress.scratch_dir", dir)
+	}
 }
 
 func TestResolveS3EgressRejectsInvalidRetry(t *testing.T) {
@@ -47,6 +57,7 @@ func TestResolveS3EgressRejectsInvalidPerBucketLimiter(t *testing.T) {
 func validS3EgressConfig() S3Egress {
 	return S3Egress{
 		NodeID:                  "s3-node",
+		ScratchDir:              "/var/lib/corbie/archive/",
 		MaxConcurrent:           1,
 		AckWaitSeconds:          30,
 		RequestTimeoutSeconds:   5,

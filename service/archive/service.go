@@ -12,7 +12,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -58,9 +57,10 @@ const (
 )
 
 // Options configures the s3-egress worker: resolved config, logger,
-// JetStream client, ledger publisher, storage and webhook dependencies, the
-// spool it reads stored messages from, and the scratch directory it copies each
-// one to while it uploads it. Zero optionals take safe defaults at construction.
+// JetStream client, ledger publisher, storage and webhook dependencies, and the
+// spool it reads stored messages from; config names the scratch directory it
+// copies each one to while it uploads it. Zero optionals take safe defaults at
+// construction.
 type Options struct {
 	Config          config.S3Egress
 	Logger          *slog.Logger
@@ -71,7 +71,6 @@ type Options struct {
 	Writer          ObjectWriter
 	HTTPClient      HTTPDoer
 	Messages        MessageReader
-	ScratchDir      string
 	// Notifications publishes client notification attempt events. Nil disables
 	// that side channel without disabling mail handling.
 	Notifications *mailnotify.Publisher
@@ -144,10 +143,6 @@ func New(opts Options) (*Service, error) {
 	if opts.Messages == nil {
 		return nil, fmt.Errorf("s3 egress message reader is nil")
 	}
-	scratchDir := strings.TrimSpace(opts.ScratchDir)
-	if scratchDir == "" || !filepath.IsAbs(scratchDir) {
-		return nil, fmt.Errorf("s3 egress scratch directory must be an absolute path")
-	}
 	cfg, err := config.ResolveS3Egress(opts.Config)
 	if err != nil {
 		return nil, err
@@ -175,7 +170,7 @@ func New(opts Options) (*Service, error) {
 		writer:          writer,
 		httpClient:      httpClient,
 		messages:        opts.Messages,
-		scratchDir:      filepath.Clean(scratchDir),
+		scratchDir:      cfg.ScratchDir,
 		notifications:   opts.Notifications,
 		metrics:         metrics,
 		tracer:          otel.Tracer(instrumentationName),

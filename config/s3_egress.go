@@ -3,6 +3,7 @@ package config
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 )
 
@@ -20,6 +21,10 @@ type S3Egress struct {
 	PerBucketBurst          int             `koanf:"per_bucket_burst"`
 	PerBucketMaxConcurrency int             `koanf:"per_bucket_max_concurrency"`
 	Retry                   SMTPEgressRetry `koanf:"retry"`
+	// ScratchDir holds the copy of each message archive is uploading, read from the spool and
+	// checked before any of it reaches the bucket. It is cleared at start. Size it for
+	// max_concurrent messages of max_payload_bytes.
+	ScratchDir string `koanf:"scratch_dir"`
 }
 
 // ResolveS3Egress normalizes and validates object storage worker settings.
@@ -58,6 +63,11 @@ func resolveS3EgressIdentity(cfg S3Egress) (S3Egress, error) {
 	if cfg.Subject == "" {
 		cfg.Subject = DefaultS3EgressSubject
 	}
+	cfg.ScratchDir = strings.TrimSpace(cfg.ScratchDir)
+	if cfg.ScratchDir == "" || !filepath.IsAbs(cfg.ScratchDir) {
+		return cfg, fmt.Errorf("s3_egress.scratch_dir must be an absolute path")
+	}
+	cfg.ScratchDir = filepath.Clean(cfg.ScratchDir)
 	return cfg, nil
 }
 
