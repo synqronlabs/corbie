@@ -9,7 +9,7 @@ properties:
   type:
     type: string
     format: uri-reference
-    pattern: "^urn:mxraven:problem:[a-z][a-z0-9_]*$"
+    pattern: "^urn:corbie:problem:[a-z][a-z0-9_]*$"
     description: Stable URI identifying the problem category.
   title:
     type: string
@@ -22,7 +22,7 @@ properties:
   code:
     type: string
     pattern: "^[a-z][a-z0-9_]*$"
-    description: Stable machine-readable mxRaven error code.
+    description: Stable machine-readable error code.
   detail:
     type: string
     description: Safe human-readable detail specific to this occurrence.

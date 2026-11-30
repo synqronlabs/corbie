@@ -66,7 +66,7 @@ exception in its OpenAPI description and the related migration documentation.
 ## Errors
 
 Errors use RFC 9457 Problem Details with `application/problem+json` and a
-stable `urn:mxraven:problem:<code>` type. `detail` and entries in `errors` must
+stable `urn:corbie:problem:<code>` type. `detail` and entries in `errors` must
 be safe to expose and must not contain secrets or inappropriate tenant data.
 
 Status categories are consistent across resources:
