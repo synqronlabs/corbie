@@ -52,3 +52,12 @@ WHERE id = $1 AND revoked_at IS NULL;
 -- name: GetUserIdentity :one
 SELECT * FROM user_identities
 WHERE id = $1;
+
+-- name: SetUserPlatformAdmin :one
+-- The only write to the flag. An operator command calls it and records the
+-- change in the audit log; no API operation can reach it.
+UPDATE users
+SET is_platform_admin = sqlc.arg('is_platform_admin'),
+    updated_at = CURRENT_TIMESTAMP
+WHERE id = sqlc.arg('id')
+RETURNING *;
