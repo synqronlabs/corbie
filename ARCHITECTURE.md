@@ -191,6 +191,7 @@ controlplane/
   server/        builds the http.Server, composes resource handlers, runs background work
   api/           middleware, authentication, problem responses, error mapping, pagination
     gen/           ogen output for openapi/
+  connectedapp/  connected apps: the device-flow server, the consent operations, and app tokens
   tenant/        tenant resolution, lifecycle states, and holds (a tenant is a workspace)
   member/        workspace members and the at-least-one-owner check
   invite/        invites, accepted with a token the system mail sender mints
@@ -248,6 +249,11 @@ Corbie relies on external identity providers and holds no credentials. The desig
   tenant-bound one a member's session or one of that workspace's API tokens with every required
   scope. A non-member, and a token on another workspace, are told the workspace does not exist.
   `identity` is a library and never imports the control plane.
+- Connected apps are third-party integrations installed in one workspace. Their principal is the
+  intersection of the approving member's current scopes and the installation's granted scopes; the
+  access token is the OIDC library's encrypted value, checked against its row on every request. The
+  app-facing `/oauth` endpoints sit outside `/v1` and are mounted by `cmd/corbie`; operators register
+  apps with `corbie connected-apps`.
 - Platform administrators are users with an operator-set flag. That flag is never settable through
   the API.
 
