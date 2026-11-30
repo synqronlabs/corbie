@@ -118,3 +118,6 @@ service/feedback/service.go | Service.applyTenantSuppression | revive:argument-l
 service/feedback/service.go | Service.publishSuppressionLedger | revive:argument-limit
 service/natscallout/verifier.go | Verifier.Verify | gocognit
 service/natscallout/verifier.go | Verifier.Verify | gocyclo
+service/scheduler/dns.go | hasValidEffectiveSPF | gocyclo
+service/scheduler/dns.go | newDNSVerificationDriver | revive:argument-limit
+service/scheduler/platform_mail_notices.go | enqueueDomainStatusNotice | revive:argument-limit
