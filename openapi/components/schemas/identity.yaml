@@ -1,0 +1,185 @@
+ProviderID:
+  type: string
+  minLength: 1
+  maxLength: 63
+  pattern: "^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$"
+
+SignInProvider:
+  type: object
+  additionalProperties: false
+  required: [id, kind, display_name]
+  properties:
+    id: { $ref: "#/ProviderID" }
+    kind:
+      type: string
+      enum: [oidc, github]
+    display_name: { type: string }
+
+SignInExchangeRequest:
+  type: object
+  additionalProperties: false
+  required: [code, code_verifier]
+  properties:
+    code: { type: string, minLength: 1, maxLength: 256 }
+    code_verifier:
+      type: string
+      description: The PKCE verifier (RFC 7636) whose S256 challenge started the sign-in.
+      minLength: 43
+      maxLength: 128
+      pattern: "^[A-Za-z0-9._~-]+$"
+
+Session:
+  type: object
+  additionalProperties: false
+  required: [session_token, expires_at]
+  properties:
+    session_token:
+      type: string
+      description: The session's bearer token. It is shown once and stored only as a hash.
+    expires_at:
+      type: string
+      format: date-time
+      description: The session's absolute expiry; it also ends after the idle timeout unused.
+
+MemberRole:
+  type: string
+  description: >-
+    owner manages members and closes the workspace; admin has every other permission and invites
+    and removes members who are not owners; operator configures mail (docs/design/identity.md).
+  enum: [owner, admin, operator]
+
+User:
+  type: object
+  additionalProperties: false
+  required: [id, display_name, is_platform_admin]
+  properties:
+    id: { type: string, format: uuid }
+    display_name: { type: string }
+    email: { type: string }
+    is_platform_admin: { type: boolean }
+
+Membership:
+  type: object
+  additionalProperties: false
+  required: [tenant_id, slug, role]
+  properties:
+    tenant_id: { type: string, format: uuid }
+    slug: { $ref: "./tenants.yaml#/TenantSlug" }
+    role: { $ref: "#/MemberRole" }
+
+Me:
+  type: object
+  additionalProperties: false
+  required: [user, memberships]
+  properties:
+    user: { $ref: "#/User" }
+    memberships:
+      type: array
+      items: { $ref: "#/Membership" }
+
+CreateWorkspaceRequest:
+  type: object
+  additionalProperties: false
+  required: [slug]
+  properties:
+    slug: { $ref: "./tenants.yaml#/TenantSlug" }
+
+Member:
+  type: object
+  additionalProperties: false
+  required: [user_id, display_name, role, joined_at]
+  properties:
+    user_id: { type: string, format: uuid }
+    display_name: { type: string }
+    email: { type: string }
+    role: { $ref: "#/MemberRole" }
+    joined_at: { type: string, format: date-time }
+
+ReplaceMemberRequest:
+  type: object
+  additionalProperties: false
+  required: [role]
+  properties:
+    role: { $ref: "#/MemberRole" }
+
+InviteStatus:
+  type: string
+  description: >-
+    pending waits for the invitee; awaiting_confirmation was accepted by a person whose provider
+    did not report a verified email matching the invite, and waits for a member to confirm it.
+  enum: [pending, awaiting_confirmation, accepted, revoked, expired]
+
+Invite:
+  type: object
+  additionalProperties: false
+  required: [id, email, role, status, expires_at, created_at]
+  properties:
+    id: { type: string, format: uuid }
+    email: { type: string }
+    role: { $ref: "#/MemberRole" }
+    status: { $ref: "#/InviteStatus" }
+    expires_at: { type: string, format: date-time }
+    created_at: { type: string, format: date-time }
+    accepted_by: { type: string, format: uuid }
+
+CreateInviteRequest:
+  type: object
+  additionalProperties: false
+  required: [email, role]
+  properties:
+    email: { type: string, minLength: 3, maxLength: 320 }
+    role: { $ref: "#/MemberRole" }
+
+InviteAcceptance:
+  type: object
+  additionalProperties: false
+  required: [status, membership]
+  properties:
+    status:
+      type: string
+      description: accepted joined the workspace; awaiting_confirmation waits for a member to confirm.
+      enum: [accepted, awaiting_confirmation]
+    membership: { $ref: "#/Membership" }
+
+APIToken:
+  type: object
+  additionalProperties: false
+  required: [id, name, scopes, created_at]
+  properties:
+    id: { type: string, format: uuid }
+    name: { type: string }
+    scopes:
+      type: array
+      items: { type: string }
+    created_by: { type: string, format: uuid }
+    created_at: { type: string, format: date-time }
+    expires_at: { type: string, format: date-time }
+    last_used_at: { type: string, format: date-time }
+
+IssuedAPIToken:
+  type: object
+  additionalProperties: false
+  required: [token, api_token]
+  properties:
+    token:
+      type: string
+      description: The token's bearer value. It is shown once and stored only as a hash.
+    api_token: { $ref: "#/APIToken" }
+
+CreateAPITokenRequest:
+  type: object
+  additionalProperties: false
+  required: [name, scopes]
+  properties:
+    name: { type: string, minLength: 1, maxLength: 100 }
+    scopes:
+      type: array
+      description: A subset of the creating member's own scopes.
+      minItems: 1
+      maxItems: 64
+      uniqueItems: true
+      items: { type: string, minLength: 1, maxLength: 64 }
+    expires_at:
+      type: string
+      format: date-time
+      description: When the token stops working; absent for a token that does not expire.

@@ -9,6 +9,12 @@ servers:
 security:
   - BearerAuth: []
 tags:
+  - name: Identity
+    description: Signing in, the signed-in user, and creating workspaces.
+  - name: Members
+    description: A workspace's members and invites.
+  - name: API tokens
+    description: Workspace API tokens for machines.
   - name: Tenants
     description: Workspace lifecycle and holds.
   - name: Listeners
@@ -44,6 +50,36 @@ tags:
   - name: Mail Analytics
     description: Bounded tenant mail activity and delivery aggregates.
 paths:
+  /v1/auth/providers:
+    $ref: "./paths/auth.yaml#/providers"
+  /v1/auth/providers/{provider_id}/start:
+    $ref: "./paths/auth.yaml#/start"
+  /v1/auth/providers/{provider_id}/callback:
+    $ref: "./paths/auth.yaml#/callback"
+  /v1/auth/exchange:
+    $ref: "./paths/auth.yaml#/exchange"
+  /v1/me:
+    $ref: "./paths/me.yaml#/me"
+  /v1/me/session:
+    $ref: "./paths/me.yaml#/session"
+  /v1/workspaces:
+    $ref: "./paths/me.yaml#/workspaces"
+  /v1/invites/{invite_token}/accept:
+    $ref: "./paths/me.yaml#/inviteAcceptance"
+  /v1/tenants/{slug}/members:
+    $ref: "./paths/members.yaml#/members"
+  /v1/tenants/{slug}/members/{user_id}:
+    $ref: "./paths/members.yaml#/member"
+  /v1/tenants/{slug}/invites:
+    $ref: "./paths/members.yaml#/invites"
+  /v1/tenants/{slug}/invites/{invite_id}:
+    $ref: "./paths/members.yaml#/invite"
+  /v1/tenants/{slug}/invites/{invite_id}/confirm:
+    $ref: "./paths/members.yaml#/inviteConfirmation"
+  /v1/tenants/{slug}/api-tokens:
+    $ref: "./paths/api-tokens.yaml#/apiTokens"
+  /v1/tenants/{slug}/api-tokens/{token_id}:
+    $ref: "./paths/api-tokens.yaml#/apiToken"
   /v1/tenants:
     $ref: "./paths/tenant-lifecycle.yaml#/tenants"
   /v1/tenants/{slug}:

@@ -1,0 +1,66 @@
+apiTokens:
+  parameters:
+    - $ref: "../components/parameters.yaml#/TenantSlug"
+  get:
+    tags: [API tokens]
+    operationId: listAPITokens
+    summary: List API tokens
+    x-tenant-bound: true
+    x-required-scopes: [api_tokens.read]
+    parameters:
+      - $ref: "../components/parameters.yaml#/PageSize"
+      - $ref: "../components/parameters.yaml#/PageToken"
+    responses:
+      "200": {description: Tokens that are not revoked, newest first., headers: {X-Trace-ID: {$ref: "../components/headers.yaml#/TraceID"}, X-Next-Page-Token: {$ref: "../components/headers.yaml#/NextPageToken"}}, content: {application/json: {schema: {type: array, items: {$ref: "../components/schemas/identity.yaml#/APIToken"}}}}}
+      "400": {$ref: "../components/responses.yaml#/BadRequest"}
+      "401": {$ref: "../components/responses.yaml#/Unauthorized"}
+      "403": {$ref: "../components/responses.yaml#/Forbidden"}
+      "404": {$ref: "../components/responses.yaml#/NotFound"}
+      "429": {$ref: "../components/responses.yaml#/TooManyRequests"}
+      "500": {$ref: "../components/responses.yaml#/InternalServerError"}
+      "503": {$ref: "../components/responses.yaml#/ServiceUnavailable"}
+  post:
+    tags: [API tokens]
+    operationId: createAPIToken
+    summary: Create an API token
+    description: >-
+      The token belongs to the workspace and outlives the member who created it. Its scopes must be among that member's own.
+    x-tenant-bound: true
+    x-required-scopes: [api_tokens.write]
+    requestBody: {required: true, content: {application/json: {schema: {$ref: "../components/schemas/identity.yaml#/CreateAPITokenRequest"}}}}
+    responses:
+      "201": {description: The token, shown once., headers: {X-Trace-ID: {$ref: "../components/headers.yaml#/TraceID"}, Location: {$ref: "../components/headers.yaml#/Location"}}, content: {application/json: {schema: {$ref: "../components/schemas/identity.yaml#/IssuedAPIToken"}}}}
+      "400": {$ref: "../components/responses.yaml#/BadRequest"}
+      "401": {$ref: "../components/responses.yaml#/Unauthorized"}
+      "403": {$ref: "../components/responses.yaml#/Forbidden"}
+      "404": {$ref: "../components/responses.yaml#/NotFound"}
+      "409": {$ref: "../components/responses.yaml#/Conflict"}
+      "413": {$ref: "../components/responses.yaml#/ContentTooLarge"}
+      "415": {$ref: "../components/responses.yaml#/UnsupportedMediaType"}
+      "422": {$ref: "../components/responses.yaml#/UnprocessableContent"}
+      "423": {$ref: "../components/responses.yaml#/Locked"}
+      "429": {$ref: "../components/responses.yaml#/TooManyRequests"}
+      "500": {$ref: "../components/responses.yaml#/InternalServerError"}
+      "503": {$ref: "../components/responses.yaml#/ServiceUnavailable"}
+
+apiToken:
+  parameters:
+    - $ref: "../components/parameters.yaml#/TenantSlug"
+    - {name: token_id, in: path, required: true, schema: {type: string, format: uuid}}
+  delete:
+    tags: [API tokens]
+    operationId: revokeAPIToken
+    summary: Revoke an API token
+    x-tenant-bound: true
+    x-required-scopes: [api_tokens.delete]
+    responses:
+      "204": {description: The token is revoked., headers: {X-Trace-ID: {$ref: "../components/headers.yaml#/TraceID"}}}
+      "400": {$ref: "../components/responses.yaml#/BadRequest"}
+      "401": {$ref: "../components/responses.yaml#/Unauthorized"}
+      "403": {$ref: "../components/responses.yaml#/Forbidden"}
+      "404": {$ref: "../components/responses.yaml#/NotFound"}
+      "409": {$ref: "../components/responses.yaml#/Conflict"}
+      "423": {$ref: "../components/responses.yaml#/Locked"}
+      "429": {$ref: "../components/responses.yaml#/TooManyRequests"}
+      "500": {$ref: "../components/responses.yaml#/InternalServerError"}
+      "503": {$ref: "../components/responses.yaml#/ServiceUnavailable"}

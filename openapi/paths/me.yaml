@@ -1,0 +1,70 @@
+me:
+  get:
+    tags: [Identity]
+    operationId: getMe
+    summary: Get the signed-in user
+    x-user-bound: true
+    x-required-scopes: []
+    responses:
+      "200": {description: The user and their memberships., headers: {X-Trace-ID: {$ref: "../components/headers.yaml#/TraceID"}}, content: {application/json: {schema: {$ref: "../components/schemas/identity.yaml#/Me"}}}}
+      "401": {$ref: "../components/responses.yaml#/Unauthorized"}
+      "429": {$ref: "../components/responses.yaml#/TooManyRequests"}
+      "500": {$ref: "../components/responses.yaml#/InternalServerError"}
+      "503": {$ref: "../components/responses.yaml#/ServiceUnavailable"}
+
+session:
+  delete:
+    tags: [Identity]
+    operationId: signOut
+    summary: Sign out
+    description: >-
+      Revokes the session the request was made with.
+    x-user-bound: true
+    x-required-scopes: []
+    responses:
+      "204": {description: The session is revoked., headers: {X-Trace-ID: {$ref: "../components/headers.yaml#/TraceID"}}}
+      "401": {$ref: "../components/responses.yaml#/Unauthorized"}
+      "429": {$ref: "../components/responses.yaml#/TooManyRequests"}
+      "500": {$ref: "../components/responses.yaml#/InternalServerError"}
+      "503": {$ref: "../components/responses.yaml#/ServiceUnavailable"}
+
+workspaces:
+  post:
+    tags: [Identity]
+    operationId: createWorkspace
+    summary: Create a workspace
+    x-user-bound: true
+    x-required-scopes: []
+    requestBody: {required: true, content: {application/json: {schema: {$ref: "../components/schemas/tenants.yaml#/CreateTenantRequest"}}}}
+    responses:
+      "201": {description: The workspace, with the caller as its first owner., headers: {X-Trace-ID: {$ref: "../components/headers.yaml#/TraceID"}, Location: {$ref: "../components/headers.yaml#/Location"}}, content: {application/json: {schema: {$ref: "../components/schemas/tenants.yaml#/Tenant"}}}}
+      "400": {$ref: "../components/responses.yaml#/BadRequest"}
+      "401": {$ref: "../components/responses.yaml#/Unauthorized"}
+      "409": {$ref: "../components/responses.yaml#/Conflict"}
+      "413": {$ref: "../components/responses.yaml#/ContentTooLarge"}
+      "415": {$ref: "../components/responses.yaml#/UnsupportedMediaType"}
+      "422": {$ref: "../components/responses.yaml#/UnprocessableContent"}
+      "429": {$ref: "../components/responses.yaml#/TooManyRequests"}
+      "500": {$ref: "../components/responses.yaml#/InternalServerError"}
+      "503": {$ref: "../components/responses.yaml#/ServiceUnavailable"}
+
+inviteAcceptance:
+  parameters:
+    - {name: invite_token, in: path, required: true, schema: {type: string, minLength: 1, maxLength: 256}}
+  post:
+    tags: [Identity]
+    operationId: acceptInvite
+    summary: Accept an invite
+    description: >-
+      Joins the workspace when the signed-in identity reports a verified email equal to the invited one; otherwise the acceptance waits for a member to confirm it. An unknown, used, revoked, or expired invite is 404.
+    x-user-bound: true
+    x-required-scopes: []
+    responses:
+      "200": {description: The invite is accepted, or waits for a member to confirm it., headers: {X-Trace-ID: {$ref: "../components/headers.yaml#/TraceID"}}, content: {application/json: {schema: {$ref: "../components/schemas/identity.yaml#/InviteAcceptance"}}}}
+      "400": {$ref: "../components/responses.yaml#/BadRequest"}
+      "401": {$ref: "../components/responses.yaml#/Unauthorized"}
+      "404": {$ref: "../components/responses.yaml#/NotFound"}
+      "409": {$ref: "../components/responses.yaml#/Conflict"}
+      "429": {$ref: "../components/responses.yaml#/TooManyRequests"}
+      "500": {$ref: "../components/responses.yaml#/InternalServerError"}
+      "503": {$ref: "../components/responses.yaml#/ServiceUnavailable"}

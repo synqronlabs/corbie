@@ -1,0 +1,74 @@
+providers:
+  get:
+    tags: [Identity]
+    operationId: listSignInProviders
+    summary: List sign-in providers
+    description: >-
+      The providers this installation offers, in configuration order.
+    security: []
+    responses:
+      "200": {description: Providers., headers: {X-Trace-ID: {$ref: "../components/headers.yaml#/TraceID"}}, content: {application/json: {schema: {type: array, items: {$ref: "../components/schemas/identity.yaml#/SignInProvider"}}}}}
+      "500": {$ref: "../components/responses.yaml#/InternalServerError"}
+
+start:
+  parameters:
+    - {name: provider_id, in: path, required: true, schema: {$ref: "../components/schemas/identity.yaml#/ProviderID"}}
+  get:
+    tags: [Identity]
+    operationId: startSignIn
+    summary: Start signing in with a provider
+    description: >-
+      Redirects the browser to the provider. return_to must be one of the configured dashboard URLs; the dashboard redeems the one-time code it receives there with the verifier of code_challenge.
+    security: []
+    parameters:
+      - {name: return_to, in: query, required: true, schema: {type: string, format: uri, maxLength: 2048}}
+      - {name: code_challenge, in: query, required: true, description: "The S256 PKCE challenge (RFC 7636) of the verifier the dashboard redeems the code with.", schema: {type: string, minLength: 43, maxLength: 43, pattern: "^[A-Za-z0-9_-]+$"}}
+      - {name: code_challenge_method, in: query, required: true, schema: {type: string, enum: [S256]}}
+    responses:
+      "302": {description: Redirect to the provider., headers: {X-Trace-ID: {$ref: "../components/headers.yaml#/TraceID"}, Location: {$ref: "../components/headers.yaml#/Location"}}}
+      "400": {$ref: "../components/responses.yaml#/BadRequest"}
+      "404": {$ref: "../components/responses.yaml#/NotFound"}
+      "429": {$ref: "../components/responses.yaml#/TooManyRequests"}
+      "500": {$ref: "../components/responses.yaml#/InternalServerError"}
+      "503": {$ref: "../components/responses.yaml#/ServiceUnavailable"}
+
+callback:
+  parameters:
+    - {name: provider_id, in: path, required: true, schema: {$ref: "../components/schemas/identity.yaml#/ProviderID"}}
+  get:
+    tags: [Identity]
+    operationId: completeSignIn
+    summary: Complete signing in with a provider
+    description: >-
+      The provider redirects here. A valid sign-in redirects to the return URL with a one-time code, valid once for 60 seconds; a refused one redirects there with error. A state that is unknown or expired is 400.
+    security: []
+    parameters:
+      - {name: state, in: query, required: true, schema: {type: string, minLength: 1, maxLength: 512}}
+      - {name: code, in: query, required: false, schema: {type: string, maxLength: 4096}}
+      - {name: error, in: query, required: false, schema: {type: string, maxLength: 256}}
+      - {name: error_description, in: query, required: false, schema: {type: string, maxLength: 1024}}
+    responses:
+      "302": {description: Redirect to the dashboard with a one-time code, or with an error., headers: {X-Trace-ID: {$ref: "../components/headers.yaml#/TraceID"}, Location: {$ref: "../components/headers.yaml#/Location"}}}
+      "400": {$ref: "../components/responses.yaml#/BadRequest"}
+      "429": {$ref: "../components/responses.yaml#/TooManyRequests"}
+      "500": {$ref: "../components/responses.yaml#/InternalServerError"}
+      "503": {$ref: "../components/responses.yaml#/ServiceUnavailable"}
+
+exchange:
+  post:
+    tags: [Identity]
+    operationId: exchangeSignInCode
+    summary: Exchange a one-time code for a session
+    description: >-
+      The dashboard server redeems the one-time code with the PKCE verifier of the challenge that started the sign-in. A code is valid once, for 60 seconds.
+    security: []
+    requestBody: {required: true, content: {application/json: {schema: {$ref: "../components/schemas/identity.yaml#/SignInExchangeRequest"}}}}
+    responses:
+      "200": {description: The session., headers: {X-Trace-ID: {$ref: "../components/headers.yaml#/TraceID"}}, content: {application/json: {schema: {$ref: "../components/schemas/identity.yaml#/Session"}}}}
+      "400": {$ref: "../components/responses.yaml#/BadRequest"}
+      "413": {$ref: "../components/responses.yaml#/ContentTooLarge"}
+      "415": {$ref: "../components/responses.yaml#/UnsupportedMediaType"}
+      "422": {$ref: "../components/responses.yaml#/UnprocessableContent"}
+      "429": {$ref: "../components/responses.yaml#/TooManyRequests"}
+      "500": {$ref: "../components/responses.yaml#/InternalServerError"}
+      "503": {$ref: "../components/responses.yaml#/ServiceUnavailable"}

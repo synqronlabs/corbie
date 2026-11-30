@@ -1,0 +1,164 @@
+members:
+  parameters:
+    - $ref: "../components/parameters.yaml#/TenantSlug"
+  get:
+    tags: [Members]
+    operationId: listMembers
+    summary: List members
+    description: >-
+      Results are ordered by when each member joined, then user ID.
+    x-tenant-bound: true
+    x-required-scopes: [members.read]
+    parameters:
+      - $ref: "../components/parameters.yaml#/PageSize"
+      - $ref: "../components/parameters.yaml#/PageToken"
+    responses:
+      "200": {description: Members., headers: {X-Trace-ID: {$ref: "../components/headers.yaml#/TraceID"}, X-Next-Page-Token: {$ref: "../components/headers.yaml#/NextPageToken"}}, content: {application/json: {schema: {type: array, items: {$ref: "../components/schemas/identity.yaml#/Member"}}}}}
+      "400": {$ref: "../components/responses.yaml#/BadRequest"}
+      "401": {$ref: "../components/responses.yaml#/Unauthorized"}
+      "403": {$ref: "../components/responses.yaml#/Forbidden"}
+      "404": {$ref: "../components/responses.yaml#/NotFound"}
+      "429": {$ref: "../components/responses.yaml#/TooManyRequests"}
+      "500": {$ref: "../components/responses.yaml#/InternalServerError"}
+      "503": {$ref: "../components/responses.yaml#/ServiceUnavailable"}
+
+member:
+  parameters:
+    - $ref: "../components/parameters.yaml#/TenantSlug"
+    - {name: user_id, in: path, required: true, schema: {type: string, format: uuid}}
+  put:
+    tags: [Members]
+    operationId: replaceMember
+    summary: Replace a member's role
+    description: >-
+      Only an owner changes an owner, or makes a member an owner. The last owner cannot stop being one.
+    x-tenant-bound: true
+    x-required-scopes: [members.write]
+    requestBody: {required: true, content: {application/json: {schema: {$ref: "../components/schemas/identity.yaml#/ReplaceMemberRequest"}}}}
+    responses:
+      "200": {description: The member., headers: {X-Trace-ID: {$ref: "../components/headers.yaml#/TraceID"}}, content: {application/json: {schema: {$ref: "../components/schemas/identity.yaml#/Member"}}}}
+      "400": {$ref: "../components/responses.yaml#/BadRequest"}
+      "401": {$ref: "../components/responses.yaml#/Unauthorized"}
+      "403": {$ref: "../components/responses.yaml#/Forbidden"}
+      "404": {$ref: "../components/responses.yaml#/NotFound"}
+      "409": {$ref: "../components/responses.yaml#/Conflict"}
+      "413": {$ref: "../components/responses.yaml#/ContentTooLarge"}
+      "415": {$ref: "../components/responses.yaml#/UnsupportedMediaType"}
+      "422": {$ref: "../components/responses.yaml#/UnprocessableContent"}
+      "423": {$ref: "../components/responses.yaml#/Locked"}
+      "429": {$ref: "../components/responses.yaml#/TooManyRequests"}
+      "500": {$ref: "../components/responses.yaml#/InternalServerError"}
+      "503": {$ref: "../components/responses.yaml#/ServiceUnavailable"}
+  delete:
+    tags: [Members]
+    operationId: deleteMember
+    summary: Remove a member
+    description: >-
+      Removes the membership, not the user. Only an owner removes an owner, and the last owner cannot be removed.
+    x-tenant-bound: true
+    x-required-scopes: [members.write]
+    responses:
+      "204": {description: The member is removed., headers: {X-Trace-ID: {$ref: "../components/headers.yaml#/TraceID"}}}
+      "400": {$ref: "../components/responses.yaml#/BadRequest"}
+      "401": {$ref: "../components/responses.yaml#/Unauthorized"}
+      "403": {$ref: "../components/responses.yaml#/Forbidden"}
+      "404": {$ref: "../components/responses.yaml#/NotFound"}
+      "409": {$ref: "../components/responses.yaml#/Conflict"}
+      "423": {$ref: "../components/responses.yaml#/Locked"}
+      "429": {$ref: "../components/responses.yaml#/TooManyRequests"}
+      "500": {$ref: "../components/responses.yaml#/InternalServerError"}
+      "503": {$ref: "../components/responses.yaml#/ServiceUnavailable"}
+
+invites:
+  parameters:
+    - $ref: "../components/parameters.yaml#/TenantSlug"
+  get:
+    tags: [Members]
+    operationId: listInvites
+    summary: List invites
+    x-tenant-bound: true
+    x-required-scopes: [members.read]
+    parameters:
+      - $ref: "../components/parameters.yaml#/PageSize"
+      - $ref: "../components/parameters.yaml#/PageToken"
+    responses:
+      "200": {description: Invites, newest first., headers: {X-Trace-ID: {$ref: "../components/headers.yaml#/TraceID"}, X-Next-Page-Token: {$ref: "../components/headers.yaml#/NextPageToken"}}, content: {application/json: {schema: {type: array, items: {$ref: "../components/schemas/identity.yaml#/Invite"}}}}}
+      "400": {$ref: "../components/responses.yaml#/BadRequest"}
+      "401": {$ref: "../components/responses.yaml#/Unauthorized"}
+      "403": {$ref: "../components/responses.yaml#/Forbidden"}
+      "404": {$ref: "../components/responses.yaml#/NotFound"}
+      "429": {$ref: "../components/responses.yaml#/TooManyRequests"}
+      "500": {$ref: "../components/responses.yaml#/InternalServerError"}
+      "503": {$ref: "../components/responses.yaml#/ServiceUnavailable"}
+  post:
+    tags: [Members]
+    operationId: createInvite
+    summary: Invite a member
+    description: >-
+      Only an owner invites an owner. The single-use link expires after seven days.
+    x-tenant-bound: true
+    x-required-scopes: [members.write]
+    requestBody: {required: true, content: {application/json: {schema: {$ref: "../components/schemas/identity.yaml#/CreateInviteRequest"}}}}
+    responses:
+      "201": {description: The invite; its link is emailed to the invitee., headers: {X-Trace-ID: {$ref: "../components/headers.yaml#/TraceID"}, Location: {$ref: "../components/headers.yaml#/Location"}}, content: {application/json: {schema: {$ref: "../components/schemas/identity.yaml#/Invite"}}}}
+      "400": {$ref: "../components/responses.yaml#/BadRequest"}
+      "401": {$ref: "../components/responses.yaml#/Unauthorized"}
+      "403": {$ref: "../components/responses.yaml#/Forbidden"}
+      "404": {$ref: "../components/responses.yaml#/NotFound"}
+      "409": {$ref: "../components/responses.yaml#/Conflict"}
+      "413": {$ref: "../components/responses.yaml#/ContentTooLarge"}
+      "415": {$ref: "../components/responses.yaml#/UnsupportedMediaType"}
+      "422": {$ref: "../components/responses.yaml#/UnprocessableContent"}
+      "423": {$ref: "../components/responses.yaml#/Locked"}
+      "429": {$ref: "../components/responses.yaml#/TooManyRequests"}
+      "500": {$ref: "../components/responses.yaml#/InternalServerError"}
+      "503": {$ref: "../components/responses.yaml#/ServiceUnavailable"}
+
+invite:
+  parameters:
+    - $ref: "../components/parameters.yaml#/TenantSlug"
+    - {name: invite_id, in: path, required: true, schema: {type: string, format: uuid}}
+  delete:
+    tags: [Members]
+    operationId: revokeInvite
+    summary: Revoke an invite
+    x-tenant-bound: true
+    x-required-scopes: [members.write]
+    responses:
+      "204": {description: The invite is revoked., headers: {X-Trace-ID: {$ref: "../components/headers.yaml#/TraceID"}}}
+      "400": {$ref: "../components/responses.yaml#/BadRequest"}
+      "401": {$ref: "../components/responses.yaml#/Unauthorized"}
+      "403": {$ref: "../components/responses.yaml#/Forbidden"}
+      "404": {$ref: "../components/responses.yaml#/NotFound"}
+      "409": {$ref: "../components/responses.yaml#/Conflict"}
+      "423": {$ref: "../components/responses.yaml#/Locked"}
+      "429": {$ref: "../components/responses.yaml#/TooManyRequests"}
+      "500": {$ref: "../components/responses.yaml#/InternalServerError"}
+      "503": {$ref: "../components/responses.yaml#/ServiceUnavailable"}
+
+inviteConfirmation:
+  parameters:
+    - $ref: "../components/parameters.yaml#/TenantSlug"
+    - {name: invite_id, in: path, required: true, schema: {type: string, format: uuid}}
+  post:
+    tags: [Members]
+    operationId: confirmInvite
+    summary: Confirm an invite's acceptance
+    description: >-
+      Confirms an acceptance that waits because the accepting identity did not report a verified email equal to the invited one.
+    x-tenant-bound: true
+    x-required-scopes: [members.write]
+    responses:
+      "200": {description: The new member., headers: {X-Trace-ID: {$ref: "../components/headers.yaml#/TraceID"}}, content: {application/json: {schema: {$ref: "../components/schemas/identity.yaml#/Member"}}}}
+      "400": {$ref: "../components/responses.yaml#/BadRequest"}
+      "401": {$ref: "../components/responses.yaml#/Unauthorized"}
+      "403": {$ref: "../components/responses.yaml#/Forbidden"}
+      "404": {$ref: "../components/responses.yaml#/NotFound"}
+      "409": {$ref: "../components/responses.yaml#/Conflict"}
+      "413": {$ref: "../components/responses.yaml#/ContentTooLarge"}
+      "415": {$ref: "../components/responses.yaml#/UnsupportedMediaType"}
+      "422": {$ref: "../components/responses.yaml#/UnprocessableContent"}
+      "423": {$ref: "../components/responses.yaml#/Locked"}
+      "429": {$ref: "../components/responses.yaml#/TooManyRequests"}
+      "500": {$ref: "../components/responses.yaml#/InternalServerError"}
+      "503": {$ref: "../components/responses.yaml#/ServiceUnavailable"}
