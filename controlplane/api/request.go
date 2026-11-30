@@ -34,6 +34,11 @@ func RouteFromContext(ctx context.Context) (Route, bool) {
 	return route, ok
 }
 
+// WithRoute returns ctx carrying route, as Classify records it, for tests of what reads it.
+func WithRoute(ctx context.Context, route Route) context.Context {
+	return context.WithValue(ctx, routeKey{}, route)
+}
+
 // Classify records each request's route in its context before calling next.
 func Classify(server *gen.Server, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -46,7 +51,7 @@ func Classify(server *gen.Server, next http.Handler) http.Handler {
 				Matched:     true,
 			}
 		}
-		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), routeKey{}, route)))
+		next.ServeHTTP(w, r.WithContext(WithRoute(r.Context(), route)))
 	})
 }
 
