@@ -31,7 +31,7 @@ import (
 )
 
 // controlPlaneService names the command when it reads its secrets.
-const controlPlaneService = "controlplane"
+const controlPlaneService = config.ControlPlaneServiceName
 
 // controlPlaneReadHeaderTimeout bounds how long a client may take to send a request's headers.
 const controlPlaneReadHeaderTimeout = 10 * time.Second

@@ -12,12 +12,12 @@ import (
 func TestResolveControlPlaneSecretsResolvesRateLimitPassword(t *testing.T) {
 	provider := &LocalSecretProvider{data: map[string]any{
 		"services": map[string]any{
-			"control-plane": map[string]any{
+			"controlplane": map[string]any{
 				"valkey": map[string]any{"password": "valkey-password"},
 			},
 		},
 	}}
-	resolved, err := ResolveControlPlaneSecrets(context.Background(), provider, "control-plane", ControlPlane{
+	resolved, err := ResolveControlPlaneSecrets(context.Background(), provider, ControlPlaneServiceName, ControlPlane{
 		RateLimits: ControlPlaneRateLimits{
 			Valkey: ControlPlaneRateLimitValkey{
 				PasswordRef: SecretRef{Path: "services/{service}/valkey", Field: "password"},
@@ -232,7 +232,7 @@ func TestNormalizeAuthorizedSendingSourcesLimit(t *testing.T) {
 func TestResolveControlPlaneSecretsSkipsPlatformMailForSiblingServices(t *testing.T) {
 	provider := &LocalSecretProvider{data: map[string]any{
 		"services": map[string]any{
-			"control-plane": map[string]any{
+			"controlplane": map[string]any{
 				"platform_mail": map[string]any{"password": "smtp-password"},
 			},
 		},
@@ -248,7 +248,7 @@ func TestResolveControlPlaneSecretsSkipsPlatformMailForSiblingServices(t *testin
 	require.NoError(t, err)
 	assert.Empty(t, resolved.PlatformMail.SMTP.Password)
 
-	resolved, err = ResolveControlPlaneSecrets(context.Background(), provider, "control-plane", cfg)
+	resolved, err = ResolveControlPlaneSecrets(context.Background(), provider, ControlPlaneServiceName, cfg)
 	require.NoError(t, err)
 	assert.Equal(t, "smtp-password", resolved.PlatformMail.SMTP.Password)
 }

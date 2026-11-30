@@ -452,10 +452,11 @@ func normalizeStringSlice(values []string) []string {
 	return normalized
 }
 
-// controlPlaneServiceName owns the control-plane-only secret references.
+// ControlPlaneServiceName owns the control-plane-only secret references. It is the name of the
+// corbie controlplane command, which reads its secrets under services/controlplane.
 // Sibling services load the shared control-plane configuration but have no
 // per-service copy of these secrets, so they must not resolve them.
-const controlPlaneServiceName = "control-plane"
+const ControlPlaneServiceName = "controlplane"
 
 // ResolveControlPlaneSecrets fills control-plane credentials from the secret
 // provider, rejecting inline secrets that bypass Vault-backed resolution.
@@ -474,7 +475,7 @@ func ResolveControlPlaneSecrets(ctx context.Context, provider SecretProvider, se
 	// control-plane service. Sibling services load the same shared config, so
 	// resolving these here would make them read a per-service path that does not
 	// exist.
-	if serviceName == controlPlaneServiceName {
+	if serviceName == ControlPlaneServiceName {
 		smtp, err := resolvePlatformMailSMTPSecrets(ctx, provider, serviceName, cfg.PlatformMail)
 		cfg.PlatformMail.SMTP = smtp
 		if err != nil {
