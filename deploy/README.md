@@ -1,7 +1,7 @@
 # deploy/base
 
 The Kubernetes base: every in-cluster Corbie subcommand and the dependencies that run beside it,
-written as generic Kustomize manifests with no environment values. `deploy/kind` (the development
+written as generic Kustomize manifests with no environment values. `deploy/local` (the k3d development
 overlay), `cloud/deploy/staging`, and `cloud/deploy/production` are overlays on this directory; they
 add a namespace, a tag, secrets, hostnames, and any patching they need.
 

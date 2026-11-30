@@ -140,7 +140,7 @@ telemetry/         OpenTelemetry setup and health probes
 testutil/          shared test fixtures
 api/proto/         protobuf sources for bus messages
 openapi/           the control-plane OpenAPI source
-deploy/            Kubernetes base and the kind development overlay
+deploy/            Kubernetes base and the local development overlay
 docs/              concepts, design records, and the style guide
 tools/             developer scripts
 ```
@@ -322,7 +322,7 @@ Compute and the bus run on Kubernetes; edge agents run on their own machines. Th
 separate cluster because agents and client SDKs reach it from the internet and the spool is
 I/O-bound, so it gets its own node class with node-local NVMe instead of network block storage.
 `deploy/base` holds generic Kustomize manifests for every service and its dependencies.
-`deploy/kind` is the development overlay:
+`deploy/local` is the k3d development overlay:
 
 - single-replica Postgres, ClickHouse, NATS, Valkey, etcd, CoreDNS, and OpenBao in dev mode;
 - one edge agent pod holding one pool, delivering to Mailpit as the destination for all outbound
