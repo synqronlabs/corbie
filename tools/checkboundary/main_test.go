@@ -89,6 +89,18 @@ func TestRunReportsUnusedAllowEntry(t *testing.T) {
 	}
 }
 
+func TestRunSkipsDownloadedCharts(t *testing.T) {
+	n, out := runTree(t, map[string]string{
+		termsFile:                               testTerms,
+		"deploy/base/charts/operator/crds.yaml": "billing: true\n",
+		"deploy/base/kustomization.yaml":        "resources: []\n",
+		"service/charts/report.go":              "package charts // billing\n",
+	})
+	if n != 1 || !strings.Contains(out, "service/charts/report.go") {
+		t.Fatalf("want only the charts directory outside deploy/ scanned; got %d:\n%s", n, out)
+	}
+}
+
 func TestRunRejectsAllowEntryWithoutReason(t *testing.T) {
 	root := writeTree(t, map[string]string{termsFile: testTerms, allowFile: "bus/** | billing |\n"})
 	if _, err := run(root); err == nil {

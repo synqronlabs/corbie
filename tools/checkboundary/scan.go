@@ -31,6 +31,13 @@ var skippedDirs = map[string]bool{
 	".git": true, ".cache": true, "node_modules": true,
 }
 
+// downloadedDir reports whether rel is a directory a tool fills from outside the repository: the
+// Helm charts kustomize downloads into a deploy kustomization's charts/ (make check-deploy), which
+// are gitignored and are third-party code, not core's.
+func downloadedDir(rel string, d fs.DirEntry) bool {
+	return d.IsDir() && d.Name() == "charts" && strings.HasPrefix(rel, "deploy/")
+}
+
 // A finding is one occurrence of a term on one line of one file.
 type finding struct {
 	path string // slash-separated, relative to the core root
@@ -50,7 +57,7 @@ func scanTree(root string, terms []term) ([]finding, error) {
 			return err
 		}
 		rel = filepath.ToSlash(rel)
-		if exempt[rel] || (d.IsDir() && skippedDirs[d.Name()]) {
+		if exempt[rel] || (d.IsDir() && skippedDirs[d.Name()]) || downloadedDir(rel, d) {
 			if d.IsDir() {
 				return filepath.SkipDir
 			}
