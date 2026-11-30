@@ -57,3 +57,25 @@ func TestIntegrationGetTenantHoldsReadsEachScope(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "free", tenant.Slug)
 }
+
+func TestIntegrationTenantAccessHeldBySlugReadsOnlyAccess(t *testing.T) {
+	ctx := context.Background()
+	pool := testutil.NewPostgresPool(t)
+	q := db.New(pool)
+
+	for _, slug := range []string{"free", "outbound", "held"} {
+		_, err := pool.Exec(ctx, `INSERT INTO tenants (slug) VALUES ($1)`, slug)
+		require.NoError(t, err)
+	}
+	for slug, scope := range map[string]string{"outbound": "outbound", "held": "access"} {
+		_, err := pool.Exec(ctx, `INSERT INTO tenant_holds (tenant_id, scope, owner, reason, set_by)
+			SELECT id, $2, 'operator', 'test', 'operator' FROM tenants WHERE slug = $1`, slug, scope)
+		require.NoError(t, err)
+	}
+
+	for slug, want := range map[string]bool{"free": false, "outbound": false, "held": true, "unknown": false} {
+		got, err := q.TenantAccessHeldBySlug(ctx, slug)
+		require.NoError(t, err, slug)
+		assert.Equal(t, want, got, slug)
+	}
+}
