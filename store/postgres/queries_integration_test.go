@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -78,4 +79,82 @@ func TestIntegrationTenantAccessHeldBySlugReadsOnlyAccess(t *testing.T) {
 		require.NoError(t, err, slug)
 		assert.Equal(t, want, got, slug)
 	}
+}
+
+func TestIntegrationTenantLifecycleQueries(t *testing.T) {
+	ctx := context.Background()
+	q := db.New(testutil.NewPostgresPool(t))
+
+	for _, slug := range []string{"bravo", "alpha", "charlie"} {
+		created, err := q.CreateTenant(ctx, slug)
+		require.NoError(t, err)
+		assert.Equal(t, "active", created.Status)
+	}
+	_, err := q.CreateTenant(ctx, "alpha")
+	require.Error(t, err, "a slug is unique")
+
+	first, err := q.ListTenantsPage(ctx, db.ListTenantsPageParams{RowLimit: 2})
+	require.NoError(t, err)
+	require.Len(t, first, 2)
+	assert.Equal(t, []string{"alpha", "bravo"}, []string{first[0].Tenant.Slug, first[1].Tenant.Slug})
+	_, err = q.UpsertTenantHold(ctx, db.UpsertTenantHoldParams{TenantID: first[1].Tenant.ID, Scope: "outbound", Owner: "operator", Reason: "r", SetBy: "operator"})
+	require.NoError(t, err)
+	rest, err := q.ListTenantsPage(ctx, db.ListTenantsPageParams{HasCursor: true, AfterSlug: first[0].Tenant.Slug, AfterID: first[0].Tenant.ID, RowLimit: 2})
+	require.NoError(t, err)
+	require.Len(t, rest, 2)
+	assert.Equal(t, "bravo", rest[0].Tenant.Slug)
+	assert.True(t, rest[0].OutboundHeld)
+	assert.False(t, rest[0].AccessHeld)
+	assert.Equal(t, "charlie", rest[1].Tenant.Slug)
+	assert.False(t, rest[1].OutboundHeld)
+
+	closed, err := q.CloseTenant(ctx, "bravo")
+	require.NoError(t, err)
+	assert.Equal(t, "closing", closed.Status)
+	assert.True(t, closed.ClosingAt.Valid)
+	_, err = q.CloseTenant(ctx, "bravo")
+	require.ErrorIs(t, err, pgx.ErrNoRows, "a closed workspace is not closed again")
+
+	got, err := q.GetTenantBySlug(ctx, "bravo")
+	require.NoError(t, err)
+	assert.Equal(t, closed.ID, got.ID)
+}
+
+func TestIntegrationTenantHoldWrites(t *testing.T) {
+	ctx := context.Background()
+	q := db.New(testutil.NewPostgresPool(t))
+	tenant, err := q.CreateTenant(ctx, "held")
+	require.NoError(t, err)
+
+	set := func(owner, reason string) db.TenantHold {
+		hold, err := q.UpsertTenantHold(ctx, db.UpsertTenantHoldParams{TenantID: tenant.ID, Scope: "outbound", Owner: owner, Reason: reason, SetBy: "operator"})
+		require.NoError(t, err)
+		return hold
+	}
+	set("operator", "first")
+	updated := set("operator", "second")
+	assert.Equal(t, "second", updated.Reason, "setting the hold again replaces its reason")
+	set("abuse", "complaints")
+
+	holds, err := q.ListTenantHolds(ctx, tenant.ID)
+	require.NoError(t, err)
+	require.Len(t, holds, 2, "one hold per owner")
+
+	released, err := q.DeleteTenantHold(ctx, db.DeleteTenantHoldParams{TenantID: tenant.ID, Scope: "outbound", Owner: "operator"})
+	require.NoError(t, err)
+	require.Len(t, released, 1)
+	released, err = q.DeleteTenantHold(ctx, db.DeleteTenantHoldParams{TenantID: tenant.ID, Scope: "outbound", Owner: "operator"})
+	require.NoError(t, err)
+	assert.Empty(t, released, "releasing again finds nothing")
+
+	state, err := q.GetTenantHolds(ctx, tenant.ID)
+	require.NoError(t, err)
+	assert.True(t, state.Outbound, "another owner's hold stays")
+
+	require.NoError(t, q.InsertTenantHoldEvent(ctx, db.InsertTenantHoldEventParams{
+		TenantID: tenant.ID, Scope: "outbound", Owner: "abuse", Action: "released", Actor: "operator",
+	}))
+	all, err := q.ReleaseTenantHolds(ctx, tenant.ID)
+	require.NoError(t, err)
+	assert.Len(t, all, 1)
 }
