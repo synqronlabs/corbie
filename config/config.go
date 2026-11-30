@@ -144,9 +144,8 @@ func LoadBootstrap() (*Bootstrap, error) {
 //
 // APP_CONFIG_OVERLAY_FILE optionally names a second YAML file loaded on top of
 // the first. It exists so that replicas of one service that differ only in a
-// small section (the smtp-egress workers, each owning one pool under its own
-// node_id) can share the base config and override just that section, rather than
-// duplicating the whole file per replica. It is required to exist when set.
+// small section can share the base config and override just that section, rather
+// than duplicating the whole file per replica. It is required to exist when set.
 //
 // Pass "" for localFile to use APP_CONFIG_FILE or the development default.
 func Load(ctx context.Context, localFile string) (*App, error) {
