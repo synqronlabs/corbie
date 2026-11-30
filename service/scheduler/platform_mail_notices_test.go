@@ -78,6 +78,3 @@ func TestSchedulerSkipsNoticeWhenNoOwnerAddress(t *testing.T) {
 	result := dnsVerificationResult{SPFVerified: true, DKIMVerified: true, Status: "verified"}
 	require.NoError(t, enqueueDomainStatusNotice(context.Background(), queries, schedulerMailSettings(), domain, "pending", "verified", result, time.Now().UTC()))
 }
-
-//go:fix inline
-func ptr(value string) *string { return new(value) }
