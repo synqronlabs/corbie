@@ -19,8 +19,6 @@ service/scheduler/** | subscription | A NATS subscription: the drivers' JetStrea
 deploy/base/clickhouse-values.yaml | upgrade | Copied verbatim from mxRaven; the ClickHouse operator's `upgradeChannel` value, a rolling upgrade, not a purchase.
 deploy/base/nats-client-ingress.yaml | upgrade | Copied verbatim from mxRaven; a WebSocket upgrade in a comment, not a purchase.
 deploy/base/networkpolicies.yaml | upgrade | Copied verbatim from mxRaven; a WebSocket upgrade in a network-policy comment, not a purchase.
-openapi/openapi.yaml | * | The contract's root, copied verbatim; the cloud operations and tags leave it in the next commit.
-openapi/components/parameters.yaml | paddle | Copied verbatim; the Paddle parameter leaves in a following commit.
 openapi/components/security-schemes.yaml | zitadel | Copied verbatim; the ZITADEL wording leaves in a following commit.
 openapi/components/schemas/mail-analytics.yaml | billable | Copied verbatim; billable units become usage units in a following commit (boundary log 1).
 openapi/components/schemas/tenants.yaml | zitadel | Copied verbatim; the ZITADEL organization and user fields leave in a following commit.

@@ -27,16 +27,6 @@ PageToken:
     minLength: 1
     maxLength: 2048
 
-PaddleSignature:
-  name: Paddle-Signature
-  in: header
-  required: true
-  description: Paddle webhook signature over the exact request body.
-  schema:
-    type: string
-    minLength: 1
-    maxLength: 4096
-
 ListenerID:
   name: listener_id
   in: path
@@ -152,18 +142,6 @@ WebhookRef:
   required: true
   description: Immutable tenant-scoped webhook endpoint reference.
   schema: { type: string, minLength: 1, maxLength: 100, pattern: "^[A-Za-z0-9][A-Za-z0-9._-]*$" }
-
-IdentityProviderID:
-  name: idp_id
-  in: path
-  required: true
-  schema: { type: string, format: uuid }
-
-FindingID:
-  name: finding_id
-  in: path
-  required: true
-  schema: { type: string, format: uuid }
 
 PoolID:
   name: pool_id
@@ -296,23 +274,3 @@ AddedTo:
     type: string
     format: date-time
 
-ConnectedAppID:
-  name: app_id
-  in: path
-  required: true
-  description: Connected application registration identifier.
-  schema: { type: string, format: uuid }
-
-InstallationID:
-  name: installation_id
-  in: path
-  required: true
-  description: Connected application installation identifier.
-  schema: { type: string, format: uuid }
-
-UserCode:
-  name: user_code
-  in: path
-  required: true
-  description: Device authorization user code shown by the application.
-  schema: { type: string, minLength: 4, maxLength: 64, pattern: "^[A-Za-z0-9-]+$" }

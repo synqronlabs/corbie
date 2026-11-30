@@ -34,25 +34,15 @@ tags:
   - name: SMTP Relays
   - name: Storage Integrations
   - name: Webhook Endpoints
-  - name: Identity Providers
-  - name: Abuse Control
   - name: Global Suppressions
   - name: Platform Resources
   - name: Routing Scripts
-  - name: Billing
-  - name: Accounts
-  - name: Platform Commercial
-  - name: Platform Registration
-    description: Platform-controlled customer registration availability.
-  - name: Authentication
   - name: Audit Log
   - name: Quotas
   - name: MTA Rate Limits
   - name: Resource Search
   - name: Mail Analytics
     description: Bounded tenant mail activity and delivery aggregates.
-  - name: Connected Apps
-    description: Third-party applications, their platform registration, and per-workspace consent.
 paths:
   /v2/tenants:
     $ref: "./paths/tenant-lifecycle.yaml#/tenants"
@@ -148,52 +138,12 @@ paths:
     $ref: "./paths/webhook-endpoints.yaml#/webhookEndpointRotateSecret"
   /v2/tenants/{slug}/webhook-endpoints/{endpoint_id}/credential:
     $ref: "./paths/webhook-endpoints.yaml#/webhookEndpointCredential"
-  /v2/tenants/{slug}/identity-providers:
-    $ref: "./paths/identity-providers.yaml#/identityProviders"
-  /v2/tenants/{slug}/identity-providers/oauth:
-    $ref: "./paths/identity-providers.yaml#/tenantIdentityProviderOAuth"
-  /v2/tenants/{slug}/identity-providers/jwt:
-    $ref: "./paths/identity-providers.yaml#/tenantIdentityProviderJWT"
-  /v2/tenants/{slug}/identity-providers/saml:
-    $ref: "./paths/identity-providers.yaml#/tenantIdentityProviderSAML"
-  /v2/tenants/{slug}/identity-providers/ldap:
-    $ref: "./paths/identity-providers.yaml#/tenantIdentityProviderLDAP"
-  /v2/tenants/{slug}/identity-providers/google:
-    $ref: "./paths/identity-providers.yaml#/tenantIdentityProviderGoogle"
-  /v2/tenants/{slug}/identity-providers/azure-ad:
-    $ref: "./paths/identity-providers.yaml#/tenantIdentityProviderAzureAD"
-  /v2/tenants/{slug}/identity-providers/github:
-    $ref: "./paths/identity-providers.yaml#/tenantIdentityProviderGitHub"
-  /v2/tenants/{slug}/identity-providers/github-enterprise-server:
-    $ref: "./paths/identity-providers.yaml#/tenantIdentityProviderGitHubEnterpriseServer"
-  /v2/tenants/{slug}/identity-providers/gitlab:
-    $ref: "./paths/identity-providers.yaml#/tenantIdentityProviderGitLab"
-  /v2/tenants/{slug}/identity-providers/gitlab-self-hosted:
-    $ref: "./paths/identity-providers.yaml#/tenantIdentityProviderGitLabSelfHosted"
-  /v2/tenants/{slug}/identity-providers/apple:
-    $ref: "./paths/identity-providers.yaml#/tenantIdentityProviderApple"
-  /v2/tenants/{slug}/identity-provisioning:
-    $ref: "./paths/identity-providers.yaml#/tenantIdentityProvisioning"
-  /v2/tenants/{slug}/identity/claim-access:
-    $ref: "./paths/identity-providers.yaml#/tenantIdentityAccessClaim"
-  /v2/tenants/{slug}/identity-providers/{idp_id}/auto-grant:
-    $ref: "./paths/identity-providers.yaml#/tenantIdentityProviderAutoGrant"
-  /v2/tenants/{slug}/identity-providers/{idp_id}:
-    $ref: "./paths/identity-providers.yaml#/identityProvider"
   /v2/platform/tenants/{slug}:
     $ref: "./paths/tenant-lifecycle.yaml#/platformTenant"
   /v2/platform/tenants/{slug}/suspension:
     $ref: "./paths/tenant-lifecycle.yaml#/platformTenantSuspension"
   /v2/platform/tenants/{slug}/identity/reconcile:
     $ref: "./paths/tenant-lifecycle.yaml#/platformTenantIdentityReconcile"
-  /v2/platform/tenants/{slug}/abuse-findings:
-    $ref: "./paths/abuse-control.yaml#/abuseFindings"
-  /v2/platform/tenants/{slug}/abuse-findings/{finding_id}/resolve:
-    $ref: "./paths/abuse-control.yaml#/abuseFindingResolve"
-  /v2/platform/tenants/{slug}/abuse-control:
-    $ref: "./paths/abuse-control.yaml#/abuseControl"
-  /v2/platform/tenants/{slug}/abuse-control/outbound-pause:
-    $ref: "./paths/abuse-control.yaml#/abuseOutboundPause"
   /v2/platform/global-suppressions:
     $ref: "./paths/global-suppressions.yaml#/globalSuppressions"
   /v2/platform/global-suppressions/{email_address}:
@@ -284,96 +234,6 @@ paths:
     $ref: "./paths/routing-scripts.yaml#/listenerScriptExport"
   /v2/tenants/{slug}/listeners/{listener_id}/script/body-access:
     $ref: "./paths/routing-scripts.yaml#/listenerScriptBodyAccess"
-  /v2/billing/paddle/webhooks:
-    $ref: "./paths/billing.yaml#/paddleWebhook"
-  /v2/billing/catalog:
-    $ref: "./paths/billing.yaml#/catalog"
-  /v2/account:
-    $ref: "./paths/accounts.yaml#/account"
-  /v2/account/business:
-    $ref: "./paths/accounts.yaml#/accountBusiness"
-  /v2/account/address:
-    $ref: "./paths/accounts.yaml#/accountAddress"
-  /v2/account/signup:
-    $ref: "./paths/accounts.yaml#/signup"
-  /v2/account/onboarding:
-    $ref: "./paths/accounts.yaml#/onboarding"
-  /v2/account/billing:
-    $ref: "./paths/accounts.yaml#/billing"
-  /v2/account/billing/checkout:
-    $ref: "./paths/accounts.yaml#/checkout"
-  /v2/account/billing/upgrade-checkout:
-    $ref: "./paths/accounts.yaml#/upgradeCheckout"
-  /v2/account/billing/portal-session:
-    $ref: "./paths/accounts.yaml#/portalSession"
-  /v2/account/billing/usage:
-    $ref: "./paths/accounts.yaml#/usage"
-  /v2/account/billing/resubscribe:
-    $ref: "./paths/accounts.yaml#/resubscribe"
-  /v2/account/billing/subscription/resume:
-    $ref: "./paths/accounts.yaml#/resume"
-  /v2/account/billing/subscription/plan-change/preview:
-    $ref: "./paths/accounts.yaml#/planChangePreview"
-  /v2/account/billing/subscription/plan-change/apply:
-    $ref: "./paths/accounts.yaml#/planChangeApply"
-  /v2/account/workspaces:
-    $ref: "./paths/accounts.yaml#/workspaces"
-  /v2/account/workspaces/{workspace_ref}:
-    $ref: "./paths/accounts.yaml#/workspace"
-  /v2/account/workspaces/{workspace_ref}/identity/reconcile:
-    $ref: "./paths/accounts.yaml#/workspaceReconcile"
-  /v2/platform/customer-accounts:
-    $ref: "./paths/platform-commercial.yaml#/customerAccounts"
-  /v2/platform/customer-accounts/{account_ref}:
-    $ref: "./paths/platform-commercial.yaml#/customerAccount"
-  /v2/platform/customer-accounts/{account_ref}/business:
-    $ref: "./paths/platform-commercial.yaml#/customerAccountBusiness"
-  /v2/platform/customer-accounts/{account_ref}/address:
-    $ref: "./paths/platform-commercial.yaml#/customerAccountAddress"
-  /v2/platform/customer-accounts/{account_ref}/onboarding:
-    $ref: "./paths/platform-commercial.yaml#/customerAccountOnboarding"
-  /v2/platform/customer-accounts/{account_ref}/owner:
-    $ref: "./paths/platform-commercial.yaml#/customerAccountOwner"
-  /v2/platform/customer-accounts/{account_ref}/status:
-    $ref: "./paths/platform-commercial.yaml#/customerAccountStatus"
-  /v2/platform/customer-accounts/{account_ref}/billing:
-    $ref: "./paths/platform-commercial.yaml#/customerAccountBilling"
-  /v2/platform/customer-accounts/{account_ref}/billing/usage:
-    $ref: "./paths/platform-commercial.yaml#/customerAccountUsage"
-  /v2/platform/customer-accounts/{account_ref}/workspaces:
-    $ref: "./paths/platform-commercial.yaml#/customerAccountWorkspaces"
-  /v2/platform/customer-accounts/{account_ref}/workspaces/{workspace_ref}:
-    $ref: "./paths/platform-commercial.yaml#/customerAccountWorkspace"
-  /v2/platform/billing/catalog/sync:
-    $ref: "./paths/platform-commercial.yaml#/catalogSync"
-  /v2/platform/billing/paddle/reconcile:
-    $ref: "./paths/platform-commercial.yaml#/paddleReconcile"
-  /v2/platform/billing/usage-charge-batches:
-    $ref: "./paths/platform-commercial.yaml#/usageChargeBatches"
-  /v2/platform/registration-settings:
-    $ref: "./paths/registration.yaml#/platformRegistrationSettings"
-  /v2/auth/tenants/{tenant_slug}/login-context:
-    $ref: "./paths/auth.yaml#/tenantLoginContext"
-  /v2/auth/registrations:
-    $ref: "./paths/registration.yaml#/accountRegistration"
-  /v2/auth/registrations/verify:
-    $ref: "./paths/registration.yaml#/accountRegistrationVerification"
-  /v2/auth/registrations/resend:
-    $ref: "./paths/registration.yaml#/accountRegistrationResend"
-  /v2/connected-apps/scopes:
-    $ref: "./paths/connected-apps.yaml#/connectedAppScopes"
-  /v2/tenants/{slug}/connected-apps:
-    $ref: "./paths/connected-apps.yaml#/connectedApps"
-  /v2/tenants/{slug}/connected-apps/{installation_id}:
-    $ref: "./paths/connected-apps.yaml#/connectedApp"
-  /v2/tenants/{slug}/connected-apps/device-authorization/{user_code}:
-    $ref: "./paths/connected-apps.yaml#/connectedAppDeviceAuthorization"
-  /v2/tenants/{slug}/connected-apps/authorization-request:
-    $ref: "./paths/connected-apps.yaml#/connectedAppAuthorizationRequest"
-  /v2/platform/connected-apps:
-    $ref: "./paths/platform-connected-apps.yaml#/platformConnectedApps"
-  /v2/platform/connected-apps/{app_id}:
-    $ref: "./paths/platform-connected-apps.yaml#/platformConnectedApp"
 components:
   securitySchemes:
     BearerAuth:
@@ -381,12 +241,6 @@ components:
   parameters:
     TenantSlug:
       $ref: "./components/parameters.yaml#/TenantSlug"
-    ConnectedAppID:
-      $ref: "./components/parameters.yaml#/ConnectedAppID"
-    InstallationID:
-      $ref: "./components/parameters.yaml#/InstallationID"
-    UserCode:
-      $ref: "./components/parameters.yaml#/UserCode"
     PageSize:
       $ref: "./components/parameters.yaml#/PageSize"
     PageToken:
