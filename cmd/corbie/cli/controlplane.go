@@ -15,8 +15,10 @@ import (
 
 	"corbie.sh/bus"
 	"corbie.sh/config"
+	"corbie.sh/controlplane/api"
 	"corbie.sh/controlplane/relaycreds"
 	"corbie.sh/controlplane/server"
+	"corbie.sh/controlplane/tenant"
 	"corbie.sh/delivery/smtp"
 	"corbie.sh/secrets"
 	"corbie.sh/store/postgres"
@@ -110,7 +112,7 @@ func (a *controlPlaneApp) connect(ctx context.Context, cfg *config.App, boot *co
 	if a.bus, err = bus.Connect(cfg.NATS.ConnectionConfig(cfg.Env)); err != nil {
 		return fmt.Errorf("connect to nats: %w", err)
 	}
-	if err := a.openAPI(controlPlane.Addr); err != nil {
+	if err := a.openAPI(ctx, controlPlane.Addr); err != nil {
 		return err
 	}
 	return a.openBroker(boot, cfg.Accept.RelayGrants)
@@ -135,11 +137,16 @@ func resolveControlPlaneSecrets(ctx context.Context, provider config.SecretProvi
 	return nil
 }
 
-// openAPI builds the control-plane handler and its HTTP server.
-func (a *controlPlaneApp) openAPI(addr string) error {
+// openAPI builds the resources, the control-plane handler, and its HTTP server.
+func (a *controlPlaneApp) openAPI(ctx context.Context, addr string) error {
+	tenants, err := a.openTenants(ctx)
+	if err != nil {
+		return err
+	}
 	handler, err := server.New(server.Options{
-		Logger: a.logger,
-		Holds:  db.New(a.pool),
+		Logger:  a.logger,
+		Holds:   db.New(a.pool),
+		Tenants: tenants,
 		Readiness: []probes.Check{
 			probes.Database(a.pool.Ping),
 			probes.NATS(a.bus),
@@ -151,6 +158,23 @@ func (a *controlPlaneApp) openAPI(addr string) error {
 	}
 	a.http = &http.Server{Addr: addr, Handler: handler, ReadHeaderTimeout: controlPlaneReadHeaderTimeout}
 	return nil
+}
+
+// openTenants builds the workspace resource. The hold bucket must exist: bootstrap creates it.
+func (a *controlPlaneApp) openTenants(ctx context.Context) (*tenant.Service, error) {
+	bucket, err := a.bus.JetStream().KeyValue(ctx, bus.EdgeHoldsBucket)
+	if err != nil {
+		return nil, fmt.Errorf("open the %s bucket: %w", bus.EdgeHoldsBucket, err)
+	}
+	tx, err := api.NewTxRunner(a.pool)
+	if err != nil {
+		return nil, err
+	}
+	tenants, err := tenant.NewService(tenant.Options{Store: db.New(a.pool), Tx: tx, Bucket: bucket, Logger: a.logger})
+	if err != nil {
+		return nil, fmt.Errorf("build workspace resource: %w", err)
+	}
+	return tenants, nil
 }
 
 // openBroker builds the broker that answers edge agents' relay credential requests, verifying each

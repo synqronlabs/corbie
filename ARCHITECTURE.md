@@ -209,8 +209,10 @@ Rules every resource follows. `controlplane/domain` is the worked example:
   satisfies the generated interface. Cloud adds its own handlers to the same composition.
 - **Errors map to HTTP once**, in `api`. A resource registers its error-to-problem table, and
   handlers do not contain status-code `switch` statements or constraint names.
-- **The tenant is resolved once** per request by middleware, into a value carrying a typed
-  lifecycle state. The lifecycle has two values, `active` and `closed`; every other restriction is a
+- **The tenant is resolved once** per request by middleware (`tenant.Resolve`, after
+  authentication), into a `tenant.Tenant` carrying a typed lifecycle state that a handler reads with
+  `tenant.FromContext`; an unknown slug answers `404 tenant_not_found`. A handler never looks the slug
+  up again, and its queries still filter by the resolved tenant's ID. The lifecycle has two values, `active` and `closed`; every other restriction is a
   hold. Resources never compare state strings. A closed workspace (stored as `closing`, with
   `closing_at`, until it is deleted) is read-only for its members: reads keep working, so they can
   export their configuration, and writes answer `409 tenant_closed`.
@@ -270,7 +272,11 @@ cannot be built from these.
    is a `(scope, owner, reason)` row, where `scope` is `access` or `outbound` and `owner` is an
    opaque token the caller chooses; the effective state is derived, so any number of actors can hold
    a workspace and each can only release its own hold. Core never interprets the reason. Cloud
-   writes holds through core's service functions, and its own owner token lives in cloud code.
+   writes holds through core's service functions (`tenant.Service.SetHold` and `ReleaseHold`), and
+   its own owner token lives in cloud code. The platform hold API sets and releases only the
+   `operator` owner's holds. Every change is recorded in `tenant_hold_events` and then published to
+   `EDGE_HOLDS`; a change that commits but is not published answers `503 hold_publish_failed`, and
+   repeating it publishes it.
 4. **Usage is a ledger fact.** Ledger events carry neutral usage units. Cloud prices them.
 5. **Delivery outcomes.** Edge agents publish one outcome per task to the `OUTCOMES` stream, carrying
    the spool key, the size and digest, the envelope, and the task's per-recipient header block, so a

@@ -9,11 +9,18 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/nats-io/nats.go/jetstream"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"corbie.sh/controlplane/api/gen"
+	"corbie.sh/controlplane/tenant"
+	db "corbie.sh/store/postgres/gen"
 )
 
 const domainID = "0190f8a2-0000-7000-8000-000000000001"
@@ -30,6 +37,72 @@ func (h *holds) TenantAccessHeldBySlug(_ context.Context, slug string) (bool, er
 	return h.held[slug], h.err
 }
 
+// workspaces is a tenant.Store over fixed workspaces: acme and other are active, gone is closed.
+type workspaces struct {
+	rows   map[string]db.Tenant
+	looked []string
+}
+
+func newWorkspaces() *workspaces {
+	w := &workspaces{rows: map[string]db.Tenant{}}
+	for i, slug := range []string{"acme", "other", "gone"} {
+		row := db.Tenant{ID: uuid.UUID{byte(i + 1)}, Slug: slug, Status: "active"}
+		if slug == "gone" {
+			row.Status = "closing"
+			row.ClosingAt = pgtype.Timestamptz{Time: time.Unix(1_800_000_000, 0), Valid: true}
+		}
+		w.rows[slug] = row
+	}
+	return w
+}
+
+func (w *workspaces) GetTenantBySlug(_ context.Context, slug string) (db.Tenant, error) {
+	w.looked = append(w.looked, slug)
+	row, ok := w.rows[slug]
+	if !ok {
+		return db.Tenant{}, pgx.ErrNoRows
+	}
+	return row, nil
+}
+
+func (w *workspaces) ListTenantsPage(context.Context, db.ListTenantsPageParams) ([]db.ListTenantsPageRow, error) {
+	return nil, nil
+}
+
+func (w *workspaces) CreateTenant(context.Context, string) (db.Tenant, error) {
+	return db.Tenant{}, errors.New("not used")
+}
+
+func (w *workspaces) GetTenantHolds(context.Context, uuid.UUID) (db.GetTenantHoldsRow, error) {
+	return db.GetTenantHoldsRow{}, nil
+}
+
+func (w *workspaces) ListTenantHolds(context.Context, uuid.UUID) ([]db.TenantHold, error) {
+	return nil, nil
+}
+
+// noTx and noBucket refuse: the server's tests change no workspace.
+type noTx struct{}
+
+func (noTx) RunInTx(context.Context, func(db.Querier) error) error { return errors.New("not used") }
+
+type noBucket struct{}
+
+func (noBucket) Put(context.Context, string, []byte) (uint64, error) {
+	return 0, errors.New("not used")
+}
+
+func (noBucket) Delete(context.Context, string, ...jetstream.KVDeleteOpt) error {
+	return errors.New("not used")
+}
+
+func newTenants(t *testing.T, w *workspaces) *tenant.Service {
+	t.Helper()
+	svc, err := tenant.NewService(tenant.Options{Store: w, Tx: noTx{}, Bucket: noBucket{}, Logger: slog.New(slog.DiscardHandler)})
+	require.NoError(t, err)
+	return svc
+}
+
 // acceptAll stands in for identity, which T20 builds: every bearer token is valid.
 type acceptAll struct{}
 
@@ -39,7 +112,12 @@ func (acceptAll) HandleBearerAuth(ctx context.Context, _ gen.OperationName, _ ge
 
 func newTestHandler(t *testing.T, h *holds, security gen.SecurityHandler, mounts ...Mount) http.Handler {
 	t.Helper()
-	handler, err := New(Options{Logger: slog.New(slog.DiscardHandler), Holds: h, Security: security, Mounts: mounts})
+	return newTestHandlerWith(t, newWorkspaces(), h, security, mounts...)
+}
+
+func newTestHandlerWith(t *testing.T, w *workspaces, h *holds, security gen.SecurityHandler, mounts ...Mount) http.Handler {
+	t.Helper()
+	handler, err := New(Options{Logger: slog.New(slog.DiscardHandler), Holds: h, Tenants: newTenants(t, w), Security: security, Mounts: mounts})
 	require.NoError(t, err)
 	return handler
 }
@@ -63,11 +141,14 @@ func serve(t *testing.T, handler http.Handler, method, target, body string) (int
 }
 
 func TestNewRequiresItsDependencies(t *testing.T) {
-	_, err := New(Options{Holds: &holds{}})
+	logger, tenants := slog.New(slog.DiscardHandler), newTenants(t, newWorkspaces())
+	_, err := New(Options{Holds: &holds{}, Tenants: tenants})
 	require.Error(t, err)
-	_, err = New(Options{Logger: slog.New(slog.DiscardHandler)})
+	_, err = New(Options{Logger: logger, Tenants: tenants})
 	require.Error(t, err)
-	_, err = New(Options{Logger: slog.New(slog.DiscardHandler), Holds: &holds{}, Mounts: []Mount{{Pattern: "/hosted/"}}})
+	_, err = New(Options{Logger: logger, Holds: &holds{}})
+	require.Error(t, err)
+	_, err = New(Options{Logger: logger, Holds: &holds{}, Tenants: tenants, Mounts: []Mount{{Pattern: "/hosted/"}}})
 	require.Error(t, err)
 }
 
@@ -80,8 +161,8 @@ func TestProbesAnswer(t *testing.T) {
 }
 
 func TestWithoutIdentityEveryAuthenticatedOperationIsRefused(t *testing.T) {
-	h := &holds{held: map[string]bool{"acme": true}}
-	handler := newTestHandler(t, h, nil)
+	h, w := &holds{held: map[string]bool{"acme": true}}, newWorkspaces()
+	handler := newTestHandlerWith(t, w, h, nil)
 
 	status, code := serve(t, handler, http.MethodGet, "/v1/tenants/acme/domains", "")
 	assert.Equal(t, http.StatusUnauthorized, status)
@@ -91,6 +172,27 @@ func TestWithoutIdentityEveryAuthenticatedOperationIsRefused(t *testing.T) {
 	assert.Equal(t, http.StatusUnauthorized, status, "authentication comes before the hold check")
 	assert.Equal(t, "authentication_required", code)
 	assert.Empty(t, h.read, "an unauthenticated caller learns nothing about a workspace's holds")
+	assert.Empty(t, w.looked, "nor whether the workspace exists")
+}
+
+func TestAWorkspaceIsResolvedBeforeItsOperation(t *testing.T) {
+	h := &holds{}
+	handler := newTestHandler(t, h, acceptAll{})
+
+	status, code := serve(t, handler, http.MethodGet, "/v1/tenants/nobody/domains", "")
+	assert.Equal(t, http.StatusNotFound, status)
+	assert.Equal(t, "tenant_not_found", code)
+	assert.Empty(t, h.read, "an unknown workspace is not checked for holds")
+
+	status, code = serve(t, handler, http.MethodDelete, "/v1/tenants/gone/domains/"+domainID, "")
+	assert.Equal(t, http.StatusConflict, status)
+	assert.Equal(t, "tenant_closed", code)
+
+	status, _ = serve(t, handler, http.MethodGet, "/v1/tenants/gone/domains", "")
+	assert.Equal(t, http.StatusNotImplemented, status, "a closed workspace keeps its reads")
+
+	status, _ = serve(t, handler, http.MethodGet, "/v1/tenants/gone", "")
+	assert.Equal(t, http.StatusOK, status, "the resolved workspace reaches getTenant")
 }
 
 func TestAHeldWorkspaceRefusesWritesAndKeepsReads(t *testing.T) {
