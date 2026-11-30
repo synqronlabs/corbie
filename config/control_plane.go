@@ -12,11 +12,12 @@ import (
 
 // ControlPlane holds the HTTP server settings for the control-plane API.
 type ControlPlane struct {
-	Addr         string                   `koanf:"addr"`
-	RateLimits   ControlPlaneRateLimits   `koanf:"rate_limits"`
-	DNS          ControlPlaneDNS          `koanf:"dns"`
-	Identity     ControlPlaneIdentity     `koanf:"identity"`
-	PlatformMail ControlPlanePlatformMail `koanf:"platform_mail"`
+	Addr          string                    `koanf:"addr"`
+	RateLimits    ControlPlaneRateLimits    `koanf:"rate_limits"`
+	DNS           ControlPlaneDNS           `koanf:"dns"`
+	Identity      ControlPlaneIdentity      `koanf:"identity"`
+	PlatformMail  ControlPlanePlatformMail  `koanf:"platform_mail"`
+	ConnectedApps ControlPlaneConnectedApps `koanf:"connected_apps"`
 	// ForwardingVerification is the retired name of PlatformMail. It is read only
 	// so a configuration that still uses the old section fails with a rename
 	// instruction instead of silently dropping its settings.

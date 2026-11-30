@@ -16,8 +16,8 @@ const (
 const PlatformAdminScope = "platform.admin"
 
 // configureScopes is what configuring a workspace's mail takes: mxRaven's operator bundle, without
-// identity_providers (mxRaven's per-workspace identity providers, dropped) and connected_apps, which
-// T20a adds with its operations.
+// identity_providers (mxRaven's per-workspace identity providers, dropped), plus reading the
+// workspace's connected apps.
 var configureScopes = []string{
 	"tenant.read",
 	"domains.read", "domains.write", "domains.delete",
@@ -29,6 +29,7 @@ var configureScopes = []string{
 	"storage_integrations.read", "storage_integrations.write", "storage_integrations.delete",
 	"webhook_endpoints.read", "webhook_endpoints.write", "webhook_endpoints.delete",
 	"api_keys.read", "api_keys.write", "api_keys.delete",
+	"connected_apps.read",
 }
 
 // manageScopes is what managing a workspace adds: the rest of mxRaven's owner bundle, members, and
@@ -37,6 +38,7 @@ var configureScopes = []string{
 var manageScopes = []string{
 	"tenant.write", "credentials.write", "audit.read",
 	"members.write", "api_tokens.read", "api_tokens.write", "api_tokens.delete",
+	"connected_apps.write",
 }
 
 // Scopes returns the scopes a role grants in its workspace, sorted; an unknown role grants none.
