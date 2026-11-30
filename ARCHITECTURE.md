@@ -212,6 +212,12 @@ Rules every resource follows. `controlplane/domain` is the worked example:
 - **The tenant is resolved once** per request by middleware, into a value carrying a typed
   lifecycle state. The lifecycle has two values, `active` and `closed`; every other restriction is a
   hold. Resources never compare state strings.
+- **Each operation's policy comes from the contract.** `make openapi` generates
+  `gen.OperationPolicies` from each operation's `x-tenant-bound`, `x-platform-only`, and
+  `x-required-scopes`; middleware reads it, and an operation missing from it is refused.
+- **A held workspace refuses writes.** `server` answers a write to a workspace under an `access`
+  hold with `423 tenant_held` before the operation runs, after authentication; reads, platform
+  operations, and the hosted product's mounted routes are not held.
 - **Dependencies are checked at construction.** A missing dependency fails startup, not a request.
 - **Files are named by what they hold** (`service.go`, `handler.go`, `errors.go`, `validate.go`),
   with no version prefixes.
