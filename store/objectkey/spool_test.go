@@ -22,6 +22,16 @@ func TestSpoolKeyIsTenantDayAndMessage(t *testing.T) {
 	require.NoError(t, ValidateSpoolKey(key))
 }
 
+func TestSpoolKeyTenantNamesTheWorkspace(t *testing.T) {
+	tenant := uuid.MustParse("0196f0a8-6e0b-7c3a-9f43-2b1f3c4d5e6f")
+	got, err := SpoolKeyTenant(SpoolKey(tenant, time.Now(), uuid.New()))
+	require.NoError(t, err)
+	assert.Equal(t, tenant, got)
+
+	_, err = SpoolKeyTenant("../" + tenant.String() + "/2026-12-01/x")
+	require.Error(t, err)
+}
+
 func TestValidateSpoolKeyRejectsAnyOtherShape(t *testing.T) {
 	tenant := uuid.MustParse("0196f0a8-6e0b-7c3a-9f43-2b1f3c4d5e6f").String()
 	message := uuid.MustParse("0196f0a8-6e0b-7c3a-9f43-2b1f3c4d5e70").String()

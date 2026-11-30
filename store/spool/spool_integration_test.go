@@ -57,6 +57,12 @@ func TestIntegrationPutAndGetStream100MiBWithinAMemoryBound(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, digest, h.Sum(nil))
 	assert.Equal(t, put, got)
+
+	described, err := s.Stat(ctx, key)
+	require.NoError(t, err)
+	assert.Equal(t, put, described, "stat describes the object as stored")
+	_, err = s.Stat(ctx, newKey())
+	require.ErrorIs(t, err, spool.ErrNotFound)
 	t.Logf("get: peak heap growth %d MiB", peak/mib)
 	assert.Less(t, peak, uint64(32*mib), "a 100 MiB get must not hold the message in memory")
 }
@@ -93,6 +99,8 @@ func TestIntegrationKeysMustBeSpoolKeys(t *testing.T) {
 	_, err = s.Put(ctx, "../../etc/passwd", bytes.NewReader([]byte("x")))
 	require.Error(t, err)
 	_, err = s.Get(ctx, "attacker-chosen", io.Discard)
+	require.Error(t, err)
+	_, err = s.Stat(ctx, "attacker-chosen")
 	require.Error(t, err)
 }
 

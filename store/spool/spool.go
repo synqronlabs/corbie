@@ -136,17 +136,7 @@ const readWindow = 8
 // bytes, so a caller that must not pass on a corrupt message writes to a buffer or a file it
 // discards on error.
 func (s *Spool) Get(ctx context.Context, key string, w io.Writer) (Object, error) {
-	if err := objectkey.ValidateSpoolKey(key); err != nil {
-		return Object{}, fmt.Errorf("spool: %w", err)
-	}
-	info, err := s.store.GetInfo(ctx, key)
-	if err != nil {
-		if errors.Is(err, jetstream.ErrObjectNotFound) {
-			return Object{}, fmt.Errorf("%w: %s", ErrNotFound, key)
-		}
-		return Object{}, fmt.Errorf("spool: get %s: %w", key, err)
-	}
-	want, err := objectOf(info)
+	info, want, err := s.info(ctx, key)
 	if err != nil {
 		return Object{}, err
 	}
@@ -159,6 +149,32 @@ func (s *Spool) Get(ctx context.Context, key string, w io.Writer) (Object, error
 		return Object{}, fmt.Errorf("spool: read %s: %w", key, jetstream.ErrDigestMismatch)
 	}
 	return want, nil
+}
+
+// Stat returns the description of the message stored under key, its size and digest as stored,
+// without reading it. A missing message is ErrNotFound.
+func (s *Spool) Stat(ctx context.Context, key string) (Object, error) {
+	_, object, err := s.info(ctx, key)
+	return object, err
+}
+
+// info looks up the object stored under key, which must be a spool key.
+func (s *Spool) info(ctx context.Context, key string) (*jetstream.ObjectInfo, Object, error) {
+	if err := objectkey.ValidateSpoolKey(key); err != nil {
+		return nil, Object{}, fmt.Errorf("spool: %w", err)
+	}
+	info, err := s.store.GetInfo(ctx, key)
+	if err != nil {
+		if errors.Is(err, jetstream.ErrObjectNotFound) {
+			return nil, Object{}, fmt.Errorf("%w: %s", ErrNotFound, key)
+		}
+		return nil, Object{}, fmt.Errorf("spool: get %s: %w", key, err)
+	}
+	object, err := objectOf(info)
+	if err != nil {
+		return nil, Object{}, err
+	}
+	return info, object, nil
 }
 
 // readChunks copies the object's chunks to w in order, holding at most readWindow at a time.

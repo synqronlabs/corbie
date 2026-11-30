@@ -18,6 +18,15 @@ func SpoolKey(tenantID uuid.UUID, acceptedAt time.Time, messageID uuid.UUID) str
 	return tenantID.String() + "/" + acceptedAt.UTC().Format(spoolDayLayout) + "/" + messageID.String()
 }
 
+// SpoolKeyTenant returns the workspace a spool key belongs to, the key's first segment.
+func SpoolKeyTenant(key string) (uuid.UUID, error) {
+	if err := ValidateSpoolKey(key); err != nil {
+		return uuid.Nil, err
+	}
+	tenant, _, _ := strings.Cut(key, "/")
+	return uuid.MustParse(tenant), nil
+}
+
 // ValidateSpoolKey rejects every key SpoolKey would not return.
 func ValidateSpoolKey(key string) error {
 	parts := strings.Split(key, "/")

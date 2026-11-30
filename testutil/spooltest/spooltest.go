@@ -56,6 +56,16 @@ type Reader struct{ spool *Spool }
 // Reader returns a reader of the spool's messages.
 func (s *Spool) Reader() Reader { return Reader{spool: s} }
 
+// Stat describes the message stored under key, or returns spool.ErrNotFound.
+func (r Reader) Stat(_ context.Context, key string) (spool.Object, error) {
+	data, ok := r.spool.Get(key)
+	if !ok {
+		return spool.Object{}, fmt.Errorf("%w: %s", spool.ErrNotFound, key)
+	}
+	digest := sha256.Sum256(data)
+	return spool.Object{Key: key, Size: int64(len(data)), SHA256: digest[:]}, nil
+}
+
 // Get writes the message stored under key to w and returns its description, or spool.ErrNotFound.
 func (r Reader) Get(_ context.Context, key string, w io.Writer) (spool.Object, error) {
 	data, ok := r.spool.Get(key)
