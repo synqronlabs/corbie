@@ -81,7 +81,15 @@ func NewFlow(providers []Provider, returnTo []string, store Store, users Users, 
 	if len(returnTo) == 0 {
 		return nil, errors.New("signin: at least one dashboard URL is required")
 	}
-	return &Flow{providers: providers, returnTo: returnTo, store: store, users: users, sessions: sessions, logger: logger}, nil
+	allowed := make([]string, len(returnTo))
+	for i, raw := range returnTo {
+		normalized, err := normalizeURL(raw)
+		if err != nil {
+			return nil, fmt.Errorf("signin: dashboard URL %q: %w", raw, err)
+		}
+		allowed[i] = normalized
+	}
+	return &Flow{providers: providers, returnTo: allowed, store: store, users: users, sessions: sessions, logger: logger}, nil
 }
 
 // Providers are the providers offered, in configuration order.
@@ -110,15 +118,20 @@ func (f *Flow) Start(ctx context.Context, providerID, returnTo, challenge string
 	if err != nil {
 		return "", err
 	}
-	if !slices.Contains(f.returnTo, returnTo) {
+	returnTo, err = normalizeURL(returnTo)
+	if err != nil || !slices.Contains(f.returnTo, returnTo) {
 		return "", ErrReturnURL
 	}
 	state, nonce, verifier := random(), random(), random()
+	location, err := provider.AuthURL(ctx, state, nonce, s256(verifier))
+	if err != nil {
+		return "", err
+	}
 	entry := pending{Provider: providerID, Nonce: nonce, Verifier: verifier, Challenge: challenge, ReturnTo: returnTo}
 	if err := f.put(ctx, stateKey+state, entry, stateTTL); err != nil {
 		return "", err
 	}
-	return provider.AuthURL(state, nonce, s256(verifier)), nil
+	return location, nil
 }
 
 // Callback completes the provider's part and returns where to send the browser: the dashboard's
@@ -224,6 +237,15 @@ func random() string {
 func s256(verifier string) string {
 	sum := sha256.Sum256([]byte(verifier))
 	return base64.RawURLEncoding.EncodeToString(sum[:])
+}
+
+// normalizeURL is the URL as url.URL prints it, so equal URLs compare equal however they arrive.
+func normalizeURL(raw string) (string, error) {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return "", err
+	}
+	return u.String(), nil
 }
 
 // withQuery adds one parameter to a URL that is known to parse: a configured dashboard URL.

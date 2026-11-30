@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/valkey-io/valkey-go"
 	"golang.org/x/sync/errgroup"
 
 	"corbie.sh/bus"
@@ -53,6 +54,7 @@ type controlPlaneApp struct {
 	telemetry *telemetry.Provider
 	pool      *pgxpool.Pool
 	etcd      *etcd.Client
+	valkey    valkey.Client
 	bus       *bus.Client
 	http      *http.Server
 	broker    *relaycreds.Broker
@@ -145,6 +147,12 @@ func resolveControlPlaneSecrets(ctx context.Context, provider config.SecretProvi
 	if cfg.ControlPlane, err = config.ResolveControlPlaneSecrets(ctx, provider, controlPlaneService, cfg.ControlPlane); err != nil {
 		return fmt.Errorf("resolve control plane secrets: %w", err)
 	}
+	if cfg.ControlPlane.Identity, err = config.ResolveControlPlaneIdentity(cfg.Env, cfg.ControlPlane.Identity); err != nil {
+		return fmt.Errorf("resolve sign-in configuration: %w", err)
+	}
+	if cfg.ControlPlane.Identity, err = config.ResolveControlPlaneIdentitySecrets(ctx, provider, controlPlaneService, cfg.ControlPlane.Identity); err != nil {
+		return fmt.Errorf("resolve sign-in secrets: %w", err)
+	}
 	if cfg.Accept.RelayGrants, err = config.ResolveHMACKeyRingSecrets(ctx, provider, controlPlaneService, "accept.relay_grants", cfg.Accept.RelayGrants); err != nil {
 		return fmt.Errorf("resolve relay grant secrets: %w", err)
 	}
@@ -161,18 +169,18 @@ func (a *controlPlaneApp) openAPI(ctx context.Context, boot *config.Bootstrap, e
 	if err != nil {
 		return err
 	}
-	handler, err := server.New(server.Options{
-		Logger:  a.logger,
-		Holds:   db.New(a.pool),
-		Tenants: tenants,
-		Domains: domains,
-		Readiness: []probes.Check{
-			probes.Database(a.pool.Ping),
-			probes.NATS(a.bus),
-			probes.VaultToken(a.vault.Client()),
-			probes.Named("etcd", a.etcd.Health),
-		},
-	})
+	opts := server.Options{Logger: a.logger, Holds: db.New(a.pool), Tenants: tenants, Domains: domains}
+	if err := a.openIdentity(controlPlane.Identity, controlPlane.RateLimits.Valkey, &opts); err != nil {
+		return fmt.Errorf("open identity: %w", err)
+	}
+	opts.Readiness = []probes.Check{
+		probes.Database(a.pool.Ping),
+		probes.NATS(a.bus),
+		probes.VaultToken(a.vault.Client()),
+		probes.Named("etcd", a.etcd.Health),
+		probes.Named("valkey", a.pingValkey),
+	}
+	handler, err := server.New(opts)
 	if err != nil {
 		return fmt.Errorf("build control-plane API: %w", err)
 	}
@@ -279,6 +287,9 @@ func (a *controlPlaneApp) serve(ctx context.Context) error {
 func (a *controlPlaneApp) close(ctx context.Context) {
 	if a.bus != nil {
 		a.bus.Close()
+	}
+	if a.valkey != nil {
+		a.valkey.Close()
 	}
 	if a.etcd != nil {
 		if err := a.etcd.Close(); err != nil {

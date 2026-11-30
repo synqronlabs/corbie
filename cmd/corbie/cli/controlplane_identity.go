@@ -1,0 +1,112 @@
+package cli
+
+import (
+	"context"
+	"fmt"
+	"net"
+	"strings"
+	"time"
+
+	"github.com/valkey-io/valkey-go"
+
+	"corbie.sh/config"
+	"corbie.sh/controlplane/api"
+	"corbie.sh/controlplane/apitoken"
+	"corbie.sh/controlplane/me"
+	"corbie.sh/controlplane/member"
+	"corbie.sh/controlplane/server"
+	"corbie.sh/identity"
+	"corbie.sh/identity/signin"
+	"corbie.sh/ratelimit"
+	db "corbie.sh/store/postgres/gen"
+)
+
+// signInKeyPrefix names sign-in's keys in Valkey, under the configured key prefix.
+const signInKeyPrefix = "signin:"
+
+// valkeyConnectTimeout bounds connecting to Valkey when the configuration names no timeout.
+const valkeyConnectTimeout = 5 * time.Second
+
+// openIdentity builds sign-in, sessions, the identity resources, and the security handler, and
+// sets them on opts. Sign-in keeps its state in the Valkey that rate limiting configures.
+func (a *controlPlaneApp) openIdentity(cfg config.ControlPlaneIdentity, store config.ControlPlaneRateLimitValkey, opts *server.Options) error {
+	var err error
+	if a.valkey, err = openValkey(store); err != nil {
+		return err
+	}
+	queries := db.New(a.pool)
+	tx, err := api.NewTxRunner(a.pool)
+	if err != nil {
+		return err
+	}
+	sessions, err := identity.NewSessions(queries, cfg.Sessions.Absolute(), cfg.Sessions.Idle(), nil)
+	if err != nil {
+		return err
+	}
+	if opts.SignIn, err = a.openSignIn(cfg, store.KeyPrefix, tx, sessions); err != nil {
+		return err
+	}
+	if opts.Members, err = member.NewService(queries, tx); err != nil {
+		return err
+	}
+	if opts.APITokens, err = apitoken.NewService(queries, nil); err != nil {
+		return err
+	}
+	if opts.Me, err = me.NewService(queries, tx, sessions); err != nil {
+		return err
+	}
+	opts.Security, err = api.NewAuthorizer(sessions, queries, a.logger, nil)
+	return err
+}
+
+// openSignIn builds the sign-in flow over the configured providers.
+func (a *controlPlaneApp) openSignIn(cfg config.ControlPlaneIdentity, keyPrefix string, tx api.TxRunner, sessions *identity.Sessions) (*signin.Flow, error) {
+	store, err := signin.NewValkeyStore(a.valkey, strings.Trim(keyPrefix, ":")+":"+signInKeyPrefix)
+	if err != nil {
+		return nil, err
+	}
+	accounts, err := signin.NewAccounts(tx)
+	if err != nil {
+		return nil, err
+	}
+	providers := make([]signin.Provider, len(cfg.Providers))
+	for i, p := range cfg.Providers {
+		providerCfg := signin.ProviderConfig{
+			ID: p.ID, Kind: p.Kind, DisplayName: p.DisplayName, Issuer: p.Issuer, ClientID: p.ClientID,
+			ClientSecret: p.ClientSecret, Scopes: p.Scopes,
+			RedirectURI: cfg.PublicURL + "/v1/auth/providers/" + p.ID + "/callback",
+		}
+		if p.Kind == "github" {
+			providers[i] = signin.NewGitHub(providerCfg)
+		} else {
+			providers[i] = signin.NewOIDC(providerCfg)
+		}
+	}
+	return signin.NewFlow(providers, cfg.DashboardURLs, store, accounts, sessions, a.logger)
+}
+
+// openValkey connects to the Valkey that rate limiting configures.
+func openValkey(cfg config.ControlPlaneRateLimitValkey) (valkey.Client, error) {
+	tlsCfg, err := ratelimit.ValkeyTLSConfig(cfg.TLSCAFile, cfg.TLSServerName)
+	if err != nil {
+		return nil, fmt.Errorf("valkey tls: %w", err)
+	}
+	timeout := time.Duration(cfg.ConnectTimeoutSeconds) * time.Second
+	if timeout <= 0 {
+		timeout = valkeyConnectTimeout
+	}
+	client, err := valkey.NewClient(valkey.ClientOption{
+		InitAddress: cfg.Addresses, Username: strings.TrimSpace(cfg.Username), Password: cfg.Password,
+		SelectDB: cfg.DB, ClientName: "corbie-signin", Dialer: net.Dialer{Timeout: timeout},
+		DisableCache: true, TLSConfig: tlsCfg,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("connect to valkey: %w", err)
+	}
+	return client, nil
+}
+
+// pingValkey is the Valkey readiness check.
+func (a *controlPlaneApp) pingValkey(ctx context.Context) error {
+	return a.valkey.Do(ctx, a.valkey.B().Ping().Build()).Error()
+}

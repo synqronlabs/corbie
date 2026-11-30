@@ -146,12 +146,12 @@ type fixture struct {
 func newFixture(t *testing.T) fixture {
 	t.Helper()
 	iss := newIssuer(t)
-	provider, err := signin.NewOIDC(context.Background(), signin.ProviderConfig{
+	provider := signin.NewOIDC(signin.ProviderConfig{
 		ID: "dex", DisplayName: "Dex", Issuer: iss.server.URL, ClientID: "client", ClientSecret: "secret",
 		RedirectURI: "https://api.example.com/v1/auth/providers/dex/callback",
 	})
-	require.NoError(t, err)
 	f := fixture{store: &memory{entries: map[string][]byte{}}, users: &users{}, sessions: &sessions{}, issuer: iss}
+	var err error
 	f.flow, err = signin.NewFlow([]signin.Provider{provider}, []string{dashboard}, f.store, f.users, f.sessions, slog.New(slog.DiscardHandler))
 	require.NoError(t, err)
 	return f
@@ -233,6 +233,16 @@ func TestSignInRefusesADisabledUser(t *testing.T) {
 	state, code := f.issuer.authorize(t, authURL)
 	_, err = f.flow.Callback(context.Background(), "dex", state, code, "")
 	require.Error(t, err)
+}
+
+func TestAnUnreachableProviderWaitsUntilItCanBeReached(t *testing.T) {
+	f := newFixture(t)
+	down := signin.NewOIDC(signin.ProviderConfig{ID: "down", Issuer: "http://127.0.0.1:1", ClientID: "c"})
+	flow, err := signin.NewFlow([]signin.Provider{down}, []string{dashboard}, f.store, f.users, f.sessions, slog.New(slog.DiscardHandler))
+	require.NoError(t, err, "a provider that is down does not stop the control plane")
+	_, err = flow.Start(context.Background(), "down", dashboard, challenge("v"))
+	require.ErrorIs(t, err, signin.ErrProviderUnavailable)
+	assert.Empty(t, f.store.entries, "nothing is kept for a sign-in that could not start")
 }
 
 func TestGitHubTrustsOnlyAVerifiedPrimaryEmail(t *testing.T) {

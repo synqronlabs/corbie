@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/zitadel/oidc/v3/pkg/client/rp"
 	"github.com/zitadel/oidc/v3/pkg/oidc"
@@ -32,8 +33,8 @@ type Provider interface {
 	Kind() string
 	DisplayName() string
 	// AuthURL is where the browser goes to sign in, carrying the state, the nonce, and the
-	// provider's own PKCE challenge.
-	AuthURL(state, nonce, challenge string) string
+	// provider's own PKCE challenge. It fails while the provider cannot be reached.
+	AuthURL(ctx context.Context, state, nonce, challenge string) (string, error)
 	// Exchange redeems the provider's code with its PKCE verifier and returns verified claims.
 	Exchange(ctx context.Context, code, verifier, nonce string) (Claims, error)
 }
@@ -55,15 +56,41 @@ type ProviderConfig struct {
 
 type nonceKey struct{}
 
-// oidcProvider is the generic OpenID Connect relying party, through zitadel/oidc's rp package.
+// ErrProviderUnavailable is a provider whose issuer could not be discovered; sign-in through it
+// waits until it can be.
+var ErrProviderUnavailable = errors.New("signin: the provider cannot be reached")
+
+// oidcProvider is the generic OpenID Connect relying party, through zitadel/oidc's rp package. It
+// discovers its issuer when first used and again after a failure, so a provider that is down
+// blocks only new sign-ins through it, never the control plane's start.
 type oidcProvider struct {
 	cfg ProviderConfig
+	mu  sync.Mutex
 	rp  rp.RelyingParty
 }
 
-// NewOIDC discovers the issuer and returns its provider. ID tokens are verified for signature,
-// issuer, audience, expiry, and the sign-in's nonce.
-func NewOIDC(ctx context.Context, cfg ProviderConfig) (Provider, error) {
+// NewOIDC returns the provider for an OpenID issuer. ID tokens are verified for signature, issuer,
+// audience, expiry, and the sign-in's nonce.
+func NewOIDC(cfg ProviderConfig) Provider {
+	return &oidcProvider{cfg: cfg}
+}
+
+// party returns the relying party, discovering the issuer if it has not yet been.
+func (p *oidcProvider) party(ctx context.Context) (rp.RelyingParty, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.rp != nil {
+		return p.rp, nil
+	}
+	party, err := discover(ctx, p.cfg)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %s: %w", ErrProviderUnavailable, p.cfg.ID, err)
+	}
+	p.rp = party
+	return party, nil
+}
+
+func discover(ctx context.Context, cfg ProviderConfig) (rp.RelyingParty, error) {
 	scopes := cfg.Scopes
 	if len(scopes) == 0 {
 		scopes = []string{oidc.ScopeOpenID, oidc.ScopeEmail, oidc.ScopeProfile}
@@ -78,23 +105,27 @@ func NewOIDC(ctx context.Context, cfg ProviderConfig) (Provider, error) {
 	if cfg.HTTPClient != nil {
 		options = append(options, rp.WithHTTPClient(cfg.HTTPClient))
 	}
-	party, err := rp.NewRelyingPartyOIDC(ctx, cfg.Issuer, cfg.ClientID, cfg.ClientSecret, cfg.RedirectURI, scopes, options...)
-	if err != nil {
-		return nil, fmt.Errorf("signin: discover %s: %w", cfg.ID, err)
-	}
-	return &oidcProvider{cfg: cfg, rp: party}, nil
+	return rp.NewRelyingPartyOIDC(ctx, cfg.Issuer, cfg.ClientID, cfg.ClientSecret, cfg.RedirectURI, scopes, options...)
 }
 
 func (p *oidcProvider) ID() string          { return p.cfg.ID }
 func (p *oidcProvider) Kind() string        { return "oidc" }
 func (p *oidcProvider) DisplayName() string { return p.cfg.DisplayName }
 
-func (p *oidcProvider) AuthURL(state, nonce, challenge string) string {
-	return rp.AuthURL(state, p.rp, rp.WithCodeChallenge(challenge), withParam("nonce", nonce))
+func (p *oidcProvider) AuthURL(ctx context.Context, state, nonce, challenge string) (string, error) {
+	party, err := p.party(ctx)
+	if err != nil {
+		return "", err
+	}
+	return rp.AuthURL(state, party, rp.WithCodeChallenge(challenge), withParam("nonce", nonce)), nil
 }
 
 func (p *oidcProvider) Exchange(ctx context.Context, code, verifier, nonce string) (Claims, error) {
-	tokens, err := rp.CodeExchange[*oidc.IDTokenClaims](context.WithValue(ctx, nonceKey{}, nonce), code, p.rp, rp.WithCodeVerifier(verifier))
+	party, err := p.party(ctx)
+	if err != nil {
+		return Claims{}, err
+	}
+	tokens, err := rp.CodeExchange[*oidc.IDTokenClaims](context.WithValue(ctx, nonceKey{}, nonce), code, party, rp.WithCodeVerifier(verifier))
 	if err != nil {
 		return Claims{}, fmt.Errorf("signin: %s code exchange: %w", p.cfg.ID, err)
 	}
@@ -164,8 +195,8 @@ func (p *githubProvider) ID() string          { return p.cfg.ID }
 func (p *githubProvider) Kind() string        { return "github" }
 func (p *githubProvider) DisplayName() string { return p.cfg.DisplayName }
 
-func (p *githubProvider) AuthURL(state, _, challenge string) string {
-	return p.oauth.AuthCodeURL(state, oauth2.SetAuthURLParam("code_challenge", challenge), oauth2.SetAuthURLParam("code_challenge_method", "S256"))
+func (p *githubProvider) AuthURL(_ context.Context, state, _, challenge string) (string, error) {
+	return p.oauth.AuthCodeURL(state, oauth2.SetAuthURLParam("code_challenge", challenge), oauth2.SetAuthURLParam("code_challenge_method", "S256")), nil
 }
 
 func (p *githubProvider) Exchange(ctx context.Context, code, verifier, _ string) (Claims, error) {

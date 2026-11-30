@@ -9,11 +9,17 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"slices"
 
 	"corbie.sh/controlplane/api"
 	"corbie.sh/controlplane/api/gen"
+	"corbie.sh/controlplane/apitoken"
 	"corbie.sh/controlplane/domain"
+	"corbie.sh/controlplane/me"
+	"corbie.sh/controlplane/member"
+	"corbie.sh/controlplane/signin"
 	"corbie.sh/controlplane/tenant"
+	idsignin "corbie.sh/identity/signin"
 	"corbie.sh/telemetry/probes"
 )
 
@@ -40,11 +46,16 @@ type Options struct {
 	Tenants *tenant.Service
 	// Domains answers the domain and sending-domain policy operations.
 	Domains *domain.Service
+	// Members, APITokens, Me, and SignIn answer the identity operations.
+	Members   *member.Service
+	APITokens *apitoken.Service
+	Me        *me.Service
+	SignIn    *idsignin.Flow
 	// ErrorTables are the resources' error-to-problem tables, joined with the server's own into the
 	// one mapping (core/ARCHITECTURE.md, "Errors map to HTTP once").
 	ErrorTables [][]api.Mapping
-	// Security authenticates each operation's bearer token. Until identity provides one (T20),
-	// leave it nil: every authenticated operation is then refused.
+	// Security authenticates and authorizes each operation's bearer token: api.Authorizer. Left
+	// nil, every authenticated operation is refused.
 	Security gen.SecurityHandler
 	// Readiness are the dependency checks /readyz reports.
 	Readiness []probes.Check
@@ -56,15 +67,50 @@ type Options struct {
 type handler struct {
 	*tenantAPI
 	*domainAPI
+	*memberAPI
+	*apitokenAPI
+	*meAPI
+	*signinAPI
 	unimplemented
 }
 
 // The resources' handlers are all named Handler; these aliases give each embedded field its own
 // name.
 type (
-	tenantAPI = tenant.Handler
-	domainAPI = domain.Handler
+	tenantAPI   = tenant.Handler
+	domainAPI   = domain.Handler
+	memberAPI   = member.Handler
+	apitokenAPI = apitoken.Handler
+	meAPI       = me.Handler
+	signinAPI   = signin.Handler
 )
+
+// resourceErrors are the tables the server joins into the one mapping, beside the caller's.
+var resourceErrors = [][]api.Mapping{
+	errorTable, api.IdentityErrors, tenant.Errors, domain.Errors, member.Errors, apitoken.Errors, signin.Errors,
+}
+
+// compose builds the handler every operation is answered by.
+func compose(opts Options, problems *api.Errors) (handler, error) {
+	signIn, err := signin.NewHandler(opts.SignIn, problems)
+	if err != nil {
+		return handler{}, fmt.Errorf("server: %w", err)
+	}
+	return handler{
+		tenantAPI:   tenant.NewHandler(opts.Tenants, problems),
+		domainAPI:   domain.NewHandler(opts.Domains, problems),
+		memberAPI:   member.NewHandler(opts.Members, problems),
+		apitokenAPI: apitoken.NewHandler(opts.APITokens, problems),
+		meAPI:       me.NewHandler(opts.Me, problems),
+		signinAPI:   signIn,
+	}, nil
+}
+
+// required reports whether every dependency is set.
+func (opts Options) required() bool {
+	return opts.Logger != nil && opts.Holds != nil && opts.Tenants != nil && opts.Domains != nil &&
+		opts.Members != nil && opts.APITokens != nil && opts.Me != nil && opts.SignIn != nil
+}
 
 // unimplemented answers 501 for the operations no resource serves yet. It is embedded one level
 // deeper than the resources' handlers, so a resource's method always wins.
@@ -74,10 +120,10 @@ type unimplemented struct {
 
 // New builds the control plane's handler. A missing dependency fails here, not on a request.
 func New(opts Options) (http.Handler, error) {
-	if opts.Logger == nil || opts.Holds == nil || opts.Tenants == nil || opts.Domains == nil {
-		return nil, errors.New("server: logger, holds, tenants, and domains are required")
+	if !opts.required() {
+		return nil, errors.New("server: logger, holds, and every resource are required")
 	}
-	problems, err := api.NewErrors(opts.Logger, append([][]api.Mapping{errorTable, tenant.Errors, domain.Errors}, opts.ErrorTables...)...)
+	problems, err := api.NewErrors(opts.Logger, append(slices.Clone(resourceErrors), opts.ErrorTables...)...)
 	if err != nil {
 		return nil, fmt.Errorf("server: %w", err)
 	}
@@ -85,9 +131,9 @@ func New(opts Options) (http.Handler, error) {
 	if security == nil {
 		security = refuseAll{}
 	}
-	composed := handler{
-		tenantAPI: tenant.NewHandler(opts.Tenants, problems),
-		domainAPI: domain.NewHandler(opts.Domains, problems),
+	composed, err := compose(opts, problems)
+	if err != nil {
+		return nil, err
 	}
 	apiServer, err := gen.NewServer(composed, security, append(problems.ServerOptions(),
 		gen.WithMiddleware(opts.Tenants.Resolver(), holdWrites(opts.Holds, opts.Logger)))...)

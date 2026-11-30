@@ -20,8 +20,12 @@ import (
 
 	"corbie.sh/bus"
 	"corbie.sh/controlplane/api/gen"
+	"corbie.sh/controlplane/apitoken"
 	"corbie.sh/controlplane/domain"
+	"corbie.sh/controlplane/me"
+	"corbie.sh/controlplane/member"
 	"corbie.sh/controlplane/tenant"
+	"corbie.sh/identity/signin"
 	db "corbie.sh/store/postgres/gen"
 )
 
@@ -117,6 +121,23 @@ func newDomains(t *testing.T) *domain.Service {
 	return svc
 }
 
+// identityOptions fills in the identity resources with dependencies the server's tests never call:
+// nil interfaces, so a call would panic. Sign-in offers no provider.
+func identityOptions(t *testing.T, opts Options) Options {
+	t.Helper()
+	var err error
+	opts.Members, err = member.NewService(struct{ member.Store }{}, noTx{})
+	require.NoError(t, err)
+	opts.APITokens, err = apitoken.NewService(struct{ apitoken.Store }{}, nil)
+	require.NoError(t, err)
+	opts.Me, err = me.NewService(struct{ me.Store }{}, noTx{}, struct{ me.SessionRevoker }{})
+	require.NoError(t, err)
+	opts.SignIn, err = signin.NewFlow(nil, []string{"https://app.example.com/"}, struct{ signin.Store }{},
+		struct{ signin.Users }{}, struct{ signin.Sessions }{}, slog.New(slog.DiscardHandler))
+	require.NoError(t, err)
+	return opts
+}
+
 // acceptAll stands in for identity, which T20 builds: every bearer token is valid.
 type acceptAll struct{}
 
@@ -131,10 +152,10 @@ func newTestHandler(t *testing.T, h *holds, security gen.SecurityHandler, mounts
 
 func newTestHandlerWith(t *testing.T, w *workspaces, h *holds, security gen.SecurityHandler, mounts ...Mount) http.Handler {
 	t.Helper()
-	handler, err := New(Options{
+	handler, err := New(identityOptions(t, Options{
 		Logger: slog.New(slog.DiscardHandler), Holds: h, Tenants: newTenants(t, w), Domains: newDomains(t),
 		Security: security, Mounts: mounts,
-	})
+	}))
 	require.NoError(t, err)
 	return handler
 }
@@ -167,7 +188,9 @@ func TestNewRequiresItsDependencies(t *testing.T) {
 	require.Error(t, err)
 	_, err = New(Options{Logger: logger, Holds: &holds{}, Tenants: tenants})
 	require.Error(t, err)
-	_, err = New(Options{Logger: logger, Holds: &holds{}, Tenants: tenants, Domains: domains, Mounts: []Mount{{Pattern: "/hosted/"}}})
+	_, err = New(Options{Logger: logger, Holds: &holds{}, Tenants: tenants, Domains: domains})
+	require.Error(t, err, "the identity resources are required")
+	_, err = New(identityOptions(t, Options{Logger: logger, Holds: &holds{}, Tenants: tenants, Domains: domains, Mounts: []Mount{{Pattern: "/hosted/"}}}))
 	require.Error(t, err)
 }
 
@@ -192,6 +215,19 @@ func TestWithoutIdentityEveryAuthenticatedOperationIsRefused(t *testing.T) {
 	assert.Equal(t, "authentication_required", code)
 	assert.Empty(t, h.read, "an unauthenticated caller learns nothing about a workspace's holds")
 	assert.Empty(t, w.looked, "nor whether the workspace exists")
+}
+
+func TestAPublicOperationNeedsNoToken(t *testing.T) {
+	handler := newTestHandler(t, &holds{}, nil)
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/v1/auth/providers", nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	assert.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	assert.JSONEq(t, "[]", rec.Body.String())
+
+	status, code := serve(t, handler, http.MethodGet, "/v1/me", "")
+	assert.Equal(t, http.StatusUnauthorized, status, "everything else still needs a credential")
+	assert.Equal(t, "authentication_required", code)
 }
 
 func TestAWorkspaceIsResolvedBeforeItsOperation(t *testing.T) {
