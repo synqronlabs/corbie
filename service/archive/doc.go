@@ -10,6 +10,12 @@
 // together; failure to resolve an active tenant-owned integration is terminal,
 // never a reason to try another tenant's credentials.
 //
+// A workspace under an access hold has its archive tasks deferred, because the
+// hold stops members and the workspace's mail from being used. An outbound hold
+// does not stop archiving: the message was already accepted and stored, and
+// keeping it is what the delivery design promises while only sending is
+// paused.
+//
 // # Task contract and delivery flow
 //
 // The wire contract is api/corbie/egress/v1.S3EgressTask. Each task carries

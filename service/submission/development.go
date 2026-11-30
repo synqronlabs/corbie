@@ -343,10 +343,10 @@ func newDevelopmentSink(root string) (*developmentSink, error) {
 		return nil, fmt.Errorf("development output directory must not be empty")
 	}
 	cleanRoot := filepath.Clean(root)
-	if err := os.MkdirAll(filepath.Join(cleanRoot, "tasks"), 0o750); err != nil {
+	if err := os.MkdirAll(filepath.Join(cleanRoot, "tasks"), 0o700); err != nil {
 		return nil, fmt.Errorf("create development task directory: %w", err)
 	}
-	if err := os.MkdirAll(filepath.Join(cleanRoot, "spool"), 0o750); err != nil {
+	if err := os.MkdirAll(filepath.Join(cleanRoot, "spool"), 0o700); err != nil {
 		return nil, fmt.Errorf("create development spool directory: %w", err)
 	}
 	return &developmentSink{root: cleanRoot}, nil

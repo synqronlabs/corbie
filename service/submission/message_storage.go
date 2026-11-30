@@ -24,7 +24,7 @@ func ensureMessageSpoolRoot(root string) (string, error) {
 		return "", fmt.Errorf("submission message spool root must not resolve to the current directory")
 	}
 
-	if err := os.MkdirAll(cleanRoot, 0o750); err != nil {
+	if err := os.MkdirAll(cleanRoot, 0o700); err != nil {
 		return "", fmt.Errorf("create submission message spool root %q: %w", cleanRoot, err)
 	}
 	return cleanRoot, nil
@@ -45,11 +45,11 @@ func streamBodyToSpool(spoolRoot, relativePath string, src io.Reader) (string, i
 	}
 
 	finalPath := filepath.Join(cleanRoot, filepath.FromSlash(trimmedRelativePath))
-	if err := os.MkdirAll(filepath.Dir(finalPath), 0o750); err != nil {
+	if err := os.MkdirAll(filepath.Dir(finalPath), 0o700); err != nil {
 		return "", 0, false, fmt.Errorf("create submission spool directory for %q: %w", finalPath, err)
 	}
 
-	f, err := os.OpenFile(finalPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o640)
+	f, err := os.OpenFile(finalPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return "", 0, false, fmt.Errorf("create body spool file %q: %w", finalPath, err)
 	}
@@ -82,7 +82,7 @@ func writeRenderedMessageFromFile(spoolRoot, relativePath string, headerBlock []
 	}
 
 	resultPath = filepath.Join(cleanRoot, filepath.FromSlash(trimmedRelativePath))
-	if err := os.MkdirAll(filepath.Dir(resultPath), 0o750); err != nil {
+	if err := os.MkdirAll(filepath.Dir(resultPath), 0o700); err != nil {
 		return "", 0, fmt.Errorf("create submission spool directory for %q: %w", resultPath, err)
 	}
 
@@ -96,7 +96,7 @@ func writeRenderedMessageFromFile(spoolRoot, relativePath string, headerBlock []
 		}
 	}()
 
-	f, err := os.OpenFile(resultPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o640)
+	f, err := os.OpenFile(resultPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return "", 0, fmt.Errorf("create rendered message file %q: %w", resultPath, err)
 	}

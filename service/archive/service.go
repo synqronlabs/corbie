@@ -268,7 +268,7 @@ func (s *Service) handleMessage(ctx context.Context, msg jetstream.Msg) {
 	if !s.ensureTaskCreatedLedger(ctx, logger, msg, &task) {
 		return
 	}
-	suspended, err := s.isTenantSuspended(ctx, &task)
+	suspended, err := s.isTenantAccessHeld(ctx, &task)
 	if err != nil {
 		processingOutcome = "tenant_state_check_failed"
 		logger.WarnContext(ctx, "s3 egress tenant suspension check failed", "task_id", task.GetMetadata().GetTaskId(), "err", err)
@@ -483,7 +483,7 @@ func ValidateTask(task *events.S3EgressTask, now time.Time, maxPayloadBytes int6
 	return nil
 }
 
-func (s *Service) isTenantSuspended(ctx context.Context, task *events.S3EgressTask) (bool, error) {
+func (s *Service) isTenantAccessHeld(ctx context.Context, task *events.S3EgressTask) (bool, error) {
 	if s == nil || s.queries == nil || task == nil {
 		return false, nil
 	}

@@ -117,14 +117,6 @@ linters:
         linters:
           - gosec
         text: 'G70[45]'
-      # G302: the copied services create shared spool files 0o640 so the mail-path services that
-      # mount the spool under GID 65534 can read a body another service wrote; the body stays
-      # unreadable to every other principal. Only mxRaven's reviewed writers are listed. Carried
-      # from mxRaven; it goes with the local spool in T11a, T12a, and T13a.
-      - path: '^service/(egress/local_dsn|mta/(header_edits|message_storage)|submission/message_storage)\.go$'
-        linters:
-          - gosec
-        text: 'G302'
       # G104: best-effort removal of a partially written spool file; the error is not actionable
       # and the original error is already returned. Carried from mxRaven, until T11a and T12a.
       - path: '^service/(mta|submission)/message_storage\.go$'

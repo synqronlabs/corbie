@@ -59,10 +59,10 @@ func copyEditedMessageToSpool(spoolRoot, relativePath, sourcePath string, prepen
 		return "", 0, err
 	}
 	resultPath := filepath.Join(cleanRoot, filepath.FromSlash(strings.TrimSpace(relativePath)))
-	if err := os.MkdirAll(filepath.Dir(resultPath), 0o750); err != nil {
+	if err := os.MkdirAll(filepath.Dir(resultPath), 0o700); err != nil {
 		return "", 0, fmt.Errorf("create smtp mta message spool directory for %q: %w", resultPath, err)
 	}
-	out, err := os.OpenFile(resultPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o640)
+	out, err := os.OpenFile(resultPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return "", 0, fmt.Errorf("create smtp mta message spool file %q: %w", resultPath, err)
 	}

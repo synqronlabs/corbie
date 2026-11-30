@@ -44,7 +44,7 @@ func TestSpoolStorageRestrictsFileAndDirectoryPermissions(t *testing.T) {
 
 	rootInfo, err := os.Stat(spoolRoot)
 	require.NoError(t, err)
-	assert.Equal(t, os.FileMode(0o750), rootInfo.Mode().Perm(), "spool root")
+	assert.Equal(t, os.FileMode(0o700), rootInfo.Mode().Perm(), "spool root")
 }
 
 func TestCopyRawMessageFileToSpoolPrependsHeaders(t *testing.T) {
@@ -77,9 +77,9 @@ func assertRestrictedSpoolFile(t *testing.T, path string) {
 
 	info, err := os.Stat(path)
 	require.NoError(t, err)
-	assert.Equal(t, os.FileMode(0o640), info.Mode().Perm(), "file %s", path)
+	assert.Equal(t, os.FileMode(0o600), info.Mode().Perm(), "file %s", path)
 
 	dirInfo, err := os.Stat(filepath.Dir(path))
 	require.NoError(t, err)
-	assert.Equal(t, os.FileMode(0o750), dirInfo.Mode().Perm(), "directory for %s", path)
+	assert.Equal(t, os.FileMode(0o700), dirInfo.Mode().Perm(), "directory for %s", path)
 }
