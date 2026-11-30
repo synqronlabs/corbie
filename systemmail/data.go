@@ -101,11 +101,12 @@ type Callout struct {
 	Body  string `json:"body"`
 }
 
-// WorkspaceWelcomeMessage announces a workspace that finished setup.
+// WorkspaceWelcomeMessage announces a workspace that finished setup. It names
+// the workspace only: Corbie has no account layer above a workspace, and the
+// recipient is its first owner.
 type WorkspaceWelcomeMessage struct {
 	Base
 	WorkspaceName string `json:"workspace_name"`
-	AccountName   string `json:"account_name"`
 }
 
 // WorkspaceDeletionRequestedMessage confirms that a workspace deletion was

@@ -34,13 +34,11 @@ func fixtures() map[Kind]any {
 				Status:       Status{Label: "Workspace ready", Tone: "positive"},
 				Facts: []Fact{
 					{Label: "Workspace", Value: "atlas"},
-					{Label: "Account", Value: "Northwind Logistics"},
-					{Label: "Plan", Value: "Growth"},
+					{Label: "Your role", Value: "Owner"},
 				},
 				CTA: CTA{Label: "Open your workspace", URL: fixtureHost + "/workspaces/atlas"},
 			},
 			WorkspaceName: "atlas",
-			AccountName:   "Northwind Logistics",
 		},
 		KindWorkspaceDeletionRequested: WorkspaceDeletionRequestedMessage{
 			Base: Base{

@@ -31,7 +31,7 @@ const valkeyConnectTimeout = 5 * time.Second
 
 // openIdentity builds sign-in, sessions, the identity resources, and the security handler, and
 // sets them on opts. Sign-in keeps its state in the Valkey that rate limiting configures.
-func (a *controlPlaneApp) openIdentity(cfg config.ControlPlaneIdentity, store config.ControlPlaneRateLimitValkey, opts *server.Options, crypto op.Crypto) error {
+func (a *controlPlaneApp) openIdentity(cfg config.ControlPlaneIdentity, platformMail config.ControlPlanePlatformMail, store config.ControlPlaneRateLimitValkey, opts *server.Options, crypto op.Crypto) error {
 	var err error
 	if a.valkey, err = openValkey(store); err != nil {
 		return err
@@ -57,7 +57,12 @@ func (a *controlPlaneApp) openIdentity(cfg config.ControlPlaneIdentity, store co
 	if opts.APITokens, err = apitoken.NewService(queries, nil); err != nil {
 		return err
 	}
-	if opts.Me, err = me.NewService(queries, tx, sessions); err != nil {
+	if opts.Me, err = me.NewService(queries, tx, sessions, me.MailSettings{
+		Enabled:          platformMail.Enabled,
+		SupportAddress:   platformMail.SupportAddress,
+		SiteBaseURL:      platformMail.SiteBaseURL,
+		DashboardBaseURL: platformMail.DashboardBaseURL,
+	}); err != nil {
 		return err
 	}
 	var apps *identity.AppTokens

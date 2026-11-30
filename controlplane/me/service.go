@@ -4,15 +4,20 @@ package me
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 
 	"corbie.sh/controlplane/api"
 	"corbie.sh/controlplane/tenant"
 	"corbie.sh/identity"
 	db "corbie.sh/store/postgres/gen"
+	"corbie.sh/systemmail"
 )
 
 // Store is what the operations read. *db.Queries implements it.
@@ -26,19 +31,33 @@ type SessionRevoker interface {
 	Revoke(ctx context.Context, id uuid.UUID) error
 }
 
+// MailSettings is what the welcome message needs from the platform mail
+// identity. A disabled platform mail queues nothing.
+type MailSettings struct {
+	Enabled          bool
+	SupportAddress   string
+	SiteBaseURL      string
+	DashboardBaseURL string
+}
+
+// welcomeMailAttempts is how often the sender tries the welcome message, as the
+// invite does.
+const welcomeMailAttempts = 10
+
 // Service holds the operations.
 type Service struct {
 	store    Store
 	tx       api.TxRunner
 	sessions SessionRevoker
+	mail     MailSettings
 }
 
 // NewService checks the dependencies and returns the Service.
-func NewService(store Store, tx api.TxRunner, sessions SessionRevoker) (*Service, error) {
+func NewService(store Store, tx api.TxRunner, sessions SessionRevoker, mail MailSettings) (*Service, error) {
 	if store == nil || tx == nil || sessions == nil {
 		return nil, errors.New("me: store, transactions, and sessions are required")
 	}
-	return &Service{store: store, tx: tx, sessions: sessions}, nil
+	return &Service{store: store, tx: tx, sessions: sessions, mail: mail}, nil
 }
 
 // Me is the signed-in person and the workspaces they belong to.
@@ -79,8 +98,62 @@ func (s *Service) CreateWorkspace(ctx context.Context, p identity.Principal, slu
 		if _, err := q.CreateMember(ctx, db.CreateMemberParams{TenantID: row.ID, UserID: p.UserID, Role: string(identity.RoleOwner)}); err != nil {
 			return fmt.Errorf("me: add the first owner: %w", err)
 		}
+		if err := s.enqueueWelcome(ctx, q, row, p.UserID); err != nil {
+			return err
+		}
 		created = tenant.Tenant{ID: row.ID, Slug: row.Slug, State: tenant.Active, CreatedAt: row.CreatedAt.Time.UTC()}
 		return nil
 	})
 	return created, err
+}
+
+// enqueueWelcome queues the workspace's one setup message in the creating
+// transaction. A user with no notification address gets none.
+func (s *Service) enqueueWelcome(ctx context.Context, q db.Querier, workspace db.Tenant, userID uuid.UUID) error {
+	if !s.mail.Enabled {
+		return nil
+	}
+	user, err := q.GetUser(ctx, userID)
+	if err != nil {
+		return fmt.Errorf("me: read owner for the welcome message: %w", err)
+	}
+	if user.Email == nil || strings.TrimSpace(*user.Email) == "" {
+		return nil
+	}
+	dashboard := strings.TrimRight(strings.TrimSpace(s.mail.DashboardBaseURL), "/")
+	workspaceURL := dashboard + "/workspaces/" + workspace.Slug
+	payload, err := json.Marshal(systemmail.WorkspaceWelcomeMessage{
+		Base: systemmail.Base{
+			SupportEmail: s.mail.SupportAddress,
+			SiteURL:      s.mail.SiteBaseURL,
+			DashboardURL: workspaceURL,
+			Status:       systemmail.Status{Label: "Workspace ready", Tone: "positive"},
+			Facts: []systemmail.Fact{
+				{Label: "Workspace", Value: workspace.Slug},
+				{Label: "Your role", Value: "Owner"},
+			},
+			CTA: systemmail.CTA{Label: "Open your workspace", URL: workspaceURL},
+		},
+		WorkspaceName: workspace.Slug,
+	})
+	if err != nil {
+		return fmt.Errorf("me: encode the welcome message: %w", err)
+	}
+	slug := workspace.Slug
+	_, err = q.EnqueueSystemMailJob(ctx, db.EnqueueSystemMailJobParams{
+		Kind:        string(systemmail.KindWorkspaceWelcome),
+		DedupeKey:   "workspace_welcome:" + workspace.ID.String(),
+		TenantID:    pgtype.UUID{Bytes: workspace.ID, Valid: true},
+		TenantSlug:  &slug,
+		Recipient:   *user.Email,
+		Payload:     payload,
+		MaxAttempts: welcomeMailAttempts,
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("me: queue the welcome message: %w", err)
+	}
+	return nil
 }

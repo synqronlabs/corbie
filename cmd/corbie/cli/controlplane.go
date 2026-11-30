@@ -177,7 +177,7 @@ func (a *controlPlaneApp) openAPI(ctx context.Context, boot *config.Bootstrap, e
 	if err != nil {
 		return fmt.Errorf("open connected apps: %w", err)
 	}
-	if err := a.openIdentity(controlPlane.Identity, controlPlane.RateLimits.Valkey, &opts, crypto); err != nil {
+	if err := a.openIdentity(controlPlane.Identity, controlPlane.PlatformMail, controlPlane.RateLimits.Valkey, &opts, crypto); err != nil {
 		return fmt.Errorf("open identity: %w", err)
 	}
 	opts.Readiness = []probes.Check{

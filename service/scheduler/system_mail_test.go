@@ -226,7 +226,6 @@ func TestSystemMailQueueSendsWorkspaceWelcome(t *testing.T) {
 			CTA:          systemmail.CTA{Label: "Open your workspace", URL: "https://app.example.test/workspaces/atlas"},
 		},
 		WorkspaceName: "atlas",
-		AccountName:   "Northwind Logistics",
 	})
 	require.NoError(t, err)
 	job.Payload = payload

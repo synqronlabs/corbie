@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -32,9 +33,15 @@ func TestIntegrationAWorkspaceIsCreatedWithItsFirstOwner(t *testing.T) {
 	tx, err := api.NewTxRunner(pool)
 	require.NoError(t, err)
 	sessions := &revoker{}
-	svc, err := me.NewService(q, tx, sessions)
+	svc, err := me.NewService(q, tx, sessions, me.MailSettings{
+		Enabled:          true,
+		SupportAddress:   "support@example.test",
+		SiteBaseURL:      "https://site.example.test",
+		DashboardBaseURL: "https://app.example.test",
+	})
 	require.NoError(t, err)
-	user, err := q.CreateUser(ctx, db.CreateUserParams{DisplayName: "Ada"})
+	email := "ada@example.test"
+	user, err := q.CreateUser(ctx, db.CreateUserParams{DisplayName: "Ada", Email: &email})
 	require.NoError(t, err)
 	p := identity.Principal{Kind: identity.Human, UserID: user.ID, SessionID: uuid.New()}
 
@@ -43,6 +50,14 @@ func TestIntegrationAWorkspaceIsCreatedWithItsFirstOwner(t *testing.T) {
 	assert.Equal(t, tenant.Active, created.State)
 	_, err = svc.CreateWorkspace(ctx, p, "acme")
 	require.ErrorIs(t, err, tenant.ErrSlugTaken)
+
+	jobs, err := q.ListSystemMailJobsForTenant(ctx, db.ListSystemMailJobsForTenantParams{
+		TenantID: pgtype.UUID{Bytes: created.ID, Valid: true}, RowLimit: 10,
+	})
+	require.NoError(t, err)
+	require.Len(t, jobs, 1, "creating a workspace queues one welcome message")
+	assert.Equal(t, "workspace_welcome", jobs[0].Kind)
+	assert.Equal(t, "ada@example.test", jobs[0].Recipient)
 
 	got, err := svc.Get(ctx, p)
 	require.NoError(t, err)
