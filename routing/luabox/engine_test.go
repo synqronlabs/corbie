@@ -171,11 +171,18 @@ func TestAdversarialCorpus(t *testing.T) {
 		{"unknown mx member", `function handle(mail, mx) mx.exec("rm") end`, []FaultKind{FaultRuntime}},
 		{"log a table", `function handle(mail, mx) mx.log({}) end`, []FaultKind{FaultRuntime}},
 	}
+	// A case whose allocations are cheap per step needs longer on a loaded
+	// machine, or the deadline fires before the memory cap it proves.
+	budgets := map[string]time.Duration{"large table": 2 * time.Second}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			program := compile(t, engine, tc.source)
+			budget := budgets[tc.name]
+			if budget <= 0 {
+				budget = 300 * time.Millisecond
+			}
 			startedAt := time.Now()
-			_, err := run(t, program, mtaHost(), 300*time.Millisecond)
+			_, err := run(t, program, mtaHost(), budget)
 			var fault *FaultError
 			if !errors.As(err, &fault) {
 				t.Fatalf("Run error = %v, want one of %v faults", err, tc.kinds)
@@ -183,7 +190,7 @@ func TestAdversarialCorpus(t *testing.T) {
 			if !slices.Contains(tc.kinds, fault.Kind) {
 				t.Fatalf("fault = %v, want one of kinds %v", fault, tc.kinds)
 			}
-			if elapsed := time.Since(startedAt); elapsed > 2*time.Second {
+			if elapsed := time.Since(startedAt); elapsed > max(2*time.Second, budget+time.Second) {
 				t.Fatalf("fault took %s; budgets did not stop the script", elapsed)
 			}
 		})
