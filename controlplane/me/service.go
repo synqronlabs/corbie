@@ -24,6 +24,7 @@ import (
 type Store interface {
 	GetUser(ctx context.Context, id uuid.UUID) (db.User, error)
 	ListMembershipsByUser(ctx context.Context, userID uuid.UUID) ([]db.ListMembershipsByUserRow, error)
+	ListPendingInvitesByEmail(ctx context.Context, email string) ([]db.ListPendingInvitesByEmailRow, error)
 }
 
 // SessionRevoker ends a session. *identity.Sessions implements it.
@@ -60,13 +61,16 @@ func NewService(store Store, tx api.TxRunner, sessions SessionRevoker, mail Mail
 	return &Service{store: store, tx: tx, sessions: sessions, mail: mail}, nil
 }
 
-// Me is the signed-in person and the workspaces they belong to.
+// Me is the signed-in person, the workspaces they belong to, and the invites
+// addressed to them.
 type Me struct {
 	User        db.User
 	Memberships []db.ListMembershipsByUserRow
+	Invites     []db.ListPendingInvitesByEmailRow
 }
 
-// Get returns the signed-in person and their memberships.
+// Get returns the signed-in person, their memberships, and their pending
+// invites. A user with no notification email has no invites to show.
 func (s *Service) Get(ctx context.Context, p identity.Principal) (Me, error) {
 	user, err := s.store.GetUser(ctx, p.UserID)
 	if err != nil {
@@ -76,7 +80,14 @@ func (s *Service) Get(ctx context.Context, p identity.Principal) (Me, error) {
 	if err != nil {
 		return Me{}, fmt.Errorf("me: list memberships: %w", err)
 	}
-	return Me{User: user, Memberships: memberships}, nil
+	var invites []db.ListPendingInvitesByEmailRow
+	if user.Email != nil && strings.TrimSpace(*user.Email) != "" {
+		invites, err = s.store.ListPendingInvitesByEmail(ctx, *user.Email)
+		if err != nil {
+			return Me{}, fmt.Errorf("me: list pending invites: %w", err)
+		}
+	}
+	return Me{User: user, Memberships: memberships, Invites: invites}, nil
 }
 
 // SignOut revokes the session the request was made with.

@@ -61,3 +61,14 @@ SET is_platform_admin = sqlc.arg('is_platform_admin'),
     updated_at = CURRENT_TIMESTAMP
 WHERE id = sqlc.arg('id')
 RETURNING *;
+
+-- name: ListPendingInvitesByEmail :many
+-- The invites a signed-in user can act on, matched the way acceptance matches: the whole address
+-- case-insensitively. Only pending, unexpired rows count.
+SELECT i.id, i.tenant_id, i.role, i.created_at, i.expires_at, t.slug
+FROM workspace_invites AS i
+JOIN tenants AS t ON t.id = i.tenant_id
+WHERE lower(i.email) = lower(sqlc.arg('email'))
+  AND i.status = 'pending'
+  AND i.expires_at > CURRENT_TIMESTAMP
+ORDER BY i.created_at DESC, i.id DESC;

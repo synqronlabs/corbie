@@ -26,7 +26,7 @@ func NewHandler(svc *Service, errs *api.Errors) *Handler {
 	return &Handler{svc: svc, errs: errs}
 }
 
-// GetMe returns the signed-in person and their memberships.
+// GetMe returns the signed-in person, their memberships, and their pending invites.
 func (h *Handler) GetMe(ctx context.Context) (gen.GetMeRes, error) {
 	p, err := person(ctx)
 	if err != nil {
@@ -44,7 +44,14 @@ func (h *Handler) GetMe(ctx context.Context) (gen.GetMeRes, error) {
 	for i, m := range me.Memberships {
 		memberships[i] = gen.Membership{TenantID: stduuid.UUID(m.TenantID), Slug: gen.TenantSlug(m.Slug), Role: gen.MemberRole(m.Role)}
 	}
-	return &gen.MeHeaders{XTraceID: api.TraceID(ctx), Response: gen.Me{User: user, Memberships: memberships}}, nil
+	invites := make([]gen.PendingInvite, len(me.Invites))
+	for i, invite := range me.Invites {
+		invites[i] = gen.PendingInvite{
+			ID: stduuid.UUID(invite.ID), TenantID: stduuid.UUID(invite.TenantID),
+			Slug: gen.TenantSlug(invite.Slug), Role: gen.MemberRole(invite.Role), ExpiresAt: invite.ExpiresAt.UTC(),
+		}
+	}
+	return &gen.MeHeaders{XTraceID: api.TraceID(ctx), Response: gen.Me{User: user, Memberships: memberships, PendingInvites: invites}}, nil
 }
 
 // SignOut revokes the request's session.

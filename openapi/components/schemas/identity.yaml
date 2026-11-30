@@ -67,15 +67,31 @@ Membership:
     slug: { $ref: "./tenants.yaml#/TenantSlug" }
     role: { $ref: "#/MemberRole" }
 
+PendingInvite:
+  type: object
+  additionalProperties: false
+  required: [id, tenant_id, slug, role, expires_at]
+  properties:
+    id: { type: string, format: uuid }
+    tenant_id: { type: string, format: uuid }
+    slug: { $ref: "./tenants.yaml#/TenantSlug" }
+    role: { $ref: "#/MemberRole" }
+    expires_at: { type: string, format: date-time }
+
 Me:
   type: object
   additionalProperties: false
-  required: [user, memberships]
+  required: [user, memberships, pending_invites]
   properties:
     user: { $ref: "#/User" }
     memberships:
       type: array
       items: { $ref: "#/Membership" }
+    pending_invites:
+      type: array
+      description: >-
+        Invites addressed to this user's notification email that are still pending and unexpired.
+      items: { $ref: "#/PendingInvite" }
 
 CreateWorkspaceRequest:
   type: object

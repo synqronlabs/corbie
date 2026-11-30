@@ -5,6 +5,7 @@ package me_test
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -59,12 +60,26 @@ func TestIntegrationAWorkspaceIsCreatedWithItsFirstOwner(t *testing.T) {
 	assert.Equal(t, "workspace_welcome", jobs[0].Kind)
 	assert.Equal(t, "ada@example.test", jobs[0].Recipient)
 
+	_, err = q.CreateInvite(ctx, db.CreateInviteParams{
+		TenantID: created.ID, Role: "operator", Email: "ada@example.test",
+		InvitedBy: pgtype.UUID{Bytes: user.ID, Valid: true}, ExpiresAt: time.Now().Add(24 * time.Hour),
+	})
+	require.NoError(t, err, "an invite addressed to the user's email")
+	_, err = q.CreateInvite(ctx, db.CreateInviteParams{
+		TenantID: created.ID, Role: "operator", Email: "someone-else@example.test",
+		ExpiresAt: time.Now().Add(24 * time.Hour),
+	})
+	require.NoError(t, err, "an invite for another address")
+
 	got, err := svc.Get(ctx, p)
 	require.NoError(t, err)
 	assert.Equal(t, "Ada", got.User.DisplayName)
 	require.Len(t, got.Memberships, 1, "the failed creation left nothing behind")
 	assert.Equal(t, "acme", got.Memberships[0].Slug)
 	assert.Equal(t, "owner", got.Memberships[0].Role)
+	require.Len(t, got.Invites, 1, "only the invite addressed to the user's email is shown")
+	assert.Equal(t, "acme", got.Invites[0].Slug)
+	assert.Equal(t, "operator", got.Invites[0].Role)
 
 	require.NoError(t, svc.SignOut(ctx, p))
 	assert.Equal(t, []uuid.UUID{p.SessionID}, sessions.revoked)
