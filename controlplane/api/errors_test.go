@@ -129,6 +129,12 @@ func TestFailMapsTheBuiltInKinds(t *testing.T) {
 	require.Len(t, unprocessable.Response.Errors, 1)
 	assert.Equal(t, gen.NewOptString("/display_name"), unprocessable.Response.Errors[0].Pointer)
 
+	held := Fail[gen.CreateDomainRes](ctx, e, fmt.Errorf("create domain: %w", ErrTenantHeld))
+	locked, ok := held.(*gen.LockedHeaders)
+	require.True(t, ok, "got %T", held)
+	assert.Equal(t, "tenant_held", locked.Response.Code)
+	assert.Equal(t, http.StatusLocked, locked.Response.Status)
+
 	page := Fail[gen.CreateAPIKeyRes](ctx, e, ErrInvalidPageToken)
 	badRequest, ok := page.(*gen.BadRequestHeaders)
 	require.True(t, ok, "got %T", page)

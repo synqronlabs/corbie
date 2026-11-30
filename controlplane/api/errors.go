@@ -19,6 +19,10 @@ import (
 // codePattern is the contract's pattern for a problem code (openapi/components/schemas).
 var codePattern = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
 
+// ErrTenantHeld is a write to a workspace under an access hold: 423 tenant_held. The problem does
+// not say why the workspace is held; core never interprets a hold's reason.
+var ErrTenantHeld = errors.New("api: the workspace is under an access hold")
+
 // A Mapping names the problem one error becomes. Each resource declares its domain errors in a
 // table of mappings, and the server joins every table into one Errors, so no handler chooses a
 // status (core/ARCHITECTURE.md, "Errors map to HTTP once").
@@ -80,7 +84,7 @@ type failure struct {
 }
 
 // failure turns err into the problem it maps to. The built-in kinds come first: a validation
-// error, an invalid page token, and a rate limit. An error that nothing maps is an internal error:
+// error, a held workspace, an invalid page token, and a rate limit. An error that nothing maps is an internal error:
 // the cause is logged with the request's trace, and the caller learns nothing about it.
 func (e *Errors) failure(ctx context.Context, err error) failure {
 	if f, ok := e.known(ctx, err); ok {
@@ -100,6 +104,12 @@ func (e *Errors) known(ctx context.Context, err error) (failure, bool) {
 		problem := NewProblem(ctx, http.StatusUnprocessableEntity, "validation_failed", invalid.Detail)
 		problem.Errors = invalid.problemErrors()
 		return failure{status: http.StatusUnprocessableEntity, problem: problem}, true
+	}
+	if errors.Is(err, ErrTenantHeld) {
+		return failure{
+			status:  http.StatusLocked,
+			problem: NewProblem(ctx, http.StatusLocked, "tenant_held", "the workspace is on hold and cannot be changed"),
+		}, true
 	}
 	if errors.Is(err, ErrInvalidPageToken) {
 		return failure{

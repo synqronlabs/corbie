@@ -52,6 +52,8 @@ func (f failure) response(ctx context.Context) any {
 		return &gen.UnsupportedMediaTypeHeaders{XTraceID: traceID, Response: f.problem}
 	case http.StatusUnprocessableEntity:
 		return &gen.UnprocessableContentHeaders{XTraceID: traceID, Response: f.problem}
+	case http.StatusLocked:
+		return &gen.LockedHeaders{XTraceID: traceID, Response: f.problem}
 	case http.StatusTooManyRequests:
 		return &gen.TooManyRequestsHeaders{RetryAfter: optString(f.retryAfter), XTraceID: traceID, Response: f.problem}
 	case http.StatusServiceUnavailable:
