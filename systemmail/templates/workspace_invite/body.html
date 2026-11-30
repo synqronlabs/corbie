@@ -1,0 +1,13 @@
+{{define "subject"}}Join {{.WorkspaceName}} on Corbie{{end}}
+{{define "preheader"}}Accept your invitation to {{.WorkspaceName}} before {{.ExpiresOn}}.{{end}}
+{{define "content"}}
+{{template "status" .Status}}
+<h1 class="mrx-heading" style="margin:0 0 16px 0;font-family:'IBM Plex Sans',-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:20px;line-height:28px;font-weight:600;color:#25272d;">You're invited to join {{.WorkspaceName}}</h1>
+<p style="margin:0 0 16px 0;font-family:'IBM Plex Sans',-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:24px;color:#4d545a;">Hi there, someone in the {{.WorkspaceName}} workspace on Corbie invited this address to join as {{.Role}}. A workspace holds its domains, listeners, routing, and mail settings, and everyone in it signs in with their own account.</p>
+{{with .Facts}}{{template "facts" .}}{{end}}
+<p style="margin:0 0 20px 0;font-family:'IBM Plex Sans',-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:24px;color:#4d545a;">Select the button below to accept. If the dashboard asks you to sign in first, do that and then follow the link again.</p>
+{{with .CTA}}{{template "button" .}}{{end}}
+<p style="margin:0 0 6px 0;font-family:'IBM Plex Sans',-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:13px;line-height:21px;color:#4d545a;">If the button does not work, paste this link into your browser:</p>
+<p style="margin:0 0 20px 0;font-family:'IBM Plex Sans',-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:13px;line-height:21px;word-break:break-all;color:#25272d;"><a href="{{.InviteURL}}" style="color:#1055c9;text-decoration:underline;">{{.InviteURL}}</a></p>
+<p style="margin:0;font-family:'IBM Plex Sans',-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:24px;color:#4d545a;">The link works once and expires on {{.ExpiresOn}}. If you were not expecting this invitation, ignore the message and nothing happens.</p>
+{{end}}

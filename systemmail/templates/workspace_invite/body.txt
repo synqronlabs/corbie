@@ -1,0 +1,23 @@
+You're invited to join {{.WorkspaceName}}
+
+Hi there,
+
+Someone in the {{.WorkspaceName}} workspace on Corbie invited this address
+to join as {{.Role}}. A workspace holds its domains, listeners, routing, and
+mail settings, and everyone in it signs in with their own account.
+{{if .Facts}}
+{{range .Facts}}{{.Label}}: {{.Value}}
+{{end}}{{end}}
+If the dashboard asks you to sign in first, do that and then follow the link
+again.
+{{if .CTA}}
+{{.CTA.Label}}:
+{{.CTA.URL}}
+{{end}}
+The link works once and expires on {{.ExpiresOn}}. If you were not
+expecting this invitation, ignore the message and nothing happens.
+
+--
+This is a service notice about your Corbie workspace. It is not marketing.
+Questions? Email {{.SupportEmail}}.
+Sent by Corbie.

@@ -22,7 +22,12 @@
 // extension point 6).
 package systemmail
 
-import "reflect"
+import (
+	"reflect"
+	"time"
+
+	"github.com/google/uuid"
+)
 
 // Kind names one transactional email kind. The value is also the template
 // directory name, so a kind without templates fails to register.
@@ -216,6 +221,31 @@ type ForwardingDestinationVerificationFailedMessage struct {
 	Attempts     string `json:"attempts"`
 }
 
+// WorkspaceInviteMessage invites one address to join a workspace with a role.
+//
+// The link is the only way in: the token is minted when the sender sends the
+// message, kept only as a hash on the mail job, and consumed by the acceptance,
+// so the message must carry no other copy of it. The recipient may have no
+// account yet, which is why the template tells them to sign in when the
+// dashboard asks rather than assuming a session.
+type WorkspaceInviteMessage struct {
+	Base
+	WorkspaceName string `json:"workspace_name"`
+	Role          string `json:"role"`
+	InviteURL     string `json:"invite_url"`
+	ExpiresOn     string `json:"expires_on"`
+}
+
+// InvitePayload is the data an invite's mail job stores until the sender
+// renders it. It carries no token: the sender mints one at send time, and the
+// payload stays valid across retries only while the invite's own expiry holds.
+type InvitePayload struct {
+	InviteID      uuid.UUID `json:"invite_id"`
+	WorkspaceSlug string    `json:"workspace_slug"`
+	Role          string    `json:"role"`
+	ExpiresAt     time.Time `json:"expires_at"`
+}
+
 // coreKinds ties each kind core owns to the message struct its templates read
 // and to its envelope rules. Catalog.Register documents why the type is part of
 // the registration; WithoutDashboard is the rule for the kinds whose recipient
@@ -234,5 +264,6 @@ func coreKinds() map[Kind]Registration {
 		KindDomainReverified:                        {Message: reflect.TypeFor[DomainReverifiedMessage]()},
 		KindForwardingDestinationVerification:       {Message: reflect.TypeFor[ForwardingDestinationVerificationMessage](), WithoutDashboard: true},
 		KindForwardingDestinationVerificationFailed: {Message: reflect.TypeFor[ForwardingDestinationVerificationFailedMessage]()},
+		KindWorkspaceInvite:                         {Message: reflect.TypeFor[WorkspaceInviteMessage]()},
 	}
 }

@@ -68,6 +68,9 @@ const KindForwardingDestinationVerification Kind = "forwarding_destination_verif
 // not be verified.
 const KindForwardingDestinationVerificationFailed Kind = "forwarding_destination_verification_failed"
 
+// KindWorkspaceInvite invites one address to join a workspace.
+const KindWorkspaceInvite Kind = "workspace_invite"
+
 // Message is one rendered email, ready for the sender.
 type Message struct {
 	// Subject is the SMTP Subject value. It never contains a line break.

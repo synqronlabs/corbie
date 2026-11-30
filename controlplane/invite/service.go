@@ -21,12 +21,13 @@ import (
 	"corbie.sh/identity"
 	"corbie.sh/mail/mailaddr"
 	db "corbie.sh/store/postgres/gen"
+	"corbie.sh/systemmail"
 )
 
 // The invite's mail job.
 const (
-	// MailKind is the system mail kind the sender renders an invite with (T20b).
-	MailKind = "workspace_invite"
+	// MailKind is the system mail kind the sender renders an invite with.
+	MailKind = string(systemmail.KindWorkspaceInvite)
 	// ResourceType names an invite on its mail job.
 	ResourceType = "workspace_invite"
 	// mailAttempts is how often the sender tries the invite mail, as the scheduler's notices do.
@@ -59,13 +60,6 @@ func NewService(store Store, tx api.TxRunner, now func() time.Time) (*Service, e
 	return &Service{store: store, tx: tx, now: now}, nil
 }
 
-// mailPayload is what the sender needs to write the invite; the token is not in it.
-type mailPayload struct {
-	InviteID      uuid.UUID `json:"invite_id"`
-	WorkspaceSlug string    `json:"workspace_slug"`
-	Role          string    `json:"role"`
-}
-
 // Create invites an email address with a role and queues the invite mail in the same transaction.
 // Only an owner invites an owner.
 func (s *Service) Create(ctx context.Context, t tenant.Tenant, inviter identity.Principal, email string, role identity.Role) (db.WorkspaceInvite, error) {
@@ -95,7 +89,12 @@ func (s *Service) Create(ctx context.Context, t tenant.Tenant, inviter identity.
 
 // queueMail queues the invite's mail; the sender mints its token when it sends it.
 func queueMail(ctx context.Context, q db.Querier, t tenant.Tenant, inv db.WorkspaceInvite) error {
-	payload, err := json.Marshal(mailPayload{InviteID: inv.ID, WorkspaceSlug: t.Slug, Role: inv.Role})
+	payload, err := json.Marshal(systemmail.InvitePayload{
+		InviteID:      inv.ID,
+		WorkspaceSlug: t.Slug,
+		Role:          inv.Role,
+		ExpiresAt:     inv.ExpiresAt.UTC(),
+	})
 	if err != nil {
 		return fmt.Errorf("invite: encode mail: %w", err)
 	}

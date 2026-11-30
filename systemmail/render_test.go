@@ -216,6 +216,23 @@ func fixtures() map[Kind]any {
 			Reference:    "fwd_7Q4X2",
 			Attempts:     "10",
 		},
+		KindWorkspaceInvite: WorkspaceInviteMessage{
+			Base: Base{
+				SupportEmail: fixtureSupport,
+				SiteURL:      fixtureSite,
+				DashboardURL: fixtureHost + "/invites/accept",
+				Status:       Status{Label: "Invitation", Tone: "neutral"},
+				Facts: []Fact{
+					{Label: "Workspace", Value: "atlas"},
+					{Label: "Role", Value: "operator"},
+				},
+				CTA: CTA{Label: "Accept the invitation", URL: fixtureHost + "/invites/accept#token=b7f1c2d4e5a6"},
+			},
+			WorkspaceName: "atlas",
+			Role:          "operator",
+			InviteURL:     fixtureHost + "/invites/accept#token=b7f1c2d4e5a6",
+			ExpiresOn:     "7 December 2026",
+		},
 	}
 }
 
