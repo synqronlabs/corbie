@@ -14,7 +14,7 @@ import (
 
 	"github.com/google/uuid"
 
-	ledger "corbie.sh/api/proto/gen/corbie/v1"
+	events "corbie.sh/api/proto/gen/corbie/v1"
 	"corbie.sh/config"
 	"corbie.sh/credentials"
 	mailledger "corbie.sh/ledger"
@@ -239,11 +239,11 @@ func (s *Service) findLearningEvidence(ctx context.Context, tenantID uuid.UUID, 
 }
 
 func (s *Service) publishLearningLedger(ctx context.Context, disposition LearningDisposition, evidence learningEvidence) {
-	event := &ledger.MailEvent{
+	event := &events.MailEvent{
 		EventId:            learningEventID(disposition, evidence).String(),
 		OccurredAtUnixMs:   time.Now().UTC().UnixMilli(),
 		SchemaVersion:      mailledger.SchemaVersion,
-		EventType:          ledger.MailEventType_MAIL_EVENT_TYPE_FEEDBACK_TENANT_TRAINING_RECEIVED,
+		EventType:          events.MailEventType_MAIL_EVENT_TYPE_FEEDBACK_TENANT_TRAINING_RECEIVED,
 		SourceService:      sourceService,
 		TenantId:           evidence.TenantID.String(),
 		ListenerId:         evidence.ListenerID.String(),
@@ -253,7 +253,7 @@ func (s *Service) publishLearningLedger(ctx context.Context, disposition Learnin
 		TaskId:             uuidString(pgUUID(evidence.TaskID)),
 		FeedbackSignalType: string(disposition),
 	}
-	if event.GetDirection() == ledger.MailDirection_MAIL_DIRECTION_UNSPECIFIED || event.GetStreamType() == ledger.MailStreamType_MAIL_STREAM_TYPE_UNSPECIFIED {
+	if event.GetDirection() == events.MailDirection_MAIL_DIRECTION_UNSPECIFIED || event.GetStreamType() == events.MailStreamType_MAIL_STREAM_TYPE_UNSPECIFIED {
 		s.logger.Warn("skipping tenant training ledger publish because matched evidence lacks direction or stream type", "event_id", evidence.EventID, "direction", evidence.Direction, "stream_type", evidence.StreamType)
 		return
 	}
@@ -327,27 +327,27 @@ func learningAuditErrorText(err error) *string {
 	return &value
 }
 
-func learningLedgerDirection(value string) ledger.MailDirection {
+func learningLedgerDirection(value string) events.MailDirection {
 	switch strings.ToLower(strings.TrimSpace(value)) {
 	case "mail_direction_outbound", "outbound":
-		return ledger.MailDirection_MAIL_DIRECTION_OUTBOUND
+		return events.MailDirection_MAIL_DIRECTION_OUTBOUND
 	case "mail_direction_inbound", "inbound":
-		return ledger.MailDirection_MAIL_DIRECTION_INBOUND
+		return events.MailDirection_MAIL_DIRECTION_INBOUND
 	default:
-		return ledger.MailDirection_MAIL_DIRECTION_UNSPECIFIED
+		return events.MailDirection_MAIL_DIRECTION_UNSPECIFIED
 	}
 }
 
-func learningLedgerStreamType(value string) ledger.MailStreamType {
+func learningLedgerStreamType(value string) events.MailStreamType {
 	switch strings.ToLower(strings.TrimSpace(value)) {
 	case "mail_stream_type_transactional", "transactional":
-		return ledger.MailStreamType_MAIL_STREAM_TYPE_TRANSACTIONAL
+		return events.MailStreamType_MAIL_STREAM_TYPE_TRANSACTIONAL
 	case "mail_stream_type_marketing", "marketing":
-		return ledger.MailStreamType_MAIL_STREAM_TYPE_MARKETING
+		return events.MailStreamType_MAIL_STREAM_TYPE_MARKETING
 	case "mail_stream_type_system", "system":
-		return ledger.MailStreamType_MAIL_STREAM_TYPE_SYSTEM
+		return events.MailStreamType_MAIL_STREAM_TYPE_SYSTEM
 	default:
-		return ledger.MailStreamType_MAIL_STREAM_TYPE_UNSPECIFIED
+		return events.MailStreamType_MAIL_STREAM_TYPE_UNSPECIFIED
 	}
 }
 

@@ -26,7 +26,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 	"google.golang.org/protobuf/proto"
 
-	ledger "corbie.sh/api/proto/gen/corbie/v1"
+	events "corbie.sh/api/proto/gen/corbie/v1"
 	messaging "corbie.sh/bus"
 	"corbie.sh/config"
 	"corbie.sh/httpguard"
@@ -250,7 +250,7 @@ func (s *Service) startConsumer(ctx context.Context) (jetstream.ConsumeContext, 
 		outcome := "invalid"
 		defer func() { s.metrics.RecordOperation(messageCtx, "feedback_signal", outcome, time.Since(startedAt)) }()
 		logger := telemetry.LoggerWithTrace(s.logger, messageCtx)
-		var signal ledger.FeedbackSignal
+		var signal events.FeedbackSignal
 		if err := proto.Unmarshal(msg.Data(), &signal); err != nil {
 			logger.WarnContext(messageCtx, "smtp feedback signal decode failed", "err", err)
 			_ = messaging.Term(messageCtx, logger, msg)
@@ -289,7 +289,7 @@ func (s *Service) startRawConsumer(ctx context.Context) (jetstream.ConsumeContex
 		outcome := "invalid"
 		defer func() { s.metrics.RecordOperation(messageCtx, "raw_report", outcome, time.Since(startedAt)) }()
 		logger := telemetry.LoggerWithTrace(s.logger, messageCtx)
-		var report ledger.RawFeedbackReport
+		var report events.RawFeedbackReport
 		if err := proto.Unmarshal(msg.Data(), &report); err != nil {
 			logger.WarnContext(messageCtx, "smtp raw feedback decode failed", "err", err)
 			_ = messaging.Term(messageCtx, logger, msg)
@@ -389,7 +389,7 @@ func (s *Service) handleOneClickUnsubscribe(w http.ResponseWriter, r *http.Reque
 		writeError(w, http.StatusInternalServerError, "unable to process unsubscribe")
 		return
 	}
-	s.publishFeedbackLedger(ctx, row, ledger.MailEventType_MAIL_EVENT_TYPE_FEEDBACK_ONE_CLICK_UNSUBSCRIBE_RECEIVED)
+	s.publishFeedbackLedger(ctx, row, events.MailEventType_MAIL_EVENT_TYPE_FEEDBACK_ONE_CLICK_UNSUBSCRIBE_RECEIVED)
 	s.publishSuppressionLedger(ctx, tenantID, row.ListenerID, row, "tenant", tenantSuppressionReasonUnsub, uint64(suppression.FeedbackCount)) // #nosec G115 -- feedback count is a non-negative DB count
 	s.forwardTenantOneClick(ctx, claims.TenantURLs)
 	writeJSON(w, http.StatusOK, `{"status":"unsubscribed"}`)
@@ -444,7 +444,7 @@ func (s *Service) forwardTenantOneClick(ctx context.Context, urls []string) {
 	}
 }
 
-func (s *Service) handleFeedbackSignal(ctx context.Context, msg *ledger.FeedbackSignal) error {
+func (s *Service) handleFeedbackSignal(ctx context.Context, msg *events.FeedbackSignal) error {
 	input, eventType, err := signalInputFromProto(msg)
 	if err != nil {
 		return err
@@ -492,7 +492,7 @@ func (s *Service) handleFeedbackSignal(ctx context.Context, msg *ledger.Feedback
 	}
 }
 
-func (s *Service) handleRawFeedbackReport(ctx context.Context, report *ledger.RawFeedbackReport) error {
+func (s *Service) handleRawFeedbackReport(ctx context.Context, report *events.RawFeedbackReport) error {
 	logger := telemetry.LoggerWithTrace(s.logger, ctx)
 	if report == nil {
 		return fmt.Errorf("raw feedback report is nil")
@@ -526,7 +526,7 @@ func (s *Service) handleRawFeedbackReport(ctx context.Context, report *ledger.Ra
 		logger.DebugContext(ctx, "smtp raw feedback report is uncorrelated", "report_id", report.GetReportId())
 		return nil
 	}
-	signal := &ledger.FeedbackSignal{
+	signal := &events.FeedbackSignal{
 		SignalId:           deterministicUUID("raw-feedback", report.GetReportId(), token, parsed.Signal.Type.String()).String(),
 		OccurredAtUnixMs:   report.GetReceivedAtUnixMs(),
 		SignalType:         parsed.Signal.Type,
@@ -577,17 +577,17 @@ type signalInput struct {
 	DiagnosticText     string
 }
 
-func signalInputFromProto(msg *ledger.FeedbackSignal) (signalInput, ledger.MailEventType, error) {
+func signalInputFromProto(msg *events.FeedbackSignal) (signalInput, events.MailEventType, error) {
 	if msg == nil {
-		return signalInput{}, ledger.MailEventType_MAIL_EVENT_TYPE_UNSPECIFIED, fmt.Errorf("feedback signal is nil")
+		return signalInput{}, events.MailEventType_MAIL_EVENT_TYPE_UNSPECIFIED, fmt.Errorf("feedback signal is nil")
 	}
 	signalID, err := uuid.Parse(strings.TrimSpace(msg.GetSignalId()))
 	if err != nil {
-		return signalInput{}, ledger.MailEventType_MAIL_EVENT_TYPE_UNSPECIFIED, fmt.Errorf("feedback signal_id must be a UUID: %w", err)
+		return signalInput{}, events.MailEventType_MAIL_EVENT_TYPE_UNSPECIFIED, fmt.Errorf("feedback signal_id must be a UUID: %w", err)
 	}
 	tenantID, err := uuid.Parse(strings.TrimSpace(msg.GetTenantId()))
 	if err != nil {
-		return signalInput{}, ledger.MailEventType_MAIL_EVENT_TYPE_UNSPECIFIED, fmt.Errorf("feedback tenant_id must be a UUID: %w", err)
+		return signalInput{}, events.MailEventType_MAIL_EVENT_TYPE_UNSPECIFIED, fmt.Errorf("feedback tenant_id must be a UUID: %w", err)
 	}
 	occurredAt := time.UnixMilli(msg.GetOccurredAtUnixMs()).UTC()
 	if msg.GetOccurredAtUnixMs() <= 0 {
@@ -595,19 +595,19 @@ func signalInputFromProto(msg *ledger.FeedbackSignal) (signalInput, ledger.MailE
 	}
 	signalType, eventType, err := mapSignalType(msg.GetSignalType())
 	if err != nil {
-		return signalInput{}, ledger.MailEventType_MAIL_EVENT_TYPE_UNSPECIFIED, err
+		return signalInput{}, events.MailEventType_MAIL_EVENT_TYPE_UNSPECIFIED, err
 	}
 	source := strings.TrimSpace(msg.GetSource())
 	if source == "" {
 		source = sourceFeedbackSignal
 	}
 	streamType := strings.ToLower(strings.TrimSpace(msg.GetStreamType()))
-	if ledgerStreamType(&streamType) == ledger.MailStreamType_MAIL_STREAM_TYPE_UNSPECIFIED {
-		return signalInput{}, ledger.MailEventType_MAIL_EVENT_TYPE_UNSPECIFIED, fmt.Errorf("feedback stream_type must be transactional, marketing, or system")
+	if ledgerStreamType(&streamType) == events.MailStreamType_MAIL_STREAM_TYPE_UNSPECIFIED {
+		return signalInput{}, events.MailEventType_MAIL_EVENT_TYPE_UNSPECIFIED, fmt.Errorf("feedback stream_type must be transactional, marketing, or system")
 	}
 	smtpStatusCode := msg.GetSmtpStatusCode()
 	if smtpStatusCode > math.MaxInt32 {
-		return signalInput{}, ledger.MailEventType_MAIL_EVENT_TYPE_UNSPECIFIED, fmt.Errorf("feedback smtp_status_code %d is out of range", smtpStatusCode)
+		return signalInput{}, events.MailEventType_MAIL_EVENT_TYPE_UNSPECIFIED, fmt.Errorf("feedback smtp_status_code %d is out of range", smtpStatusCode)
 	}
 	return signalInput{
 		SignalID:           signalID,
@@ -626,18 +626,18 @@ func signalInputFromProto(msg *ledger.FeedbackSignal) (signalInput, ledger.MailE
 	}, eventType, nil
 }
 
-func mapSignalType(signalType ledger.FeedbackSignalType) (string, ledger.MailEventType, error) {
+func mapSignalType(signalType events.FeedbackSignalType) (string, events.MailEventType, error) {
 	switch signalType {
-	case ledger.FeedbackSignalType_FEEDBACK_SIGNAL_TYPE_HARD_BOUNCE:
-		return signalHardBounce, ledger.MailEventType_MAIL_EVENT_TYPE_FEEDBACK_DSN_RECEIVED, nil
-	case ledger.FeedbackSignalType_FEEDBACK_SIGNAL_TYPE_SPAM_COMPLAINT:
-		return signalSpamComplaint, ledger.MailEventType_MAIL_EVENT_TYPE_FEEDBACK_ARF_RECEIVED, nil
-	case ledger.FeedbackSignalType_FEEDBACK_SIGNAL_TYPE_POLICY_VIOLATION:
-		return signalPolicyViolation, ledger.MailEventType_MAIL_EVENT_TYPE_FEEDBACK_DSN_RECEIVED, nil
-	case ledger.FeedbackSignalType_FEEDBACK_SIGNAL_TYPE_LIST_UNSUBSCRIBE:
-		return signalListUnsubscribe, ledger.MailEventType_MAIL_EVENT_TYPE_FEEDBACK_ONE_CLICK_UNSUBSCRIBE_RECEIVED, nil
+	case events.FeedbackSignalType_FEEDBACK_SIGNAL_TYPE_HARD_BOUNCE:
+		return signalHardBounce, events.MailEventType_MAIL_EVENT_TYPE_FEEDBACK_DSN_RECEIVED, nil
+	case events.FeedbackSignalType_FEEDBACK_SIGNAL_TYPE_SPAM_COMPLAINT:
+		return signalSpamComplaint, events.MailEventType_MAIL_EVENT_TYPE_FEEDBACK_ARF_RECEIVED, nil
+	case events.FeedbackSignalType_FEEDBACK_SIGNAL_TYPE_POLICY_VIOLATION:
+		return signalPolicyViolation, events.MailEventType_MAIL_EVENT_TYPE_FEEDBACK_DSN_RECEIVED, nil
+	case events.FeedbackSignalType_FEEDBACK_SIGNAL_TYPE_LIST_UNSUBSCRIBE:
+		return signalListUnsubscribe, events.MailEventType_MAIL_EVENT_TYPE_FEEDBACK_ONE_CLICK_UNSUBSCRIBE_RECEIVED, nil
 	default:
-		return "", ledger.MailEventType_MAIL_EVENT_TYPE_UNSPECIFIED, fmt.Errorf("feedback signal_type must be specified")
+		return "", events.MailEventType_MAIL_EVENT_TYPE_UNSPECIFIED, fmt.Errorf("feedback signal_type must be specified")
 	}
 }
 
@@ -741,14 +741,14 @@ func (s *Service) maybePromoteGlobal(ctx context.Context, row db.FeedbackSignal,
 	return nil
 }
 
-func (s *Service) publishFeedbackLedger(ctx context.Context, row db.FeedbackSignal, eventType ledger.MailEventType) {
+func (s *Service) publishFeedbackLedger(ctx context.Context, row db.FeedbackSignal, eventType events.MailEventType) {
 	event := s.baseLedgerEvent(row, eventType)
 	event.FeedbackSignalType = row.SignalType
 	s.publishLedger(ctx, event)
 }
 
 func (s *Service) publishSuppressionLedger(ctx context.Context, tenantID uuid.UUID, listenerID pgtype.UUID, row db.FeedbackSignal, scope, reason string, count uint64) {
-	event := s.baseLedgerEvent(row, ledger.MailEventType_MAIL_EVENT_TYPE_SUPPRESSION_APPLIED)
+	event := s.baseLedgerEvent(row, events.MailEventType_MAIL_EVENT_TYPE_SUPPRESSION_APPLIED)
 	event.TenantId = tenantID.String()
 	if listenerID.Valid {
 		event.ListenerId = uuid.UUID(listenerID.Bytes).String()
@@ -760,9 +760,9 @@ func (s *Service) publishSuppressionLedger(ctx context.Context, tenantID uuid.UU
 	s.publishLedger(ctx, event)
 }
 
-func (s *Service) baseLedgerEvent(row db.FeedbackSignal, eventType ledger.MailEventType) *ledger.MailEvent {
+func (s *Service) baseLedgerEvent(row db.FeedbackSignal, eventType events.MailEventType) *events.MailEvent {
 	eventID := deterministicUUID("ledger", eventType.String(), row.SignalID.String())
-	return &ledger.MailEvent{
+	return &events.MailEvent{
 		EventId:            eventID.String(),
 		OccurredAtUnixMs:   row.OccurredAt.UTC().UnixMilli(),
 		SchemaVersion:      mailledger.SchemaVersion,
@@ -770,17 +770,17 @@ func (s *Service) baseLedgerEvent(row db.FeedbackSignal, eventType ledger.MailEv
 		SourceService:      sourceService,
 		TenantId:           row.TenantID.String(),
 		ListenerId:         listenerIDString(row.ListenerID),
-		Direction:          ledger.MailDirection_MAIL_DIRECTION_OUTBOUND,
+		Direction:          events.MailDirection_MAIL_DIRECTION_OUTBOUND,
 		StreamType:         ledgerStreamType(row.StreamType),
 		MessageRef:         valueString(row.MessageRef),
 		TaskId:             uuidString(row.TaskID),
 		RecipientDomain:    recipientDomain(row.NormalizedRecipient),
-		DeliveryChannel:    ledger.MailDeliveryChannel_MAIL_DELIVERY_CHANNEL_SMTP,
+		DeliveryChannel:    events.MailDeliveryChannel_MAIL_DELIVERY_CHANNEL_SMTP,
 		FeedbackSignalType: row.SignalType,
 	}
 }
 
-func (s *Service) publishLedger(ctx context.Context, event *ledger.MailEvent) {
+func (s *Service) publishLedger(ctx context.Context, event *events.MailEvent) {
 	if s == nil || s.messaging == nil || event == nil {
 		return
 	}
@@ -892,20 +892,20 @@ func uniqueStrings(values []string) []string {
 	return out
 }
 
-func ledgerStreamType(value *string) ledger.MailStreamType {
+func ledgerStreamType(value *string) events.MailStreamType {
 	streamType := ""
 	if value != nil {
 		streamType = *value
 	}
 	switch strings.ToLower(strings.TrimSpace(streamType)) {
 	case "transactional":
-		return ledger.MailStreamType_MAIL_STREAM_TYPE_TRANSACTIONAL
+		return events.MailStreamType_MAIL_STREAM_TYPE_TRANSACTIONAL
 	case "marketing":
-		return ledger.MailStreamType_MAIL_STREAM_TYPE_MARKETING
+		return events.MailStreamType_MAIL_STREAM_TYPE_MARKETING
 	case "system":
-		return ledger.MailStreamType_MAIL_STREAM_TYPE_SYSTEM
+		return events.MailStreamType_MAIL_STREAM_TYPE_SYSTEM
 	default:
-		return ledger.MailStreamType_MAIL_STREAM_TYPE_UNSPECIFIED
+		return events.MailStreamType_MAIL_STREAM_TYPE_UNSPECIFIED
 	}
 }
 

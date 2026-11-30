@@ -12,7 +12,7 @@ import (
 	"github.com/nats-io/nats.go/jetstream"
 	"google.golang.org/protobuf/proto"
 
-	ledger "corbie.sh/api/proto/gen/corbie/v1"
+	events "corbie.sh/api/proto/gen/corbie/v1"
 	messaging "corbie.sh/bus"
 	"corbie.sh/config"
 	db "corbie.sh/store/postgres/gen"
@@ -53,7 +53,7 @@ func (s *Service) startReputationConsumer(ctx context.Context) (jetstream.Consum
 		outcome := "invalid"
 		defer func() { s.metrics.RecordOperation(messageCtx, "reputation", outcome, time.Since(startedAt)) }()
 		logger := telemetry.LoggerWithTrace(s.logger, messageCtx)
-		var event ledger.MailEvent
+		var event events.MailEvent
 		if err := proto.Unmarshal(msg.Data(), &event); err != nil {
 			logger.WarnContext(messageCtx, "mail ledger reputation event decode failed", "err", err)
 			_ = messaging.Term(messageCtx, logger, msg)
@@ -145,11 +145,11 @@ func reputationBaseWeight(signalType string, unsubscribeCount int64, policy repu
 	}
 }
 
-func (s *Service) handleReputationLedgerEvent(ctx context.Context, event *ledger.MailEvent) error {
+func (s *Service) handleReputationLedgerEvent(ctx context.Context, event *events.MailEvent) error {
 	if event == nil ||
-		event.GetEventType() != ledger.MailEventType_MAIL_EVENT_TYPE_EGRESS_DELIVERY_SUCCEEDED ||
-		event.GetDeliveryChannel() != ledger.MailDeliveryChannel_MAIL_DELIVERY_CHANNEL_SMTP ||
-		event.GetDirection() != ledger.MailDirection_MAIL_DIRECTION_OUTBOUND {
+		event.GetEventType() != events.MailEventType_MAIL_EVENT_TYPE_EGRESS_DELIVERY_SUCCEEDED ||
+		event.GetDeliveryChannel() != events.MailDeliveryChannel_MAIL_DELIVERY_CHANNEL_SMTP ||
+		event.GetDirection() != events.MailDirection_MAIL_DIRECTION_OUTBOUND {
 		return nil
 	}
 	tenantID, err := uuid.Parse(event.GetTenantId())

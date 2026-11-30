@@ -16,7 +16,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	feedback "corbie.sh/api/proto/gen/corbie/v1"
+	events "corbie.sh/api/proto/gen/corbie/v1"
 	messaging "corbie.sh/bus"
 	"corbie.sh/config"
 )
@@ -75,11 +75,11 @@ func TestNewDefaultsToGuardedOneClickHTTPClient(t *testing.T) {
 }
 
 func TestSignalInputFromProtoRejectsOutOfRangeSMTPStatusCode(t *testing.T) {
-	_, _, err := signalInputFromProto(&feedback.FeedbackSignal{
+	_, _, err := signalInputFromProto(&events.FeedbackSignal{
 		SignalId:         uuid.NewString(),
 		TenantId:         uuid.NewString(),
 		OccurredAtUnixMs: time.Now().UnixMilli(),
-		SignalType:       feedback.FeedbackSignalType_FEEDBACK_SIGNAL_TYPE_SPAM_COMPLAINT,
+		SignalType:       events.FeedbackSignalType_FEEDBACK_SIGNAL_TYPE_SPAM_COMPLAINT,
 		StreamType:       "transactional",
 		SmtpStatusCode:   math.MaxInt32 + 1,
 	})

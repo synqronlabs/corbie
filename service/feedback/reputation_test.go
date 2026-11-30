@@ -10,7 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	ledger "corbie.sh/api/proto/gen/corbie/v1"
+	events "corbie.sh/api/proto/gen/corbie/v1"
 	db "corbie.sh/store/postgres/gen"
 )
 
@@ -76,10 +76,10 @@ func TestHandleReputationLedgerEventAppliesRecoveryWithoutEventInsert(t *testing
 	}
 	svc := &Service{queries: queries}
 
-	err := svc.handleReputationLedgerEvent(context.Background(), &ledger.MailEvent{
-		EventType:        ledger.MailEventType_MAIL_EVENT_TYPE_EGRESS_DELIVERY_SUCCEEDED,
-		DeliveryChannel:  ledger.MailDeliveryChannel_MAIL_DELIVERY_CHANNEL_SMTP,
-		Direction:        ledger.MailDirection_MAIL_DIRECTION_OUTBOUND,
+	err := svc.handleReputationLedgerEvent(context.Background(), &events.MailEvent{
+		EventType:        events.MailEventType_MAIL_EVENT_TYPE_EGRESS_DELIVERY_SUCCEEDED,
+		DeliveryChannel:  events.MailDeliveryChannel_MAIL_DELIVERY_CHANNEL_SMTP,
+		Direction:        events.MailDirection_MAIL_DIRECTION_OUTBOUND,
 		TenantId:         tenantID.String(),
 		OccurredAtUnixMs: now.UnixMilli(),
 	})
