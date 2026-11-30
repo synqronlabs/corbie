@@ -7,7 +7,6 @@ import (
 	"context"
 	"io"
 	"log/slog"
-	"os"
 	"testing"
 	"time"
 
@@ -22,6 +21,7 @@ import (
 	"corbie.sh/config"
 	"corbie.sh/secrets"
 	"corbie.sh/testutil"
+	"corbie.sh/testutil/spooltest"
 )
 
 func TestIntegrationS3EgressConsumesFromNATSAndStoresObjectInSilo(t *testing.T) {
@@ -36,12 +36,12 @@ func TestIntegrationS3EgressConsumesFromNATSAndStoresObjectInSilo(t *testing.T) 
 	_, err := s3Client.CreateBucket(ctx, &s3.CreateBucketInput{Bucket: aws.String(bucketName)})
 	require.NoError(t, err)
 
-	spoolRoot := t.TempDir()
-	task := newTestTask(t, spoolRoot, time.Now().UTC())
+	stored := &spooltest.Spool{}
+	task := newTestTask(t, stored, time.Now().UTC())
 	task.Destination.StorageRef = "archive"
 	task.Destination.ObjectKey = objectKey
-	expected, err := os.ReadFile(task.GetPayload().GetSpoolKey())
-	require.NoError(t, err)
+	expected, ok := stored.Get(task.GetPayload().GetSpoolKey())
+	require.True(t, ok)
 
 	cfg := integrationS3Config()
 	service, err := New(Options{
@@ -57,7 +57,8 @@ func TestIntegrationS3EgressConsumesFromNATSAndStoresObjectInSilo(t *testing.T) 
 			EndpointURL:    silo.Endpoint,
 			ForcePathStyle: true,
 		}},
-		SpoolRoot: spoolRoot,
+		Messages:   stored.Reader(),
+		ScratchDir: t.TempDir(),
 	})
 	require.NoError(t, err)
 	consumer, err := service.Start(ctx)

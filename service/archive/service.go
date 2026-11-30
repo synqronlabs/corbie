@@ -1,10 +1,12 @@
 package archive
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"math/rand"
 	"net/http"
@@ -39,6 +41,7 @@ import (
 	"corbie.sh/secrets"
 	"corbie.sh/store/objectkey"
 	db "corbie.sh/store/postgres/gen"
+	"corbie.sh/store/spool"
 	"corbie.sh/telemetry"
 )
 
@@ -55,8 +58,9 @@ const (
 )
 
 // Options configures the s3-egress worker: resolved config, logger,
-// JetStream client, ledger publisher, storage and webhook dependencies, and
-// spool root. Zero optionals take safe defaults at construction.
+// JetStream client, ledger publisher, storage and webhook dependencies, the
+// spool it reads stored messages from, and the scratch directory it copies each
+// one to while it uploads it. Zero optionals take safe defaults at construction.
 type Options struct {
 	Config          config.S3Egress
 	Logger          *slog.Logger
@@ -66,7 +70,8 @@ type Options struct {
 	Secrets         storageSecretStore
 	Writer          ObjectWriter
 	HTTPClient      HTTPDoer
-	SpoolRoot       string
+	Messages        MessageReader
+	ScratchDir      string
 	// Notifications publishes client notification attempt events. Nil disables
 	// that side channel without disabling mail handling.
 	Notifications *mailnotify.Publisher
@@ -86,10 +91,15 @@ type storageSecretStore interface {
 	GetStorageIntegration(context.Context, uuid.UUID, string) (secrets.StorageIntegrationSecret, error)
 }
 
-// ObjectWriter uploads one task's spool file to its storage destination,
+// MessageReader reads a stored message from the spool. *spool.Spool implements it.
+type MessageReader interface {
+	Get(ctx context.Context, key string, w io.Writer) (spool.Object, error)
+}
+
+// ObjectWriter uploads one task's message, body, to its storage destination,
 // returning a WriteResult that decides retry or completion.
 type ObjectWriter interface {
-	WriteObject(context.Context, *events.S3EgressTask, StorageDestination) WriteResult
+	WriteObject(ctx context.Context, task *events.S3EgressTask, destination StorageDestination, body *os.File) WriteResult
 }
 
 // Service uploads inbound mail to tenant S3-compatible storage with retry
@@ -104,7 +114,8 @@ type Service struct {
 	secrets         storageSecretStore
 	writer          ObjectWriter
 	httpClient      HTTPDoer
-	spoolRoot       string
+	messages        MessageReader
+	scratchDir      string
 	notifications   *mailnotify.Publisher
 	metrics         s3Metrics
 	tracer          trace.Tracer
@@ -130,13 +141,12 @@ func New(opts Options) (*Service, error) {
 	if opts.Secrets == nil {
 		return nil, fmt.Errorf("s3 egress secret store is nil")
 	}
-	spoolRoot := strings.TrimSpace(opts.SpoolRoot)
-	if spoolRoot == "" {
-		return nil, fmt.Errorf("s3 egress spool root is empty")
+	if opts.Messages == nil {
+		return nil, fmt.Errorf("s3 egress message reader is nil")
 	}
-	cleanSpoolRoot, err := filepath.Abs(filepath.Clean(spoolRoot))
-	if err != nil {
-		return nil, fmt.Errorf("s3 egress spool root: %w", err)
+	scratchDir := strings.TrimSpace(opts.ScratchDir)
+	if scratchDir == "" || !filepath.IsAbs(scratchDir) {
+		return nil, fmt.Errorf("s3 egress scratch directory must be an absolute path")
 	}
 	cfg, err := config.ResolveS3Egress(opts.Config)
 	if err != nil {
@@ -164,7 +174,8 @@ func New(opts Options) (*Service, error) {
 		secrets:         opts.Secrets,
 		writer:          writer,
 		httpClient:      httpClient,
-		spoolRoot:       cleanSpoolRoot,
+		messages:        opts.Messages,
+		scratchDir:      filepath.Clean(scratchDir),
 		notifications:   opts.Notifications,
 		metrics:         metrics,
 		tracer:          otel.Tracer(instrumentationName),
@@ -288,17 +299,12 @@ func (s *Service) handleMessage(ctx context.Context, msg jetstream.Msg) {
 		_ = messaging.Ack(ctx, logger, msg)
 		return
 	}
-	if err := ValidateSpoolFile(&task, s.spoolRoot); err != nil {
-		processingOutcome = "failed"
-		logger.ErrorContext(ctx, "s3 egress spool invalid", "task_id", task.GetMetadata().GetTaskId(), "err", err)
-		s.emitStatus(ctx, &task, StorageDestination{}, StatusOutcomeFailed, attempt, WriteResult{Message: err.Error()}, time.Time{})
-		if !s.publishLedgerStatus(ctx, logger, msg, &task, StatusOutcomeFailed, attempt, 0, now) {
-			return
-		}
-		s.metrics.recordOutcome(ctx, "failed", 0)
-		_ = messaging.Ack(ctx, logger, msg)
+	body, outcome := s.readStored(ctx, logger, msg, &task, attempt, now)
+	if body == nil {
+		processingOutcome = outcome
 		return
 	}
+	defer discardScratch(body)
 
 	destination, err := s.resolveDestination(ctx, &task)
 	if err != nil {
@@ -343,7 +349,7 @@ func (s *Service) handleMessage(ctx context.Context, msg jetstream.Msg) {
 	requestCtx, cancel := context.WithTimeout(ctx, time.Duration(s.cfg.RequestTimeoutSeconds)*time.Second)
 	defer cancel()
 	startedAt := time.Now()
-	result := s.writer.WriteObject(requestCtx, &task, destination)
+	result := s.writer.WriteObject(requestCtx, &task, destination, body)
 	s.metrics.recordUploadDuration(ctx, time.Since(startedAt))
 	result = withDestinationDefaults(result, &task, destination)
 
@@ -512,43 +518,67 @@ func EffectiveDeadline(task *events.S3EgressTask) (time.Time, error) {
 	return time.Unix(acceptedAtUTC, 0).UTC().Add(maxTaskAge), nil
 }
 
-// ValidateSpoolFile checks that the task's spool file lives under the
-// configured root, is regular, and matches the declared size, rejecting
-// path escapes.
-func ValidateSpoolFile(task *events.S3EgressTask, spoolRoot string) error {
-	if task == nil || task.GetPayload() == nil {
-		return fmt.Errorf("s3 egress payload is required")
+// readStored copies the task's message to a scratch file: its header block, then the stored object,
+// which must match the size and digest the task carries. A message that is gone or corrupt fails
+// the task, acknowledged; a spool that cannot be read now defers it. On failure it has settled the
+// message and returns no file, with the outcome to record.
+func (s *Service) readStored(ctx context.Context, logger *slog.Logger, msg jetstream.Msg, task *events.S3EgressTask, attempt uint64, now time.Time) (*os.File, string) {
+	file, err := s.copyStored(ctx, task)
+	if err == nil {
+		return file, ""
 	}
-	trimmedRoot := strings.TrimSpace(spoolRoot)
-	if trimmedRoot == "" {
-		return fmt.Errorf("s3 egress spool root is empty")
+	if errors.Is(err, spool.ErrNotFound) || errors.Is(err, jetstream.ErrDigestMismatch) {
+		logger.ErrorContext(ctx, "s3 egress stored message unreadable", "task_id", task.GetMetadata().GetTaskId(), "err", err)
+		s.emitStatus(ctx, task, StorageDestination{}, StatusOutcomeFailed, attempt, WriteResult{Message: err.Error()}, time.Time{})
+		if !s.publishLedgerStatus(ctx, logger, msg, task, StatusOutcomeFailed, attempt, 0, now) {
+			return nil, "failed"
+		}
+		s.metrics.recordOutcome(ctx, "failed", 0)
+		_ = messaging.Ack(ctx, logger, msg)
+		return nil, "failed"
 	}
-	cleanRoot, err := filepath.Abs(filepath.Clean(trimmedRoot))
+	logger.WarnContext(ctx, "s3 egress spool read failed", "task_id", task.GetMetadata().GetTaskId(), "err", err)
+	delay := s.delayWithinDeadline(task, attempt, time.Minute, now)
+	result := WriteResult{Status: WriteStatusDeferred, Message: "spool read failed", RetryAfter: delay}
+	s.emitStatus(ctx, task, StorageDestination{}, StatusOutcomeDeferred, attempt, result, now.Add(delay))
+	if !s.publishLedgerStatus(ctx, logger, msg, task, StatusOutcomeDeferred, attempt, 0, now) {
+		return nil, "deferred"
+	}
+	s.metrics.recordOutcome(ctx, "deferred", 0)
+	s.metrics.recordRetryDelay(ctx, delay)
+	_ = messaging.NakWithDelay(ctx, logger, msg, delay)
+	return nil, "deferred"
+}
+
+// copyStored writes the task's header block and stored object to a new scratch file, rewound for
+// reading.
+func (s *Service) copyStored(ctx context.Context, task *events.S3EgressTask) (*os.File, error) {
+	file, err := os.CreateTemp(s.scratchDir, "archive-*.eml")
 	if err != nil {
-		return fmt.Errorf("s3 egress spool root: %w", err)
+		return nil, fmt.Errorf("s3 egress scratch file: %w", err)
 	}
-	cleanPath, err := filepath.Abs(filepath.Clean(task.GetPayload().GetSpoolKey()))
+	payload := task.GetPayload()
+	_, err = file.Write(task.GetHeaderBlock())
+	var object spool.Object
+	if err == nil {
+		object, err = s.messages.Get(ctx, payload.GetSpoolKey(), file)
+	}
+	if err == nil && (object.Size != payload.GetSizeBytes() || !bytes.Equal(object.SHA256, payload.GetSha256())) {
+		err = fmt.Errorf("%w: the stored message does not match the task", jetstream.ErrDigestMismatch)
+	}
+	if err == nil {
+		_, err = file.Seek(0, io.SeekStart)
+	}
 	if err != nil {
-		return fmt.Errorf("s3 egress spool path: %w", err)
+		discardScratch(file)
+		return nil, err
 	}
-	rel, err := filepath.Rel(cleanRoot, cleanPath)
-	if err != nil {
-		return fmt.Errorf("s3 egress spool path relative to root: %w", err)
-	}
-	if rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
-		return fmt.Errorf("s3 egress spool path is outside configured spool root")
-	}
-	info, err := os.Stat(cleanPath)
-	if err != nil {
-		return fmt.Errorf("stat s3 egress spool file %q: %w", cleanPath, err)
-	}
-	if !info.Mode().IsRegular() {
-		return fmt.Errorf("s3 egress spool path %q is not a regular file", cleanPath)
-	}
-	if info.Size() != task.GetPayload().GetSizeBytes() {
-		return fmt.Errorf("s3 egress spool size mismatch for %q: got %d want %d", cleanPath, info.Size(), task.GetPayload().GetSizeBytes())
-	}
-	return nil
+	return file, nil
+}
+
+func discardScratch(file *os.File) {
+	_ = file.Close()
+	_ = os.Remove(file.Name())
 }
 
 // StorageDestination carries the resolved bucket, credentials, and key for
@@ -801,24 +831,16 @@ type AWSObjectWriter struct {
 	HTTPClient aws.HTTPClient
 }
 
-// WriteObject streams the task's spool file to its destination key,
+// WriteObject streams the task's message to its destination key,
 // classifying API errors into delivered, deferred, or failed results.
 // A pre-existing key counts as delivered for idempotent retry.
-func (w AWSObjectWriter) WriteObject(ctx context.Context, task *events.S3EgressTask, destination StorageDestination) WriteResult {
-	file, err := os.Open(task.GetPayload().GetSpoolKey())
-	if err != nil {
-		return WriteResult{Status: WriteStatusFailed, Message: err.Error(), BucketName: destination.BucketName, ObjectKey: task.GetDestination().GetObjectKey()}
-	}
-	defer func() {
-		_ = file.Close()
-	}()
-
+func (w AWSObjectWriter) WriteObject(ctx context.Context, task *events.S3EgressTask, destination StorageDestination, body *os.File) WriteResult {
 	client := w.client(destination)
-	_, err = client.PutObject(ctx, &s3.PutObjectInput{
+	_, err := client.PutObject(ctx, &s3.PutObjectInput{
 		Bucket:        aws.String(destination.BucketName),
 		Key:           aws.String(task.GetDestination().GetObjectKey()),
-		Body:          file,
-		ContentLength: aws.Int64(task.GetPayload().GetSizeBytes()),
+		Body:          body,
+		ContentLength: aws.Int64(int64(len(task.GetHeaderBlock())) + task.GetPayload().GetSizeBytes()),
 		ContentType:   aws.String(defaultS3ObjectContentType),
 		IfNoneMatch:   aws.String("*"),
 		Metadata: map[string]string{

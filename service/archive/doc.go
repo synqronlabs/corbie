@@ -1,6 +1,7 @@
 // Package archive consumes S3EgressTask work from the S3_EGRESS JetStream
 // stream's s3.egress subject, resolves storage settings under the task's tenant,
-// and streams the referenced spool file to object storage. Transient API/network
+// and uploads the stored message, read from the SPOOL object store, to object
+// storage. Transient API/network
 // failures and limiter pressure use delayed NAKs; invalid, expired, and
 // terminal tasks are acknowledged. A conditional PutObject prevents overwrites:
 // a retry that finds the task's unique object key already present is treated as
@@ -13,14 +14,17 @@
 //
 // The wire contract is api/corbie/egress/v1.S3EgressTask. Each task carries
 // metadata (task, tenant, listener, accepted_at, routing decision),
-// a spool payload (path and size), the original envelope, and a destination of
+// a payload (spool key, size, and digest), the original envelope, the header
+// block that completes the stored message, and a destination of
 // storage_ref plus object_key. Object keys must be valid UTF-8, at most 1024
 // bytes, bucket-relative, use / separators, end in .eml, and contain no empty,
 // "." or ".." segments or control characters. The worker unmarshals the task,
-// derives the attempt count, validates fields, key, payload limit, deadline, and
-// spool file size, loads the active (tenant_id, storage_ref) row, reads
+// derives the attempt count, validates fields, key, payload limit, and deadline,
+// copies the header block and the stored message to a scratch file, checking the
+// object's size and digest (a missing or corrupt message fails the task; a spool
+// it cannot read now defers it), loads the active (tenant_id, storage_ref) row, reads
 // credentials and bucket config from Vault, reserves per-bucket capacity, emits
-// an attempted status, streams the file with PutObject, then acks or
+// an attempted status, streams the scratch copy with PutObject, removes it, then acks or
 // delayed-naks. Malformed protobuf is acked without delivery; invalid, expired,
 // or unsafe tasks are acked after best-effort status and ledger emission so a
 // poison message cannot block the consumer.

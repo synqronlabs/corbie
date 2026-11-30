@@ -27,37 +27,100 @@ import (
 	"corbie.sh/config"
 	"corbie.sh/delivery"
 	"corbie.sh/secrets"
+	"corbie.sh/store/objectkey"
 	db "corbie.sh/store/postgres/gen"
+	"corbie.sh/store/spool"
+	"corbie.sh/testutil/spooltest"
 )
 
 func TestValidateTaskRejectsInvalidObjectKeyAndExpiredTask(t *testing.T) {
-	task := newTestTask(t, t.TempDir(), time.Now().UTC())
+	task := newTestTask(t, &spooltest.Spool{}, time.Now().UTC())
 	task.Destination.ObjectKey = "../bad.eml"
 
 	err := ValidateTask(task, time.Now().UTC(), 1024)
 	require.Error(t, err)
 	require.ErrorContains(t, err, "object_key")
 
-	expired := newTestTask(t, t.TempDir(), time.Now().UTC().Add(-25*time.Hour))
+	expired := newTestTask(t, &spooltest.Spool{}, time.Now().UTC().Add(-25*time.Hour))
 	err = ValidateTask(expired, time.Now().UTC(), 1024)
 	require.ErrorIs(t, err, errTaskExpired)
 }
 
-func TestValidateSpoolFileRejectsPathOutsideRoot(t *testing.T) {
-	task := newTestTask(t, t.TempDir(), time.Now().UTC())
+func TestHandleMessageFailsAMessageThatIsGoneOrCorrupt(t *testing.T) {
+	for name, mutate := range map[string]func(*events.S3EgressTask){
+		"gone": func(task *events.S3EgressTask) {
+			task.Payload.SpoolKey = objectkey.SpoolKey(uuid.New(), time.Now(), uuid.New())
+		},
+		"another digest": func(task *events.S3EgressTask) { task.Payload.Sha256 = make([]byte, 32) },
+		"another size":   func(task *events.S3EgressTask) { task.Payload.SizeBytes++ },
+	} {
+		t.Run(name, func(t *testing.T) {
+			stored := &spooltest.Spool{}
+			task := newTestTask(t, stored, time.Now().UTC())
+			mutate(task)
+			writer := &fakeObjectWriter{result: WriteResult{Status: WriteStatusDelivered}}
+			service := newTestService(t, stored, true, writer, nil)
+			msg := newFakeMsg(t, task, 1)
 
-	err := ValidateSpoolFile(task, t.TempDir())
+			service.handleMessage(context.Background(), msg)
 
-	require.Error(t, err)
-	assert.ErrorContains(t, err, "outside configured spool root")
+			assert.True(t, msg.acked, "a message that cannot be read is a terminal failure")
+			assert.False(t, msg.nacked)
+			assert.Zero(t, writer.calls)
+			assertScratchEmpty(t, service)
+		})
+	}
+}
+
+func TestHandleMessageDefersWhenTheSpoolCannotBeRead(t *testing.T) {
+	stored := &spooltest.Spool{}
+	task := newTestTask(t, stored, time.Now().UTC())
+	writer := &fakeObjectWriter{result: WriteResult{Status: WriteStatusDelivered}}
+	service := newTestService(t, stored, true, writer, nil)
+	service.messages = unavailableSpool{}
+	msg := newFakeMsg(t, task, 1)
+
+	service.handleMessage(context.Background(), msg)
+
+	assert.True(t, msg.nacked, "a spool that cannot be read now is retried")
+	assert.False(t, msg.acked)
+	assert.Zero(t, writer.calls)
+	assertScratchEmpty(t, service)
+}
+
+func TestHandleMessageUploadsTheHeaderBlockThenTheStoredMessage(t *testing.T) {
+	stored := &spooltest.Spool{}
+	task := newTestTask(t, stored, time.Now().UTC())
+	task.HeaderBlock = []byte("X-Archived: yes\r\n")
+	writer := &fakeObjectWriter{result: WriteResult{Status: WriteStatusDelivered}}
+	service := newTestService(t, stored, true, writer, nil)
+
+	service.handleMessage(context.Background(), newFakeMsg(t, task, 1))
+
+	object, _ := stored.Get(task.GetPayload().GetSpoolKey())
+	assert.Equal(t, append([]byte("X-Archived: yes\r\n"), object...), writer.body)
+	assertScratchEmpty(t, service)
+}
+
+type unavailableSpool struct{}
+
+func (unavailableSpool) Get(context.Context, string, io.Writer) (spool.Object, error) {
+	return spool.Object{}, errors.New("nats: no responders")
+}
+
+func assertScratchEmpty(t *testing.T, service *Service) {
+	t.Helper()
+	entries, err := os.ReadDir(service.scratchDir)
+	require.NoError(t, err)
+	assert.Empty(t, entries, "the scratch copy is removed")
 }
 
 func TestHandleMessageSuccessfulUploadAcksAndEmitsStatus(t *testing.T) {
-	spoolRoot := t.TempDir()
-	task := newTestTask(t, spoolRoot, time.Now().UTC())
+	stored := &spooltest.Spool{}
+	task := newTestTask(t, stored, time.Now().UTC())
 	writer := &fakeObjectWriter{result: WriteResult{Status: WriteStatusDelivered, StatusCode: http.StatusOK}}
 	httpClient := &captureHTTPClient{events: make(chan StatusEvent, 4)}
-	service := newTestService(spoolRoot, true, writer, httpClient)
+	service := newTestService(t, stored, true, writer, httpClient)
 	msg := newFakeMsg(t, task, 2)
 
 	service.handleMessage(context.Background(), msg)
@@ -71,8 +134,8 @@ func TestHandleMessageSuccessfulUploadAcksAndEmitsStatus(t *testing.T) {
 }
 
 func TestHandleMessageTransientWriteNaksWithDelay(t *testing.T) {
-	spoolRoot := t.TempDir()
-	task := newTestTask(t, spoolRoot, time.Now().UTC())
+	stored := &spooltest.Spool{}
+	task := newTestTask(t, stored, time.Now().UTC())
 	writer := &fakeObjectWriter{result: WriteResult{
 		Status:     WriteStatusDeferred,
 		StatusCode: http.StatusServiceUnavailable,
@@ -80,7 +143,7 @@ func TestHandleMessageTransientWriteNaksWithDelay(t *testing.T) {
 		Message:    "try later",
 		RetryAfter: 2 * time.Second,
 	}}
-	service := newTestService(spoolRoot, true, writer, nil)
+	service := newTestService(t, stored, true, writer, nil)
 	msg := newFakeMsg(t, task, 1)
 
 	service.handleMessage(context.Background(), msg)
@@ -92,10 +155,10 @@ func TestHandleMessageTransientWriteNaksWithDelay(t *testing.T) {
 }
 
 func TestHandleMessageDefersBeforeUploadWhenLedgerUnavailable(t *testing.T) {
-	spoolRoot := t.TempDir()
-	task := newTestTask(t, spoolRoot, time.Now().UTC())
+	stored := &spooltest.Spool{}
+	task := newTestTask(t, stored, time.Now().UTC())
 	writer := &fakeObjectWriter{result: WriteResult{Status: WriteStatusDelivered}}
-	service := newTestService(spoolRoot, true, writer, nil)
+	service := newTestService(t, stored, true, writer, nil)
 	ctx, cancel := context.WithCancel(context.Background())
 	service.ledgerPublisher = failingLedgerPublisher{err: errors.New("ledger unavailable"), onFailure: cancel}
 	msg := newFakeMsg(t, task, 1)
@@ -108,10 +171,10 @@ func TestHandleMessageDefersBeforeUploadWhenLedgerUnavailable(t *testing.T) {
 }
 
 func TestHandleMessageInactiveStorageIntegrationAcksTerminalFailure(t *testing.T) {
-	spoolRoot := t.TempDir()
-	task := newTestTask(t, spoolRoot, time.Now().UTC())
+	stored := &spooltest.Spool{}
+	task := newTestTask(t, stored, time.Now().UTC())
 	writer := &fakeObjectWriter{result: WriteResult{Status: WriteStatusDelivered}}
-	service := newTestService(spoolRoot, false, writer, nil)
+	service := newTestService(t, stored, false, writer, nil)
 	msg := newFakeMsg(t, task, 1)
 
 	service.handleMessage(context.Background(), msg)
@@ -122,10 +185,10 @@ func TestHandleMessageInactiveStorageIntegrationAcksTerminalFailure(t *testing.T
 }
 
 func TestHandleMessageAcksSuspendedTenantWithoutUpload(t *testing.T) {
-	spoolRoot := t.TempDir()
-	task := newTestTask(t, spoolRoot, time.Now().UTC())
+	stored := &spooltest.Spool{}
+	task := newTestTask(t, stored, time.Now().UTC())
 	writer := &fakeObjectWriter{result: WriteResult{Status: WriteStatusDelivered}}
-	service := newTestService(spoolRoot, true, writer, nil)
+	service := newTestService(t, stored, true, writer, nil)
 	service.queries = fakeStorageQueries{active: true, suspended: true}
 	msg := newFakeMsg(t, task, 1)
 
@@ -150,7 +213,8 @@ func TestClassifyS3WriteErrorTreatsSlowDownAsDeferred(t *testing.T) {
 	assert.Equal(t, "SlowDown", result.ErrorCode)
 }
 
-func newTestService(spoolRoot string, active bool, writer ObjectWriter, httpClient HTTPDoer) *Service {
+func newTestService(t *testing.T, stored *spooltest.Spool, active bool, writer ObjectWriter, httpClient HTTPDoer) *Service {
+	t.Helper()
 	cfg := testS3Config()
 	return &Service{
 		cfg:        cfg,
@@ -159,7 +223,8 @@ func newTestService(spoolRoot string, active bool, writer ObjectWriter, httpClie
 		secrets:    fakeStorageSecrets{},
 		writer:     writer,
 		httpClient: httpClient,
-		spoolRoot:  spoolRoot,
+		messages:   stored.Reader(),
+		scratchDir: t.TempDir(),
 		retry:      delivery.NewRetryPolicy(cfg.Retry),
 		limiters:   make(map[string]*bucketLimiter),
 		rng:        rand.New(rand.NewSource(1)),
@@ -193,16 +258,19 @@ func testS3Config() config.S3Egress {
 	}
 }
 
-func newTestTask(t *testing.T, spoolRoot string, acceptedAt time.Time) *events.S3EgressTask {
+// newTestTask stores a message in stored and returns an archive task for it.
+func newTestTask(t *testing.T, stored *spooltest.Spool, acceptedAt time.Time) *events.S3EgressTask {
 	t.Helper()
 	content := []byte("From: Sender <sender@example.test>\r\nTo: Support <support@example.test>\r\nSubject: Hello\r\n\r\nBody\r\n")
-	path := filepath.Join(spoolRoot, "tenants", "message.eml")
-	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o700))
+	path := filepath.Join(t.TempDir(), "message.eml")
 	require.NoError(t, os.WriteFile(path, content, 0o600))
+	tenantID := uuid.New()
+	object, err := stored.PutFile(context.Background(), objectkey.SpoolKey(tenantID, acceptedAt, uuid.New()), path)
+	require.NoError(t, err)
 	return &events.S3EgressTask{
 		Metadata: &events.EgressMetadata{
 			TaskId:         uuid.NewString(),
-			TenantId:       uuid.NewString(),
+			TenantId:       tenantID.String(),
 			ListenerId:     uuid.NewString(),
 			AcceptedAtUtc:  acceptedAt.UTC().Unix(),
 			MailDirection:  events.MailDirection_MAIL_DIRECTION_INBOUND,
@@ -210,8 +278,9 @@ func newTestTask(t *testing.T, spoolRoot string, acceptedAt time.Time) *events.S
 			MessageRef:     uuid.NewString(),
 		},
 		Payload: &events.Payload{
-			SizeBytes: int64(len(content)),
-			SpoolKey:  path,
+			SizeBytes: object.Size,
+			SpoolKey:  object.Key,
+			Sha256:    object.SHA256,
 			Envelope: &events.Envelope{
 				MailFrom: "sender@example.test",
 				RcptTo: []*events.Recipient{
@@ -262,6 +331,7 @@ type fakeObjectWriter struct {
 	result      WriteResult
 	calls       int
 	destination StorageDestination
+	body        []byte
 }
 
 type failingLedgerPublisher struct {
@@ -276,9 +346,10 @@ func (p failingLedgerPublisher) Publish(context.Context, string, proto.Message, 
 	return p.err
 }
 
-func (w *fakeObjectWriter) WriteObject(_ context.Context, _ *events.S3EgressTask, destination StorageDestination) WriteResult {
+func (w *fakeObjectWriter) WriteObject(_ context.Context, _ *events.S3EgressTask, destination StorageDestination, body *os.File) WriteResult {
 	w.calls++
 	w.destination = destination
+	w.body, _ = io.ReadAll(body)
 	return w.result
 }
 
