@@ -4,7 +4,6 @@ package ledgerwriter
 
 import (
 	"context"
-	"database/sql"
 	"fmt"
 	"io"
 	"log/slog"
@@ -227,7 +226,7 @@ func newClickHouseDSN(t testing.TB) string {
 		return conn.Exec(ctx, "CREATE DATABASE mxraven ENGINE = Replicated('/clickhouse/databases/mxraven', '01', 'test-1')") == nil
 	}, 30*time.Second, 500*time.Millisecond)
 	require.NoError(t, conn.Close())
-	require.NoError(t, clickhousemigrations.Up(ctx, dsn, config.ClickHouse{Database: "mxraven"}, newTestLocker()))
+	require.NoError(t, clickhousemigrations.Up(ctx, dsn, config.ClickHouse{Database: "mxraven"}, testutil.NewLocker()))
 	return dsn
 }
 
@@ -237,34 +236,6 @@ func openClickHouse(dsn string) (clickhouse.Conn, error) {
 		return nil, err
 	}
 	return clickhouse.Open(opts)
-}
-
-// testLocker is an in-process goose lock.Locker. It replaces the etcd mutex the migration runner
-// no longer uses: one token in a channel serializes the runs.
-type testLocker struct {
-	tokens chan struct{}
-}
-
-func newTestLocker() *testLocker {
-	locker := &testLocker{tokens: make(chan struct{}, 1)}
-	locker.tokens <- struct{}{}
-	return locker
-}
-
-// Lock takes the token, waiting until it is free.
-func (l *testLocker) Lock(ctx context.Context, _ *sql.DB) error {
-	select {
-	case <-l.tokens:
-		return nil
-	case <-ctx.Done():
-		return ctx.Err()
-	}
-}
-
-// Unlock returns the token.
-func (l *testLocker) Unlock(context.Context, *sql.DB) error {
-	l.tokens <- struct{}{}
-	return nil
 }
 
 const integrationClickHouseKeeperConfig = `

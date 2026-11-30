@@ -4,7 +4,6 @@ package migrations
 
 import (
 	"context"
-	"database/sql"
 	"fmt"
 	"strings"
 	"sync"
@@ -18,12 +17,13 @@ import (
 	"github.com/testcontainers/testcontainers-go/wait"
 
 	"corbie.sh/config"
+	"corbie.sh/testutil"
 )
 
 func TestIntegrationConcurrentMigrationsCreateReplicatedSchema(t *testing.T) {
 	ctx := context.Background()
 	dsn := newReplicatedClickHouseDSN(t)
-	locker := newFakeLocker()
+	locker := testutil.NewLocker()
 	cfg := config.ClickHouse{Database: "ledger"}
 
 	var wg sync.WaitGroup
@@ -129,7 +129,7 @@ ORDER BY (date, tstamp, version_id)`))
 func TestIntegrationMigrationWaitsForLock(t *testing.T) {
 	ctx := context.Background()
 	dsn := newReplicatedClickHouseDSN(t)
-	locker := newFakeLocker()
+	locker := testutil.NewLocker()
 
 	opts, err := clickhouse.ParseDSN(dsn)
 	require.NoError(t, err)
@@ -226,31 +226,3 @@ const clickHouseKeeperConfig = `
   <default_replica_path>/clickhouse/tables/{shard}/{database}/{table}</default_replica_path>
   <default_replica_name>{replica}</default_replica_name>
 </clickhouse>`
-
-// fakeLocker is an in-process lock.Locker: a channel holding one token, so the
-// tests serialize migrations without a lock service.
-type fakeLocker struct {
-	tokens chan struct{}
-}
-
-func newFakeLocker() *fakeLocker {
-	locker := &fakeLocker{tokens: make(chan struct{}, 1)}
-	locker.tokens <- struct{}{}
-	return locker
-}
-
-// Lock takes the token, waiting until it is free.
-func (l *fakeLocker) Lock(ctx context.Context, _ *sql.DB) error {
-	select {
-	case <-l.tokens:
-		return nil
-	case <-ctx.Done():
-		return ctx.Err()
-	}
-}
-
-// Unlock returns the token.
-func (l *fakeLocker) Unlock(context.Context, *sql.DB) error {
-	l.tokens <- struct{}{}
-	return nil
-}
