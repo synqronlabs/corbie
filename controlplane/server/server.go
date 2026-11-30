@@ -12,6 +12,7 @@ import (
 
 	"corbie.sh/controlplane/api"
 	"corbie.sh/controlplane/api/gen"
+	"corbie.sh/controlplane/domain"
 	"corbie.sh/controlplane/tenant"
 	"corbie.sh/telemetry/probes"
 )
@@ -37,6 +38,8 @@ type Options struct {
 	// Tenants resolves the workspace each tenant-bound operation names and answers the workspace
 	// and hold operations.
 	Tenants *tenant.Service
+	// Domains answers the domain and sending-domain policy operations.
+	Domains *domain.Service
 	// ErrorTables are the resources' error-to-problem tables, joined with the server's own into the
 	// one mapping (core/ARCHITECTURE.md, "Errors map to HTTP once").
 	ErrorTables [][]api.Mapping
@@ -51,9 +54,17 @@ type Options struct {
 // handler is the composed API: every core resource's Handler is embedded here, and an operation no
 // resource implements yet answers 501 not_implemented.
 type handler struct {
-	*tenant.Handler
+	*tenantAPI
+	*domainAPI
 	unimplemented
 }
+
+// The resources' handlers are all named Handler; these aliases give each embedded field its own
+// name.
+type (
+	tenantAPI = tenant.Handler
+	domainAPI = domain.Handler
+)
 
 // unimplemented answers 501 for the operations no resource serves yet. It is embedded one level
 // deeper than the resources' handlers, so a resource's method always wins.
@@ -63,10 +74,10 @@ type unimplemented struct {
 
 // New builds the control plane's handler. A missing dependency fails here, not on a request.
 func New(opts Options) (http.Handler, error) {
-	if opts.Logger == nil || opts.Holds == nil || opts.Tenants == nil {
-		return nil, errors.New("server: logger, holds, and tenants are required")
+	if opts.Logger == nil || opts.Holds == nil || opts.Tenants == nil || opts.Domains == nil {
+		return nil, errors.New("server: logger, holds, tenants, and domains are required")
 	}
-	problems, err := api.NewErrors(opts.Logger, append([][]api.Mapping{errorTable, tenant.Errors}, opts.ErrorTables...)...)
+	problems, err := api.NewErrors(opts.Logger, append([][]api.Mapping{errorTable, tenant.Errors, domain.Errors}, opts.ErrorTables...)...)
 	if err != nil {
 		return nil, fmt.Errorf("server: %w", err)
 	}
@@ -74,7 +85,10 @@ func New(opts Options) (http.Handler, error) {
 	if security == nil {
 		security = refuseAll{}
 	}
-	composed := handler{Handler: tenant.NewHandler(opts.Tenants, problems)}
+	composed := handler{
+		tenantAPI: tenant.NewHandler(opts.Tenants, problems),
+		domainAPI: domain.NewHandler(opts.Domains, problems),
+	}
 	apiServer, err := gen.NewServer(composed, security, append(problems.ServerOptions(),
 		gen.WithMiddleware(opts.Tenants.Resolver(), holdWrites(opts.Holds, opts.Logger)))...)
 	if err != nil {

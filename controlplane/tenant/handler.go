@@ -33,9 +33,9 @@ func NewHandler(svc *Service, errs *api.Errors) *Handler {
 
 // GetTenant returns the workspace Resolve resolved and the scopes it is held in.
 func (h *Handler) GetTenant(ctx context.Context, _ gen.GetTenantParams) (gen.GetTenantRes, error) {
-	t, ok := FromContext(ctx)
-	if !ok {
-		return api.Fail[gen.GetTenantRes](ctx, h.errs, errNotResolved), nil
+	t, err := Current(ctx)
+	if err != nil {
+		return api.Fail[gen.GetTenantRes](ctx, h.errs, err), nil
 	}
 	held, err := h.svc.Held(ctx, t.ID)
 	if err != nil {

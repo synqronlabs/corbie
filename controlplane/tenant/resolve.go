@@ -27,6 +27,16 @@ func FromContext(ctx context.Context) (Tenant, bool) {
 	return t, ok
 }
 
+// Current returns the workspace Resolve resolved for a tenant-bound operation. Its absence is a
+// wiring fault, answered as an internal error.
+func Current(ctx context.Context) (Tenant, error) {
+	t, ok := FromContext(ctx)
+	if !ok {
+		return Tenant{}, errNotResolved
+	}
+	return t, nil
+}
+
 // WithTenant returns ctx carrying t, for tests of a resource's handler.
 func WithTenant(ctx context.Context, t Tenant) context.Context {
 	return context.WithValue(ctx, tenantKey{}, t)

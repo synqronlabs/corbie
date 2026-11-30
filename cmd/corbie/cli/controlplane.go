@@ -16,10 +16,13 @@ import (
 	"corbie.sh/bus"
 	"corbie.sh/config"
 	"corbie.sh/controlplane/api"
+	"corbie.sh/controlplane/domain"
 	"corbie.sh/controlplane/relaycreds"
 	"corbie.sh/controlplane/server"
 	"corbie.sh/controlplane/tenant"
 	"corbie.sh/delivery/smtp"
+	"corbie.sh/dns"
+	"corbie.sh/dns/etcd"
 	"corbie.sh/secrets"
 	"corbie.sh/store/postgres"
 	db "corbie.sh/store/postgres/gen"
@@ -49,6 +52,7 @@ type controlPlaneApp struct {
 	provider  config.SecretProvider
 	telemetry *telemetry.Provider
 	pool      *pgxpool.Pool
+	etcd      *etcd.Client
 	bus       *bus.Client
 	http      *http.Server
 	broker    *relaycreds.Broker
@@ -100,6 +104,10 @@ func (a *controlPlaneApp) connect(ctx context.Context, cfg *config.App, boot *co
 	if err != nil {
 		return fmt.Errorf("resolve control plane: %w", err)
 	}
+	etcdCfg, err := config.ResolveEtcd(cfg.Etcd)
+	if err != nil {
+		return fmt.Errorf("resolve etcd: %w", err)
+	}
 	if a.telemetry, err = telemetry.Init(ctx, controlPlaneService, boot.Env, serviceOTLPEndpoint); err != nil {
 		return fmt.Errorf("init telemetry: %w", err)
 	}
@@ -109,10 +117,13 @@ func (a *controlPlaneApp) connect(ctx context.Context, cfg *config.App, boot *co
 	if err := verifyPostgresSchema(ctx, a.pool); err != nil {
 		return err
 	}
+	if a.etcd, err = openEtcd(etcdCfg); err != nil {
+		return err
+	}
 	if a.bus, err = bus.Connect(cfg.NATS.ConnectionConfig(cfg.Env)); err != nil {
 		return fmt.Errorf("connect to nats: %w", err)
 	}
-	if err := a.openAPI(ctx, controlPlane.Addr); err != nil {
+	if err := a.openAPI(ctx, boot, etcdCfg, controlPlane); err != nil {
 		return err
 	}
 	return a.openBroker(boot, cfg.Accept.RelayGrants)
@@ -128,6 +139,9 @@ func resolveControlPlaneSecrets(ctx context.Context, provider config.SecretProvi
 	if cfg.NATS, err = config.ResolveNATSSecrets(ctx, provider, controlPlaneService, cfg.NATS); err != nil {
 		return fmt.Errorf("resolve nats secrets: %w", err)
 	}
+	if cfg.Etcd, err = config.ResolveEtcdSecrets(ctx, provider, controlPlaneService, cfg.Etcd); err != nil {
+		return fmt.Errorf("resolve etcd secrets: %w", err)
+	}
 	if cfg.ControlPlane, err = config.ResolveControlPlaneSecrets(ctx, provider, controlPlaneService, cfg.ControlPlane); err != nil {
 		return fmt.Errorf("resolve control plane secrets: %w", err)
 	}
@@ -138,8 +152,12 @@ func resolveControlPlaneSecrets(ctx context.Context, provider config.SecretProvi
 }
 
 // openAPI builds the resources, the control-plane handler, and its HTTP server.
-func (a *controlPlaneApp) openAPI(ctx context.Context, addr string) error {
+func (a *controlPlaneApp) openAPI(ctx context.Context, boot *config.Bootstrap, etcdCfg config.Etcd, controlPlane config.ControlPlane) error {
 	tenants, err := a.openTenants(ctx)
+	if err != nil {
+		return err
+	}
+	domains, err := a.openDomains(boot, etcdCfg, controlPlane)
 	if err != nil {
 		return err
 	}
@@ -147,16 +165,18 @@ func (a *controlPlaneApp) openAPI(ctx context.Context, addr string) error {
 		Logger:  a.logger,
 		Holds:   db.New(a.pool),
 		Tenants: tenants,
+		Domains: domains,
 		Readiness: []probes.Check{
 			probes.Database(a.pool.Ping),
 			probes.NATS(a.bus),
 			probes.VaultToken(a.vault.Client()),
+			probes.Named("etcd", a.etcd.Health),
 		},
 	})
 	if err != nil {
 		return fmt.Errorf("build control-plane API: %w", err)
 	}
-	a.http = &http.Server{Addr: addr, Handler: handler, ReadHeaderTimeout: controlPlaneReadHeaderTimeout}
+	a.http = &http.Server{Addr: controlPlane.Addr, Handler: handler, ReadHeaderTimeout: controlPlaneReadHeaderTimeout}
 	return nil
 }
 
@@ -175,6 +195,34 @@ func (a *controlPlaneApp) openTenants(ctx context.Context) (*tenant.Service, err
 		return nil, fmt.Errorf("build workspace resource: %w", err)
 	}
 	return tenants, nil
+}
+
+// openDomains builds the domain resource, which keeps DKIM keys in OpenBao and publishes the
+// platform's records through etcd.
+func (a *controlPlaneApp) openDomains(boot *config.Bootstrap, etcdCfg config.Etcd, controlPlane config.ControlPlane) (*domain.Service, error) {
+	keys, err := secrets.NewVaultDomainKeyStore(a.vault.Client(), boot.Vault.MountPath)
+	if err != nil {
+		return nil, fmt.Errorf("open domain key store: %w", err)
+	}
+	projection, err := openDNSProjection(a.etcd, etcdCfg, controlPlane)
+	if err != nil {
+		return nil, err
+	}
+	tx, err := api.NewTxRunner(a.pool)
+	if err != nil {
+		return nil, err
+	}
+	domains, err := domain.NewService(domain.Options{
+		Store: db.New(a.pool), Tx: tx, Keys: keys, DNS: projection, Publisher: a.bus, Logger: a.logger,
+		DNSConfig: dns.DomainDNSConfig{
+			PlatformZone: controlPlane.DNS.PlatformZone, InboundSMTPHostname: controlPlane.DNS.InboundSMTPHostname,
+			RecordTTL: recordTTL(controlPlane),
+		},
+	})
+	if err != nil {
+		return nil, fmt.Errorf("build domain resource: %w", err)
+	}
+	return domains, nil
 }
 
 // openBroker builds the broker that answers edge agents' relay credential requests, verifying each
@@ -231,6 +279,11 @@ func (a *controlPlaneApp) serve(ctx context.Context) error {
 func (a *controlPlaneApp) close(ctx context.Context) {
 	if a.bus != nil {
 		a.bus.Close()
+	}
+	if a.etcd != nil {
+		if err := a.etcd.Close(); err != nil {
+			a.logger.Error("failed to close etcd client", "err", err)
+		}
 	}
 	if a.pool != nil {
 		a.pool.Close()

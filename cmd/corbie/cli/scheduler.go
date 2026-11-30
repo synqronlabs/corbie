@@ -106,7 +106,7 @@ func (a *schedulerApp) connect(ctx context.Context, cfg *config.App, boot *confi
 	if err := verifyPostgresSchema(ctx, a.pool); err != nil {
 		return err
 	}
-	if a.etcd, err = openSchedulerEtcd(etcdCfg); err != nil {
+	if a.etcd, err = openEtcd(etcdCfg); err != nil {
 		return err
 	}
 	if a.dns, err = openSchedulerDNS(ctx, a.etcd, etcdCfg, controlPlane, a.logger); err != nil {
@@ -136,8 +136,8 @@ func resolveSchedulerSecrets(ctx context.Context, provider config.SecretProvider
 	return nil
 }
 
-// openSchedulerEtcd connects the etcd client the DNS projection writes through.
-func openSchedulerEtcd(cfg config.Etcd) (*etcd.Client, error) {
+// openEtcd connects the etcd client the DNS projection writes through.
+func openEtcd(cfg config.Etcd) (*etcd.Client, error) {
 	client, err := etcd.New(etcd.Config{
 		Endpoints:   cfg.Endpoints,
 		Username:    cfg.Username,
@@ -161,17 +161,9 @@ func openSchedulerEtcd(cfg config.Etcd) (*etcd.Client, error) {
 // openSchedulerDNS opens the DNS projection and republishes the configured SPF sending sources, so
 // a changed source list converges at startup rather than at the next scan.
 func openSchedulerDNS(ctx context.Context, client *etcd.Client, etcdCfg config.Etcd, controlPlane config.ControlPlane, logger *slog.Logger) (*dns.Store, error) {
-	recordTTL := controlPlane.DNS.RecordTTLSeconds
-	if recordTTL <= 0 {
-		recordTTL = int(dns.DefaultTTL)
-	}
-	projection, err := dns.New(client, dns.Config{
-		PathPrefix: etcdCfg.DNSPathPrefix,
-		Zone:       controlPlane.DNS.PlatformZone,
-		DefaultTTL: uint32(recordTTL), // #nosec G115 -- TTL is validated configuration
-	})
+	projection, err := openDNSProjection(client, etcdCfg, controlPlane)
 	if err != nil {
-		return nil, fmt.Errorf("open DNS projection: %w", err)
+		return nil, err
 	}
 	if err := projection.ReconcileAuthorizedSendingSources(ctx, controlPlane.DNS.AuthorizedSendingSources); err != nil {
 		return nil, fmt.Errorf("reconcile authorized SPF sending sources: %w", err)
@@ -257,4 +249,25 @@ func (a *schedulerApp) close(ctx context.Context) {
 			a.logger.Error("failed to close vault client", "err", err)
 		}
 	}
+}
+
+// openDNSProjection opens the platform's DNS records in etcd, in the configured zone.
+func openDNSProjection(client *etcd.Client, etcdCfg config.Etcd, controlPlane config.ControlPlane) (*dns.Store, error) {
+	projection, err := dns.New(client, dns.Config{
+		PathPrefix: etcdCfg.DNSPathPrefix,
+		Zone:       controlPlane.DNS.PlatformZone,
+		DefaultTTL: recordTTL(controlPlane),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("open DNS projection: %w", err)
+	}
+	return projection, nil
+}
+
+// recordTTL is the configured TTL of the platform's records, or the default.
+func recordTTL(controlPlane config.ControlPlane) uint32 {
+	if controlPlane.DNS.RecordTTLSeconds <= 0 {
+		return dns.DefaultTTL
+	}
+	return uint32(controlPlane.DNS.RecordTTLSeconds) // #nosec G115 -- TTL is validated configuration
 }

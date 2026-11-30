@@ -18,12 +18,14 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"corbie.sh/bus"
 	"corbie.sh/controlplane/api/gen"
+	"corbie.sh/controlplane/domain"
 	"corbie.sh/controlplane/tenant"
 	db "corbie.sh/store/postgres/gen"
 )
 
-const domainID = "0190f8a2-0000-7000-8000-000000000001"
+const listenerID = "0190f8a2-0000-7000-8000-000000000001"
 
 // holds is a HoldReader over a fixed set of held slugs.
 type holds struct {
@@ -103,6 +105,18 @@ func newTenants(t *testing.T, w *workspaces) *tenant.Service {
 	return svc
 }
 
+// newDomains is a domain service the server's tests never call: its dependencies are nil
+// interfaces, so any call would panic.
+func newDomains(t *testing.T) *domain.Service {
+	t.Helper()
+	svc, err := domain.NewService(domain.Options{
+		Store: struct{ domain.Store }{}, Tx: noTx{}, Keys: struct{ domain.KeyStore }{}, DNS: struct{ domain.DNSStore }{},
+		Publisher: struct{ bus.Publisher }{}, Logger: slog.New(slog.DiscardHandler),
+	})
+	require.NoError(t, err)
+	return svc
+}
+
 // acceptAll stands in for identity, which T20 builds: every bearer token is valid.
 type acceptAll struct{}
 
@@ -117,7 +131,10 @@ func newTestHandler(t *testing.T, h *holds, security gen.SecurityHandler, mounts
 
 func newTestHandlerWith(t *testing.T, w *workspaces, h *holds, security gen.SecurityHandler, mounts ...Mount) http.Handler {
 	t.Helper()
-	handler, err := New(Options{Logger: slog.New(slog.DiscardHandler), Holds: h, Tenants: newTenants(t, w), Security: security, Mounts: mounts})
+	handler, err := New(Options{
+		Logger: slog.New(slog.DiscardHandler), Holds: h, Tenants: newTenants(t, w), Domains: newDomains(t),
+		Security: security, Mounts: mounts,
+	})
 	require.NoError(t, err)
 	return handler
 }
@@ -141,14 +158,16 @@ func serve(t *testing.T, handler http.Handler, method, target, body string) (int
 }
 
 func TestNewRequiresItsDependencies(t *testing.T) {
-	logger, tenants := slog.New(slog.DiscardHandler), newTenants(t, newWorkspaces())
-	_, err := New(Options{Holds: &holds{}, Tenants: tenants})
+	logger, tenants, domains := slog.New(slog.DiscardHandler), newTenants(t, newWorkspaces()), newDomains(t)
+	_, err := New(Options{Holds: &holds{}, Tenants: tenants, Domains: domains})
 	require.Error(t, err)
-	_, err = New(Options{Logger: logger, Tenants: tenants})
+	_, err = New(Options{Logger: logger, Tenants: tenants, Domains: domains})
 	require.Error(t, err)
-	_, err = New(Options{Logger: logger, Holds: &holds{}})
+	_, err = New(Options{Logger: logger, Holds: &holds{}, Domains: domains})
 	require.Error(t, err)
-	_, err = New(Options{Logger: logger, Holds: &holds{}, Tenants: tenants, Mounts: []Mount{{Pattern: "/hosted/"}}})
+	_, err = New(Options{Logger: logger, Holds: &holds{}, Tenants: tenants})
+	require.Error(t, err)
+	_, err = New(Options{Logger: logger, Holds: &holds{}, Tenants: tenants, Domains: domains, Mounts: []Mount{{Pattern: "/hosted/"}}})
 	require.Error(t, err)
 }
 
@@ -164,11 +183,11 @@ func TestWithoutIdentityEveryAuthenticatedOperationIsRefused(t *testing.T) {
 	h, w := &holds{held: map[string]bool{"acme": true}}, newWorkspaces()
 	handler := newTestHandlerWith(t, w, h, nil)
 
-	status, code := serve(t, handler, http.MethodGet, "/v1/tenants/acme/domains", "")
+	status, code := serve(t, handler, http.MethodGet, "/v1/tenants/acme/listeners", "")
 	assert.Equal(t, http.StatusUnauthorized, status)
 	assert.Equal(t, "authentication_required", code)
 
-	status, code = serve(t, handler, http.MethodDelete, "/v1/tenants/acme/domains/"+domainID, "")
+	status, code = serve(t, handler, http.MethodDelete, "/v1/tenants/acme/listeners/"+listenerID, "")
 	assert.Equal(t, http.StatusUnauthorized, status, "authentication comes before the hold check")
 	assert.Equal(t, "authentication_required", code)
 	assert.Empty(t, h.read, "an unauthenticated caller learns nothing about a workspace's holds")
@@ -179,16 +198,16 @@ func TestAWorkspaceIsResolvedBeforeItsOperation(t *testing.T) {
 	h := &holds{}
 	handler := newTestHandler(t, h, acceptAll{})
 
-	status, code := serve(t, handler, http.MethodGet, "/v1/tenants/nobody/domains", "")
+	status, code := serve(t, handler, http.MethodGet, "/v1/tenants/nobody/listeners", "")
 	assert.Equal(t, http.StatusNotFound, status)
 	assert.Equal(t, "tenant_not_found", code)
 	assert.Empty(t, h.read, "an unknown workspace is not checked for holds")
 
-	status, code = serve(t, handler, http.MethodDelete, "/v1/tenants/gone/domains/"+domainID, "")
+	status, code = serve(t, handler, http.MethodDelete, "/v1/tenants/gone/listeners/"+listenerID, "")
 	assert.Equal(t, http.StatusConflict, status)
 	assert.Equal(t, "tenant_closed", code)
 
-	status, _ = serve(t, handler, http.MethodGet, "/v1/tenants/gone/domains", "")
+	status, _ = serve(t, handler, http.MethodGet, "/v1/tenants/gone/listeners", "")
 	assert.Equal(t, http.StatusNotImplemented, status, "a closed workspace keeps its reads")
 
 	status, _ = serve(t, handler, http.MethodGet, "/v1/tenants/gone", "")
@@ -199,24 +218,24 @@ func TestAHeldWorkspaceRefusesWritesAndKeepsReads(t *testing.T) {
 	h := &holds{held: map[string]bool{"acme": true}}
 	handler := newTestHandler(t, h, acceptAll{})
 
-	status, code := serve(t, handler, http.MethodDelete, "/v1/tenants/acme/domains/"+domainID, "")
+	status, code := serve(t, handler, http.MethodDelete, "/v1/tenants/acme/listeners/"+listenerID, "")
 	assert.Equal(t, http.StatusLocked, status)
 	assert.Equal(t, "tenant_held", code)
 
-	status, code = serve(t, handler, http.MethodGet, "/v1/tenants/acme/domains", "")
+	status, code = serve(t, handler, http.MethodGet, "/v1/tenants/acme/listeners", "")
 	assert.Equal(t, http.StatusNotImplemented, status, "a read reaches the operation")
 	assert.Equal(t, "not_implemented", code)
 
 	status, _ = serve(t, handler, http.MethodDelete, "/v1/platform/tenants/acme/guardrail-overrides", "")
 	assert.Equal(t, http.StatusNotImplemented, status, "a platform operation is not held, so an operator can act")
 
-	status, _ = serve(t, handler, http.MethodDelete, "/v1/tenants/other/domains/"+domainID, "")
+	status, _ = serve(t, handler, http.MethodDelete, "/v1/tenants/other/listeners/"+listenerID, "")
 	assert.Equal(t, http.StatusNotImplemented, status, "another workspace's write reaches the operation")
 }
 
 func TestAnUnreadableHoldFailsClosed(t *testing.T) {
 	handler := newTestHandler(t, &holds{err: errors.New("connection refused")}, acceptAll{})
-	status, code := serve(t, handler, http.MethodDelete, "/v1/tenants/acme/domains/"+domainID, "")
+	status, code := serve(t, handler, http.MethodDelete, "/v1/tenants/acme/listeners/"+listenerID, "")
 	assert.Equal(t, http.StatusServiceUnavailable, status)
 	assert.Equal(t, "hold_check_unavailable", code)
 }
@@ -241,7 +260,7 @@ func TestAMountHasItsOwnChain(t *testing.T) {
 func TestWritesAreBoundedAndUnknownRoutesAreProblems(t *testing.T) {
 	handler := newTestHandler(t, &holds{}, acceptAll{})
 
-	status, code := serve(t, handler, http.MethodPost, "/v1/tenants/acme/domains", `{"domain_name":"`+strings.Repeat("a", 3<<20)+`"}`)
+	status, code := serve(t, handler, http.MethodPost, "/v1/tenants/acme/listeners", `{"domain_name":"`+strings.Repeat("a", 3<<20)+`"}`)
 	assert.Equal(t, http.StatusRequestEntityTooLarge, status)
 	assert.Equal(t, "request_too_large", code)
 
