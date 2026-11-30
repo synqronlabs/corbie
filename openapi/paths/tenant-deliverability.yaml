@@ -2,7 +2,7 @@ tenantReputation:
   parameters:
     - $ref: "../components/parameters.yaml#/TenantSlug"
   get:
-    tags: [Abuse Control]
+    tags: [Deliverability]
     operationId: getTenantReputation
     summary: Get workspace reputation
     description: Read-only workspace reputation state. Defaults to a score of 100 when no history exists.
@@ -16,63 +16,6 @@ tenantReputation:
         content:
           application/json:
             schema: { $ref: "../components/schemas/tenant-deliverability.yaml#/TenantReputation" }
-      "401": { $ref: "../components/responses.yaml#/Unauthorized" }
-      "403": { $ref: "../components/responses.yaml#/Forbidden" }
-      "404": { $ref: "../components/responses.yaml#/NotFound" }
-      "429": { $ref: "../components/responses.yaml#/TooManyRequests" }
-      "500": { $ref: "../components/responses.yaml#/InternalServerError" }
-      "503": { $ref: "../components/responses.yaml#/ServiceUnavailable" }
-
-tenantOutboundPause:
-  parameters:
-    - $ref: "../components/parameters.yaml#/TenantSlug"
-  get:
-    tags: [Abuse Control]
-    operationId: getTenantOutboundPause
-    summary: Get workspace outbound pause state
-    description: Read-only outbound pause status. Operator identities and internal reasons are not exposed.
-    x-tenant-bound: true
-    x-required-scopes: [tenant.read]
-    responses:
-      "200":
-        description: Outbound pause state.
-        headers:
-          X-Trace-ID: { $ref: "../components/headers.yaml#/TraceID" }
-        content:
-          application/json:
-            schema: { $ref: "../components/schemas/tenant-deliverability.yaml#/TenantOutboundPause" }
-      "401": { $ref: "../components/responses.yaml#/Unauthorized" }
-      "403": { $ref: "../components/responses.yaml#/Forbidden" }
-      "404": { $ref: "../components/responses.yaml#/NotFound" }
-      "429": { $ref: "../components/responses.yaml#/TooManyRequests" }
-      "500": { $ref: "../components/responses.yaml#/InternalServerError" }
-      "503": { $ref: "../components/responses.yaml#/ServiceUnavailable" }
-
-tenantAbuseFindings:
-  parameters:
-    - $ref: "../components/parameters.yaml#/TenantSlug"
-  get:
-    tags: [Abuse Control]
-    operationId: listTenantDeliverabilityFindings
-    summary: List workspace abuse finding summaries
-    description: Read-only, redacted finding summaries. Internal evidence, dedupe keys, source event identifiers, and operator identities are not exposed.
-    x-tenant-bound: true
-    x-required-scopes: [tenant.read]
-    parameters:
-      - $ref: "../components/parameters.yaml#/PageSize"
-      - $ref: "../components/parameters.yaml#/PageToken"
-    responses:
-      "200":
-        description: Abuse finding summaries.
-        headers:
-          X-Trace-ID: { $ref: "../components/headers.yaml#/TraceID" }
-          X-Next-Page-Token: { $ref: "../components/headers.yaml#/NextPageToken" }
-        content:
-          application/json:
-            schema:
-              type: array
-              items: { $ref: "../components/schemas/tenant-deliverability.yaml#/TenantAbuseFindingSummary" }
-      "400": { $ref: "../components/responses.yaml#/BadRequest" }
       "401": { $ref: "../components/responses.yaml#/Unauthorized" }
       "403": { $ref: "../components/responses.yaml#/Forbidden" }
       "404": { $ref: "../components/responses.yaml#/NotFound" }

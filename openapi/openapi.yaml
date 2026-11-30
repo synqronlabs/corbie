@@ -34,6 +34,8 @@ tags:
   - name: SMTP Relays
   - name: Storage Integrations
   - name: Webhook Endpoints
+  - name: Deliverability
+    description: Measured workspace reputation.
   - name: Global Suppressions
   - name: Platform Resources
   - name: Routing Scripts
@@ -190,10 +192,6 @@ paths:
     $ref: "./paths/mail-analytics.yaml#/mailAnalyticsListenerOverview"
   /v2/tenants/{slug}/reputation:
     $ref: "./paths/tenant-deliverability.yaml#/tenantReputation"
-  /v2/tenants/{slug}/outbound-pause:
-    $ref: "./paths/tenant-deliverability.yaml#/tenantOutboundPause"
-  /v2/tenants/{slug}/abuse-findings:
-    $ref: "./paths/tenant-deliverability.yaml#/tenantAbuseFindings"
   /v2/tenants/{slug}/quotas:
     $ref: "./paths/quotas.yaml#/tenantQuotas"
   /v2/platform/guardrail-profiles:
