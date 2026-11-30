@@ -16,7 +16,7 @@ import (
 	"corbie.sh/testutil"
 )
 
-func TestIntegrationWorkflowJobsRunOnlyForActiveWorkspaces(t *testing.T) {
+func TestIntegrationWorkflowJobsRunForActiveAndClosingWorkspaces(t *testing.T) {
 	ctx := context.Background()
 	pool := testutil.NewPostgresPool(t)
 	q := db.New(pool)
@@ -37,7 +37,7 @@ func TestIntegrationWorkflowJobsRunOnlyForActiveWorkspaces(t *testing.T) {
 	again := enqueue(&active, "domain:a")
 	assert.Equal(t, mine.ID, again.ID, "a pending job with the same dedupe key is reused")
 	platform := enqueue(nil, "platform")
-	enqueue(&closing, "domain:c")
+	closingJob := enqueue(&closing, "domain:c")
 
 	runnable, err := q.ListRunnableWorkflowJobs(ctx, db.ListRunnableWorkflowJobsParams{StaleLockedBefore: pgtype.Timestamptz{Time: time.Now().Add(-time.Minute), Valid: true}, Limit: 10})
 	require.NoError(t, err)
@@ -45,7 +45,7 @@ func TestIntegrationWorkflowJobsRunOnlyForActiveWorkspaces(t *testing.T) {
 	for _, job := range runnable {
 		ids = append(ids, job.ID)
 	}
-	assert.ElementsMatch(t, []uuid.UUID{mine.ID, platform.ID}, ids, "a closing workspace's jobs wait")
+	assert.ElementsMatch(t, []uuid.UUID{mine.ID, platform.ID, closingJob.ID}, ids, "a closing workspace's jobs still run")
 
 	started, err := q.StartWorkflowJob(ctx, db.StartWorkflowJobParams{ID: mine.ID, LockedBy: ptr("scheduler-1"), StaleLockedBefore: pgtype.Timestamptz{Time: time.Now().Add(-time.Minute), Valid: true}})
 	require.NoError(t, err)

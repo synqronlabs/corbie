@@ -66,7 +66,9 @@ SET
 RETURNING *;
 
 -- name: ListRunnableWorkflowJobs :many
--- A workspace's jobs run while it is active; platform jobs (no workspace) always do.
+-- A workspace's jobs run while it is active or closing: closure needs its DNS
+-- deprovisioning jobs. Holds are separate rows and do not stop background work.
+-- Platform jobs (no workspace) always run.
 SELECT w.*
 FROM workflow_jobs w
 LEFT JOIN tenants t ON t.id = w.tenant_id
@@ -80,7 +82,7 @@ WHERE w.attempt_count < w.max_attempts
   )
   AND (
       w.tenant_id IS NULL
-      OR t.status = 'active'
+      OR t.status IN ('active', 'closing')
   )
 ORDER BY w.available_at, w.created_at, w.id
 LIMIT sqlc.arg('limit');
