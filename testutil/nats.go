@@ -23,15 +23,17 @@ func NewNATSClient(tb testing.TB) *bus.Client {
 // NewNATS spins up a nats:2.14.5-alpine container with JetStream enabled
 // and returns a connected messaging.Client. The container runs with the
 // production wire payload limit so stream bootstrap exercises the same
-// max_payload contract as staging and production. The container is torn down
-// automatically when the test finishes. It also returns the server's URL, for a test that opens
-// connections of its own.
+// max_payload contract as staging and production, and with an explicit file
+// store budget: NATS otherwise sizes it from the host's free disk, and the
+// development stream profile reserves more than a small CI host reports. The
+// container is torn down automatically when the test finishes. It also returns
+// the server's URL, for a test that opens connections of its own.
 func NewNATS(tb testing.TB) (*bus.Client, string) {
 	tb.Helper()
 	ctx := context.Background()
 
 	ctr, err := natsmod.Run(ctx, "nats:2.14.5-alpine",
-		natsmod.WithConfigFile(strings.NewReader("max_payload: 2097152\n")),
+		natsmod.WithConfigFile(strings.NewReader("max_payload: 2097152\njetstream {\n  max_file_store: 10GB\n}\n")),
 		testcontainers.WithWaitStrategy(
 			wait.ForLog("Server is ready").
 				WithStartupTimeout(30*time.Second),
