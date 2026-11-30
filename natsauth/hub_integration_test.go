@@ -69,6 +69,19 @@ func TestGeneratedHubConfigAdmitsEveryServiceAndRefusesTheRest(t *testing.T) {
 			require.NoError(t, nc.Publish(natsauth.InboxPrefix+service+".test", []byte("ok")))
 			require.NoError(t, nc.Flush())
 
+			// A representative core subject from the table is allowed too; API-only
+			// identities rely on the inbox check above.
+			publish, _, ok := natsauth.ServicePermissions(service, profile)
+			require.True(t, ok)
+			for _, subject := range publish {
+				if strings.HasPrefix(subject, "$") {
+					continue
+				}
+				require.NoError(t, nc.Publish(concreteSubject(subject), []byte("ok")))
+				require.NoError(t, nc.Flush())
+				break
+			}
+
 			// A subject outside the table is refused by the server.
 			require.NoError(t, nc.Publish("not.allowed."+service, []byte("no")))
 			require.NoError(t, nc.Flush())
@@ -160,6 +173,11 @@ func TestBootstrapAndSpoolPermissions(t *testing.T) {
 	assertConsumer(t, connect("ledgerwriter"), bus.MailLedgerStreamName, "ledger-writer", bus.MailLedgerSubject)
 	assertConsumer(t, connect("ledgerwriter"), bus.MailLedgerStreamName, "ledger-writer-batch", bus.MailLedgerBatchSubject)
 	assertConsumer(t, connect("controlplane"), bus.ClientNotifyStreamName, "notify-test", bus.ClientNotifySubjectWildcard)
+}
+
+func concreteSubject(subject string) string {
+	subject = strings.ReplaceAll(subject, ">", "test")
+	return strings.ReplaceAll(subject, "*", "test")
 }
 
 func assertConsumer(t *testing.T, client *bus.Client, stream, name, filter string) {

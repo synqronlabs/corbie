@@ -108,6 +108,17 @@ func randomPassword() (string, error) {
 	return base64.RawURLEncoding.EncodeToString(raw[:]), nil
 }
 
+// ServicePermissions returns one hub service's publish and subscribe grants.
+// It exists for diagnostics and the permission test, never for rendering.
+func ServicePermissions(name string, profile bus.StreamProfile) (publish, subscribe []string, ok bool) {
+	for _, u := range hubUsers(profile, Credentials{}) {
+		if u.name == name {
+			return append([]string(nil), u.publish...), append([]string(nil), u.subscribe...), true
+		}
+	}
+	return nil, nil, false
+}
+
 // RenderHub writes the hub's authorization block. It must be valid for the
 // nats-server version the chart runs.
 func RenderHub(w io.Writer, profile bus.StreamProfile, c Credentials) error {
@@ -298,6 +309,7 @@ func serviceUser(name, password string, publish, subscribe []string) user {
 func hubCalloutUser(c Credentials) user {
 	return user{
 		name: "nats-auth-callout", password: c.HubCallout,
+		publish:   []string{"_INBOX.>"},
 		subscribe: []string{"$SYS.REQ.USER.AUTH", InboxPrefix + "nats-auth-callout.>"},
 	}
 }
