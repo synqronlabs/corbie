@@ -1,11 +1,9 @@
 openapi: 3.0.3
 info:
-  title: mxRaven Control Plane API
+  title: Corbie Control Plane API
   version: v2
   description: |
-    OpenAPI-first contract for the mxRaven control-plane v2 HTTP API.
-
-    This is the sole supported control-plane API contract; the v1 route surface is retired.
+    OpenAPI-first contract for the Corbie control-plane HTTP API.
 servers:
   - url: /
 security:

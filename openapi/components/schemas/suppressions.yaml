@@ -26,7 +26,7 @@ TenantSuppression:
       $ref: "#/SuppressionReason"
     system_managed:
       type: boolean
-      description: True when the suppression was written by mxRaven feedback rather than a customer. System-managed suppressions cannot be modified or deleted through the tenant API.
+      description: True when the suppression was written by Corbie feedback rather than a customer. System-managed suppressions cannot be modified or deleted through the tenant API.
     source:
       type: string
       nullable: true
