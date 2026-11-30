@@ -1,0 +1,75 @@
+# `corbie feedback`: ingests DSN and ARF reports and one-click unsubscribes.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: feedback
+  labels: {app.kubernetes.io/name: feedback, app.kubernetes.io/part-of: corbie}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app.kubernetes.io/name: feedback}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: feedback, app.kubernetes.io/part-of: corbie}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        runAsGroup: 65534
+      initContainers:
+        - name: wait-for-dependencies
+          image: busybox:1.37.0
+          command: [sh, -ec, "until nc -z nats 4222; do sleep 2; done; until nc -z valkey 6379; do sleep 2; done; until nc -z openbao 8200; do sleep 2; done"]
+      containers:
+        - name: feedback
+          image: corbie
+          imagePullPolicy: IfNotPresent
+          args: [feedback]
+          env:
+            - {name: APP_ENV, value: production}
+            - {name: APP_SERVICE_NAME, value: feedback}
+            - {name: APP_LOG_LEVEL, value: info}
+            - {name: APP_CONFIG_FILE, value: /etc/corbie/config.yaml}
+            - {name: VAULT_ADDR, value: "https://openbao:8200"}
+            - name: VAULT_ROLE_ID
+              valueFrom: {secretKeyRef: {name: corbie-approles, key: FEEDBACK_ROLE_ID}}
+            - name: VAULT_SECRET_ID
+              valueFrom: {secretKeyRef: {name: corbie-approles, key: FEEDBACK_SECRET_ID}}
+          ports:
+            - {name: http, containerPort: 8084}
+          readinessProbe:
+            httpGet: {path: /readyz, port: http}
+            initialDelaySeconds: 5
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: {path: /healthz, port: http}
+            initialDelaySeconds: 15
+            periodSeconds: 10
+          resources:
+            requests: {cpu: 100m, memory: 128Mi}
+            limits: {memory: 384Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: config, mountPath: /etc/corbie, readOnly: true}
+            - {name: nats-ca, mountPath: /etc/nats, readOnly: true}
+      volumes:
+        - name: config
+          configMap: {name: corbie-config}
+        - name: nats-ca
+          secret:
+            secretName: nats-server-tls
+            items: [{key: ca.crt, path: ca.crt}]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: feedback
+  labels: {app.kubernetes.io/name: feedback, app.kubernetes.io/part-of: corbie}
+spec:
+  selector: {app.kubernetes.io/name: feedback}
+  ports:
+    - {name: http, port: 8084, targetPort: http}

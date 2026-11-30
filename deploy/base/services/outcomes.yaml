@@ -1,0 +1,70 @@
+# `corbie outcomes`: turns delivery outcomes into ledger events, DSNs, suppressions,
+# and reputation.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: outcomes
+  labels: {app.kubernetes.io/name: outcomes, app.kubernetes.io/part-of: corbie}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app.kubernetes.io/name: outcomes}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: outcomes, app.kubernetes.io/part-of: corbie}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        runAsGroup: 65534
+        fsGroup: 65534
+      initContainers:
+        - name: wait-for-dependencies
+          image: busybox:1.37.0
+          command: [sh, -ec, "until nc -z nats 4222; do sleep 2; done; until nc -z openbao 8200; do sleep 2; done"]
+      containers:
+        - name: outcomes
+          image: corbie
+          imagePullPolicy: IfNotPresent
+          args: [outcomes]
+          env:
+            - {name: APP_ENV, value: production}
+            - {name: APP_SERVICE_NAME, value: outcomes}
+            - {name: APP_LOG_LEVEL, value: info}
+            - {name: APP_CONFIG_FILE, value: /etc/corbie/config.yaml}
+            - {name: VAULT_ADDR, value: "https://openbao:8200"}
+            - name: VAULT_ROLE_ID
+              valueFrom: {secretKeyRef: {name: corbie-approles, key: OUTCOMES_ROLE_ID}}
+            - name: VAULT_SECRET_ID
+              valueFrom: {secretKeyRef: {name: corbie-approles, key: OUTCOMES_SECRET_ID}}
+          ports:
+            - {name: probes, containerPort: 8092}
+          readinessProbe:
+            httpGet: {path: /readyz, port: probes}
+            initialDelaySeconds: 5
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: {path: /healthz, port: probes}
+            initialDelaySeconds: 15
+            periodSeconds: 10
+          resources:
+            requests: {cpu: 100m, memory: 128Mi}
+            limits: {memory: 384Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: config, mountPath: /etc/corbie, readOnly: true}
+            - {name: nats-ca, mountPath: /etc/nats, readOnly: true}
+            - {name: scratch, mountPath: /var/lib/corbie/scratch}
+      volumes:
+        - name: config
+          configMap: {name: corbie-config}
+        - name: nats-ca
+          secret:
+            secretName: nats-server-tls
+            items: [{key: ca.crt, path: ca.crt}]
+        - name: scratch
+          emptyDir: {sizeLimit: 4Gi}

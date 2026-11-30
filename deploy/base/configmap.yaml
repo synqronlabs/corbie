@@ -1,0 +1,145 @@
+# The one configuration file every service reads, mounted at /etc/corbie/config.yaml
+# and named by APP_CONFIG_FILE. Core reads the sections it owns and ignores the rest,
+# so an overlay may add its own.
+#
+# Every sensitive value is a reference resolved from OpenBao at startup, never a
+# literal: `services/{service}/…` is filled in from APP_SERVICE_NAME, and
+# `services/platform/…` holds the material every service shares (the ARC and DSN
+# signing keys, the SRS ring, the relay-grant key, and the token signing keys).
+#
+# The base names Corbie's own platform zone (corbie.mx) and the hosts below it. An
+# overlay changes platform_zone and the hosts to its own domain; nothing here names a
+# cluster, a namespace, or an address, and the listener addresses are the defaults in
+# core/config/defaults.go.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: corbie-config
+  labels: {app.kubernetes.io/part-of: corbie}
+data:
+  config.yaml: |
+    db:
+      dsn_ref: {path: "services/{service}/database", field: dsn}
+      max_open_conns: 25
+      max_idle_conns: 5
+      conn_max_lifetime_seconds: 300
+
+    nats:
+      url_ref: {path: "services/{service}/nats", field: url}
+      username_ref: {path: "services/{service}/nats", field: username}
+      password_ref: {path: "services/{service}/nats", field: password}
+      inbox_prefix: "_INBOX.corbie.{service}"
+      tls_ca_file: /etc/nats/ca.crt
+      tls_server_name: nats
+      connect_timeout_seconds: 10
+
+    # The client-facing tier is a separate JetStream domain behind a leafnode. Only
+    # the authorization callout, the control plane, and the nats job connect to it.
+    nats_client_tier:
+      url_ref: {path: "services/{service}/nats_client_tier", field: url}
+      username_ref: {path: "services/{service}/nats_client_tier", field: username}
+      password_ref: {path: "services/{service}/nats_client_tier", field: password}
+      origin_domain: corbie
+      connect_timeout_seconds: 10
+
+    clickhouse:
+      dsn_ref: {path: "services/{service}/clickhouse", field: dsn}
+
+    etcd:
+      endpoints: ["http://etcd:2379"]
+
+    # The accept path mta, submission, and outcomes share: each pod's own scratch
+    # volume, and the platform's signing identity.
+    accept:
+      scratch:
+        dir: /var/lib/corbie/scratch
+        max_bytes: 4294967296
+      max_sessions: 500
+      platform_signing:
+        domain: forward.corbie.mx
+        arc:
+          selector: arc1
+          private_key_ref: {path: "services/platform/forwarding", field: arc_private_key_pem}
+        dsn:
+          selector: dsn1
+          private_key_ref: {path: "services/platform/forwarding", field: dsn_private_key_pem}
+        srs:
+          active_kid: primary
+          keys:
+            - kid: primary
+              secret_ref: {path: "services/platform/forwarding", field: srs_primary}
+      relay_grants:
+        active_kid: primary
+        keys:
+          - kid: primary
+            secret_ref: {path: "services/platform/relay-grants", field: primary}
+
+    # Routing-script mx.http calls leave mta and submission directly. Non-public
+    # ranges are always refused; blocked_cidrs adds to that list.
+    script_http:
+      blocked_cidrs: []
+
+    smtp_submission:
+      domain: smtp.corbie.mx
+      source_abuse:
+        backend: valkey
+        valkey: {addresses: ["valkey:6379"]}
+      reputation_throttle:
+        backend: valkey
+        valkey: {addresses: ["valkey:6379"]}
+
+    smtp_mta:
+      domain: smtp.corbie.mx
+      rate_limits:
+        backend: valkey
+        valkey: {addresses: ["valkey:6379"]}
+
+    nats_auth_callout:
+      issuer_seed_ref: {path: "services/{service}/keys", field: issuer_seed}
+      xkey_seed_ref: {path: "services/{service}/keys", field: xkey_seed}
+      valkey: {addresses: ["valkey:6379"]}
+
+    mail_notify:
+      raw_message_base_url: "https://api.corbie.mx"
+      signing:
+        active_kid: primary
+        keys:
+          - kid: primary
+            secret_ref: {path: "services/platform/signing", field: raw_message}
+
+    s3_egress:
+      scratch_dir: /var/lib/corbie/scratch
+
+    raw_message:
+      signing:
+        active_kid: primary
+        keys:
+          - kid: primary
+            secret_ref: {path: "services/platform/signing", field: raw_message}
+
+    smtp_feedback:
+      report_domains: ["feedback.corbie.mx"]
+      one_click:
+        base_url: https://api.corbie.mx
+        signing:
+          active_kid: primary
+          keys:
+            - kid: primary
+              secret_ref: {path: "services/platform/signing", field: feedback}
+
+    rspamd:
+      enabled: true
+      addr: http://rspamd:11333
+      controller_addr: http://rspamd:11334
+
+    control_plane:
+      rate_limits:
+        backend: valkey
+        valkey: {addresses: ["valkey:6379"]}
+      dns:
+        platform_zone: corbie.mx
+        inbound_smtp_hostname: smtp.corbie.mx
+        record_ttl_seconds: 300
+        # authorized_sending_sources is an overlay's: it lists the public addresses
+        # and /22 or /24 blocks of the installation's own sending agents, and the
+        # scheduler refuses to start without at least one.

@@ -1,4 +1,4 @@
-# The generic Kubernetes base: Corbie and its in-cluster dependencies, with no
+# The generic Kubernetes base: every in-cluster subcommand and its dependencies, with no
 # environment values. An overlay sets the namespace, the image tag, the public
 # hostnames, and the Secrets the base references but never creates; it may patch
 # anything here. `make check-deploy` renders this directory with its charts and
@@ -13,6 +13,7 @@ kind: Kustomization
 resources:
   - certificates.yaml
   - clickhouse-database-job.yaml
+  - configmap.yaml
   - dependency-observability.yaml
   - internal-dns.yaml
   - nats-client-ingress.yaml
@@ -20,6 +21,23 @@ resources:
   - rspamd-config.yaml
   - scanning.yaml
   - stateful.yaml
+  - services/archive.yaml
+  - services/controlplane.yaml
+  - services/feedback.yaml
+  - services/ledgerwriter.yaml
+  - services/migrate.yaml
+  - services/mta.yaml
+  - services/nats.yaml
+  - services/natscallout.yaml
+  - services/outcomes.yaml
+  - services/rawmessage.yaml
+  - services/scheduler.yaml
+  - services/submission.yaml
+
+# Every service runs the same image with its own subcommand as the argument. An
+# overlay sets the tag it built or pulled (a kustomize images entry matching `corbie`).
+images:
+  - name: corbie
 
 # The zone file of the authoritative CoreDNS the overlay runs. It is a file, not an
 # object, because the overlay owns the server and its zone records.

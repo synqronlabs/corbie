@@ -1,0 +1,53 @@
+# `corbie migrate`: applies the Postgres and ClickHouse schema. It is the only process
+# that changes either schema, and concurrent runs are safe, so an overlay runs it (and
+# re-runs it) before starting or upgrading the services.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: migrate
+  labels: {app.kubernetes.io/name: migrate, app.kubernetes.io/part-of: corbie}
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 600
+  ttlSecondsAfterFinished: 3600
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: migrate, app.kubernetes.io/part-of: corbie}
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        runAsGroup: 65534
+      initContainers:
+        - name: wait-for-dependencies
+          image: busybox:1.37.0
+          command: [sh, -ec, "until nc -z corbie-clickhouse-headless 9000; do sleep 2; done; until nc -z openbao 8200; do sleep 2; done"]
+      containers:
+        - name: migrate
+          image: corbie
+          imagePullPolicy: IfNotPresent
+          args: [migrate]
+          env:
+            - {name: APP_ENV, value: production}
+            - {name: APP_SERVICE_NAME, value: migrate}
+            - {name: APP_LOG_LEVEL, value: info}
+            - {name: APP_CONFIG_FILE, value: /etc/corbie/config.yaml}
+            - {name: VAULT_ADDR, value: "https://openbao:8200"}
+            - name: VAULT_ROLE_ID
+              valueFrom: {secretKeyRef: {name: corbie-approles, key: MIGRATE_ROLE_ID}}
+            - name: VAULT_SECRET_ID
+              valueFrom: {secretKeyRef: {name: corbie-approles, key: MIGRATE_SECRET_ID}}
+          resources:
+            requests: {cpu: 25m, memory: 32Mi}
+            limits: {cpu: 500m, memory: 256Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: config, mountPath: /etc/corbie, readOnly: true}
+      volumes:
+        - name: config
+          configMap: {name: corbie-config}

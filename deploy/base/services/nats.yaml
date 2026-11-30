@@ -1,0 +1,102 @@
+# `corbie nats`: bootstraps the JetStream streams and buckets, prints the callout keys,
+# and writes each in-cluster service's NATS credentials. It replaces mxRaven's
+# create-nats-secrets.sh. Run it once the hub and the client tier are up, and again
+# whenever a service's permissions change; it is safe to re-run.
+#
+# The Secrets it writes, which the Role below lets it read and update and the charts
+# mount (nats-values.yaml, nats-client-values.yaml):
+#
+#   nats-auth-config          the hub's accounts, users, and permissions
+#   nats-client-auth-config   the client tier's account and its leafnode remote
+#   nats-client-credentials   each service's username and password, and the callout keys
+#
+# The credentials inside them are generated from the permission tables in `bus`; nothing
+# in this repository writes them by hand.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: nats
+  labels: {app.kubernetes.io/name: nats, app.kubernetes.io/part-of: corbie}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: nats
+  labels: {app.kubernetes.io/name: nats, app.kubernetes.io/part-of: corbie}
+rules:
+  - apiGroups: [""]
+    resources: [secrets]
+    verbs: [get, update, patch]
+    resourceNames: [nats-auth-config, nats-client-auth-config, nats-client-credentials]
+  # RBAC cannot scope a create to a name, so this rule is the smallest that lets the
+  # job write a Secret that does not exist yet.
+  - apiGroups: [""]
+    resources: [secrets]
+    verbs: [create]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: nats
+  labels: {app.kubernetes.io/name: nats, app.kubernetes.io/part-of: corbie}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: nats}
+subjects:
+  - {kind: ServiceAccount, name: nats}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: nats
+  labels: {app.kubernetes.io/name: nats, app.kubernetes.io/part-of: corbie}
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 300
+  ttlSecondsAfterFinished: 3600
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: nats, app.kubernetes.io/part-of: corbie}
+    spec:
+      restartPolicy: Never
+      serviceAccountName: nats
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        runAsGroup: 65534
+      initContainers:
+        # Both tiers must be serving before the job can bootstrap streams on the hub and
+        # the tier's mirror: it reconciles the mirror over the tier's plain client port.
+        - name: wait-for-dependencies
+          image: busybox:1.37.0
+          command: [sh, -ec, "until nc -z nats 4222; do sleep 2; done; until nc -z nats-client-headless 4222; do sleep 2; done; until nc -z openbao 8200; do sleep 2; done"]
+      containers:
+        - name: nats
+          image: corbie
+          imagePullPolicy: IfNotPresent
+          args: [nats]
+          env:
+            - {name: APP_ENV, value: production}
+            - {name: APP_SERVICE_NAME, value: nats}
+            - {name: APP_LOG_LEVEL, value: info}
+            - {name: APP_CONFIG_FILE, value: /etc/corbie/config.yaml}
+            - {name: VAULT_ADDR, value: "https://openbao:8200"}
+            - name: VAULT_ROLE_ID
+              valueFrom: {secretKeyRef: {name: corbie-approles, key: NATS_ROLE_ID}}
+            - name: VAULT_SECRET_ID
+              valueFrom: {secretKeyRef: {name: corbie-approles, key: NATS_SECRET_ID}}
+          resources:
+            requests: {cpu: 25m, memory: 32Mi}
+            limits: {cpu: 300m, memory: 128Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: config, mountPath: /etc/corbie, readOnly: true}
+            - {name: nats-ca, mountPath: /etc/nats, readOnly: true}
+      volumes:
+        - name: config
+          configMap: {name: corbie-config}
+        - name: nats-ca
+          secret:
+            secretName: nats-server-tls
+            items: [{key: ca.crt, path: ca.crt}]
