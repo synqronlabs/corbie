@@ -13,7 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 
 	db "corbie.sh/store/postgres/gen"
-	platformmail "corbie.sh/systemmail"
+	"corbie.sh/systemmail"
 )
 
 // PlatformMailSettings carries the platform mail addresses a notice needs.
@@ -47,54 +47,54 @@ func enqueueDomainStatusNotice(ctx context.Context, q db.Querier, settings Platf
 		return nil
 	}
 	dashboardURL := strings.TrimRight(settings.DashboardBaseURL, "/") + "/domains"
-	base := platformmail.Base{
+	base := systemmail.Base{
 		SupportEmail: settings.SupportAddress,
 		SiteURL:      settings.SiteBaseURL,
 		DashboardURL: dashboardURL,
 	}
-	facts := []platformmail.Fact{
+	facts := []systemmail.Fact{
 		{Label: "Domain", Value: domain.DomainName},
-		{Label: "Checked on", Value: platformmail.FormatDate(checkedAt)},
+		{Label: "Checked on", Value: noticeDate(checkedAt)},
 	}
-	withChecks := func() []platformmail.Fact {
-		return append(append([]platformmail.Fact{}, facts...),
-			platformmail.Fact{Label: "SPF", Value: verificationWord(result.SPFVerified)},
-			platformmail.Fact{Label: "DKIM", Value: dkimWord(result.DKIMMXR1Verified, result.DKIMMXR2Verified)},
-			platformmail.Fact{Label: "DMARC", Value: verificationWord(result.DMARCVerified)},
+	withChecks := func() []systemmail.Fact {
+		return append(append([]systemmail.Fact{}, facts...),
+			systemmail.Fact{Label: "SPF", Value: verificationWord(result.SPFVerified)},
+			systemmail.Fact{Label: "DKIM", Value: dkimWord(result.DKIMMXR1Verified, result.DKIMMXR2Verified)},
+			systemmail.Fact{Label: "DMARC", Value: verificationWord(result.DMARCVerified)},
 		)
 	}
 	var data any
 	switch kind {
-	case platformmail.KindDomainVerified:
-		base.Status = platformmail.Status{Label: "Domain verified", Tone: "positive"}
-		base.CTA = platformmail.CTA{Label: "Open domains", URL: dashboardURL}
+	case systemmail.KindDomainVerified:
+		base.Status = systemmail.Status{Label: "Domain verified", Tone: "positive"}
+		base.CTA = systemmail.CTA{Label: "Open domains", URL: dashboardURL}
 		base.Facts = withChecks()
-		data = platformmail.DomainVerifiedMessage{Base: base, DomainName: domain.DomainName}
-	case platformmail.KindDomainReverified:
-		base.Status = platformmail.Status{Label: "Domain restored", Tone: "positive"}
-		base.CTA = platformmail.CTA{Label: "Open domains", URL: dashboardURL}
-		base.Facts = append(append([]platformmail.Fact{}, facts...), platformmail.Fact{Label: "SPF, DKIM, DMARC", Value: "All verified"})
-		data = platformmail.DomainReverifiedMessage{Base: base, DomainName: domain.DomainName}
+		data = systemmail.DomainVerifiedMessage{Base: base, DomainName: domain.DomainName}
+	case systemmail.KindDomainReverified:
+		base.Status = systemmail.Status{Label: "Domain restored", Tone: "positive"}
+		base.CTA = systemmail.CTA{Label: "Open domains", URL: dashboardURL}
+		base.Facts = append(append([]systemmail.Fact{}, facts...), systemmail.Fact{Label: "SPF, DKIM, DMARC", Value: "All verified"})
+		data = systemmail.DomainReverifiedMessage{Base: base, DomainName: domain.DomainName}
 	default:
 		failedCheck := failedDNSRecordSummary(result)
-		base.Status = platformmail.Status{Label: "Domain suspended", Tone: "critical"}
-		base.Note = platformmail.Callout{Title: "Check that failed", Body: failedCheck}
-		base.CTA = platformmail.CTA{Label: "Review DNS records", URL: dashboardURL}
+		base.Status = systemmail.Status{Label: "Domain suspended", Tone: "critical"}
+		base.Note = systemmail.Callout{Title: "Check that failed", Body: failedCheck}
+		base.CTA = systemmail.CTA{Label: "Review DNS records", URL: dashboardURL}
 		base.Facts = withChecks()
-		data = platformmail.DomainSuspendedMessage{
+		data = systemmail.DomainSuspendedMessage{
 			Base:        base,
 			DomainName:  domain.DomainName,
 			FailedCheck: failedCheck,
-			CheckedOn:   platformmail.FormatDate(checkedAt),
+			CheckedOn:   noticeDate(checkedAt),
 		}
 	}
 	payload, err := json.Marshal(data)
 	if err != nil {
-		return fmt.Errorf("encode %s platform mail data: %w", kind, err)
+		return fmt.Errorf("encode %s system mail data: %w", kind, err)
 	}
 	resourceType := "domain"
 	resourceID := domain.ID.String()
-	if _, err := q.EnqueuePlatformMailJob(ctx, db.EnqueuePlatformMailJobParams{
+	if _, err := q.EnqueueSystemMailJob(ctx, db.EnqueueSystemMailJobParams{
 		Kind:         string(kind),
 		DedupeKey:    string(kind) + ":" + domain.ID.String() + ":" + checkedAt.UTC().Format(time.RFC3339),
 		TenantID:     pgtype.UUID{Bytes: domain.TenantID, Valid: true},
@@ -105,23 +105,23 @@ func enqueueDomainStatusNotice(ctx context.Context, q db.Querier, settings Platf
 		MaxAttempts:  10,
 		AvailableAt:  pgtype.Timestamptz{Time: checkedAt.UTC(), Valid: true},
 	}); err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		return fmt.Errorf("enqueue %s platform mail: %w", kind, err)
+		return fmt.Errorf("enqueue %s system mail: %w", kind, err)
 	}
 	return nil
 }
 
 // domainStatusNoticeKind maps a status transition to the notice it deserves.
-func domainStatusNoticeKind(priorStatus, newStatus string) (platformmail.Kind, bool) {
+func domainStatusNoticeKind(priorStatus, newStatus string) (systemmail.Kind, bool) {
 	if priorStatus == newStatus {
 		return "", false
 	}
 	switch {
 	case newStatus == "verified" && priorStatus == "suspended":
-		return platformmail.KindDomainReverified, true
+		return systemmail.KindDomainReverified, true
 	case newStatus == "verified":
-		return platformmail.KindDomainVerified, true
+		return systemmail.KindDomainVerified, true
 	case newStatus == "suspended":
-		return platformmail.KindDomainSuspended, true
+		return systemmail.KindDomainSuspended, true
 	default:
 		return "", false
 	}
@@ -129,21 +129,22 @@ func domainStatusNoticeKind(priorStatus, newStatus string) (platformmail.Kind, b
 
 // domainNoticeRecipient resolves the address a domain notice goes to.
 func domainNoticeRecipient(ctx context.Context, q db.Querier, tenantID uuid.UUID) (string, error) {
-	state, err := q.GetTenantIdentityState(ctx, tenantID)
+	owners, err := q.ListActiveWorkspaceOwnerEmails(ctx, tenantID)
 	if err != nil {
-		return "", fmt.Errorf("load tenant identity state for domain notice: %w", err)
+		return "", fmt.Errorf("load workspace owners for domain notice: %w", err)
 	}
-	for _, candidate := range []*string{state.AccountOwnerEmail, state.DefaultUserEmail} {
-		if candidate == nil {
-			continue
-		}
-		if address := strings.TrimSpace(*candidate); address != "" {
-			return address, nil
-		}
+	if len(owners) == 0 {
+		// A workspace may have no owner address; its notice is skipped rather
+		// than sent to a guessed mailbox.
+		return "", nil
 	}
-	// A platform-created tenant may have no owner address; its notice is skipped
-	// rather than sent to a guessed mailbox.
-	return "", nil
+	return strings.TrimSpace(owners[0].Email), nil
+}
+
+// noticeDate renders an instant the way a customer reads it. systemmail's own formatter moved to
+// cloud with the hosted kinds, and a domain notice keeps the same text.
+func noticeDate(value time.Time) string {
+	return value.UTC().Format("2 January 2006")
 }
 
 // failedDNSRecordSummary names the record a customer has to fix, in customer terms.
@@ -180,68 +181,4 @@ func dkimWord(mxr1, mxr2 bool) string {
 	default:
 		return "Failed"
 	}
-}
-
-// enqueueProvisioningFailureNotice tells a workspace owner that setup stopped for
-// good. It runs when the provisioning job has spent its last attempt, so the owner
-// learns once rather than after every retry.
-func enqueueProvisioningFailureNotice(ctx context.Context, q db.Querier, settings PlatformMailSettings, job db.WorkflowJob) error {
-	if !settings.Enabled || job.JobType != "tenant_zitadel_provision" || !job.TenantID.Valid {
-		return nil
-	}
-	tenantID := uuid.UUID(job.TenantID.Bytes)
-	recipient, err := domainNoticeRecipient(ctx, q, tenantID)
-	if err != nil {
-		return err
-	}
-	if recipient == "" {
-		return nil
-	}
-	name := ""
-	if workspace, err := q.GetCustomerWorkspaceByTenant(ctx, tenantID); err == nil {
-		name = strings.TrimSpace(workspace.DisplayName)
-	}
-	if name == "" {
-		name = "your workspace"
-	}
-	message := platformmail.WorkspaceProvisioningFailedMessage{
-		Base: platformmail.Base{
-			SupportEmail: settings.SupportAddress,
-			SiteURL:      settings.SiteBaseURL,
-			DashboardURL: strings.TrimRight(settings.DashboardBaseURL, "/") + "/workspaces",
-			Status:       platformmail.Status{Label: "Setup incomplete", Tone: "critical"},
-			Note: platformmail.Callout{
-				Title: "What is affected",
-				Body:  "Nobody can sign in until setup finishes, so nobody on your team can configure or use the workspace. Nothing has been lost: without a signed-in owner it cannot be configured, so it has not accepted any mail.",
-			},
-			Facts: []platformmail.Fact{
-				{Label: "Workspace", Value: name},
-				{Label: "Failed step", Value: "Creating the identity organization"},
-				{Label: "Attempts", Value: platformmail.FormatCount(int64(job.AttemptCount))},
-			},
-		},
-		WorkspaceName: name,
-		FailedStep:    "creating the identity organization",
-		Attempts:      platformmail.FormatCount(int64(job.AttemptCount)),
-	}
-	payload, err := json.Marshal(message)
-	if err != nil {
-		return fmt.Errorf("encode provisioning failure notice: %w", err)
-	}
-	resourceType := "tenant_identity"
-	resourceID := tenantID.String()
-	if _, err := q.EnqueuePlatformMailJob(ctx, db.EnqueuePlatformMailJobParams{
-		Kind:         string(platformmail.KindWorkspaceProvisioningFailed),
-		DedupeKey:    "workspace_provisioning_failed:" + tenantID.String(),
-		TenantID:     job.TenantID,
-		Recipient:    recipient,
-		Payload:      payload,
-		ResourceType: &resourceType,
-		ResourceID:   &resourceID,
-		MaxAttempts:  10,
-		AvailableAt:  pgtype.Timestamptz{Time: time.Now().UTC(), Valid: true},
-	}); err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		return fmt.Errorf("enqueue provisioning failure notice: %w", err)
-	}
-	return nil
 }

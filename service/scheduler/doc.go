@@ -1,13 +1,12 @@
-// Package scheduler reconciles durable control-plane state with DNS, ZITADEL,
-// and other external systems. Periodic scans and JetStream hints enqueue jobs
-// in Postgres; the workflow table, leases, attempt counts, and capped backoff
-// are the durable retry and idempotency model. The RECONCILIATION stream's
-// dns.verification.requested and identity.tenant.reconcile.requested subjects
-// are wake-up hints rather than the source of truth. Drivers must scope reads
-// and writes by tenant and resource ownership, and must tolerate duplicate
-// delivery after a crash or lease expiry. External failures remain retryable
-// workflow errors and are surfaced in job state; invalid or missing owned
-// resources fail explicitly.
+// Package scheduler reconciles durable control-plane state with DNS and other
+// external systems. Periodic scans and JetStream hints enqueue jobs in
+// Postgres; the workflow table, leases, attempt counts, and capped backoff are
+// the durable retry and idempotency model. The RECONCILIATION stream's
+// dns.verification.requested subject is a wake-up hint rather than the source
+// of truth. Drivers must scope reads and writes by tenant and resource
+// ownership, and must tolerate duplicate delivery after a crash or lease
+// expiry. External failures remain retryable workflow errors and are surfaced
+// in job state; invalid or missing owned resources fail explicitly.
 //
 // # Service shape
 //
@@ -28,26 +27,6 @@
 // good domain becomes verified, a previously verified regression becomes
 // suspended, and everything else stays pending.
 //
-// The tenant identity driver (zitadel.go) handles tenant_zitadel_provision and
-// tenant_zitadel_delete on a 1m scan, triggered by
-// identity.tenant.reconcile.requested. Provisioning marks non-ready work
-// provisioning, ensures the ZITADEL organization (named by tenant slug), the
-// mxRaven project grant with exactly the configured tenant role keys, and the
-// optional default user with exactly the configured project and organization
-// admin roles, then marks the state ready or records last_error. Ready-state
-// runs are drift-only: they do not return to provisioning, preserve ready on
-// failure, and schedule the next check with ready_drift_interval_seconds plus
-// deterministic jitter. Repair is authoritative only for mxRaven-managed
-// objects; it never touches tenant-created users, service users, external IdPs,
-// arbitrary tenant admins, or non-mxRaven grants. A missing stored default user
-// is recreated from persisted bootstrap fields; a missing stored organization ID
-// fails rather than creating a replacement organization. Deletion removes the
-// ZITADEL organization first, then platform DNS projection records and Vault
-// DKIM keys for every tenant domain, then the tenant row; failures keep the
-// tenant in deleting for retry, and provision jobs no-op for deleting or
-// deleted tenants. The ZITADEL operations are expected to be idempotent across
-// duplicate hints, periodic scans, and job retries.
-//
 // # Workflow job model
 //
 // Postgres is the durable queue. EnqueueWorkflowJob persists a job with a dedupe
@@ -58,10 +37,9 @@
 // scheduler.workflow.lease_timeout_seconds another process may reclaim a stale
 // running job and increment attempt_count, because the prior attempt may have
 // partially executed. Exhausted failed jobs remain for history but no longer
-// block dedupe; a requeue creates a fresh active job. Identity scans bound work
-// with scan_limit and space ZITADEL calls with zitadel_min_interval_ms. Trigger
-// sources are api, periodic, nats, and manual; this service currently uses
-// periodic scans plus NATS hints.
+// block dedupe; a requeue creates a fresh active job. Trigger sources are api,
+// periodic, nats, and manual; this service currently uses periodic scans plus
+// NATS hints.
 //
 // # Messaging and health
 //
@@ -71,10 +49,9 @@
 // dropped hint does not lose work. The probe server (scheduler.probes.addr,
 // default :8082) serves GET /healthz for liveness and GET /readyz for readiness.
 // Readiness turns ready only after the stream, subscriptions, scan loops, and
-// worker loop initialize and the configured Postgres, NATS, etcd, DNS, Vault,
-// and ZITADEL checks pass; shutdown flips readiness off before draining. Without
-// a messaging client the service still scans periodically; without a ZITADEL
-// client only the DNS driver registers.
+// worker loop initialize and the configured Postgres, NATS, etcd, DNS, and
+// Vault checks pass; shutdown flips readiness off before draining. Without a
+// messaging client the service still scans periodically.
 //
 // Invariants contributors must preserve: jobs stay idempotent and tolerate
 // retries and duplicate triggers; dedupe stays resource-scoped; Postgres

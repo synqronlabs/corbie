@@ -13,10 +13,9 @@ import (
 	"github.com/nats-io/nats.go/jetstream"
 
 	"corbie.sh/config"
-	controlplane "corbie.sh/controlplane"
-	dnsstore "corbie.sh/dns"
+	"corbie.sh/dns"
 	reconcile "corbie.sh/jobs"
-	secretstore "corbie.sh/secrets"
+	"corbie.sh/secrets"
 	db "corbie.sh/store/postgres/gen"
 )
 
@@ -28,11 +27,11 @@ type domainDNSProvisionJobPayload struct {
 
 type domainKeyProvisioner interface {
 	domainKeyReader
-	PutDKIMKeys(ctx context.Context, tenantID, domainID uuid.UUID, keys controlplane.DKIMKeyPairSet) error
+	PutDKIMKeys(ctx context.Context, tenantID, domainID uuid.UUID, keys secrets.DKIMKeyPairSet) error
 }
 
 type sendingDomainDNSStore interface {
-	PublishSendingDomain(ctx context.Context, records dnsstore.SendingDomainRecords) error
+	PublishSendingDomain(ctx context.Context, records dns.SendingDomainRecords) error
 	DeleteSendingDomain(ctx context.Context, token string) error
 }
 
@@ -41,10 +40,10 @@ type domainDNSProvisionDriver struct {
 	queries   db.Querier
 	dnsStore  sendingDomainDNSStore
 	keyStore  domainKeyProvisioner
-	dnsConfig controlplane.DomainDNSConfig
+	dnsConfig dns.DomainDNSConfig
 }
 
-func newDomainDNSProvisionDriver(logger *slog.Logger, queries db.Querier, dnsStore sendingDomainDNSStore, keyStore domainKeyProvisioner, dnsConfig controlplane.DomainDNSConfig) workflowDriver {
+func newDomainDNSProvisionDriver(logger *slog.Logger, queries db.Querier, dnsStore sendingDomainDNSStore, keyStore domainKeyProvisioner, dnsConfig dns.DomainDNSConfig) workflowDriver {
 	return &domainDNSProvisionDriver{
 		logger:    logger,
 		queries:   queries,
@@ -132,7 +131,7 @@ func (d *domainDNSProvisionDriver) ProcessJob(ctx context.Context, job db.Workfl
 		return err
 	}
 
-	if err := d.dnsStore.PublishSendingDomain(ctx, dnsstore.SendingDomainRecords{
+	if err := d.dnsStore.PublishSendingDomain(ctx, dns.SendingDomainRecords{
 		Token:       domain.VerificationToken,
 		DKIMActive:  keys.MXR1TXT,
 		DKIMStaging: keys.MXR2TXT,
@@ -157,43 +156,43 @@ func (d *domainDNSProvisionDriver) ProcessJob(ctx context.Context, job db.Workfl
 	})
 }
 
-func (d *domainDNSProvisionDriver) ensureDKIMKeys(ctx context.Context, domain db.Domain) (controlplane.DKIMKeyPairSet, error) {
+func (d *domainDNSProvisionDriver) ensureDKIMKeys(ctx context.Context, domain db.Domain) (secrets.DKIMKeyPairSet, error) {
 	privateKeys, err := d.keyStore.GetDKIMPrivateKeys(ctx, domain.TenantID, domain.ID)
 	if err == nil {
 		keys, err := dkimKeyPairSetFromPrivateKeys(privateKeys)
 		if err != nil {
-			return controlplane.DKIMKeyPairSet{}, err
+			return secrets.DKIMKeyPairSet{}, err
 		}
 		return keys, nil
 	}
 
-	if !errors.Is(err, secretstore.ErrNotFound) {
-		return controlplane.DKIMKeyPairSet{}, fmt.Errorf("read existing DKIM keys: %w", err)
+	if !errors.Is(err, secrets.ErrNotFound) {
+		return secrets.DKIMKeyPairSet{}, fmt.Errorf("read existing DKIM keys: %w", err)
 	}
-	keys, genErr := controlplane.GenerateRSA2048DKIMKeyPairSet()
+	keys, genErr := secrets.GenerateRSA2048DKIMKeyPairSet()
 	if genErr != nil {
-		return controlplane.DKIMKeyPairSet{}, fmt.Errorf("generate DKIM keys after read failure %q: %w", err.Error(), genErr)
+		return secrets.DKIMKeyPairSet{}, fmt.Errorf("generate DKIM keys after read failure %q: %w", err.Error(), genErr)
 	}
 	if putErr := d.keyStore.PutDKIMKeys(ctx, domain.TenantID, domain.ID, keys); putErr != nil {
-		return controlplane.DKIMKeyPairSet{}, fmt.Errorf("store DKIM keys after read failure %q: %w", err.Error(), putErr)
+		return secrets.DKIMKeyPairSet{}, fmt.Errorf("store DKIM keys after read failure %q: %w", err.Error(), putErr)
 	}
 	return keys, nil
 }
 
-func dkimKeyPairSetFromPrivateKeys(privateKeys map[string]string) (controlplane.DKIMKeyPairSet, error) {
+func dkimKeyPairSetFromPrivateKeys(privateKeys map[string]string) (secrets.DKIMKeyPairSet, error) {
 	mxr1Private := privateKeyForSelector(privateKeys, dkimSelectorActive)
 	mxr1TXT, err := dkimTXTFromPrivateKey(mxr1Private)
 	if err != nil {
-		return controlplane.DKIMKeyPairSet{}, fmt.Errorf("build mxr1 DKIM TXT: %w", err)
+		return secrets.DKIMKeyPairSet{}, fmt.Errorf("build mxr1 DKIM TXT: %w", err)
 	}
 
 	mxr2Private := privateKeyForSelector(privateKeys, dkimSelectorStaging)
 	mxr2TXT, err := dkimTXTFromPrivateKey(mxr2Private)
 	if err != nil {
-		return controlplane.DKIMKeyPairSet{}, fmt.Errorf("build mxr2 DKIM TXT: %w", err)
+		return secrets.DKIMKeyPairSet{}, fmt.Errorf("build mxr2 DKIM TXT: %w", err)
 	}
 
-	return controlplane.DKIMKeyPairSet{
+	return secrets.DKIMKeyPairSet{
 		MXR1PrivateKeyPEM: mxr1Private,
 		MXR2PrivateKeyPEM: mxr2Private,
 		MXR1TXT:           mxr1TXT,
@@ -236,20 +235,20 @@ func (d *domainDNSProvisionDriver) enqueueDNSVerification(ctx context.Context, d
 
 func (d *domainDNSProvisionDriver) recordTTL() uint32 {
 	if d.dnsConfig.RecordTTL == 0 {
-		return dnsstore.DefaultTTL
+		return dns.DefaultTTL
 	}
 	return d.dnsConfig.RecordTTL
 }
 
-func controlPlaneDNSConfig(cfg config.ControlPlaneDNS) controlplane.DomainDNSConfig {
-	recordTTL := dnsstore.DefaultTTL
+func controlPlaneDNSConfig(cfg config.ControlPlaneDNS) dns.DomainDNSConfig {
+	recordTTL := dns.DefaultTTL
 	if cfg.RecordTTLSeconds > 0 {
 		recordTTL = uint32(cfg.RecordTTLSeconds) // #nosec G115 -- TTL is validated config
 	}
 	if recordTTL == 0 {
-		recordTTL = dnsstore.DefaultTTL
+		recordTTL = dns.DefaultTTL
 	}
-	return controlplane.DomainDNSConfig{
+	return dns.DomainDNSConfig{
 		PlatformZone:        cfg.PlatformZone,
 		InboundSMTPHostname: cfg.InboundSMTPHostname,
 		RecordTTL:           recordTTL,

@@ -19,7 +19,7 @@ import (
 
 	eventsapi "corbie.sh/api/proto/gen/corbie/v1"
 	"corbie.sh/config"
-	dnsstore "corbie.sh/dns"
+	"corbie.sh/dns"
 	reconcile "corbie.sh/jobs"
 	db "corbie.sh/store/postgres/gen"
 )
@@ -276,7 +276,7 @@ func (d *dnsVerificationDriver) verifySPF(ctx context.Context, domain db.Domain)
 	if err != nil {
 		return false, fmt.Errorf("lookup bounce MX %q: %w", expectedCustomerTarget, err)
 	}
-	return hasExpectedMX(mxRecords, d.dns.InboundSMTPHostname, dnsstore.BounceMXPriority), nil
+	return hasExpectedMX(mxRecords, d.dns.InboundSMTPHostname, dns.BounceMXPriority), nil
 }
 
 func (d *dnsVerificationDriver) verifyDKIM(ctx context.Context, domain db.Domain) (bool, bool, error) {

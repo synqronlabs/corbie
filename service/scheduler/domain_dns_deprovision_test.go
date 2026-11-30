@@ -12,7 +12,7 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
-	dnsstore "corbie.sh/dns"
+	"corbie.sh/dns"
 	reconcile "corbie.sh/jobs"
 	db "corbie.sh/store/postgres/gen"
 	dbmocks "corbie.sh/store/postgres/gen/mocks"
@@ -23,7 +23,7 @@ type fakeDomainDNSCleanupStore struct {
 	deleteErr     error
 }
 
-func (s *fakeDomainDNSCleanupStore) PublishSendingDomain(context.Context, dnsstore.SendingDomainRecords) error {
+func (s *fakeDomainDNSCleanupStore) PublishSendingDomain(context.Context, dns.SendingDomainRecords) error {
 	return nil
 }
 

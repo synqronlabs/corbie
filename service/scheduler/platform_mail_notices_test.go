@@ -12,7 +12,7 @@ import (
 
 	db "corbie.sh/store/postgres/gen"
 	"corbie.sh/store/postgres/gen/mocks"
-	platformmail "corbie.sh/systemmail"
+	"corbie.sh/systemmail"
 )
 
 func schedulerMailSettings() PlatformMailSettings {
@@ -27,13 +27,13 @@ func schedulerMailSettings() PlatformMailSettings {
 func TestDomainStatusNoticeKind(t *testing.T) {
 	for _, testCase := range []struct {
 		prior, next string
-		want        platformmail.Kind
+		want        systemmail.Kind
 		ok          bool
 	}{
-		{"pending", "verified", platformmail.KindDomainVerified, true},
-		{"", "verified", platformmail.KindDomainVerified, true},
-		{"verified", "suspended", platformmail.KindDomainSuspended, true},
-		{"suspended", "verified", platformmail.KindDomainReverified, true},
+		{"pending", "verified", systemmail.KindDomainVerified, true},
+		{"", "verified", systemmail.KindDomainVerified, true},
+		{"verified", "suspended", systemmail.KindDomainSuspended, true},
+		{"suspended", "verified", systemmail.KindDomainReverified, true},
 		{"verified", "verified", "", false},
 		{"pending", "pending", "", false},
 	} {
@@ -50,21 +50,21 @@ func TestSchedulerQueuesDomainVerificationNotice(t *testing.T) {
 	domainID := uuid.MustParse("01a15880-4788-70da-ab78-5abaad0445c1")
 	owner := "owner@example.test"
 	queries := mocks.NewMockQuerier(t)
-	var captured db.EnqueuePlatformMailJobParams
+	var captured db.EnqueueSystemMailJobParams
 
-	queries.EXPECT().GetTenantIdentityState(mock.Anything, tenantID).Return(db.TenantIdentityState{TenantID: tenantID, AccountOwnerEmail: &owner}, nil).Once()
-	queries.EXPECT().EnqueuePlatformMailJob(mock.Anything, mock.MatchedBy(func(params db.EnqueuePlatformMailJobParams) bool {
+	queries.EXPECT().ListActiveWorkspaceOwnerEmails(mock.Anything, tenantID).Return([]db.ListActiveWorkspaceOwnerEmailsRow{{UserID: uuid.New(), Email: owner}}, nil).Once()
+	queries.EXPECT().EnqueueSystemMailJob(mock.Anything, mock.MatchedBy(func(params db.EnqueueSystemMailJobParams) bool {
 		captured = params
 		return true
-	})).Return(db.PlatformMailJob{}, nil).Once()
+	})).Return(db.SystemMailJob{}, nil).Once()
 
 	domain := db.Domain{ID: domainID, TenantID: tenantID, DomainName: "northwind.example", Status: ptr("pending")}
 	result := dnsVerificationResult{SPFVerified: true, DKIMMXR1Verified: true, DKIMMXR2Verified: true, DKIMVerified: true, DMARCVerified: true, Status: "verified"}
 	require.NoError(t, enqueueDomainStatusNotice(context.Background(), queries, schedulerMailSettings(), domain, "pending", "verified", result, time.Now().UTC()))
 
-	require.Equal(t, string(platformmail.KindDomainVerified), captured.Kind)
+	require.Equal(t, string(systemmail.KindDomainVerified), captured.Kind)
 	require.Equal(t, "owner@example.test", captured.Recipient)
-	var message platformmail.DomainVerifiedMessage
+	var message systemmail.DomainVerifiedMessage
 	require.NoError(t, json.Unmarshal(captured.Payload, &message))
 	require.Equal(t, "northwind.example", message.DomainName)
 }
@@ -72,7 +72,7 @@ func TestSchedulerQueuesDomainVerificationNotice(t *testing.T) {
 func TestSchedulerSkipsNoticeWhenNoOwnerAddress(t *testing.T) {
 	tenantID := uuid.MustParse("01a15880-4788-70da-ab78-5abaad0445c2")
 	queries := mocks.NewMockQuerier(t)
-	queries.EXPECT().GetTenantIdentityState(mock.Anything, tenantID).Return(db.TenantIdentityState{TenantID: tenantID}, nil).Once()
+	queries.EXPECT().ListActiveWorkspaceOwnerEmails(mock.Anything, tenantID).Return(nil, nil).Once()
 
 	domain := db.Domain{ID: uuid.New(), TenantID: tenantID, DomainName: "northwind.example"}
 	result := dnsVerificationResult{SPFVerified: true, DKIMVerified: true, Status: "verified"}

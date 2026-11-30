@@ -9,7 +9,6 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"reflect"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -83,28 +82,24 @@ type workflowDriver interface {
 	ProcessJob(ctx context.Context, job db.WorkflowJob) error
 }
 
-// Options configures the scheduler service: database, messaging, identity,
-// DNS, probes, and job polling bounds. Zero durations take safe defaults at
-// construction.
+// Options configures the scheduler service: database, messaging, DNS, probes,
+// and job polling bounds. Zero durations take safe defaults at construction.
 type Options struct {
-	Queries                 db.Querier
-	MessagingClient         *messaging.Client
-	IdentityClient          identityClient
-	IdentityProviderSecrets IdentityProviderSecretStore
-	Identity                TenantIdentityOptions
-	DomainKeys              domainKeyReader
-	DomainDNSStore          sendingDomainDNSStore
-	DNS                     config.ControlPlaneDNS
-	PlatformMail            PlatformMailSettings
-	TxRunner                QueryTxRunner
-	DNSChecker              dnsChecker
-	ProbeAddr               string
-	ReadinessCheck          ReadinessCheck
-	ReadinessChecks         []probes.Check
-	JobPollInterval         time.Duration
-	JobBatchSize            int32
-	JobLeaseTimeout         time.Duration
-	WorkerID                string
+	Queries         db.Querier
+	MessagingClient *messaging.Client
+	DomainKeys      domainKeyReader
+	DomainDNSStore  sendingDomainDNSStore
+	DNS             config.ControlPlaneDNS
+	PlatformMail    PlatformMailSettings
+	TxRunner        QueryTxRunner
+	DNSChecker      dnsChecker
+	ProbeAddr       string
+	ReadinessCheck  ReadinessCheck
+	ReadinessChecks []probes.Check
+	JobPollInterval time.Duration
+	JobBatchSize    int32
+	JobLeaseTimeout time.Duration
+	WorkerID        string
 }
 
 // Service reconciles external state via workflow drivers: it polls durable
@@ -113,23 +108,20 @@ type Options struct {
 type Service struct {
 	logger *slog.Logger
 
-	queries                 db.Querier
-	messagingClient         *messaging.Client
-	identityClient          identityClient
-	identityProviderSecrets IdentityProviderSecretStore
-	domainKeys              domainKeyReader
-	domainDNSStore          sendingDomainDNSStore
-	dns                     config.ControlPlaneDNS
-	dnsChecker              dnsChecker
-	probeAddr               string
-	readinessCheck          ReadinessCheck
-	readinessChecks         []probes.Check
-	jobPollInterval         time.Duration
-	jobBatchSize            int32
-	jobLeaseTimeout         time.Duration
-	workerID                string
-	platformMail            PlatformMailSettings
-	txRunner                QueryTxRunner
+	queries         db.Querier
+	messagingClient *messaging.Client
+	domainKeys      domainKeyReader
+	domainDNSStore  sendingDomainDNSStore
+	dns             config.ControlPlaneDNS
+	dnsChecker      dnsChecker
+	probeAddr       string
+	readinessCheck  ReadinessCheck
+	readinessChecks []probes.Check
+	jobPollInterval time.Duration
+	jobBatchSize    int32
+	jobLeaseTimeout time.Duration
+	workerID        string
+	platformMail    PlatformMailSettings
 
 	ready       atomic.Bool
 	probeServer *http.Server
@@ -172,26 +164,23 @@ func New(logger *slog.Logger, opts Options) *Service {
 	}
 
 	service := &Service{
-		logger:                  logger,
-		queries:                 opts.Queries,
-		messagingClient:         opts.MessagingClient,
-		identityClient:          opts.IdentityClient,
-		identityProviderSecrets: opts.IdentityProviderSecrets,
-		domainKeys:              opts.DomainKeys,
-		domainDNSStore:          opts.DomainDNSStore,
-		dns:                     opts.DNS,
-		dnsChecker:              opts.DNSChecker,
-		probeAddr:               probeAddr,
-		readinessCheck:          opts.ReadinessCheck,
-		readinessChecks:         append([]probes.Check(nil), opts.ReadinessChecks...),
-		jobPollInterval:         jobPollInterval,
-		jobBatchSize:            jobBatchSize,
-		jobLeaseTimeout:         jobLeaseTimeout,
-		workerID:                workerID,
-		platformMail:            opts.PlatformMail,
-		txRunner:                opts.TxRunner,
-		jobHandlers:             make(map[string]workflowDriver),
-		tracer:                  otel.Tracer(instrumentationName),
+		logger:          logger,
+		queries:         opts.Queries,
+		messagingClient: opts.MessagingClient,
+		domainKeys:      opts.DomainKeys,
+		domainDNSStore:  opts.DomainDNSStore,
+		dns:             opts.DNS,
+		dnsChecker:      opts.DNSChecker,
+		probeAddr:       probeAddr,
+		readinessCheck:  opts.ReadinessCheck,
+		readinessChecks: append([]probes.Check(nil), opts.ReadinessChecks...),
+		jobPollInterval: jobPollInterval,
+		jobBatchSize:    jobBatchSize,
+		jobLeaseTimeout: jobLeaseTimeout,
+		workerID:        workerID,
+		platformMail:    opts.PlatformMail,
+		jobHandlers:     make(map[string]workflowDriver),
+		tracer:          otel.Tracer(instrumentationName),
 	}
 	metrics, err := newSchedulerMetrics(otel.Meter(instrumentationName))
 	if err != nil {
@@ -216,24 +205,7 @@ func New(logger *slog.Logger, opts Options) *Service {
 	}
 	service.registerDriver(newDNSVerificationDriver(logger, opts.Queries, opts.DNS, service.dnsChecker, service.domainKeys, service.platformMail, opts.TxRunner))
 	service.registerDriver(newInboundRouteDNSVerificationDriver(logger, opts.Queries, opts.DNS, service.dnsChecker))
-	if !isNilIdentityClient(service.identityClient) {
-		service.registerDriver(newTenantIdentityDriver(logger, opts.Queries, service.identityClient, opts.Identity, service.domainDNSStore, domainKeyCleanup, opts.IdentityProviderSecrets))
-	}
-
 	return service
-}
-
-func isNilIdentityClient(client identityClient) bool {
-	if client == nil {
-		return true
-	}
-	value := reflect.ValueOf(client)
-	switch value.Kind() {
-	case reflect.Chan, reflect.Func, reflect.Interface, reflect.Map, reflect.Pointer, reflect.Slice:
-		return value.IsNil()
-	default:
-		return false
-	}
 }
 
 // Run polls durable jobs, runs driver scans, and serves subscriptions until
@@ -241,9 +213,6 @@ func isNilIdentityClient(client identityClient) bool {
 func (s *Service) Run(ctx context.Context) error {
 	if s.queries == nil {
 		return errors.New("scheduler requires queries")
-	}
-	if !isNilIdentityClient(s.identityClient) && s.identityProviderSecrets == nil {
-		return errors.New("scheduler requires identity provider secret storage when ZITADEL is configured")
 	}
 
 	probeErrCh, stopProbes, err := s.startProbeServer(ctx)
@@ -270,7 +239,6 @@ func (s *Service) Run(ctx context.Context) error {
 
 	var wg sync.WaitGroup
 	s.startScanLoops(ctx, &wg)
-	s.startTrialEndingSweep(ctx, &wg)
 	s.startJobWorker(ctx, &wg)
 	s.ready.Store(true)
 
@@ -347,33 +315,6 @@ func (s *Service) registerDriver(driver workflowDriver) {
 	for _, jobType := range driver.JobTypes() {
 		s.jobHandlers[jobType] = driver
 	}
-}
-
-// startTrialEndingSweep runs the trial-ending sweep on its own cadence. It is not a
-// workflow driver, because it queues platform mail rather than reconciliation jobs,
-// and it sweeps once at startup so a restart does not delay a notice that is due.
-func (s *Service) startTrialEndingSweep(ctx context.Context, wg *sync.WaitGroup) {
-	sweep := func() {
-		if err := s.scanTrialEndingNotices(ctx); err != nil && !errors.Is(err, context.Canceled) {
-			telemetry.LoggerWithTrace(s.logger, ctx).ErrorContext(ctx, "trial ending sweep failed", slog.String("err", err.Error()))
-		}
-	}
-
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
-		sweep()
-		ticker := time.NewTicker(trialEndingSweepInterval)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-ticker.C:
-				sweep()
-			}
-		}
-	}()
 }
 
 // startScanLoops starts every driver's scan loop.
@@ -657,20 +598,6 @@ func (s *Service) subscribeDNSVerificationRequests(ctx context.Context, handler 
 	)
 }
 
-func (s *Service) subscribeTenantIdentityRequests(ctx context.Context, handler func(context.Context, *eventsapi.TenantIdentityReconcileRequested) error) (jetstream.ConsumeContext, error) {
-	return messaging.Subscribe(
-		ctx,
-		s.messagingClient,
-		reconciliationStreamName,
-		"reconcile-tenant-identity",
-		reconcile.SubjectTenantIdentityReconcileRequested,
-		func() *eventsapi.TenantIdentityReconcileRequested {
-			return &eventsapi.TenantIdentityReconcileRequested{}
-		},
-		handler,
-	)
-}
-
 func (s *Service) failWorkflowJob(ctx context.Context, job db.WorkflowJob, cause error) error {
 	delay := workflowRetryDelay(job.AttemptCount + 1)
 	params := db.FailWorkflowJobParams{
@@ -679,35 +606,13 @@ func (s *Service) failWorkflowJob(ctx context.Context, job db.WorkflowJob, cause
 		LastError:    stringPtr(cause.Error()),
 		AvailableAt:  time.Now().UTC().Add(delay),
 	}
-	// The last attempt is the one that makes the failure permanent, and a terminal
-	// job is never scanned again, so the failure record and the owner's notice
-	// commit together. A logged-only failure here would silently lose the notice.
-	var err error
-	if job.AttemptCount+1 >= job.MaxAttempts {
-		err = s.runInTx(ctx, func(q db.Querier) error {
-			if _, failErr := q.FailWorkflowJob(ctx, params); failErr != nil {
-				return failErr
-			}
-			return enqueueProvisioningFailureNotice(ctx, q, s.platformMail, job)
-		})
-	} else {
-		_, err = s.queries.FailWorkflowJob(ctx, params)
-	}
+	_, err := s.queries.FailWorkflowJob(ctx, params)
 	if errors.Is(err, pgx.ErrNoRows) {
 		// Another worker owns this attempt, so it is not this worker's failure to
 		// report.
 		return nil
 	}
 	return err
-}
-
-// runInTx runs fn inside a transaction, or against the plain querier when no
-// runner is configured.
-func (s *Service) runInTx(ctx context.Context, fn func(db.Querier) error) error {
-	if s.txRunner == nil {
-		return fn(s.queries)
-	}
-	return s.txRunner.RunInTx(ctx, fn)
 }
 
 func workflowRetryDelay(attemptCount int32) time.Duration {

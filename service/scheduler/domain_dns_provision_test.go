@@ -12,9 +12,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"corbie.sh/config"
-	controlplane "corbie.sh/controlplane"
 	reconcile "corbie.sh/jobs"
-	secretstore "corbie.sh/secrets"
+	"corbie.sh/secrets"
 	db "corbie.sh/store/postgres/gen"
 	dbmocks "corbie.sh/store/postgres/gen/mocks"
 )
@@ -35,7 +34,7 @@ func TestDomainDNSProvisionSkipsInboundOnlyDomain(t *testing.T) {
 type fakeDomainKeyProvisioner struct {
 	keys   map[string]string
 	getErr error
-	put    []controlplane.DKIMKeyPairSet
+	put    []secrets.DKIMKeyPairSet
 }
 
 func (f *fakeDomainKeyProvisioner) GetDKIMPrivateKeys(context.Context, uuid.UUID, uuid.UUID) (map[string]string, error) {
@@ -45,7 +44,7 @@ func (f *fakeDomainKeyProvisioner) GetDKIMPrivateKeys(context.Context, uuid.UUID
 	return f.keys, nil
 }
 
-func (f *fakeDomainKeyProvisioner) PutDKIMKeys(_ context.Context, _ uuid.UUID, _ uuid.UUID, keys controlplane.DKIMKeyPairSet) error {
+func (f *fakeDomainKeyProvisioner) PutDKIMKeys(_ context.Context, _ uuid.UUID, _ uuid.UUID, keys secrets.DKIMKeyPairSet) error {
 	f.put = append(f.put, keys)
 	f.keys = map[string]string{
 		"mxr1_private_key": keys.MXR1PrivateKeyPEM,
@@ -79,7 +78,7 @@ func TestDomainDNSProvisionEnsureDKIMKeysUsesExistingKeys(t *testing.T) {
 }
 
 func TestDomainDNSProvisionEnsureDKIMKeysRepairsMissingKeys(t *testing.T) {
-	keyStore := &fakeDomainKeyProvisioner{getErr: secretstore.ErrNotFound}
+	keyStore := &fakeDomainKeyProvisioner{getErr: secrets.ErrNotFound}
 	driver := &domainDNSProvisionDriver{keyStore: keyStore}
 
 	keys, err := driver.ensureDKIMKeys(t.Context(), db.Domain{
