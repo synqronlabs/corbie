@@ -7,15 +7,22 @@ import (
 
 	"corbie.sh/controlplane/api"
 	"corbie.sh/controlplane/api/gen"
+	"corbie.sh/identity"
 	db "corbie.sh/store/postgres/gen"
 )
 
 // pageKey binds a workspace list's page tokens to the list.
 const pageKey = "platform-tenants"
 
-// actorUntilIdentity is who the hold history records as acting until identity lands (T20) and an
-// operation knows its caller; until then every authenticated operation is refused anyway.
-const actorUntilIdentity = "operator"
+// actor names who made a change, as the hold history records it: the authenticated caller. The
+// security handler admits only platform administrators' sessions to these operations, so a
+// missing principal is a wiring fault and is recorded as the operator.
+func actor(ctx context.Context) string {
+	if p, ok := identity.FromContext(ctx); ok {
+		return p.Actor()
+	}
+	return OperatorOwner
+}
 
 // errNotResolved is a tenant-bound operation that reached its handler without Resolve.
 var errNotResolved = errors.New("tenant: the operation's workspace was not resolved")
@@ -84,7 +91,7 @@ func (h *Handler) CreateTenant(ctx context.Context, req *gen.CreateTenantRequest
 
 // RequestTenantDeletion closes the workspace and releases its holds.
 func (h *Handler) RequestTenantDeletion(ctx context.Context, params gen.RequestTenantDeletionParams) (gen.RequestTenantDeletionRes, error) {
-	t, err := h.svc.Close(ctx, string(params.Slug), actorUntilIdentity)
+	t, err := h.svc.Close(ctx, string(params.Slug), actor(ctx))
 	if err != nil {
 		return api.Fail[gen.RequestTenantDeletionRes](ctx, h.errs, err), nil
 	}
@@ -115,7 +122,7 @@ func (h *Handler) CreateTenantHold(ctx context.Context, req *gen.SetTenantHoldRe
 		return api.Fail[gen.CreateTenantHoldRes](ctx, h.errs, err), nil
 	}
 	hold, err := h.svc.SetHold(ctx, HoldChange{
-		Slug: string(params.Slug), Scope: string(params.Scope), Owner: OperatorOwner, Reason: reason, Actor: actorUntilIdentity,
+		Slug: string(params.Slug), Scope: string(params.Scope), Owner: OperatorOwner, Reason: reason, Actor: actor(ctx),
 	})
 	if err != nil {
 		return api.Fail[gen.CreateTenantHoldRes](ctx, h.errs, err), nil
@@ -125,7 +132,7 @@ func (h *Handler) CreateTenantHold(ctx context.Context, req *gen.SetTenantHoldRe
 
 // DeleteTenantHold releases the operator's hold on the workspace in the scope.
 func (h *Handler) DeleteTenantHold(ctx context.Context, params gen.DeleteTenantHoldParams) (gen.DeleteTenantHoldRes, error) {
-	change := HoldChange{Slug: string(params.Slug), Scope: string(params.Scope), Owner: OperatorOwner, Actor: actorUntilIdentity}
+	change := HoldChange{Slug: string(params.Slug), Scope: string(params.Scope), Owner: OperatorOwner, Actor: actor(ctx)}
 	if err := h.svc.ReleaseHold(ctx, change); err != nil {
 		return api.Fail[gen.DeleteTenantHoldRes](ctx, h.errs, err), nil
 	}
