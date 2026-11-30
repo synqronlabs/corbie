@@ -202,23 +202,29 @@ func New(logger *slog.Logger, opts Options) *Service {
 		service.dnsChecker = newNetDNSChecker()
 	}
 
+	service.registerDrivers(opts, logger)
+	return service
+}
+
+// registerDrivers adds every workflow the built service can run. The
+// dependencies each one needs decide whether it exists: a deployment without a
+// key provisioner, for example, has no DNS publication driver.
+func (s *Service) registerDrivers(opts Options, logger *slog.Logger) {
 	var domainKeyCleanup domainKeyCleanupStore
-	if cleanup, ok := service.domainKeys.(domainKeyCleanupStore); ok {
+	if cleanup, ok := s.domainKeys.(domainKeyCleanupStore); ok {
 		domainKeyCleanup = cleanup
 	}
-
-	if domainKeyStore, ok := service.domainKeys.(domainKeyProvisioner); ok && service.domainDNSStore != nil {
-		service.registerDriver(newDomainDNSProvisionDriver(logger, opts.Queries, service.domainDNSStore, domainKeyStore, controlPlaneDNSConfig(opts.DNS)))
+	if domainKeyStore, ok := s.domainKeys.(domainKeyProvisioner); ok && s.domainDNSStore != nil {
+		s.registerDriver(newDomainDNSProvisionDriver(logger, opts.Queries, s.domainDNSStore, domainKeyStore, controlPlaneDNSConfig(opts.DNS)))
 	}
-	if domainKeyCleanup != nil && service.domainDNSStore != nil {
-		service.registerDriver(newDomainDNSDeprovisionDriver(logger, opts.Queries, service.domainDNSStore, domainKeyCleanup))
+	if domainKeyCleanup != nil && s.domainDNSStore != nil {
+		s.registerDriver(newDomainDNSDeprovisionDriver(logger, opts.Queries, s.domainDNSStore, domainKeyCleanup))
 	}
-	service.registerDriver(newDNSVerificationDriver(logger, opts.Queries, opts.DNS, service.dnsChecker, service.domainKeys, service.platformMail, opts.TxRunner))
-	service.registerDriver(newInboundRouteDNSVerificationDriver(logger, opts.Queries, opts.DNS, service.dnsChecker))
+	s.registerDriver(newDNSVerificationDriver(logger, opts.Queries, opts.DNS, s.dnsChecker, s.domainKeys, s.platformMail, opts.TxRunner))
+	s.registerDriver(newInboundRouteDNSVerificationDriver(logger, opts.Queries, opts.DNS, s.dnsChecker))
 	if opts.Holds != nil {
-		service.registerDriver(newHoldReconcileDriver(logger, opts.Queries, opts.Holds))
+		s.registerDriver(newHoldReconcileDriver(logger, opts.Queries, opts.Holds))
 	}
-	return service
 }
 
 // Run polls durable jobs, runs driver scans, and serves subscriptions until
