@@ -24,7 +24,7 @@ a particular client generator.
 ## Contract rules
 
 - Use stable, unique `operationId` values.
-- Use `/v2` in every path key; the generated server is mounted without path rewriting.
+- Use `/v1` in every path key; the generated server is mounted without path rewriting.
 - Declare every success and expected error response.
 - Follow `CONVENTIONS.md`; reusable parameters, headers, and responses belong under `components/`
   rather than being redefined per operation.

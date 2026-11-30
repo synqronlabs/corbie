@@ -1,6 +1,6 @@
-# Control-plane API v2 conventions
+# Control-plane API conventions
 
-These conventions are part of the authoritative `/v2` HTTP contract. New
+These conventions are part of the authoritative `/v1` HTTP contract. New
 resource families must follow them unless an operation documents a deliberate
 exception in its OpenAPI description and the related migration documentation.
 
@@ -54,7 +54,7 @@ exception in its OpenAPI description and the related migration documentation.
   return `200`; synchronous deletes return `204` when no response body is useful.
 - Writable `PUT` fields are required unless omission has defined replacement
   semantics. Server-owned fields are not accepted in mutation bodies.
-- PATCH is not a default v2 operation. A resource that needs partial updates
+- PATCH is not a default operation. A resource that needs partial updates
   must first define its media type and null/clear semantics in this document.
 - V2 does not currently promise generic `Idempotency-Key` replay. An operation
   with naturally idempotent storage or an operation-specific deduplication key
