@@ -6,12 +6,9 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"io"
 	"mime"
 	"net/mail"
 	"net/url"
-	"os"
-	"path/filepath"
 	"sort"
 	"strings"
 	"time"
@@ -188,9 +185,6 @@ type RawEmail struct {
 
 // BuilderConfig contains the material required to build a signed raw_email link.
 type BuilderConfig struct {
-	// SpoolRoot is mxRaven's shared spool filesystem, which only BuildAcceptancePayload reads. A
-	// builder for messages in the spool leaves it empty.
-	SpoolRoot     string
 	RawMessageURL string
 	Issuer        string
 	Audience      string
@@ -204,12 +198,11 @@ type BuilderConfig struct {
 type Builder struct{ cfg BuilderConfig }
 
 // BuilderFromConfig constructs a payload builder from resolved shared mail notification settings.
-func BuilderFromConfig(cfg config.MailNotify, spoolRoot string) (*Builder, error) {
+func BuilderFromConfig(cfg config.MailNotify) (*Builder, error) {
 	activeKID := strings.TrimSpace(cfg.Signing.ActiveKID)
 	for _, key := range cfg.Signing.Keys {
 		if strings.TrimSpace(key.KID) == activeKID {
 			return NewBuilder(BuilderConfig{
-				SpoolRoot:     spoolRoot,
 				RawMessageURL: cfg.RawMessageBaseURL,
 				Issuer:        cfg.TokenIssuer,
 				Audience:      cfg.TokenAudience,
@@ -225,7 +218,6 @@ func BuilderFromConfig(cfg config.MailNotify, spoolRoot string) (*Builder, error
 // NewBuilder constructs a payload builder. It copies signing key bytes so
 // callers may safely discard or reuse their configuration buffer.
 func NewBuilder(cfg BuilderConfig) (*Builder, error) {
-	cfg.SpoolRoot = strings.TrimSpace(cfg.SpoolRoot)
 	cfg.RawMessageURL = strings.TrimSpace(cfg.RawMessageURL)
 	cfg.Issuer = strings.TrimSpace(cfg.Issuer)
 	cfg.Audience = strings.TrimSpace(cfg.Audience)
@@ -235,26 +227,6 @@ func NewBuilder(cfg BuilderConfig) (*Builder, error) {
 	}
 	cfg.SigningKey = append([]byte(nil), cfg.SigningKey...)
 	return &Builder{cfg: cfg}, nil
-}
-
-// BuildAcceptancePayload assembles and marshals the v1 body for one accepted
-// message. MTA listeners receive raw-message access; submission listeners do
-// not, and an empty RawEmail keeps the rest of the body identical between them.
-func (b *Builder) BuildAcceptancePayload(task *events.AcceptedMessage, attempt uint64, now time.Time, includeRawEmail bool) ([]byte, error) {
-	if task == nil || task.GetMetadata() == nil || task.GetPayload() == nil {
-		return nil, fmt.Errorf("accepted message metadata and payload are required")
-	}
-	headers, hash, err := messageHeadersAndHash(task.GetPayload().GetSpoolKey())
-	if err != nil {
-		return nil, err
-	}
-	spoolKey := ""
-	if includeRawEmail {
-		if spoolKey, err = b.spoolKey(task.GetPayload().GetSpoolKey()); err != nil {
-			return nil, err
-		}
-	}
-	return b.buildAcceptance(task, headers, storedMessage{hash: hash, spoolKey: spoolKey}, attempt, now, includeRawEmail)
 }
 
 // storedMessage is what a raw-message token grants access to: the message's digest, and its key
@@ -337,48 +309,6 @@ func (b *Builder) rawEmailAccess(task *events.AcceptedMessage, headers mail.Head
 		ExpiresAtUTC: expires.Unix(), SizeBytes: task.GetPayload().GetSizeBytes(), SHA256Hex: hash,
 		ContentType: mediaType(headers.Get("Content-Type")),
 	}, nil
-}
-
-func messageHeadersAndHash(path string) (mail.Header, string, error) {
-	file, err := os.Open(path)
-	if err != nil {
-		return nil, "", fmt.Errorf("open mail spool file: %w", err)
-	}
-	defer func() { _ = file.Close() }()
-	hash := sha256.New()
-	if _, err := io.Copy(hash, file); err != nil {
-		return nil, "", fmt.Errorf("hash mail spool file: %w", err)
-	}
-	if _, err := file.Seek(0, io.SeekStart); err != nil {
-		return nil, "", fmt.Errorf("rewind mail spool file: %w", err)
-	}
-	msg, err := mail.ReadMessage(file)
-	if err != nil {
-		return nil, "", fmt.Errorf("parse mail spool headers: %w", err)
-	}
-	return msg.Header, hex.EncodeToString(hash.Sum(nil)), nil
-}
-
-func (b *Builder) spoolKey(spoolPath string) (string, error) {
-	if b.cfg.SpoolRoot == "" {
-		return "", fmt.Errorf("mail notification builder has no shared spool root")
-	}
-	absPath, err := filepath.Abs(filepath.Clean(spoolPath))
-	if err != nil {
-		return "", fmt.Errorf("mail spool path: %w", err)
-	}
-	root, err := filepath.Abs(filepath.Clean(b.cfg.SpoolRoot))
-	if err != nil {
-		return "", fmt.Errorf("mail spool root: %w", err)
-	}
-	rel, err := filepath.Rel(root, absPath)
-	if err != nil {
-		return "", fmt.Errorf("mail spool path relative to root: %w", err)
-	}
-	if rel == "." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || rel == ".." || filepath.IsAbs(rel) {
-		return "", fmt.Errorf("mail spool path is outside configured root")
-	}
-	return filepath.ToSlash(rel), nil
 }
 
 func verdictsPayload(verdicts *events.MtaVerdicts) *Verdicts {

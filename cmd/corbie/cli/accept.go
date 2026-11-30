@@ -133,7 +133,7 @@ func newAcceptedNotifications(client *bus.Client, queries *db.Queries, cfg confi
 	if err != nil {
 		return notify.ProducerOptions{}, fmt.Errorf("resolve mail notification config: %w", err)
 	}
-	builder, err := notify.BuilderFromConfig(resolved, "")
+	builder, err := notify.BuilderFromConfig(resolved)
 	if err != nil {
 		return notify.ProducerOptions{}, fmt.Errorf("create mail notification payload builder: %w", err)
 	}

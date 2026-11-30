@@ -62,7 +62,7 @@ func TestMTAAcceptanceNotificationCarriesRawAccess(t *testing.T) {
 		RawMessageBaseURL: "https://raw.example.test", TokenIssuer: "mxraven-test", TokenAudience: "raw-message-test",
 		TokenTTLSeconds: int((25 * time.Hour).Seconds()),
 		Signing:         config.HMACKeyRing{ActiveKID: "key-1", Keys: []config.HMACKey{{KID: "key-1", Secret: "test-signing-key-with-enough-bytes-for-hmac"}}},
-	}, root)
+	})
 	require.NoError(t, err)
 
 	sess := &session{
@@ -121,7 +121,7 @@ func TestMTAAcceptanceNotificationRespectsDisabledListenerSetting(t *testing.T) 
 		RawMessageBaseURL: "https://raw.example.test", TokenIssuer: "mxraven-test", TokenAudience: "raw-message-test",
 		TokenTTLSeconds: int((25 * time.Hour).Seconds()),
 		Signing:         config.HMACKeyRing{ActiveKID: "key-1", Keys: []config.HMACKey{{KID: "key-1", Secret: "test-signing-key-with-enough-bytes-for-hmac"}}},
-	}, root)
+	})
 	require.NoError(t, err)
 	input := mtaTaskInput{
 		acceptedAt: acceptedAt, scratchDir: root, sessionID: "session-1", transactionRef: "message-2", messagePath: messagePath,

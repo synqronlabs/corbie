@@ -24,7 +24,7 @@ func TestBuilderFromConfigUsesActiveSigningKey(t *testing.T) {
 		},
 	}
 
-	builder, err := BuilderFromConfig(cfg, t.TempDir())
+	builder, err := BuilderFromConfig(cfg)
 	require.NoError(t, err)
 	require.Equal(t, "current", builder.cfg.KeyID)
 	require.Equal(t, []byte("current-secret-that-is-long-enough-for-hmac"), builder.cfg.SigningKey)

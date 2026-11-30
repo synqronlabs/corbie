@@ -1,9 +1,10 @@
 package notify
 
 import (
+	"crypto/sha256"
 	"encoding/json"
-	"os"
-	"path/filepath"
+	"net/mail"
+	"strings"
 	"testing"
 	"time"
 
@@ -15,12 +16,11 @@ import (
 	rawmessage "corbie.sh/rawtoken"
 )
 
-func TestAcceptancePayloadRawAccessAndWebhookParity(t *testing.T) {
-	root := t.TempDir()
-	spoolPath := filepath.Join(root, "tenant", "listener", "message.eml")
-	require.NoError(t, os.MkdirAll(filepath.Dir(spoolPath), 0o700))
+func TestStoredAcceptancePayloadRawAccessAndWebhookParity(t *testing.T) {
 	const rawMessage = "From: sender@example.test\r\nTo: recipient@example.test\r\nSubject: hello\r\nContent-Type: text/plain\r\n\r\nbody\r\n"
-	require.NoError(t, os.WriteFile(spoolPath, []byte(rawMessage), 0o600))
+	hashed := sha256.Sum256([]byte(rawMessage))
+	parsedMessage, err := mail.ReadMessage(strings.NewReader(rawMessage))
+	require.NoError(t, err)
 	const signingKey = "a-valid-test-signing-key-that-is-at-least-thirty-two-bytes"
 	builder, err := BuilderFromConfig(config.MailNotify{
 		RawMessageBaseURL: "https://raw.example.test",
@@ -31,7 +31,7 @@ func TestAcceptancePayloadRawAccessAndWebhookParity(t *testing.T) {
 			ActiveKID: "test-key",
 			Keys:      []config.HMACKey{{KID: "test-key", Secret: signingKey}},
 		},
-	}, root)
+	})
 	require.NoError(t, err)
 
 	revisionID := "0190b5b4-0000-7000-8000-0000000000aa"
@@ -49,12 +49,12 @@ func TestAcceptancePayloadRawAccessAndWebhookParity(t *testing.T) {
 			MessageRef: "message-ref-1",
 		},
 		Payload: &events.Payload{
-			SpoolKey: spoolPath, SizeBytes: int64(len(rawMessage)),
+			SpoolKey: "tenant/listener/message.eml", Sha256: hashed[:], SizeBytes: int64(len(rawMessage)),
 			Envelope: &events.Envelope{MailFrom: "sender@example.test", RcptTo: []*events.Recipient{{Address: "recipient@example.test"}}},
 		},
 	}
 	now := time.Date(2026, 10, 13, 12, 0, 0, 0, time.UTC)
-	acceptedBody, err := builder.BuildAcceptancePayload(task, 1, now, true)
+	acceptedBody, err := builder.BuildStoredAcceptancePayload(task, parsedMessage.Header, 1, now, true)
 	require.NoError(t, err)
 
 	var payload RequestPayload
@@ -82,7 +82,7 @@ func TestAcceptancePayloadRawAccessAndWebhookParity(t *testing.T) {
 	require.Equal(t, "listener-1", claims.ListenerID)
 	require.Equal(t, "tenant/listener/message.eml", claims.SpoolKey)
 
-	submissionBody, err := builder.BuildAcceptancePayload(task, 1, now, false)
+	submissionBody, err := builder.BuildStoredAcceptancePayload(task, parsedMessage.Header, 1, now, false)
 	require.NoError(t, err)
 	var submissionPayload RequestPayload
 	require.NoError(t, json.Unmarshal(submissionBody, &submissionPayload))

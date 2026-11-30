@@ -100,15 +100,12 @@ linters:
       - path: _test\.go$
         linters:
           - forcetypeassert
-      # G304: mailfacts reads an accepted message's body from the spool path the
-      # SMTP services compose from validated tenant, listener, and message
-      # identifiers, never from request input. Carried from mxRaven; it goes
-      # when the body arrives as a reader instead (docs/porting/followups.md).
-      # notify reads the message by its spool path the same way, until it reads it through
-      # store/spool (docs/porting/followups.md, 27). So do the copied mail-path services, at the
-      # call sites mxRaven reviewed, until T11a, T12a, T13a, and rawmessage's spool read put them
-      # on store/spool.
-      - path: '^(mail/mailfacts/content|notify/payload|service/mta/(forwarding|header_edits|message_storage|reject_outcomes|service)|service/submission/(message_storage|service)|service/rawmessage/service)\.go$'
+      # G304: mailfacts reads a message's body from the scratch path the SMTP
+      # services compose from validated tenant, listener, and message identifiers,
+      # never from request input. Carried from mxRaven; it goes when the body is
+      # read through an os.Root (docs/porting/followups.md, 42). So do the copied
+      # mail-path services, at the call sites mxRaven reviewed.
+      - path: '^(mail/mailfacts/content|service/mta/(forwarding|header_edits|message_storage|reject_outcomes|service)|service/submission/(message_storage|service)|service/rawmessage/service)\.go$'
         linters:
           - gosec
         text: 'G304'
