@@ -3,10 +3,13 @@ package scheduler
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
@@ -76,5 +79,55 @@ func TestSchedulerSkipsNoticeWhenNoOwnerAddress(t *testing.T) {
 
 	domain := db.Domain{ID: uuid.New(), TenantID: tenantID, DomainName: "northwind.example"}
 	result := dnsVerificationResult{SPFVerified: true, DKIMVerified: true, Status: "verified"}
+	require.NoError(t, enqueueDomainStatusNotice(context.Background(), queries, schedulerMailSettings(), domain, "pending", "verified", result, time.Now().UTC()))
+}
+
+func TestSchedulerQueuesOneNoticePerOwner(t *testing.T) {
+	tenantID := uuid.MustParse("01a15880-4788-70da-ab78-5abaad0445c4")
+	domainID := uuid.MustParse("01a15880-4788-70da-ab78-5abaad0445c5")
+	firstOwner, secondOwner := uuid.New(), uuid.New()
+	queries := mocks.NewMockQuerier(t)
+	var dedupeKeys []string
+
+	queries.EXPECT().ListActiveWorkspaceOwnerEmails(mock.Anything, tenantID).Return([]db.ListActiveWorkspaceOwnerEmailsRow{
+		{UserID: firstOwner, Email: "first@example.test"},
+		{UserID: secondOwner, Email: "second@example.test"},
+	}, nil).Once()
+	queries.EXPECT().EnqueueSystemMailJob(mock.Anything, mock.MatchedBy(func(params db.EnqueueSystemMailJobParams) bool {
+		dedupeKeys = append(dedupeKeys, params.DedupeKey)
+		return true
+	})).Return(db.SystemMailJob{}, nil).Twice()
+
+	domain := db.Domain{ID: domainID, TenantID: tenantID, DomainName: "northwind.example", Status: new("pending")}
+	result := dnsVerificationResult{SPFVerified: true, DKIMMXR1Verified: true, DKIMMXR2Verified: true, DKIMVerified: true, DMARCVerified: true, Status: "verified"}
+	require.NoError(t, enqueueDomainStatusNotice(context.Background(), queries, schedulerMailSettings(), domain, "pending", "verified", result, time.Now().UTC()))
+
+	require.Len(t, dedupeKeys, 2)
+	assert.NotEqual(t, dedupeKeys[0], dedupeKeys[1])
+	prefix := string(systemmail.KindDomainVerified) + ":" + domainID.String() + ":"
+	for i, owner := range []uuid.UUID{firstOwner, secondOwner} {
+		assert.True(t, strings.HasPrefix(dedupeKeys[i], prefix), "dedupe key %q", dedupeKeys[i])
+		assert.True(t, strings.HasSuffix(dedupeKeys[i], ":"+owner.String()), "dedupe key %q", dedupeKeys[i])
+	}
+}
+
+func TestSchedulerQueuesRemainingOwnersWhenOneIsAlreadyScheduled(t *testing.T) {
+	tenantID := uuid.MustParse("01a15880-4788-70da-ab78-5abaad0445c6")
+	domainID := uuid.MustParse("01a15880-4788-70da-ab78-5abaad0445c7")
+	queries := mocks.NewMockQuerier(t)
+
+	queries.EXPECT().ListActiveWorkspaceOwnerEmails(mock.Anything, tenantID).Return([]db.ListActiveWorkspaceOwnerEmailsRow{
+		{UserID: uuid.New(), Email: "scheduled@example.test"},
+		{UserID: uuid.New(), Email: "queued@example.test"},
+	}, nil).Once()
+	queries.EXPECT().EnqueueSystemMailJob(mock.Anything, mock.MatchedBy(func(params db.EnqueueSystemMailJobParams) bool {
+		return params.Recipient == "scheduled@example.test"
+	})).Return(db.SystemMailJob{}, pgx.ErrNoRows).Once()
+	queries.EXPECT().EnqueueSystemMailJob(mock.Anything, mock.MatchedBy(func(params db.EnqueueSystemMailJobParams) bool {
+		return params.Recipient == "queued@example.test"
+	})).Return(db.SystemMailJob{}, nil).Once()
+
+	domain := db.Domain{ID: domainID, TenantID: tenantID, DomainName: "northwind.example", Status: new("pending")}
+	result := dnsVerificationResult{SPFVerified: true, DKIMMXR1Verified: true, DKIMMXR2Verified: true, DKIMVerified: true, DMARCVerified: true, Status: "verified"}
 	require.NoError(t, enqueueDomainStatusNotice(context.Background(), queries, schedulerMailSettings(), domain, "pending", "verified", result, time.Now().UTC()))
 }

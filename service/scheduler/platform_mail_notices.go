@@ -28,9 +28,19 @@ type PlatformMailSettings struct {
 	DashboardBaseURL string
 }
 
+// domainNotice is one status notice ready to queue: the kind, the dedupe key every owner's job
+// extends, and the encoded message both carry.
+type domainNotice struct {
+	kind       systemmail.Kind
+	dedupeKey  string
+	payload    []byte
+	resourceID string
+	queuedAt   time.Time
+}
+
 // enqueueDomainStatusNotice queues the notice for a domain whose verification
-// status just changed. A scan that finds no change queues nothing, because the
-// caller only reaches here on a transition.
+// status just changed, once per active owner with an address. A scan that finds
+// no change queues nothing, because the caller only reaches here on a transition.
 func enqueueDomainStatusNotice(ctx context.Context, q db.Querier, settings PlatformMailSettings, domain db.Domain, priorStatus, newStatus string, result dnsVerificationResult, checkedAt time.Time) error {
 	if !settings.Enabled {
 		return nil
@@ -39,13 +49,25 @@ func enqueueDomainStatusNotice(ctx context.Context, q db.Querier, settings Platf
 	if !ok {
 		return nil
 	}
-	recipient, err := domainNoticeRecipient(ctx, q, domain.TenantID)
+	notice, err := buildDomainNotice(settings, domain, kind, checkedAt, result)
 	if err != nil {
 		return err
 	}
-	if recipient == "" {
-		return nil
+	owners, err := q.ListActiveWorkspaceOwnerEmails(ctx, domain.TenantID)
+	if err != nil {
+		return fmt.Errorf("load workspace owners for domain notice: %w", err)
 	}
+	for _, owner := range owners {
+		if err := notice.enqueue(ctx, q, domain.TenantID, owner); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// buildDomainNotice renders the message a domain status transition sends. Every owner receives the
+// same body, so it is encoded once per transition rather than once per recipient.
+func buildDomainNotice(settings PlatformMailSettings, domain db.Domain, kind systemmail.Kind, checkedAt time.Time, result dnsVerificationResult) (domainNotice, error) {
 	dashboardURL := strings.TrimRight(settings.DashboardBaseURL, "/") + "/domains"
 	base := systemmail.Base{
 		SupportEmail: settings.SupportAddress,
@@ -90,22 +112,38 @@ func enqueueDomainStatusNotice(ctx context.Context, q db.Querier, settings Platf
 	}
 	payload, err := json.Marshal(data)
 	if err != nil {
-		return fmt.Errorf("encode %s system mail data: %w", kind, err)
+		return domainNotice{}, fmt.Errorf("encode %s system mail data: %w", kind, err)
+	}
+	return domainNotice{
+		kind:       kind,
+		dedupeKey:  string(kind) + ":" + domain.ID.String() + ":" + checkedAt.UTC().Format(time.RFC3339),
+		payload:    payload,
+		resourceID: domain.ID.String(),
+		queuedAt:   checkedAt,
+	}, nil
+}
+
+// enqueue queues one owner's copy of a notice. The queue is unique on kind and dedupe key, so each
+// owner's job carries its own key and an owner whose job is already scheduled does not stop the
+// others: the conflict is reported as no row and dropped here.
+func (n domainNotice) enqueue(ctx context.Context, q db.Querier, tenantID uuid.UUID, owner db.ListActiveWorkspaceOwnerEmailsRow) error {
+	address := strings.TrimSpace(owner.Email)
+	if address == "" {
+		return nil
 	}
 	resourceType := "domain"
-	resourceID := domain.ID.String()
 	if _, err := q.EnqueueSystemMailJob(ctx, db.EnqueueSystemMailJobParams{
-		Kind:         string(kind),
-		DedupeKey:    string(kind) + ":" + domain.ID.String() + ":" + checkedAt.UTC().Format(time.RFC3339),
-		TenantID:     pgtype.UUID{Bytes: domain.TenantID, Valid: true},
-		Recipient:    recipient,
-		Payload:      payload,
+		Kind:         string(n.kind),
+		DedupeKey:    n.dedupeKey + ":" + owner.UserID.String(),
+		TenantID:     pgtype.UUID{Bytes: tenantID, Valid: true},
+		Recipient:    address,
+		Payload:      n.payload,
 		ResourceType: &resourceType,
-		ResourceID:   &resourceID,
+		ResourceID:   &n.resourceID,
 		MaxAttempts:  10,
-		AvailableAt:  pgtype.Timestamptz{Time: checkedAt.UTC(), Valid: true},
+		AvailableAt:  pgtype.Timestamptz{Time: n.queuedAt.UTC(), Valid: true},
 	}); err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		return fmt.Errorf("enqueue %s system mail: %w", kind, err)
+		return fmt.Errorf("enqueue %s system mail: %w", n.kind, err)
 	}
 	return nil
 }
@@ -125,20 +163,6 @@ func domainStatusNoticeKind(priorStatus, newStatus string) (systemmail.Kind, boo
 	default:
 		return "", false
 	}
-}
-
-// domainNoticeRecipient resolves the address a domain notice goes to.
-func domainNoticeRecipient(ctx context.Context, q db.Querier, tenantID uuid.UUID) (string, error) {
-	owners, err := q.ListActiveWorkspaceOwnerEmails(ctx, tenantID)
-	if err != nil {
-		return "", fmt.Errorf("load workspace owners for domain notice: %w", err)
-	}
-	if len(owners) == 0 {
-		// A workspace may have no owner address; its notice is skipped rather
-		// than sent to a guessed mailbox.
-		return "", nil
-	}
-	return strings.TrimSpace(owners[0].Email), nil
 }
 
 // noticeDate renders an instant the way a customer reads it. systemmail's own formatter moved to
