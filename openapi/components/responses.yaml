@@ -102,6 +102,16 @@ UnprocessableContent:
       schema:
         $ref: "./schemas/problem.yaml"
 
+Locked:
+  description: The workspace is under an access hold, which refuses writes until it is released.
+  headers:
+    X-Trace-ID:
+      $ref: "./headers.yaml#/TraceID"
+  content:
+    application/problem+json:
+      schema:
+        $ref: "./schemas/problem.yaml"
+
 TooManyRequests:
   description: A rate or quota limit prevents the operation.
   headers:

@@ -82,6 +82,7 @@ Status categories are consistent across resources:
 | `413` | Request content exceeds the boundary limit |
 | `415` | Unsupported request media type |
 | `422` | Structurally valid request fails domain validation |
+| `423` | The workspace is under an `access` hold, which refuses writes |
 | `429` | Rate or quota limit prevents the operation |
 | `500` | Unexpected internal failure |
 | `502` | A required upstream returned an invalid or failed response |
@@ -91,6 +92,11 @@ Status categories are consistent across resources:
 `pointer` is an RFC 6901 JSON Pointer when the issue targets request JSON.
 Clients must branch on `code`, not on human-readable titles or details.
 `Retry-After` may accompany `429` and `503` responses.
+
+A workspace under an `access` hold refuses every write: each operation marked
+`x-tenant-bound: true` with method `POST`, `PUT`, `PATCH`, or `DELETE` declares
+`423` with code `tenant_held`, and reads keep working. The hold is released by
+whoever set it; the problem does not say why it was set.
 
 Every authenticated operation marked `x-tenant-bound: true` is eligible for a
 platform-managed tenant-wide operation rate limit. When a default policy exists

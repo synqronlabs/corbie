@@ -291,6 +291,8 @@ components:
       $ref: "./components/responses.yaml#/UnsupportedMediaType"
     UnprocessableContent:
       $ref: "./components/responses.yaml#/UnprocessableContent"
+    Locked:
+      $ref: "./components/responses.yaml#/Locked"
     TooManyRequests:
       $ref: "./components/responses.yaml#/TooManyRequests"
     InternalServerError:

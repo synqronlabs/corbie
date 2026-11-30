@@ -45,6 +45,7 @@ sendingDomainPolicy:
       "413": { $ref: "../components/responses.yaml#/ContentTooLarge" }
       "415": { $ref: "../components/responses.yaml#/UnsupportedMediaType" }
       "422": { $ref: "../components/responses.yaml#/UnprocessableContent" }
+      "423": { $ref: "../components/responses.yaml#/Locked" }
       "429": { $ref: "../components/responses.yaml#/TooManyRequests" }
       "500": { $ref: "../components/responses.yaml#/InternalServerError" }
       "503": { $ref: "../components/responses.yaml#/ServiceUnavailable" }

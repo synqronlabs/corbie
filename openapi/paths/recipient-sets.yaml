@@ -58,6 +58,7 @@ recipientSets:
       "413": { $ref: "../components/responses.yaml#/ContentTooLarge" }
       "415": { $ref: "../components/responses.yaml#/UnsupportedMediaType" }
       "422": { $ref: "../components/responses.yaml#/UnprocessableContent" }
+      "423": { $ref: "../components/responses.yaml#/Locked" }
       "429": { $ref: "../components/responses.yaml#/TooManyRequests" }
       "500": { $ref: "../components/responses.yaml#/InternalServerError" }
       "503": { $ref: "../components/responses.yaml#/ServiceUnavailable" }
@@ -105,6 +106,7 @@ recipientSet:
       "413": { $ref: "../components/responses.yaml#/ContentTooLarge" }
       "415": { $ref: "../components/responses.yaml#/UnsupportedMediaType" }
       "422": { $ref: "../components/responses.yaml#/UnprocessableContent" }
+      "423": { $ref: "../components/responses.yaml#/Locked" }
       "429": { $ref: "../components/responses.yaml#/TooManyRequests" }
       "500": { $ref: "../components/responses.yaml#/InternalServerError" }
       "503": { $ref: "../components/responses.yaml#/ServiceUnavailable" }
@@ -122,6 +124,7 @@ recipientSet:
       "401": { $ref: "../components/responses.yaml#/Unauthorized" }
       "403": { $ref: "../components/responses.yaml#/Forbidden" }
       "404": { $ref: "../components/responses.yaml#/NotFound" }
+      "423": { $ref: "../components/responses.yaml#/Locked" }
       "429": { $ref: "../components/responses.yaml#/TooManyRequests" }
       "500": { $ref: "../components/responses.yaml#/InternalServerError" }
       "503": { $ref: "../components/responses.yaml#/ServiceUnavailable" }
@@ -185,6 +188,7 @@ recipientSetMembers:
       "413": { $ref: "../components/responses.yaml#/ContentTooLarge" }
       "415": { $ref: "../components/responses.yaml#/UnsupportedMediaType" }
       "422": { $ref: "../components/responses.yaml#/UnprocessableContent" }
+      "423": { $ref: "../components/responses.yaml#/Locked" }
       "429": { $ref: "../components/responses.yaml#/TooManyRequests" }
       "500": { $ref: "../components/responses.yaml#/InternalServerError" }
       "503": { $ref: "../components/responses.yaml#/ServiceUnavailable" }
@@ -208,6 +212,7 @@ recipientSetMember:
       "401": { $ref: "../components/responses.yaml#/Unauthorized" }
       "403": { $ref: "../components/responses.yaml#/Forbidden" }
       "404": { $ref: "../components/responses.yaml#/NotFound" }
+      "423": { $ref: "../components/responses.yaml#/Locked" }
       "429": { $ref: "../components/responses.yaml#/TooManyRequests" }
       "500": { $ref: "../components/responses.yaml#/InternalServerError" }
       "503": { $ref: "../components/responses.yaml#/ServiceUnavailable" }
@@ -238,6 +243,7 @@ recipientSetMembersBatchAdd:
       "413": { $ref: "../components/responses.yaml#/ContentTooLarge" }
       "415": { $ref: "../components/responses.yaml#/UnsupportedMediaType" }
       "422": { $ref: "../components/responses.yaml#/UnprocessableContent" }
+      "423": { $ref: "../components/responses.yaml#/Locked" }
       "429": { $ref: "../components/responses.yaml#/TooManyRequests" }
       "500": { $ref: "../components/responses.yaml#/InternalServerError" }
       "503": { $ref: "../components/responses.yaml#/ServiceUnavailable" }
@@ -268,6 +274,7 @@ recipientSetMembersBatchDelete:
       "413": { $ref: "../components/responses.yaml#/ContentTooLarge" }
       "415": { $ref: "../components/responses.yaml#/UnsupportedMediaType" }
       "422": { $ref: "../components/responses.yaml#/UnprocessableContent" }
+      "423": { $ref: "../components/responses.yaml#/Locked" }
       "429": { $ref: "../components/responses.yaml#/TooManyRequests" }
       "500": { $ref: "../components/responses.yaml#/InternalServerError" }
       "503": { $ref: "../components/responses.yaml#/ServiceUnavailable" }
