@@ -211,7 +211,9 @@ Rules every resource follows. `controlplane/domain` is the worked example:
   handlers do not contain status-code `switch` statements or constraint names.
 - **The tenant is resolved once** per request by middleware, into a value carrying a typed
   lifecycle state. The lifecycle has two values, `active` and `closed`; every other restriction is a
-  hold. Resources never compare state strings.
+  hold. Resources never compare state strings. A closed workspace (stored as `closing`, with
+  `closing_at`, until it is deleted) is read-only for its members: reads keep working, so they can
+  export their configuration, and writes answer `409 tenant_closed`.
 - **Each operation's policy comes from the contract.** `make openapi` generates
   `gen.OperationPolicies` from each operation's `x-tenant-bound`, `x-platform-only`, and
   `x-required-scopes`; middleware reads it, and an operation missing from it is refused.
