@@ -354,13 +354,25 @@ func (e *deliveryError) Error() string { return e.cause.Error() }
 // Unwrap returns the underlying cause of the operation failure.
 func (e *deliveryError) Unwrap() error { return e.cause }
 
-// ErrorCategory reports the loggable category of a delivery failure.
+// ErrorCategory reports the loggable category of a delivery failure. It reads
+// the transport's classified error when there is one and the SDK's own failure
+// types otherwise, so a transport that returns a raw submission error still
+// yields a useful category.
 func ErrorCategory(err error) string {
 	var deliveryErr *deliveryError
 	if errors.As(err, &deliveryErr) {
 		return deliveryErr.category
 	}
-	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+	var smtpErr *sdkmail.SMTPError
+	switch {
+	case errors.As(err, &smtpErr):
+		if smtpErr.Permanent() {
+			return "smtp_permanent"
+		}
+		return "smtp_transient"
+	case errors.Is(err, sdkmail.ErrDeliveryByUnsupported):
+		return "deliverby_unsupported"
+	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
 		return "timeout"
 	}
 	return "internal"
@@ -373,6 +385,13 @@ func Retryable(err error) bool {
 	var deliveryErr *deliveryError
 	if errors.As(err, &deliveryErr) {
 		return deliveryErr.retryable
+	}
+	var smtpErr *sdkmail.SMTPError
+	switch {
+	case errors.As(err, &smtpErr):
+		return !smtpErr.Permanent()
+	case errors.Is(err, sdkmail.ErrDeliveryByUnsupported):
+		return false
 	}
 	return true
 }

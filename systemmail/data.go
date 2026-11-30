@@ -1,5 +1,5 @@
-// Package systemmail renders the transactional email Corbie sends to its own
-// customers about their account and their mail service.
+// Package systemmail renders and submits the transactional email Corbie sends
+// to its own customers about their account and their mail service.
 //
 // These messages are service notices, not marketing: they are sent because
 // Corbie changed something the recipient depends on, or because something the
@@ -244,6 +244,22 @@ type InvitePayload struct {
 	WorkspaceSlug string    `json:"workspace_slug"`
 	Role          string    `json:"role"`
 	ExpiresAt     time.Time `json:"expires_at"`
+}
+
+// ForwardingVerificationPayload is the data a forwarding destination's
+// verification job stores until the sender renders it. The token is minted at
+// send time and never stored in the payload.
+type ForwardingVerificationPayload struct {
+	EmailAddress string `json:"email_address"`
+	Reference    string `json:"reference"`
+}
+
+// ForwardingVerificationFailedPayload is the data the sender queues for a
+// workspace owner when a destination could not be confirmed.
+type ForwardingVerificationFailedPayload struct {
+	EmailAddress string `json:"email_address"`
+	Reference    string `json:"reference"`
+	Attempts     string `json:"attempts"`
 }
 
 // coreKinds ties each kind core owns to the message struct its templates read

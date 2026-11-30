@@ -177,6 +177,24 @@ func TestClassifyError(t *testing.T) {
 	}
 }
 
+// TestRawSubmissionErrorsClassify keeps the queue's retry decision right when a
+// transport returns the submission error without wrapping it: the SMTP reply is
+// what decides, not which package classified it.
+func TestRawSubmissionErrorsClassify(t *testing.T) {
+	permanent := &sdkmail.SMTPError{Code: 550, Message: "no such user"}
+	require.Equal(t, "smtp_permanent", ErrorCategory(permanent))
+	require.False(t, Retryable(permanent))
+
+	transient := &sdkmail.SMTPError{Code: 451, Message: "try later"}
+	require.Equal(t, "smtp_transient", ErrorCategory(transient))
+	require.True(t, Retryable(transient))
+
+	require.Equal(t, "deliverby_unsupported", ErrorCategory(sdkmail.ErrDeliveryByUnsupported))
+	require.False(t, Retryable(sdkmail.ErrDeliveryByUnsupported))
+	require.Equal(t, "timeout", ErrorCategory(context.DeadlineExceeded))
+	require.True(t, Retryable(context.DeadlineExceeded))
+}
+
 func TestErrorsNeverCarryCredentials(t *testing.T) {
 	classified := classifyError(&sdkmail.SMTPError{Code: 535, Message: "authentication failed"})
 

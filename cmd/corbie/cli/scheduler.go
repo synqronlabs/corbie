@@ -17,6 +17,7 @@ import (
 	"corbie.sh/service/scheduler"
 	"corbie.sh/store/postgres"
 	db "corbie.sh/store/postgres/gen"
+	"corbie.sh/systemmail"
 	"corbie.sh/telemetry"
 	"corbie.sh/telemetry/probes"
 )
@@ -35,15 +36,16 @@ func schedulerCommand() Command {
 // schedulerApp is everything the command opens before it serves. close releases it in the reverse
 // order of opening; each failure is logged, because the command is stopping either way.
 type schedulerApp struct {
-	logger    *slog.Logger
-	vault     *config.ManagedVaultClient
-	provider  config.SecretProvider
-	telemetry *telemetry.Provider
-	pool      *pgxpool.Pool
-	etcd      *etcd.Client
-	dns       *dns.Store
-	bus       *bus.Client
-	service   *scheduler.Service
+	logger     *slog.Logger
+	vault      *config.ManagedVaultClient
+	provider   config.SecretProvider
+	telemetry  *telemetry.Provider
+	pool       *pgxpool.Pool
+	etcd       *etcd.Client
+	dns        *dns.Store
+	bus        *bus.Client
+	systemMail *systemmail.SMTPTransport
+	service    *scheduler.Service
 }
 
 func runScheduler(ctx context.Context, env Env, args []string) error {
@@ -178,18 +180,39 @@ func (a *schedulerApp) openService(boot *config.Bootstrap, controlPlane config.C
 	if err != nil {
 		return fmt.Errorf("open domain key store: %w", err)
 	}
+	settings := scheduler.PlatformMailSettings{
+		Enabled:             controlPlane.PlatformMail.Enabled,
+		FromAddress:         controlPlane.PlatformMail.FromAddress,
+		ReplyToAddress:      controlPlane.PlatformMail.ReplyToAddress,
+		SupportAddress:      controlPlane.PlatformMail.SupportAddress,
+		SiteBaseURL:         controlPlane.PlatformMail.SiteBaseURL,
+		DashboardBaseURL:    controlPlane.PlatformMail.DashboardBaseURL,
+		ConfirmationBaseURL: controlPlane.PlatformMail.ConfirmationBaseURL,
+	}
+	if settings.Enabled {
+		// The scheduler owns the queue, so it owns the submission connection too.
+		if a.systemMail, err = systemmail.NewSMTPTransport(systemmail.SMTPConfig{
+			Host:                  controlPlane.PlatformMail.SMTP.Host,
+			Port:                  controlPlane.PlatformMail.SMTP.Port,
+			TLSMode:               controlPlane.PlatformMail.SMTP.TLSMode,
+			EHLOHostname:          controlPlane.PlatformMail.SMTP.EHLOHostname,
+			FromAddress:           controlPlane.PlatformMail.FromAddress,
+			ReplyToAddress:        controlPlane.PlatformMail.ReplyToAddress,
+			Username:              controlPlane.PlatformMail.SMTP.Username,
+			Password:              controlPlane.PlatformMail.SMTP.Password,
+			ConnectTimeoutSeconds: controlPlane.PlatformMail.SMTP.ConnectTimeoutSeconds,
+			ReadTimeoutSeconds:    controlPlane.PlatformMail.SMTP.ReadTimeoutSeconds,
+			WriteTimeoutSeconds:   controlPlane.PlatformMail.SMTP.WriteTimeoutSeconds,
+		}); err != nil {
+			return fmt.Errorf("build system mail transport: %w", err)
+		}
+		settings.Transport = a.systemMail
+	}
 	a.service = scheduler.New(a.logger, scheduler.Options{
 		Queries:         db.New(a.pool),
 		TxRunner:        scheduler.NewQueryTxRunner(a.pool),
 		MessagingClient: a.bus,
-		// The platform mail section is shared by every producer; the scheduler only needs the
-		// addresses and links a domain notice shows.
-		PlatformMail: scheduler.PlatformMailSettings{
-			Enabled:          controlPlane.PlatformMail.Enabled,
-			SupportAddress:   controlPlane.PlatformMail.SupportAddress,
-			SiteBaseURL:      controlPlane.PlatformMail.SiteBaseURL,
-			DashboardBaseURL: controlPlane.PlatformMail.DashboardBaseURL,
-		},
+		PlatformMail:    settings,
 		DomainKeys:      domainKeys,
 		DomainDNSStore:  a.dns,
 		DNS:             controlPlane.DNS,
@@ -228,6 +251,11 @@ func (a *schedulerApp) close(ctx context.Context) {
 	}
 	if a.bus != nil {
 		a.bus.Close()
+	}
+	if a.systemMail != nil {
+		if err := a.systemMail.Close(); err != nil {
+			a.logger.Error("failed to close system mail transport", "err", err)
+		}
 	}
 	if a.etcd != nil {
 		if err := a.etcd.Close(); err != nil {

@@ -226,13 +226,13 @@ func TestNormalizeAuthorizedSendingSourcesLimit(t *testing.T) {
 	assert.ErrorContains(t, err, "no more than 256")
 }
 
-// Sibling services load the same shared config, so the control plane's own secrets must not be
-// read for them: the path is per service and does not exist for a sibling. This guard was tested
-// through the registration secret until registration was dropped.
-func TestResolveControlPlaneSecretsSkipsPlatformMailForSiblingServices(t *testing.T) {
+// Sibling services load the same shared config, so the platform mail credentials must be read
+// only by the service that sends the queue, the scheduler: the path is per service and does not
+// exist for anyone else.
+func TestResolveControlPlaneSecretsResolvesPlatformMailOnlyForScheduler(t *testing.T) {
 	provider := &LocalSecretProvider{data: map[string]any{
 		"services": map[string]any{
-			"controlplane": map[string]any{
+			"scheduler": map[string]any{
 				"platform_mail": map[string]any{"password": "smtp-password"},
 			},
 		},
@@ -244,11 +244,11 @@ func TestResolveControlPlaneSecretsSkipsPlatformMailForSiblingServices(t *testin
 		},
 	}}
 
-	resolved, err := ResolveControlPlaneSecrets(context.Background(), provider, "scheduler", cfg)
+	resolved, err := ResolveControlPlaneSecrets(context.Background(), provider, ControlPlaneServiceName, cfg)
 	require.NoError(t, err)
 	assert.Empty(t, resolved.PlatformMail.SMTP.Password)
 
-	resolved, err = ResolveControlPlaneSecrets(context.Background(), provider, ControlPlaneServiceName, cfg)
+	resolved, err = ResolveControlPlaneSecrets(context.Background(), provider, SchedulerServiceName, cfg)
 	require.NoError(t, err)
 	assert.Equal(t, "smtp-password", resolved.PlatformMail.SMTP.Password)
 }

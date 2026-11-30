@@ -27,6 +27,18 @@
 // good domain becomes verified, a previously verified regression becomes
 // suspended, and everything else stays pending.
 //
+// # System mail
+//
+// system_mail.go runs the queue in system_mail_jobs beside the workflow
+// worker: it claims with a lease, mints the kind's single-use token when its
+// link carries one (keeping only the hash on the row), renders through the
+// systemmail catalog, renews the lease, submits through the platform mail
+// transport, and records sent, retry, or failed. A kind with no renderer fails
+// terminally instead of retrying forever, so system_mail_kinds.go must register
+// every kind a producer can enqueue. Platform mail disabled, or no transport,
+// leaves jobs queued. The rows are the source of truth; a lost lease means
+// another worker owns the message and this one must not send it.
+//
 // # Workflow job model
 //
 // Postgres is the durable queue. EnqueueWorkflowJob persists a job with a dedupe

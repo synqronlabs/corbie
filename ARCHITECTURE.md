@@ -49,7 +49,7 @@ and Kubernetes runs one image with different arguments. `corbie version` prints 
 | `corbie ledgerwriter` | `service/ledgerwriter` | Persists mail ledger events into ClickHouse. |
 | `corbie rawmessage` | `service/rawmessage` | Authorizes raw `.eml` downloads and streams them from the spool. |
 | `corbie natscallout` | `service/natscallout` | Authenticates client notification connections on the client NATS tier. |
-| `corbie scheduler` | `service/scheduler` | Runs durable reconciliation jobs: domain DNS provisioning, deprovisioning, and verification, inbound-route DNS verification, and the domain status notices. |
+| `corbie scheduler` | `service/scheduler` | Runs durable reconciliation jobs: domain DNS provisioning, deprovisioning, and verification, inbound-route DNS verification, the domain status notices, and sends the system mail queue. |
 | `corbie migrate` | `store/postgres/migrations`, `store/clickhouse/migrations` | Applies schema. |
 | `corbie nats` | `bus` | Bootstraps JetStream streams and prints callout keys. |
 | `corbie-cloud billing` | `cloud/billing/worker` | Usage snapshots and period settlement with Paddle. |
@@ -113,7 +113,7 @@ notify/            client notification bodies and publisher
 rawtoken/          the signed token that authorizes a raw .eml download
 outbox/            durable protocol-generated SMTP tasks (local DSNs, SRS returns)
 accept/            the shared accept path: build, sign, spool, publish, then answer. Used by
-                     mta, submission, outcomes, and systemmail; owns the per-recipient header block,
+                     mta, submission, and outcomes; owns the per-recipient header block,
                      the spool content contract, and the pod's session and scratch caps
 egresspool/        choosing the pool for an outbound task at acceptance
 delivery/          the retry policy of the services that deliver to a remote server (edge, archive)
@@ -121,7 +121,8 @@ delivery/          the retry policy of the services that deliver to a remote ser
                      raven transport, destination throttles, result classification
   relaygrant/      the signed grant that lets an edge agent fetch one task's smarthost credentials
 jobs/              scheduler job types, subjects, and dedupe keys shared with the control plane
-systemmail/        mail Corbie sends to its own users: invites, security notices
+systemmail/        mail Corbie sends to its own users: invites, security notices, and the
+                     submission transport the scheduler sends them over
 store/
   postgres/          pool, migrations, sqlc queries, generated code under gen/
   clickhouse/        connection, migrations

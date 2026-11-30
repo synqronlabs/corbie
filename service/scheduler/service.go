@@ -28,6 +28,7 @@ import (
 	"corbie.sh/config"
 	reconcile "corbie.sh/jobs"
 	db "corbie.sh/store/postgres/gen"
+	"corbie.sh/systemmail"
 	"corbie.sh/telemetry"
 	"corbie.sh/telemetry/probes"
 )
@@ -91,6 +92,7 @@ type Options struct {
 	DomainDNSStore  sendingDomainDNSStore
 	DNS             config.ControlPlaneDNS
 	PlatformMail    PlatformMailSettings
+	Catalog         *systemmail.Catalog
 	TxRunner        QueryTxRunner
 	DNSChecker      dnsChecker
 	ProbeAddr       string
@@ -122,6 +124,7 @@ type Service struct {
 	jobLeaseTimeout time.Duration
 	workerID        string
 	platformMail    PlatformMailSettings
+	catalog         *systemmail.Catalog
 
 	ready       atomic.Bool
 	probeServer *http.Server
@@ -179,8 +182,12 @@ func New(logger *slog.Logger, opts Options) *Service {
 		jobLeaseTimeout: jobLeaseTimeout,
 		workerID:        workerID,
 		platformMail:    opts.PlatformMail,
+		catalog:         opts.Catalog,
 		jobHandlers:     make(map[string]workflowDriver),
 		tracer:          otel.Tracer(instrumentationName),
+	}
+	if service.catalog == nil {
+		service.catalog = systemmail.NewCatalog()
 	}
 	metrics, err := newSchedulerMetrics(otel.Meter(instrumentationName))
 	if err != nil {
@@ -240,6 +247,7 @@ func (s *Service) Run(ctx context.Context) error {
 	var wg sync.WaitGroup
 	s.startScanLoops(ctx, &wg)
 	s.startJobWorker(ctx, &wg)
+	s.startSystemMailWorker(ctx, &wg)
 	s.ready.Store(true)
 
 	select {

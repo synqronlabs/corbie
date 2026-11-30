@@ -16,16 +16,23 @@ import (
 	"corbie.sh/systemmail"
 )
 
-// PlatformMailSettings carries the platform mail addresses a notice needs.
+// PlatformMailSettings carries the platform mail identity and the addresses and
+// links a notice shows.
 //
-// It mirrors the control-plane platform mail section because every producer shares
-// one submission identity. The scheduler only needs the addresses and links, not
-// the transport, which stays with the control plane.
+// The scheduler both produces notices and sends the queue, so it needs the
+// submission transport as well as the addresses; the transport is nil in an
+// environment that does not send, which leaves queued jobs queued.
 type PlatformMailSettings struct {
 	Enabled          bool
+	Transport        systemmail.Transport
+	FromAddress      string
+	ReplyToAddress   string
 	SupportAddress   string
 	SiteBaseURL      string
 	DashboardBaseURL string
+	// ConfirmationBaseURL is the dashboard page that consumes a forwarding
+	// destination token; the token travels in the fragment.
+	ConfirmationBaseURL string
 }
 
 // domainNotice is one status notice ready to queue: the kind, the dedupe key every owner's job

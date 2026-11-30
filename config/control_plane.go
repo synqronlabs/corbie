@@ -252,10 +252,10 @@ func validatePlatformMailSMTP(smtp ControlPlanePlatformMailSMTP) error {
 	if smtp.EHLOHostname == "" {
 		return fmt.Errorf("control_plane.platform_mail.smtp.ehlo_hostname must not be empty when enabled")
 	}
-	// The credentials are required, but only the control plane resolves them: every
+	// The credentials are required, but only the scheduler resolves them: every
 	// service loads this shared block and would otherwise fail startup on a secret
 	// its own Vault policy cannot read and it never uses. The refs are the part every
-	// caller can be held to; the control plane turns an unresolvable or empty secret
+	// caller can be held to; the scheduler turns an unresolvable or empty secret
 	// into a fatal transport construction error before it serves traffic.
 	if smtp.UsernameRef.IsZero() || smtp.PasswordRef.IsZero() {
 		return fmt.Errorf("control_plane.platform_mail.smtp username_ref and password_ref must be set when enabled")
@@ -459,6 +459,10 @@ func normalizeStringSlice(values []string) []string {
 // per-service copy of these secrets, so they must not resolve them.
 const ControlPlaneServiceName = "controlplane"
 
+// SchedulerServiceName owns the platform mail submission credentials. The scheduler sends the
+// system mail queue, so it resolves control_plane.platform_mail.smtp under services/scheduler.
+const SchedulerServiceName = "scheduler"
+
 // ResolveControlPlaneSecrets fills control-plane credentials from the secret
 // provider, rejecting inline secrets that bypass Vault-backed resolution.
 func ResolveControlPlaneSecrets(ctx context.Context, provider SecretProvider, serviceName string, cfg ControlPlane) (ControlPlane, error) {
@@ -472,11 +476,11 @@ func ResolveControlPlaneSecrets(ctx context.Context, provider SecretProvider, se
 		}
 		cfg.RateLimits.Valkey.Password = password
 	}
-	// The forwarding-verification secrets belong only to the
-	// control-plane service. Sibling services load the same shared config, so
+	// The platform mail credentials belong to the scheduler, which sends the
+	// system mail queue. Sibling services load the same shared config, so
 	// resolving these here would make them read a per-service path that does not
 	// exist.
-	if serviceName == ControlPlaneServiceName {
+	if serviceName == SchedulerServiceName {
 		smtp, err := resolvePlatformMailSMTPSecrets(ctx, provider, serviceName, cfg.PlatformMail)
 		cfg.PlatformMail.SMTP = smtp
 		if err != nil {

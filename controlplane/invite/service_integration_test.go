@@ -64,8 +64,9 @@ func (f fixture) person(t *testing.T, email string, verified bool) identity.Prin
 	return identity.Principal{Kind: identity.Human, UserID: user.ID, IdentityID: id.ID}
 }
 
-// send plays the system mail sender (T20b): it claims the invite's mail and mints its token,
-// keeping only the hash. It returns the token the mail would carry.
+// send mints the invite's mail token the way the system mail sender does, so
+// these tests exercise the acceptance in isolation from the queue. It returns
+// the token the mail would carry.
 func (f fixture) send(t *testing.T) string {
 	t.Helper()
 	ctx := context.Background()
