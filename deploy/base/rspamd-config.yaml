@@ -1,0 +1,34 @@
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: rspamd-local-config}
+data:
+  options.inc: |
+    dns { nameserver = ["unbound:53"]; }
+  redis.conf: 'servers = "valkey:6379";'
+  antivirus.conf: |
+    clamav {
+      symbol = "CLAM_VIRUS";
+      type = "clamav";
+      scan_mime_parts = true;
+      servers = "clamav:3310";
+    }
+  classifier-bayes.conf: |
+    min_learns = 50;
+    per_user = <<EOD
+    return function(task)
+      local user = task:get_user()
+      if type(user) ~= 'string' then return nil end
+      user = user:lower():gsub('^%s+', ''):gsub('%s+$', '')
+      if user:match('^[0-9a-f%-]+:[0-9a-f%-]+$') then return user end
+      return nil
+    end
+    EOD;
+  settings.conf: |
+    tenant_listener_bayes_enabled {
+      priority = high;
+      user = "/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i";
+    }
+    tenant_listener_bayes_disabled {
+      priority = low;
+      apply { groups_disabled = ["statistics"]; }
+    }

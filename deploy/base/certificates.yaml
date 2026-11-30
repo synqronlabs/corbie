@@ -1,0 +1,38 @@
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata: {name: runtime-selfsigned-bootstrap}
+spec: {selfSigned: {}}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata: {name: runtime-root-ca}
+spec:
+  isCA: true
+  commonName: mxRaven staging runtime CA
+  secretName: runtime-root-ca
+  duration: 43800h
+  renewBefore: 720h
+  privateKey: {algorithm: ECDSA, size: 256}
+  issuerRef: {name: runtime-selfsigned-bootstrap, kind: Issuer}
+---
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata: {name: runtime-ca}
+spec: {ca: {secretName: runtime-root-ca}}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata: {name: nats-server}
+spec:
+  secretName: nats-server-tls
+  duration: 2160h
+  renewBefore: 360h
+  privateKey: {algorithm: ECDSA, size: 256}
+  dnsNames:
+    - nats
+    - nats.mxraven-staging
+    - nats.mxraven-staging.svc
+    - nats.mxraven-staging.svc.cluster.local
+    - nats-0.nats-headless
+    - nats-0.nats-headless.mxraven-staging.svc.cluster.local
+  issuerRef: {name: runtime-ca, kind: Issuer}

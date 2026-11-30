@@ -1,0 +1,37 @@
+# Public websocket endpoint for the client-facing NATS tier.
+#
+# Traefik passes the WebSocket upgrade through and terminates TLS. The NATS
+# websocket listener itself runs `no_tls: true` on the trusted in-cluster hop
+# and advertises this hostname, so the client URL and the advertised address
+# agree.
+#
+# Prerequisite: a `nats.staging.<domain>` DNS record pointing at the ingress.
+# That record is managed outside this repository (Cloudflare), like the other
+# staging service hostnames.
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata: {name: nats-client-public}
+spec:
+  secretName: nats-client-public-tls
+  dnsNames: [nats.staging.__STAGING_PUBLIC_DOMAIN__]
+  issuerRef: {name: letsencrypt-production, kind: ClusterIssuer}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: nats-client
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+    traefik.ingress.kubernetes.io/router.tls: "true"
+spec:
+  ingressClassName: traefik
+  tls:
+    - secretName: nats-client-public-tls
+      hosts: [nats.staging.__STAGING_PUBLIC_DOMAIN__]
+  rules:
+    - host: nats.staging.__STAGING_PUBLIC_DOMAIN__
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend: {service: {name: nats-client, port: {name: websocket}}}
