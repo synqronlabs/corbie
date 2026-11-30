@@ -267,7 +267,7 @@ func (r *submissionRun) rejectRouted(ctx context.Context) (bool, error) {
 }
 
 // finishEnvelope applies the throttle, header edits, and the header plan.
-func (r *submissionRun) finishEnvelope(ctx context.Context) error {
+func (r *submissionRun) finishEnvelope(ctx context.Context) (runErr error) {
 	s := r.s
 	if r.terminalAction.smtpDelivery != nil && s.reputationThrottle != nil {
 		reserved, err := s.reputationThrottle.Reserve(ctx, s.tenantID, len(s.to))
@@ -282,6 +282,11 @@ func (r *submissionRun) finishEnvelope(ctx context.Context) error {
 			})
 		}
 		r.throttle = reserved
+		defer func() {
+			if runErr != nil {
+				r.release(ctx)
+			}
+		}()
 	}
 	if err := applyHeaderOperations(&r.parsedHeaders, r.routingDecision.HeaderOperations); err != nil {
 		return r.reject(ctx, dataRejection{
