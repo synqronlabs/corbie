@@ -1,0 +1,271 @@
+package signin_test
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/go-jose/go-jose/v4"
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"corbie.sh/identity"
+	"corbie.sh/identity/signin"
+)
+
+// memory is a Store in memory, single-use like Valkey's GETDEL.
+type memory struct {
+	mu      sync.Mutex
+	entries map[string][]byte
+}
+
+func (m *memory) Put(_ context.Context, key string, value []byte, _ time.Duration) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.entries[key] = value
+	return nil
+}
+
+func (m *memory) Take(_ context.Context, key string) ([]byte, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	value, ok := m.entries[key]
+	if !ok {
+		return nil, signin.ErrMissing
+	}
+	delete(m.entries, key)
+	return value, nil
+}
+
+type users struct {
+	err  error
+	seen []signin.Claims
+}
+
+func (u *users) SignIn(_ context.Context, claims signin.Claims) (uuid.UUID, uuid.UUID, error) {
+	u.seen = append(u.seen, claims)
+	return uuid.New(), uuid.New(), u.err
+}
+
+type sessions struct{ created int }
+
+func (s *sessions) Create(context.Context, uuid.UUID, uuid.UUID) (string, time.Time, error) {
+	s.created++
+	return "cbs_session", time.Unix(1_800_000_000, 0), nil
+}
+
+const dashboard = "https://app.example.com/auth/callback"
+
+func challenge(verifier string) string {
+	sum := sha256.Sum256([]byte(verifier))
+	return base64.RawURLEncoding.EncodeToString(sum[:])
+}
+
+// issuer is a minimal OpenID provider: discovery, keys, and a token endpoint that signs an ID token
+// carrying the nonce the authorization request sent.
+type issuer struct {
+	server  *httptest.Server
+	key     *rsa.PrivateKey
+	nonces  map[string]string // code -> nonce
+	subject string
+	nonce   func(string) string
+}
+
+func newIssuer(t *testing.T) *issuer {
+	t.Helper()
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+	iss := &issuer{key: key, nonces: map[string]string{}, subject: "user-42", nonce: func(n string) string { return n }}
+	mux := http.NewServeMux()
+	iss.server = httptest.NewServer(mux)
+	t.Cleanup(iss.server.Close)
+	base := iss.server.URL
+	mux.HandleFunc("GET /.well-known/openid-configuration", func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"issuer": base, "authorization_endpoint": base + "/authorize", "token_endpoint": base + "/token",
+			"jwks_uri": base + "/keys", "id_token_signing_alg_values_supported": []string{"RS256"},
+			"response_types_supported": []string{"code"}, "subject_types_supported": []string{"public"},
+		})
+	})
+	mux.HandleFunc("GET /keys", func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(jose.JSONWebKeySet{Keys: []jose.JSONWebKey{{Key: &key.PublicKey, KeyID: "k1", Algorithm: "RS256", Use: "sig"}}})
+	})
+	mux.HandleFunc("POST /token", func(w http.ResponseWriter, r *http.Request) {
+		require.NoError(t, r.ParseForm())
+		code := r.PostForm.Get("code")
+		signer, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.RS256, Key: key}, (&jose.SignerOptions{}).WithHeader("kid", "k1"))
+		require.NoError(t, err)
+		now := time.Now()
+		claims, _ := json.Marshal(map[string]any{
+			"iss": base, "sub": iss.subject, "aud": "client", "exp": now.Add(time.Minute).Unix(), "iat": now.Unix(),
+			"nonce": iss.nonce(iss.nonces[code]), "email": "ada@example.com", "email_verified": true, "name": "Ada",
+		})
+		signed, err := signer.Sign(claims)
+		require.NoError(t, err)
+		idToken, err := signed.CompactSerialize()
+		require.NoError(t, err)
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"access_token": "at", "token_type": "Bearer", "expires_in": 60, "id_token": idToken})
+	})
+	return iss
+}
+
+// authorize plays the browser at the provider: it reads the authorization URL and returns the
+// state and a code the token endpoint will honor.
+func (iss *issuer) authorize(t *testing.T, authURL string) (state, code string) {
+	t.Helper()
+	u, err := url.Parse(authURL)
+	require.NoError(t, err)
+	q := u.Query()
+	assert.Equal(t, "S256", q.Get("code_challenge_method"), "the provider leg uses PKCE")
+	code = "code-" + q.Get("state")[:8]
+	iss.nonces[code] = q.Get("nonce")
+	return q.Get("state"), code
+}
+
+type fixture struct {
+	flow     *signin.Flow
+	store    *memory
+	users    *users
+	sessions *sessions
+	issuer   *issuer
+}
+
+func newFixture(t *testing.T) fixture {
+	t.Helper()
+	iss := newIssuer(t)
+	provider, err := signin.NewOIDC(context.Background(), signin.ProviderConfig{
+		ID: "dex", DisplayName: "Dex", Issuer: iss.server.URL, ClientID: "client", ClientSecret: "secret",
+		RedirectURI: "https://api.example.com/v1/auth/providers/dex/callback",
+	})
+	require.NoError(t, err)
+	f := fixture{store: &memory{entries: map[string][]byte{}}, users: &users{}, sessions: &sessions{}, issuer: iss}
+	f.flow, err = signin.NewFlow([]signin.Provider{provider}, []string{dashboard}, f.store, f.users, f.sessions, slog.New(slog.DiscardHandler))
+	require.NoError(t, err)
+	return f
+}
+
+// signIn runs start and the provider's callback and returns the URL the browser lands on.
+func (f fixture) signIn(t *testing.T, verifier string) string {
+	t.Helper()
+	authURL, err := f.flow.Start(context.Background(), "dex", dashboard, challenge(verifier))
+	require.NoError(t, err)
+	state, code := f.issuer.authorize(t, authURL)
+	landing, err := f.flow.Callback(context.Background(), "dex", state, code, "")
+	require.NoError(t, err)
+	return landing
+}
+
+func TestSignInEndsInASessionOnlyForTheDashboardThatStartedIt(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	verifier := "dashboard-verifier-0123456789-0123456789-0123456789"
+	landing, err := url.Parse(f.signIn(t, verifier))
+	require.NoError(t, err)
+	code := landing.Query().Get("code")
+	require.True(t, identity.HasPrefix(code, identity.PrefixSignIn), landing.String())
+	require.Len(t, f.users.seen, 1)
+	assert.Equal(t, signin.Claims{Issuer: f.issuer.server.URL, Subject: "user-42", Kind: "oidc", Email: "ada@example.com", EmailVerified: true, Name: "Ada"}, f.users.seen[0])
+	assert.Zero(t, f.sessions.created, "no session exists until the code is redeemed")
+
+	_, _, err = f.flow.Exchange(ctx, code, "another-verifier-0123456789-0123456789-0123456789")
+	require.ErrorIs(t, err, signin.ErrCode, "a code is useless without the dashboard's verifier")
+	_, _, err = f.flow.Exchange(ctx, code, verifier)
+	require.ErrorIs(t, err, signin.ErrCode, "a failed redemption used the code up")
+
+	code = mustCode(t, f.signIn(t, verifier))
+	token, _, err := f.flow.Exchange(ctx, code, verifier)
+	require.NoError(t, err)
+	assert.Equal(t, "cbs_session", token)
+	_, _, err = f.flow.Exchange(ctx, code, verifier)
+	require.ErrorIs(t, err, signin.ErrCode, "a code is single-use")
+}
+
+func TestSignInRefusesWhatItDidNotStart(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	_, err := f.flow.Start(ctx, "dex", "https://evil.example/steal", challenge("v"))
+	require.ErrorIs(t, err, signin.ErrReturnURL)
+	_, err = f.flow.Start(ctx, "nobody", dashboard, challenge("v"))
+	require.ErrorIs(t, err, signin.ErrUnknownProvider)
+
+	_, err = f.flow.Callback(ctx, "dex", "never-issued", "code", "")
+	require.ErrorIs(t, err, signin.ErrState)
+
+	authURL, err := f.flow.Start(ctx, "dex", dashboard, challenge("v"))
+	require.NoError(t, err)
+	state, code := f.issuer.authorize(t, authURL)
+	landing, err := f.flow.Callback(ctx, "dex", state, code, "access_denied")
+	require.NoError(t, err)
+	assert.Equal(t, "access_denied", mustQuery(t, landing).Get("error"))
+	_, err = f.flow.Callback(ctx, "dex", state, code, "")
+	require.ErrorIs(t, err, signin.ErrState, "a state is single-use")
+}
+
+func TestSignInRefusesAnIDTokenWithAnotherNonce(t *testing.T) {
+	f := newFixture(t)
+	f.issuer.nonce = func(string) string { return "replayed" }
+	landing := f.signIn(t, "v")
+	assert.Equal(t, "access_denied", mustQuery(t, landing).Get("error"))
+	assert.Empty(t, f.users.seen, "no user is found or created from an unverified token")
+}
+
+func TestSignInRefusesADisabledUser(t *testing.T) {
+	f := newFixture(t)
+	f.users.err = identity.ErrUnauthenticated
+	landing := f.signIn(t, "v")
+	assert.Equal(t, "access_denied", mustQuery(t, landing).Get("error"))
+	f.users.err = errors.New("database down")
+	authURL, err := f.flow.Start(context.Background(), "dex", dashboard, challenge("v"))
+	require.NoError(t, err)
+	state, code := f.issuer.authorize(t, authURL)
+	_, err = f.flow.Callback(context.Background(), "dex", state, code, "")
+	require.Error(t, err)
+}
+
+func TestGitHubTrustsOnlyAVerifiedPrimaryEmail(t *testing.T) {
+	mux := http.NewServeMux()
+	server := httptest.NewServer(mux)
+	t.Cleanup(server.Close)
+	mux.HandleFunc("POST /login/oauth/access_token", func(w http.ResponseWriter, r *http.Request) {
+		require.NoError(t, r.ParseForm())
+		assert.NotEmpty(t, r.PostForm.Get("code_verifier"))
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"access_token":"gh","token_type":"bearer"}`))
+	})
+	mux.HandleFunc("GET /api/user", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"id":583231,"login":"octocat","name":""}`))
+	})
+	mux.HandleFunc("GET /api/user/emails", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`[{"email":"spoof@example.com","primary":false,"verified":false},{"email":"octo@example.com","primary":true,"verified":true}]`))
+	})
+	provider := signin.NewGitHub(signin.ProviderConfig{ID: "github", Issuer: server.URL, ClientID: "c", ClientSecret: "s", HTTPClient: server.Client()})
+	claims, err := provider.Exchange(context.Background(), "code", "verifier", "")
+	require.NoError(t, err)
+	assert.Equal(t, signin.Claims{Issuer: "https://github.com", Subject: "583231", Kind: "github", Email: "octo@example.com", EmailVerified: true, Name: "octocat"}, claims)
+}
+
+func mustQuery(t *testing.T, raw string) url.Values {
+	t.Helper()
+	u, err := url.Parse(raw)
+	require.NoError(t, err)
+	require.Equal(t, dashboard, u.Scheme+"://"+u.Host+u.Path, "the browser returns to the dashboard")
+	return u.Query()
+}
+
+func mustCode(t *testing.T, raw string) string {
+	t.Helper()
+	return mustQuery(t, raw).Get("code")
+}

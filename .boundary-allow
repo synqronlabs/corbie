@@ -19,3 +19,5 @@ service/scheduler/** | subscription | A NATS subscription: the drivers' JetStrea
 deploy/base/clickhouse-values.yaml | upgrade | Copied verbatim from mxRaven; the ClickHouse operator's `upgradeChannel` value, a rolling upgrade, not a purchase.
 deploy/base/nats-client-ingress.yaml | upgrade | Copied verbatim from mxRaven; a WebSocket upgrade in a comment, not a purchase.
 deploy/base/networkpolicies.yaml | upgrade | Copied verbatim from mxRaven; a WebSocket upgrade in a network-policy comment, not a purchase.
+go.mod | zitadel | The OpenID Connect library github.com/zitadel/oidc/v3 and its schema dependency, allowed by depguard; not the ZITADEL product (docs/design/identity.md, "Library").
+identity/signin/provider.go | zitadel | Imports the OpenID Connect library's relying party; not the ZITADEL product (docs/design/identity.md, "Library").
