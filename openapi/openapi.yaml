@@ -12,7 +12,7 @@ security:
   - BearerAuth: []
 tags:
   - name: Tenants
-    description: Tenant lifecycle and identity-provisioning state.
+    description: Tenant lifecycle and provisioning state.
   - name: Listeners
     description: Submission and MTA listener configuration.
   - name: Suppressions
@@ -142,8 +142,6 @@ paths:
     $ref: "./paths/tenant-lifecycle.yaml#/platformTenant"
   /v2/platform/tenants/{slug}/suspension:
     $ref: "./paths/tenant-lifecycle.yaml#/platformTenantSuspension"
-  /v2/platform/tenants/{slug}/identity/reconcile:
-    $ref: "./paths/tenant-lifecycle.yaml#/platformTenantIdentityReconcile"
   /v2/platform/global-suppressions:
     $ref: "./paths/global-suppressions.yaml#/globalSuppressions"
   /v2/platform/global-suppressions/{email_address}:

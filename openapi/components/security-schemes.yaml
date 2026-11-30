@@ -1,8 +1,8 @@
 BearerAuth:
   type: http
   scheme: bearer
-  bearerFormat: JWT or opaque access token
+  bearerFormat: opaque access token
   description: |
-    Bearer access token verified through the control plane's existing ZITADEL
-    authentication and principal-normalization flow. Operation authorization
-    and tenant ownership are enforced separately from generated validation.
+    A bearer token the control plane issued: a session, an API token, or a connected
+    app's access token (docs/design/identity.md). Operation authorization and tenant
+    ownership are enforced separately from generated validation.

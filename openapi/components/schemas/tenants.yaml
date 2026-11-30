@@ -39,10 +39,6 @@ Tenant:
       type: string
     provisioning_state:
       $ref: "#/TenantProvisioningState"
-    zitadel_organization_id:
-      type: string
-    zitadel_default_user_id:
-      type: string
     desired_generation:
       type: integer
       format: int64
