@@ -78,8 +78,12 @@ type ControlPlanePlatformMail struct {
 // ControlPlanePlatformMailSMTP configures the authenticated submission
 // connection used to deliver platform mail.
 type ControlPlanePlatformMailSMTP struct {
-	Host                  string    `koanf:"host"`
-	Port                  int       `koanf:"port"`
+	Host string `koanf:"host"`
+	Port int    `koanf:"port"`
+	// TLSMode is starttls_required (start TLS on a port-587 session, and refuse
+	// a server that does not negotiate it) or implicit_tls (connect with TLS,
+	// typically port 465). There is no plaintext mode: credentials and message
+	// content never cross an unprotected hop.
 	TLSMode               string    `koanf:"tls_mode"`
 	EHLOHostname          string    `koanf:"ehlo_hostname"`
 	Username              string    `koanf:"username"` // deprecated inline secret; rejected by Load.
@@ -243,11 +247,14 @@ func validatePlatformMailSMTP(smtp ControlPlanePlatformMailSMTP) error {
 	if smtp.Port < 1 || smtp.Port > 65535 {
 		return fmt.Errorf("control_plane.platform_mail.smtp.port must be between 1 and 65535")
 	}
-	if smtp.TLSMode != "starttls_required" {
-		// The SDK submission client always negotiates STARTTLS and marks the dialer
-		// as requiring TLS, so implicit TLS cannot be honoured. Rejecting it here is
-		// better than accepting it and connecting in a mode nobody chose.
-		return fmt.Errorf("control_plane.platform_mail.smtp.tls_mode must be starttls_required: the submission client negotiates STARTTLS and cannot connect with implicit TLS")
+	// Credentials and message content never cross an unprotected hop.
+	// starttls_required starts TLS on the port-587 session and refuses a server
+	// that does not negotiate it; implicit_tls is the port-465 form. A plaintext
+	// mode is deliberately not offered.
+	switch smtp.TLSMode {
+	case "starttls_required", "implicit_tls":
+	default:
+		return fmt.Errorf("control_plane.platform_mail.smtp.tls_mode must be starttls_required or implicit_tls, not %q", smtp.TLSMode)
 	}
 	if smtp.EHLOHostname == "" {
 		return fmt.Errorf("control_plane.platform_mail.smtp.ehlo_hostname must not be empty when enabled")

@@ -115,6 +115,19 @@ func TestResolveControlPlane_ValidatesPlatformMail(t *testing.T) {
 	assert.Equal(t, 30, mail.SMTP.WriteTimeoutSeconds)
 }
 
+func TestResolveControlPlane_AcceptsImplicitTLS(t *testing.T) {
+	mail := platformMailFixture()
+	mail.SMTP.TLSMode = "implicit_tls"
+	mail.SMTP.Port = 465
+	resolved, err := ResolveControlPlane("development", ControlPlane{
+		DNS:          ControlPlaneDNS{InboundSMTPHostname: "smtp.example.test", AuthorizedSendingSources: []string{"192.0.2.10"}},
+		PlatformMail: mail,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, "implicit_tls", resolved.PlatformMail.SMTP.TLSMode)
+	assert.Equal(t, 465, resolved.PlatformMail.SMTP.Port)
+}
+
 func TestResolveControlPlane_RejectsIncompletePlatformMail(t *testing.T) {
 	for _, testCase := range []struct {
 		name    string

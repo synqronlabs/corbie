@@ -14,7 +14,8 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
-	sdkmail "github.com/synqronlabs/mxraven-go/mail"
+	ravenclient "github.com/synqronlabs/raven/client"
+	ravenmail "github.com/synqronlabs/raven/mail"
 )
 
 const testSubmissionSecret = "super-secret-submission-password"
@@ -58,28 +59,31 @@ func testDelivery() Delivery {
 // be requested when the receiving server advertises them, and public mailbox
 // providers advertise neither, so the client fails the delivery with a
 // synthesized 550 5.7.30 before MAIL FROM. The submission hop still requires
-// STARTTLS.
+// TLS.
 func TestEnvelopeRequestsNoRecipientExtensions(t *testing.T) {
 	transport := testTransport(t)
-	envelope := transport.envelope(testDelivery())
+	envelope := transport.envelope(ravenmail.MailboxAddress{LocalPart: "owner", Domain: "example.test"})
 
 	require.False(t, envelope.RequireTLS, "REQUIRETLS cannot be required of a recipient that does not advertise it")
 	require.Nil(t, envelope.DeliveryBy, "DELIVERBY cannot be requested of a recipient that does not advertise it")
-	require.Equal(t, "notify@example.test", envelope.From)
-	require.Equal(t, []string{"owner@example.test"}, envelope.To)
+	require.Equal(t, "notify@example.test", envelope.From.Mailbox.String())
+	require.Len(t, envelope.To, 1)
+	require.Equal(t, "owner@example.test", envelope.To[0].Address.Mailbox.String())
 }
 
-func TestTransportValidatesWithoutOptionalSettings(t *testing.T) {
-	config := testConfig()
-	config.ConnectTimeoutSeconds = 0
-	config.ReadTimeoutSeconds = 0
-	config.WriteTimeoutSeconds = 0
-	transport, err := NewSMTPTransport(config)
-	require.NoError(t, err)
+func TestTransportCarriesItsTLSMode(t *testing.T) {
+	startTLS := testTransport(t)
+	require.True(t, startTLS.dialer.StartTLS)
+	require.True(t, startTLS.dialer.RequireTLS)
+	require.False(t, startTLS.dialer.SSL)
 
-	envelope := transport.envelope(testDelivery())
-	require.False(t, envelope.RequireTLS)
-	require.Nil(t, envelope.DeliveryBy, "an unset window must not request DELIVERBY")
+	config := testConfig()
+	config.TLSMode = "implicit_tls"
+	config.Port = 465
+	implicit, err := NewSMTPTransport(config)
+	require.NoError(t, err)
+	require.True(t, implicit.dialer.SSL, "implicit TLS connects with TLS from the first byte")
+	require.False(t, implicit.dialer.StartTLS)
 }
 
 func TestMessageIsMultipartAlternative(t *testing.T) {
@@ -141,7 +145,7 @@ func TestMessageIDIsStablePerJob(t *testing.T) {
 	require.NoError(t, err)
 
 	require.Equal(t, headerValue(t, first, "Message-ID"), headerValue(t, second, "Message-ID"),
-		"a retry must reuse the Message-ID so the submission service can de-duplicate it")
+		"a retry must reuse the Message-ID so the submission server can de-duplicate it")
 }
 
 func TestRejectsRecipientWithHeaderBreak(t *testing.T) {
@@ -162,9 +166,10 @@ func TestClassifyError(t *testing.T) {
 		wantCategory  string
 		wantRetryable bool
 	}{
-		{"permanent rejection", &sdkmail.SMTPError{Code: 550, EnhancedCode: "5.1.1", Message: "no such user"}, "smtp_permanent", false},
-		{"transient rejection", &sdkmail.SMTPError{Code: 451, EnhancedCode: "4.3.0", Message: "try later"}, "smtp_transient", true},
-		{"deliver-by unsupported", sdkmail.ErrDeliveryByUnsupported, "deliverby_unsupported", false},
+		{"permanent rejection", &ravenclient.SMTPError{Code: 550, EnhancedCode: "5.1.1", Message: "no such user"}, "smtp_permanent", false},
+		{"transient rejection", &ravenclient.SMTPError{Code: 451, EnhancedCode: "4.3.0", Message: "try later"}, "smtp_transient", true},
+		{"starttls missing", ravenclient.ErrRequireTLSNotSupported, "tls_required", false},
+		{"authentication", ravenclient.ErrAuthFailed, "auth_failed", false},
 		{"deadline", context.DeadlineExceeded, "timeout", true},
 		{"unknown", io.ErrUnexpectedEOF, "internal", true},
 	} {
@@ -181,39 +186,39 @@ func TestClassifyError(t *testing.T) {
 // transport returns the submission error without wrapping it: the SMTP reply is
 // what decides, not which package classified it.
 func TestRawSubmissionErrorsClassify(t *testing.T) {
-	permanent := &sdkmail.SMTPError{Code: 550, Message: "no such user"}
+	permanent := &ravenclient.SMTPError{Code: 550, Message: "no such user"}
 	require.Equal(t, "smtp_permanent", ErrorCategory(permanent))
 	require.False(t, Retryable(permanent))
 
-	transient := &sdkmail.SMTPError{Code: 451, Message: "try later"}
+	transient := &ravenclient.SMTPError{Code: 451, Message: "try later"}
 	require.Equal(t, "smtp_transient", ErrorCategory(transient))
 	require.True(t, Retryable(transient))
 
-	require.Equal(t, "deliverby_unsupported", ErrorCategory(sdkmail.ErrDeliveryByUnsupported))
-	require.False(t, Retryable(sdkmail.ErrDeliveryByUnsupported))
+	require.Equal(t, "tls_required", ErrorCategory(ravenclient.ErrRequireTLSNotSupported))
+	require.False(t, Retryable(ravenclient.ErrRequireTLSNotSupported))
 	require.Equal(t, "timeout", ErrorCategory(context.DeadlineExceeded))
 	require.True(t, Retryable(context.DeadlineExceeded))
 }
 
 func TestErrorsNeverCarryCredentials(t *testing.T) {
-	classified := classifyError(&sdkmail.SMTPError{Code: 535, Message: "authentication failed"})
+	classified := classifyError(&ravenclient.SMTPError{Code: 535, Message: "authentication failed"})
 
 	require.NotContains(t, classified.Error(), testSubmissionSecret)
 	require.NotContains(t, ErrorCategory(classified), testSubmissionSecret)
 
 	// A rejected configuration must not echo the secret it was given either.
 	config := testConfig()
-	config.TLSMode = "implicit_tls"
+	config.TLSMode = "plaintext"
 	_, err := NewSMTPTransport(config)
 	require.Error(t, err)
 	require.NotContains(t, err.Error(), testSubmissionSecret)
-	require.Contains(t, err.Error(), "implicit TLS")
+	require.Contains(t, err.Error(), "plaintext")
 }
 
 func TestSubmissionOutcomeRequiresEvidence(t *testing.T) {
 	for _, testCase := range []struct {
 		name          string
-		result        *sdkmail.Result
+		result        *ravenclient.SendResult
 		sendErr       error
 		wantErr       bool
 		wantCategory  string
@@ -227,21 +232,19 @@ func TestSubmissionOutcomeRequiresEvidence(t *testing.T) {
 			wantRetryable: true,
 		},
 		{
-			name:    "accepted reply succeeds",
-			result:  &sdkmail.Result{Code: 250, Recipients: []sdkmail.RecipientResult{{Address: "owner@example.test", Accepted: true}}},
-			wantErr: false,
+			name:   "accepted reply succeeds",
+			result: &ravenclient.SendResult{Success: true, RecipientResults: []ravenclient.RecipientResult{{Address: "owner@example.test", Accepted: true}}},
 		},
 		{
 			name:          "rejected recipient fails without retry",
-			result:        &sdkmail.Result{Code: 550, Recipients: []sdkmail.RecipientResult{{Address: "owner@example.test", Accepted: false, Error: &sdkmail.SMTPError{Code: 550, Message: "no such user"}}}},
+			result:        &ravenclient.SendResult{RecipientResults: []ravenclient.RecipientResult{{Address: "owner@example.test", Accepted: false, Error: &ravenclient.SMTPError{Code: 550, Message: "no such user"}}}},
 			wantErr:       true,
 			wantCategory:  "smtp_permanent",
 			wantRetryable: false,
 		},
 		{
 			name:          "transport error is classified",
-			result:        nil,
-			sendErr:       &sdkmail.SMTPError{Code: 421, Message: "service not available"},
+			sendErr:       &ravenclient.SMTPError{Code: 421, Message: "service not available"},
 			wantErr:       true,
 			wantCategory:  "smtp_transient",
 			wantRetryable: true,
@@ -268,6 +271,7 @@ func TestNewSMTPTransportValidatesConfig(t *testing.T) {
 	}{
 		{"no host", func(c *SMTPConfig) { c.Host = "" }, "host is required"},
 		{"bad port", func(c *SMTPConfig) { c.Port = 0 }, "port must be"},
+		{"bad tls mode", func(c *SMTPConfig) { c.TLSMode = "opportunistic" }, "tls mode"},
 		{"no ehlo", func(c *SMTPConfig) { c.EHLOHostname = "" }, "EHLO hostname is required"},
 		{"bad from", func(c *SMTPConfig) { c.FromAddress = "not-a-mailbox" }, "from address"},
 		{"bad reply-to", func(c *SMTPConfig) { c.ReplyToAddress = "" }, "reply-to address"},
@@ -285,14 +289,11 @@ func TestNewSMTPTransportValidatesConfig(t *testing.T) {
 	require.NoError(t, err)
 }
 
-func TestSendTimeoutAlwaysBounded(t *testing.T) {
-	require.Equal(t, defaultSendTimeout, SMTPConfig{}.sendTimeout(),
-		"an unconfigured transport must still bound the submission")
-	require.Equal(t, 70*time.Second, SMTPConfig{
-		ConnectTimeoutSeconds: 10,
-		ReadTimeoutSeconds:    30,
-		WriteTimeoutSeconds:   30,
-	}.sendTimeout())
+func TestTimeoutsAlwaysBounded(t *testing.T) {
+	require.Equal(t, 10*time.Second, SMTPConfig{}.connectTimeout())
+	require.Equal(t, 30*time.Second, SMTPConfig{}.readTimeout())
+	require.Equal(t, 30*time.Second, SMTPConfig{}.writeTimeout())
+	require.Equal(t, 45*time.Second, SMTPConfig{ReadTimeoutSeconds: 45}.readTimeout())
 }
 
 // alternative is one decoded body part.

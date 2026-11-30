@@ -122,7 +122,7 @@ delivery/          the retry policy of the services that deliver to a remote ser
   relaygrant/      the signed grant that lets an edge agent fetch one task's smarthost credentials
 jobs/              scheduler job types, subjects, and dedupe keys shared with the control plane
 systemmail/        mail Corbie sends to its own users: invites, security notices, and the
-                     submission transport the scheduler sends them over
+                     submission transport the scheduler sends them over, on raven's SMTP client
 store/
   postgres/          pool, migrations, sqlc queries, generated code under gen/
   clickhouse/        connection, migrations

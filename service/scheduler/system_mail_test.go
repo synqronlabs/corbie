@@ -14,7 +14,7 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
-	sdkmail "github.com/synqronlabs/mxraven-go/mail"
+	ravenclient "github.com/synqronlabs/raven/client"
 
 	db "corbie.sh/store/postgres/gen"
 	"corbie.sh/store/postgres/gen/mocks"
@@ -110,7 +110,7 @@ func TestSystemMailQueueSendsAndCompletes(t *testing.T) {
 }
 
 func TestSystemMailQueueRetriesTransientFailure(t *testing.T) {
-	transport := &recordingTransport{err: &sdkmail.SMTPError{Code: 451, Message: "try later"}}
+	transport := &recordingTransport{err: &ravenclient.SMTPError{Code: 451, Message: "try later"}}
 	service, queries := systemMailTestService(t, transport)
 	job := systemMailTestJob(t, 1)
 
@@ -127,7 +127,7 @@ func TestSystemMailQueueRetriesTransientFailure(t *testing.T) {
 }
 
 func TestSystemMailQueueFailsPermanentFailureWithoutRetry(t *testing.T) {
-	transport := &recordingTransport{err: &sdkmail.SMTPError{Code: 550, Message: "no such user"}}
+	transport := &recordingTransport{err: &ravenclient.SMTPError{Code: 550, Message: "no such user"}}
 	service, queries := systemMailTestService(t, transport)
 	job := systemMailTestJob(t, 1)
 
@@ -142,7 +142,7 @@ func TestSystemMailQueueFailsPermanentFailureWithoutRetry(t *testing.T) {
 }
 
 func TestSystemMailQueueStopsAtMaxAttempts(t *testing.T) {
-	transport := &recordingTransport{err: &sdkmail.SMTPError{Code: 451, Message: "try later"}}
+	transport := &recordingTransport{err: &ravenclient.SMTPError{Code: 451, Message: "try later"}}
 	service, queries := systemMailTestService(t, transport)
 	job := systemMailTestJob(t, systemMailMaxAttempts)
 
@@ -369,7 +369,7 @@ func TestSystemMailRetryDelayGrowsAndIsBounded(t *testing.T) {
 // reports a destination nobody confirmed: the address never answered, so the
 // owners are the only people who can fix it.
 func TestSystemMailTerminalForwardingFailureNotifiesTheOwner(t *testing.T) {
-	transport := &recordingTransport{err: &sdkmail.SMTPError{Code: 550, Message: "no such user"}}
+	transport := &recordingTransport{err: &ravenclient.SMTPError{Code: 550, Message: "no such user"}}
 	service, queries := systemMailTestService(t, transport)
 	job := systemMailTestJob(t, 1)
 	job.Kind = string(systemmail.KindForwardingDestinationVerification)

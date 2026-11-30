@@ -36,16 +36,15 @@ func schedulerCommand() Command {
 // schedulerApp is everything the command opens before it serves. close releases it in the reverse
 // order of opening; each failure is logged, because the command is stopping either way.
 type schedulerApp struct {
-	logger     *slog.Logger
-	vault      *config.ManagedVaultClient
-	provider   config.SecretProvider
-	telemetry  *telemetry.Provider
-	pool       *pgxpool.Pool
-	etcd       *etcd.Client
-	dns        *dns.Store
-	bus        *bus.Client
-	systemMail *systemmail.SMTPTransport
-	service    *scheduler.Service
+	logger    *slog.Logger
+	vault     *config.ManagedVaultClient
+	provider  config.SecretProvider
+	telemetry *telemetry.Provider
+	pool      *pgxpool.Pool
+	etcd      *etcd.Client
+	dns       *dns.Store
+	bus       *bus.Client
+	service   *scheduler.Service
 }
 
 func runScheduler(ctx context.Context, env Env, args []string) error {
@@ -191,7 +190,7 @@ func (a *schedulerApp) openService(boot *config.Bootstrap, controlPlane config.C
 	}
 	if settings.Enabled {
 		// The scheduler owns the queue, so it owns the submission connection too.
-		if a.systemMail, err = systemmail.NewSMTPTransport(systemmail.SMTPConfig{
+		transport, err := systemmail.NewSMTPTransport(systemmail.SMTPConfig{
 			Host:                  controlPlane.PlatformMail.SMTP.Host,
 			Port:                  controlPlane.PlatformMail.SMTP.Port,
 			TLSMode:               controlPlane.PlatformMail.SMTP.TLSMode,
@@ -203,10 +202,11 @@ func (a *schedulerApp) openService(boot *config.Bootstrap, controlPlane config.C
 			ConnectTimeoutSeconds: controlPlane.PlatformMail.SMTP.ConnectTimeoutSeconds,
 			ReadTimeoutSeconds:    controlPlane.PlatformMail.SMTP.ReadTimeoutSeconds,
 			WriteTimeoutSeconds:   controlPlane.PlatformMail.SMTP.WriteTimeoutSeconds,
-		}); err != nil {
+		})
+		if err != nil {
 			return fmt.Errorf("build system mail transport: %w", err)
 		}
-		settings.Transport = a.systemMail
+		settings.Transport = transport
 	}
 	a.service = scheduler.New(a.logger, scheduler.Options{
 		Queries:         db.New(a.pool),
@@ -251,11 +251,6 @@ func (a *schedulerApp) close(ctx context.Context) {
 	}
 	if a.bus != nil {
 		a.bus.Close()
-	}
-	if a.systemMail != nil {
-		if err := a.systemMail.Close(); err != nil {
-			a.logger.Error("failed to close system mail transport", "err", err)
-		}
 	}
 	if a.etcd != nil {
 		if err := a.etcd.Close(); err != nil {

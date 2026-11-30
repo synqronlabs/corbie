@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	sdkmail "github.com/synqronlabs/mxraven-go/mail"
+	ravenclient "github.com/synqronlabs/raven/client"
 	ravenmail "github.com/synqronlabs/raven/mail"
 
 	"corbie.sh/mail/mailaddr"
@@ -21,7 +21,7 @@ import (
 
 // Transport delivers one rendered system message.
 //
-// A nil return means the submission service accepted the message for delivery.
+// A nil return means the submission server accepted the message for delivery.
 // The queue decides whether to retry from the error category, so an
 // implementation must classify its failures rather than return them raw: see
 // ErrorCategory and Retryable.
@@ -34,7 +34,7 @@ type Transport interface {
 // and the delivery options.
 type Delivery struct {
 	// JobID is the queue row identifier. It seeds the Message-ID, so a retry of
-	// the same message reuses it and the submission service can de-duplicate.
+	// the same message reuses it and the submission server can de-duplicate.
 	JobID string
 	// Kind names the message kind, for tracing and the Message-ID domain.
 	Kind string
@@ -51,34 +51,37 @@ type Delivery struct {
 // SMTPConfig contains non-secret and already-resolved submission settings for
 // system mail.
 type SMTPConfig struct {
-	Host                  string
-	Port                  int
-	TLSMode               string
-	EHLOHostname          string
-	FromAddress           string
-	ReplyToAddress        string
-	Username              string
-	Password              string
+	Host           string
+	Port           int
+	TLSMode        string
+	EHLOHostname   string
+	FromAddress    string
+	ReplyToAddress string
+	Username       string
+	Password       string
+	// ConnectTimeoutSeconds, ReadTimeoutSeconds, and WriteTimeoutSeconds bound
+	// one connection and each command on it.
 	ConnectTimeoutSeconds int
 	ReadTimeoutSeconds    int
 	WriteTimeoutSeconds   int
 }
 
-// SMTPTransport submits system mail through an authenticated STARTTLS
-// connection to the platform's own submission service.
+// SMTPTransport submits system mail to the platform's own submission server, or
+// to any SMTP server a self-hosted installation configures, through raven's
+// client.
 type SMTPTransport struct {
-	client  *sdkmail.Client
+	dialer  *ravenclient.Dialer
 	config  SMTPConfig
 	from    ravenmail.MailboxAddress
 	replyTo ravenmail.MailboxAddress
 }
 
-// NewSMTPTransport builds the transport on the SDK submission client.
+// NewSMTPTransport builds the transport on raven's SMTP client.
 //
-// The SDK client always negotiates STARTTLS and marks the dialer as requiring
-// TLS, so implicit TLS is not offered here; a configuration asking for it is
-// rejected instead of silently connecting in a mode the operator did not
-// choose.
+// Two TLS modes are offered, and neither sends credentials or a message over an
+// unprotected hop: starttls_required refuses a server that does not negotiate
+// STARTTLS, and implicit_tls connects with TLS from the first byte (port 465).
+// A plaintext mode is deliberately absent.
 func NewSMTPTransport(config SMTPConfig) (*SMTPTransport, error) {
 	if strings.TrimSpace(config.Host) == "" {
 		return nil, fmt.Errorf("system mail host is required")
@@ -86,8 +89,10 @@ func NewSMTPTransport(config SMTPConfig) (*SMTPTransport, error) {
 	if config.Port < 1 || config.Port > 65535 {
 		return nil, fmt.Errorf("system mail port must be between 1 and 65535")
 	}
-	if config.TLSMode != "starttls_required" {
-		return nil, fmt.Errorf("system mail tls mode must be starttls_required: the SDK submission client negotiates STARTTLS and cannot connect with implicit TLS")
+	switch config.TLSMode {
+	case "starttls_required", "implicit_tls":
+	default:
+		return nil, fmt.Errorf("system mail tls mode must be starttls_required or implicit_tls, not %q", config.TLSMode)
 	}
 	if strings.TrimSpace(config.EHLOHostname) == "" {
 		return nil, fmt.Errorf("system mail EHLO hostname is required")
@@ -104,56 +109,89 @@ func NewSMTPTransport(config SMTPConfig) (*SMTPTransport, error) {
 		return nil, fmt.Errorf("system mail submission credentials are required")
 	}
 
-	client, err := sdkmail.New(
-		sdkmail.WithAddress(strings.TrimSpace(config.Host), config.Port),
-		sdkmail.WithCredentials(strings.TrimSpace(config.Username), config.Password),
-		sdkmail.WithLocalName(strings.TrimSpace(config.EHLOHostname)),
-		sdkmail.WithConnectTimeout(config.connectTimeout()),
-		sdkmail.WithTLSConfig(&tls.Config{
-			MinVersion: tls.VersionTLS12,
-			ServerName: strings.TrimSpace(config.Host),
-		}),
-	)
-	if err != nil {
-		return nil, fmt.Errorf("create system mail submission client: %w", err)
+	dialer := ravenclient.NewDialer(strings.TrimSpace(config.Host), config.Port)
+	dialer.LocalName = strings.TrimSpace(config.EHLOHostname)
+	dialer.TLSConfig = &tls.Config{
+		MinVersion: tls.VersionTLS12,
+		ServerName: strings.TrimSpace(config.Host),
 	}
-	return &SMTPTransport{client: client, config: config, from: from, replyTo: replyTo}, nil
-}
-
-// Close releases the transport's pooled connections.
-func (t *SMTPTransport) Close() error {
-	return t.client.Close()
+	dialer.Auth = &ravenclient.ClientAuth{
+		Username: strings.TrimSpace(config.Username),
+		Password: config.Password,
+	}
+	dialer.ConnectTimeout = config.connectTimeout()
+	dialer.ReadTimeout = config.readTimeout()
+	dialer.WriteTimeout = config.writeTimeout()
+	if config.TLSMode == "implicit_tls" {
+		dialer.SSL = true
+	} else {
+		dialer.StartTLS = true
+		dialer.RequireTLS = true
+	}
+	return &SMTPTransport{dialer: dialer, config: config, from: from, replyTo: replyTo}, nil
 }
 
 // Deliver renders the delivery into an RFC 5322 multipart/alternative message
-// and submits it over the authenticated STARTTLS session, requesting no SMTP
-// extension of the recipient.
+// and submits it over one TLS session, requesting no SMTP extension of the
+// recipient.
 func (t *SMTPTransport) Deliver(ctx context.Context, delivery Delivery) error {
-	if strings.TrimSpace(delivery.Recipient) == "" {
-		return &deliveryError{category: "invalid_recipient", retryable: false, cause: errors.New("system mail recipient is required")}
-	}
-	if _, err := mailaddr.ParseMailbox(delivery.Recipient); err != nil {
-		return &deliveryError{category: "invalid_recipient", retryable: false, cause: fmt.Errorf("parse system mail recipient: %w", err)}
+	recipient, err := parseRecipient(delivery)
+	if err != nil {
+		return err
 	}
 	raw, err := t.buildMessage(delivery)
 	if err != nil {
 		return &deliveryError{category: "message_build", retryable: false, cause: err}
 	}
 
-	ctx, cancel := context.WithTimeout(ctx, t.config.sendTimeout())
-	defer cancel()
+	// System mail is low volume, so one connection per message keeps the
+	// transport simple; a pool would add state with nothing to reuse.
+	conn, err := t.dialer.DialContext(ctx)
+	if err != nil {
+		return classifyError(err)
+	}
+	result, sendErr := conn.SendRaw(t.envelope(recipient), bytes.NewReader(raw))
+	if sendErr != nil {
+		_ = conn.Close()
+		return submissionOutcome(result, sendErr)
+	}
+	// The message is accepted at this point; a failed QUIT is session teardown,
+	// not a delivery failure, so it must not make the queue send it again.
+	_ = conn.Quit()
+	return submissionOutcome(result, nil)
+}
 
-	result, sendErr := t.client.SendRaw(ctx, t.envelope(delivery), bytes.NewReader(raw))
-	return submissionOutcome(result, sendErr)
+// parseRecipient validates the recipient and returns it as an envelope mailbox,
+// so a value that could end a header line is refused before dialing.
+func parseRecipient(delivery Delivery) (ravenmail.MailboxAddress, error) {
+	if strings.TrimSpace(delivery.Recipient) == "" {
+		return ravenmail.MailboxAddress{}, &deliveryError{category: "invalid_recipient", retryable: false, cause: errors.New("system mail recipient is required")}
+	}
+	recipient, err := mailaddr.ParseMailbox(delivery.Recipient)
+	if err != nil {
+		return ravenmail.MailboxAddress{}, &deliveryError{category: "invalid_recipient", retryable: false, cause: fmt.Errorf("parse system mail recipient: %w", err)}
+	}
+	return recipient, nil
 }
 
 // submissionOutcome decides whether a submission counted.
 //
-// A nil result without an error is not success: the SDK documents that a nil
-// result means no reply was recorded, so completing the job there would report
-// a delivery nobody observed. It is retryable, because the next attempt may
-// well get a reply.
-func submissionOutcome(result *sdkmail.Result, sendErr error) error {
+// A nil result without an error is not success: raven records no reply in that
+// case, so completing the job there would report a delivery nobody observed. It
+// is retryable, because the next attempt may well get a reply. A result that
+// carries a rejected recipient is never reported as delivered.
+func submissionOutcome(result *ravenclient.SendResult, sendErr error) error {
+	if result != nil {
+		for _, recipient := range result.RecipientResults {
+			if recipient.Accepted {
+				continue
+			}
+			if recipient.Error != nil {
+				return classifyError(recipient.Error)
+			}
+			return &deliveryError{category: "smtp_permanent", retryable: false, cause: fmt.Errorf("system mail recipient %q was rejected without a reason", recipient.Address)}
+		}
+	}
 	if sendErr != nil {
 		return classifyError(sendErr)
 	}
@@ -164,9 +202,6 @@ func submissionOutcome(result *sdkmail.Result, sendErr error) error {
 			cause:     errors.New("system mail submission recorded no reply"),
 		}
 	}
-	for _, recipient := range rejectedRecipients(result) {
-		return classifyError(recipient)
-	}
 	return nil
 }
 
@@ -174,12 +209,11 @@ func submissionOutcome(result *sdkmail.Result, sendErr error) error {
 // recipient: REQUIRETLS (RFC 8689) and DELIVERBY (RFC 2852) may only be sent
 // when the receiving server advertises them, and public mailbox providers
 // advertise neither, so asking for them fails the delivery before MAIL FROM is
-// issued. Transport security on the submission hop is still mandatory, because
-// the client negotiates STARTTLS and refuses to proceed without it.
-func (t *SMTPTransport) envelope(delivery Delivery) sdkmail.Envelope {
-	return sdkmail.Envelope{
-		From: t.from.String(),
-		To:   []string{delivery.Recipient},
+// issued. Transport security on the submission hop is still mandatory.
+func (t *SMTPTransport) envelope(recipient ravenmail.MailboxAddress) ravenmail.Envelope {
+	return ravenmail.Envelope{
+		From: ravenmail.Path{Mailbox: t.from},
+		To:   []ravenmail.Recipient{{Address: ravenmail.Path{Mailbox: recipient}}},
 	}
 }
 
@@ -220,9 +254,8 @@ func (t *SMTPTransport) messageID(delivery Delivery) string {
 	return "<" + sanitizeMessageIDComponent(delivery.JobID) + "@" + sanitizeMessageIDComponent(t.config.EHLOHostname) + ">"
 }
 
-// connectTimeout bounds connection establishment. The SDK applies it to the
-// dial, so a relay that accepts a TCP connection and then stalls is still
-// bounded by the send timeout.
+// connectTimeout bounds connection establishment, including the TLS handshake
+// and authentication that follow it.
 func (c SMTPConfig) connectTimeout() time.Duration {
 	if c.ConnectTimeoutSeconds <= 0 {
 		return 10 * time.Second
@@ -230,20 +263,20 @@ func (c SMTPConfig) connectTimeout() time.Duration {
 	return time.Duration(c.ConnectTimeoutSeconds) * time.Second
 }
 
-// defaultSendTimeout bounds one delivery when no phase timeout is configured,
-// so a stalled relay can never pin a queue worker indefinitely.
-const defaultSendTimeout = 60 * time.Second
-
-// sendTimeout bounds one delivery. The SDK client has no separate read or write
-// deadline, so the configured phases bound the whole transaction instead, and
-// an unconfigured transport falls back to the default rather than running
-// unbounded.
-func (c SMTPConfig) sendTimeout() time.Duration {
-	total := c.ConnectTimeoutSeconds + c.ReadTimeoutSeconds + c.WriteTimeoutSeconds
-	if total <= 0 {
-		return defaultSendTimeout
+// readTimeout bounds every read from the submission server.
+func (c SMTPConfig) readTimeout() time.Duration {
+	if c.ReadTimeoutSeconds <= 0 {
+		return 30 * time.Second
 	}
-	return time.Duration(total) * time.Second
+	return time.Duration(c.ReadTimeoutSeconds) * time.Second
+}
+
+// writeTimeout bounds every write to the submission server.
+func (c SMTPConfig) writeTimeout() time.Duration {
+	if c.WriteTimeoutSeconds <= 0 {
+		return 30 * time.Second
+	}
+	return time.Duration(c.WriteTimeoutSeconds) * time.Second
 }
 
 // alternatives encodes the text and HTML alternatives.
@@ -320,26 +353,6 @@ func sanitizeMessageIDComponent(value string) string {
 	return sanitized
 }
 
-// rejectedRecipients returns the per-recipient rejection errors, so a partially
-// accepted submission is never reported as delivered.
-func rejectedRecipients(result *sdkmail.Result) []error {
-	if result == nil {
-		return nil
-	}
-	rejected := make([]error, 0, len(result.Recipients))
-	for _, recipient := range result.Recipients {
-		if recipient.Accepted {
-			continue
-		}
-		if recipient.Error != nil {
-			rejected = append(rejected, recipient.Error)
-			continue
-		}
-		rejected = append(rejected, fmt.Errorf("system mail recipient %q was rejected without a reason", recipient.Address))
-	}
-	return rejected
-}
-
 // deliveryError carries the retry decision the queue needs. The category is a
 // bounded, loggable value; the cause is never a credential.
 type deliveryError struct {
@@ -355,7 +368,7 @@ func (e *deliveryError) Error() string { return e.cause.Error() }
 func (e *deliveryError) Unwrap() error { return e.cause }
 
 // ErrorCategory reports the loggable category of a delivery failure. It reads
-// the transport's classified error when there is one and the SDK's own failure
+// the transport's classified error when there is one and raven's own failure
 // types otherwise, so a transport that returns a raw submission error still
 // yields a useful category.
 func ErrorCategory(err error) string {
@@ -363,15 +376,17 @@ func ErrorCategory(err error) string {
 	if errors.As(err, &deliveryErr) {
 		return deliveryErr.category
 	}
-	var smtpErr *sdkmail.SMTPError
+	var smtpErr *ravenclient.SMTPError
 	switch {
 	case errors.As(err, &smtpErr):
-		if smtpErr.Permanent() {
+		if smtpErr.IsPermanent() {
 			return "smtp_permanent"
 		}
 		return "smtp_transient"
-	case errors.Is(err, sdkmail.ErrDeliveryByUnsupported):
-		return "deliverby_unsupported"
+	case errors.Is(err, ravenclient.ErrRequireTLSNotSupported), errors.Is(err, ravenclient.ErrTLSNotSupported):
+		return "tls_required"
+	case errors.Is(err, ravenclient.ErrAuthFailed):
+		return "auth_failed"
 	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
 		return "timeout"
 	}
@@ -386,11 +401,13 @@ func Retryable(err error) bool {
 	if errors.As(err, &deliveryErr) {
 		return deliveryErr.retryable
 	}
-	var smtpErr *sdkmail.SMTPError
+	var smtpErr *ravenclient.SMTPError
 	switch {
 	case errors.As(err, &smtpErr):
-		return !smtpErr.Permanent()
-	case errors.Is(err, sdkmail.ErrDeliveryByUnsupported):
+		return !smtpErr.IsPermanent()
+	case errors.Is(err, ravenclient.ErrRequireTLSNotSupported), errors.Is(err, ravenclient.ErrTLSNotSupported):
+		return false
+	case errors.Is(err, ravenclient.ErrAuthFailed):
 		return false
 	}
 	return true
@@ -401,16 +418,19 @@ func Retryable(err error) bool {
 func classifyError(err error) error {
 	category := "internal"
 	retryable := true
-	var smtpErr *sdkmail.SMTPError
+	var smtpErr *ravenclient.SMTPError
 	switch {
 	case errors.As(err, &smtpErr):
 		category = "smtp_transient"
-		if smtpErr.Permanent() {
+		if smtpErr.IsPermanent() {
 			category = "smtp_permanent"
 			retryable = false
 		}
-	case errors.Is(err, sdkmail.ErrDeliveryByUnsupported):
-		category = "deliverby_unsupported"
+	case errors.Is(err, ravenclient.ErrRequireTLSNotSupported), errors.Is(err, ravenclient.ErrTLSNotSupported):
+		category = "tls_required"
+		retryable = false
+	case errors.Is(err, ravenclient.ErrAuthFailed):
+		category = "auth_failed"
 		retryable = false
 	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
 		category = "timeout"

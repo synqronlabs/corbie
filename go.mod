@@ -30,7 +30,6 @@ require (
 	github.com/ogen-go/ogen v1.26.0
 	github.com/pressly/goose/v3 v3.27.2
 	github.com/stretchr/testify v1.12.1
-	github.com/synqronlabs/mxraven-go v0.7.1
 	github.com/synqronlabs/raven v1.10.0
 	github.com/testcontainers/testcontainers-go v0.43.0
 	github.com/testcontainers/testcontainers-go/modules/nats v0.43.0
