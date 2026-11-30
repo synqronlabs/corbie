@@ -96,7 +96,7 @@ func TestFailAnswers500WhenTheOperationDoesNotDeclareTheStatus(t *testing.T) {
 	var logs bytes.Buffer
 	e := newTestErrors(t, &logs)
 
-	res := Fail[gen.CreateAPIKeyRes](context.Background(), e, errDomainClaimed)
+	res := Fail[gen.GetDomainRes](context.Background(), e, errDomainClaimed)
 
 	internal, ok := res.(*gen.InternalServerErrorHeaders)
 	require.True(t, ok, "got %T", res)

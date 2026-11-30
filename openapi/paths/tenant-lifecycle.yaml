@@ -18,7 +18,8 @@ tenants:
   post:
     tags: [Tenants]
     operationId: createTenant
-    summary: Create a tenant and queue identity provisioning
+    summary: Create a tenant
+    description: Creates an active workspace with no members. Its first owner is added separately.
     x-platform-only: true
     x-required-scopes: [platform.admin]
     requestBody: {required: true, content: {application/json: {schema: {$ref: "../components/schemas/tenants.yaml#/CreateTenantRequest"}}}}
@@ -41,7 +42,11 @@ platformTenant:
   delete:
     tags: [Tenants]
     operationId: requestTenantDeletion
-    summary: Queue tenant deletion
+    summary: Close a tenant
+    description: >-
+      Closes the workspace and releases its holds. A closed workspace is read-only for its members,
+      whose writes answer 409 tenant_closed, until it is deleted. Closing a closed workspace returns it
+      unchanged.
     x-platform-only: true
     x-required-scopes: [platform.admin]
     responses:
@@ -51,24 +56,4 @@ platformTenant:
       "403": {$ref: "../components/responses.yaml#/Forbidden"}
       "404": {$ref: "../components/responses.yaml#/NotFound"}
       "409": {$ref: "../components/responses.yaml#/Conflict"}
-      "500": {$ref: "../components/responses.yaml#/InternalServerError"}
-
-platformTenantSuspension:
-  parameters: [{$ref: "../components/parameters.yaml#/TenantSlug"}]
-  put:
-    tags: [Tenants]
-    operationId: setTenantSuspension
-    summary: Replace tenant suspension state
-    x-platform-only: true
-    x-required-scopes: [platform.admin]
-    requestBody: {required: true, content: {application/json: {schema: {$ref: "../components/schemas/tenants.yaml#/SetTenantSuspensionRequest"}}}}
-    responses:
-      "200": {description: Updated tenant., headers: {X-Trace-ID: {$ref: "../components/headers.yaml#/TraceID"}}, content: {application/json: {schema: {$ref: "../components/schemas/tenants.yaml#/Tenant"}}}}
-      "400": {$ref: "../components/responses.yaml#/BadRequest"}
-      "401": {$ref: "../components/responses.yaml#/Unauthorized"}
-      "403": {$ref: "../components/responses.yaml#/Forbidden"}
-      "404": {$ref: "../components/responses.yaml#/NotFound"}
-      "413": {$ref: "../components/responses.yaml#/ContentTooLarge"}
-      "415": {$ref: "../components/responses.yaml#/UnsupportedMediaType"}
-      "422": {$ref: "../components/responses.yaml#/UnprocessableContent"}
       "500": {$ref: "../components/responses.yaml#/InternalServerError"}

@@ -1,0 +1,66 @@
+tenantHolds:
+  parameters: [{$ref: "../components/parameters.yaml#/TenantSlug"}]
+  get:
+    tags: [Tenants]
+    operationId: listTenantHolds
+    summary: List a tenant's holds
+    description: Every owner's hold on the workspace, with its reason. A scope is held while any owner holds it.
+    x-platform-only: true
+    x-required-scopes: [platform.admin]
+    responses:
+      "200":
+        description: Holds.
+        headers: {X-Trace-ID: {$ref: "../components/headers.yaml#/TraceID"}}
+        content: {application/json: {schema: {type: array, items: {$ref: "../components/schemas/tenants.yaml#/TenantHold"}}}}
+      "400": {$ref: "../components/responses.yaml#/BadRequest"}
+      "401": {$ref: "../components/responses.yaml#/Unauthorized"}
+      "403": {$ref: "../components/responses.yaml#/Forbidden"}
+      "404": {$ref: "../components/responses.yaml#/NotFound"}
+      "500": {$ref: "../components/responses.yaml#/InternalServerError"}
+
+tenantHold:
+  parameters:
+    - $ref: "../components/parameters.yaml#/TenantSlug"
+    - {name: scope, in: path, required: true, schema: {$ref: "../components/schemas/tenants.yaml#/TenantHoldScope"}}
+  put:
+    tags: [Tenants]
+    operationId: createTenantHold
+    summary: Set the operator's hold on a tenant
+    description: >-
+      Sets the operator's hold in the scope, or replaces its reason. Other owners' holds are unaffected.
+      Edge agents see the change through the hold key-value bucket. Repeating the request is safe.
+    x-platform-only: true
+    x-required-scopes: [platform.admin]
+    requestBody: {required: true, content: {application/json: {schema: {$ref: "../components/schemas/tenants.yaml#/SetTenantHoldRequest"}}}}
+    responses:
+      "200":
+        description: The operator's hold.
+        headers: {X-Trace-ID: {$ref: "../components/headers.yaml#/TraceID"}}
+        content: {application/json: {schema: {$ref: "../components/schemas/tenants.yaml#/TenantHold"}}}
+      "400": {$ref: "../components/responses.yaml#/BadRequest"}
+      "401": {$ref: "../components/responses.yaml#/Unauthorized"}
+      "403": {$ref: "../components/responses.yaml#/Forbidden"}
+      "404": {$ref: "../components/responses.yaml#/NotFound"}
+      "409": {$ref: "../components/responses.yaml#/Conflict"}
+      "413": {$ref: "../components/responses.yaml#/ContentTooLarge"}
+      "415": {$ref: "../components/responses.yaml#/UnsupportedMediaType"}
+      "422": {$ref: "../components/responses.yaml#/UnprocessableContent"}
+      "500": {$ref: "../components/responses.yaml#/InternalServerError"}
+      "503": {$ref: "../components/responses.yaml#/ServiceUnavailable"}
+  delete:
+    tags: [Tenants]
+    operationId: deleteTenantHold
+    summary: Release the operator's hold on a tenant
+    description: Releases the operator's hold in the scope, if it has one. Other owners' holds stay. Repeating the request is safe.
+    x-platform-only: true
+    x-required-scopes: [platform.admin]
+    responses:
+      "204":
+        description: The operator holds the scope no longer.
+        headers: {X-Trace-ID: {$ref: "../components/headers.yaml#/TraceID"}}
+      "400": {$ref: "../components/responses.yaml#/BadRequest"}
+      "401": {$ref: "../components/responses.yaml#/Unauthorized"}
+      "403": {$ref: "../components/responses.yaml#/Forbidden"}
+      "404": {$ref: "../components/responses.yaml#/NotFound"}
+      "500": {$ref: "../components/responses.yaml#/InternalServerError"}
+      "503": {$ref: "../components/responses.yaml#/ServiceUnavailable"}

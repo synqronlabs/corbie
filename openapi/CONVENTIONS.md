@@ -98,6 +98,9 @@ A workspace under an `access` hold refuses every write: each operation marked
 `423` with code `tenant_held`, and reads keep working. The hold is released by
 whoever set it; the problem does not say why it was set.
 
+A closed workspace is read-only for its members until it is deleted: its
+writes answer `409` with code `tenant_closed`, and its reads keep working.
+
 Every authenticated operation marked `x-tenant-bound: true` is eligible for a
 platform-managed tenant-wide operation rate limit. When a default policy exists
 for its `operationId`, it may return `429` with `Retry-After`; if the configured

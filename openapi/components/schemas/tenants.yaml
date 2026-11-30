@@ -6,58 +6,32 @@ TenantSlug:
 
 TenantStatus:
   type: string
-  enum: [active, suspended]
+  description: An active workspace accepts reads and writes; a closed one is read-only until it is deleted.
+  enum: [active, closed]
 
-TenantProvisioningState:
-  type: string
-  enum: [pending, provisioning, ready, failed, deleting, deleted]
+TenantHeld:
+  type: object
+  additionalProperties: false
+  description: The scopes the workspace is held in, without who holds it or why.
+  required: [access, outbound]
+  properties:
+    access: { type: boolean, description: Writes and inbound acceptance are refused. }
+    outbound: { type: boolean, description: Sending is refused. }
 
 Tenant:
   type: object
   additionalProperties: false
-  required:
-    - id
-    - slug
-    - status
-    - provisioning_state
-    - desired_generation
-    - applied_generation
+  required: [id, slug, status, created_at, held]
   properties:
-    id:
-      type: string
-      format: uuid
-    slug:
-      $ref: "#/TenantSlug"
-    status:
-      $ref: "#/TenantStatus"
-    suspended_at:
+    id: { type: string, format: uuid }
+    slug: { $ref: "#/TenantSlug" }
+    status: { $ref: "#/TenantStatus" }
+    created_at: { type: string, format: date-time }
+    closed_at:
       type: string
       format: date-time
-    suspended_by:
-      type: string
-    suspension_reason:
-      type: string
-    provisioning_state:
-      $ref: "#/TenantProvisioningState"
-    desired_generation:
-      type: integer
-      format: int64
-      minimum: 1
-    applied_generation:
-      type: integer
-      format: int64
-      minimum: 0
-    last_synced_at:
-      type: string
-      format: date-time
-    next_reconcile_at:
-      type: string
-      format: date-time
-    last_reconcile_attempt_at:
-      type: string
-      format: date-time
-    last_reconcile_trigger:
-      type: string
+      description: When the workspace was closed; present only for a closed workspace.
+    held: { $ref: "#/TenantHeld" }
 
 CreateTenantRequest:
   type: object
@@ -65,15 +39,26 @@ CreateTenantRequest:
   required: [slug]
   properties:
     slug: { $ref: "#/TenantSlug" }
-    default_user_email: { type: string, maxLength: 320 }
-    default_user_username: { type: string, maxLength: 255 }
-    default_user_first_name: { type: string, maxLength: 255 }
-    default_user_last_name: { type: string, maxLength: 255 }
 
-SetTenantSuspensionRequest:
+TenantHoldScope:
+  type: string
+  description: access refuses writes and inbound acceptance; outbound refuses sending.
+  enum: [access, outbound]
+
+TenantHold:
   type: object
   additionalProperties: false
-  required: [is_suspended, reason]
+  required: [scope, owner, reason, set_by, set_at]
   properties:
-    is_suspended: { type: boolean }
-    reason: { type: string, maxLength: 4096 }
+    scope: { $ref: "#/TenantHoldScope" }
+    owner: { type: string, description: The actor that set the hold; only it releases the hold. }
+    reason: { type: string }
+    set_by: { type: string }
+    set_at: { type: string, format: date-time }
+
+SetTenantHoldRequest:
+  type: object
+  additionalProperties: false
+  required: [reason]
+  properties:
+    reason: { type: string, minLength: 1, maxLength: 4096 }

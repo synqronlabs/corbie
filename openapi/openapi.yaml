@@ -10,7 +10,7 @@ security:
   - BearerAuth: []
 tags:
   - name: Tenants
-    description: Tenant lifecycle and provisioning state.
+    description: Workspace lifecycle and holds.
   - name: Listeners
     description: Submission and MTA listener configuration.
   - name: Suppressions
@@ -140,8 +140,10 @@ paths:
     $ref: "./paths/webhook-endpoints.yaml#/webhookEndpointCredential"
   /v1/platform/tenants/{slug}:
     $ref: "./paths/tenant-lifecycle.yaml#/platformTenant"
-  /v1/platform/tenants/{slug}/suspension:
-    $ref: "./paths/tenant-lifecycle.yaml#/platformTenantSuspension"
+  /v1/platform/tenants/{slug}/holds:
+    $ref: "./paths/tenant-holds.yaml#/tenantHolds"
+  /v1/platform/tenants/{slug}/holds/{scope}:
+    $ref: "./paths/tenant-holds.yaml#/tenantHold"
   /v1/platform/global-suppressions:
     $ref: "./paths/global-suppressions.yaml#/globalSuppressions"
   /v1/platform/global-suppressions/{email_address}:

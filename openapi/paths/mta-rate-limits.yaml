@@ -70,6 +70,7 @@ tenantOverride:
       "401": { $ref: "../components/responses.yaml#/Unauthorized" }
       "403": { $ref: "../components/responses.yaml#/Forbidden" }
       "404": { $ref: "../components/responses.yaml#/NotFound" }
+      "409": { $ref: "../components/responses.yaml#/Conflict" }
       "413": { $ref: "../components/responses.yaml#/ContentTooLarge" }
       "415": { $ref: "../components/responses.yaml#/UnsupportedMediaType" }
       "422": { $ref: "../components/responses.yaml#/UnprocessableContent" }
@@ -89,6 +90,7 @@ tenantOverride:
       "401": { $ref: "../components/responses.yaml#/Unauthorized" }
       "403": { $ref: "../components/responses.yaml#/Forbidden" }
       "404": { $ref: "../components/responses.yaml#/NotFound" }
+      "409": { $ref: "../components/responses.yaml#/Conflict" }
       "423": { $ref: "../components/responses.yaml#/Locked" }
       "429": { $ref: "../components/responses.yaml#/TooManyRequests" }
       "500": { $ref: "../components/responses.yaml#/InternalServerError" }
@@ -125,6 +127,7 @@ listenerOverride:
       "401": { $ref: "../components/responses.yaml#/Unauthorized" }
       "403": { $ref: "../components/responses.yaml#/Forbidden" }
       "404": { $ref: "../components/responses.yaml#/NotFound" }
+      "409": { $ref: "../components/responses.yaml#/Conflict" }
       "413": { $ref: "../components/responses.yaml#/ContentTooLarge" }
       "415": { $ref: "../components/responses.yaml#/UnsupportedMediaType" }
       "422": { $ref: "../components/responses.yaml#/UnprocessableContent" }
@@ -144,6 +147,7 @@ listenerOverride:
       "401": { $ref: "../components/responses.yaml#/Unauthorized" }
       "403": { $ref: "../components/responses.yaml#/Forbidden" }
       "404": { $ref: "../components/responses.yaml#/NotFound" }
+      "409": { $ref: "../components/responses.yaml#/Conflict" }
       "422": { $ref: "../components/responses.yaml#/UnprocessableContent" }
       "423": { $ref: "../components/responses.yaml#/Locked" }
       "429": { $ref: "../components/responses.yaml#/TooManyRequests" }

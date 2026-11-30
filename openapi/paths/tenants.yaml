@@ -5,7 +5,7 @@ tenant:
     tags: [Tenants]
     operationId: getTenant
     summary: Get a tenant
-    description: Returns the tenant and its identity-provisioning state.
+    description: Returns the workspace, its lifecycle state, and whether it is held.
     x-tenant-bound: true
     x-required-scopes:
       - tenant.read
