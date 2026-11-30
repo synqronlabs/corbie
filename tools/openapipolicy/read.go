@@ -17,6 +17,7 @@ type policy struct {
 	Method       string
 	Path         string
 	TenantBound  bool
+	UserBound    bool
 	PlatformOnly bool
 	Public       bool
 	Scopes       []string
@@ -32,6 +33,7 @@ var methods = []string{"get", "put", "post", "delete", "options", "head", "patch
 type operation struct {
 	OperationID  string                 `yaml:"operationId"`
 	TenantBound  bool                   `yaml:"x-tenant-bound"`
+	UserBound    bool                   `yaml:"x-user-bound"`
 	PlatformOnly bool                   `yaml:"x-platform-only"`
 	Scopes       *[]string              `yaml:"x-required-scopes"`
 	Security     *[]map[string][]string `yaml:"security"`
@@ -98,7 +100,7 @@ func resolveItem(dir string, item map[string]any) ([]policy, error) {
 		}
 		out = append(out, policy{
 			OperationID: op.OperationID, Method: strings.ToUpper(method),
-			TenantBound: op.TenantBound, PlatformOnly: op.PlatformOnly,
+			TenantBound: op.TenantBound, UserBound: op.UserBound, PlatformOnly: op.PlatformOnly,
 			Public: op.Security != nil && len(*op.Security) == 0,
 		}.withScopes(op.Scopes))
 	}
@@ -108,7 +110,7 @@ func resolveItem(dir string, item map[string]any) ([]policy, error) {
 // check requires one kind per operation and scopes on every operation that is not public.
 func (p policy) check() error {
 	kinds := 0
-	for _, k := range []bool{p.TenantBound, p.PlatformOnly, p.Public} {
+	for _, k := range []bool{p.TenantBound, p.UserBound, p.PlatformOnly, p.Public} {
 		if k {
 			kinds++
 		}
@@ -117,7 +119,7 @@ func (p policy) check() error {
 	case p.OperationID == "":
 		return fmt.Errorf("%s %s has no operationId", p.Method, p.Path)
 	case kinds != 1:
-		return fmt.Errorf("%s must be exactly one of x-tenant-bound, x-platform-only, or public (security: [])", p.OperationID)
+		return fmt.Errorf("%s must be exactly one of x-tenant-bound, x-user-bound, x-platform-only, or public (security: [])", p.OperationID)
 	case !p.Public && !p.ScopesDeclared:
 		return fmt.Errorf("%s does not declare x-required-scopes", p.OperationID)
 	case p.Public && len(p.Scopes) != 0:

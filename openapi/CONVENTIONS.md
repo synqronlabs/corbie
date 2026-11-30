@@ -114,8 +114,13 @@ domain-specific responses.
   responses repeat the same identifier in `trace_id` when a valid trace exists.
 - Standard W3C trace context headers are accepted by OpenTelemetry middleware;
   clients do not supply `X-Trace-ID` as a request identifier.
-- Bearer authentication remains declared globally. Authorization metadata uses
-  `x-platform-only`, `x-tenant-bound`, and `x-required-scopes` and must match the fail-closed operation policy registry.
+- Bearer authentication remains declared globally. Each operation is exactly one
+  of `x-tenant-bound: true` (a workspace's operation, under `/v1/tenants/{slug}`),
+  `x-user-bound: true` (a signed-in person's operation outside any workspace, such
+  as `/v1/me`, which needs a session and no scope), `x-platform-only: true`, or
+  public (`security: []`). Every operation that is not public declares
+  `x-required-scopes`, as an empty list when it needs none. `make openapi`
+  generates the fail-closed operation policy registry from these.
 - Tenant authorization is necessary but not sufficient: handlers still verify
   ownership of referenced secondary resources before reading or mutating them.
 

@@ -35,17 +35,22 @@ func TestReadEveryKind(t *testing.T) {
     operationId: purgeThings
     x-platform-only: true
     x-required-scopes: [platform.admin]
+  put:
+    operationId: watchThings
+    x-user-bound: true
+    x-required-scopes: []
 `)
 	policies, err := read(root)
 	require.NoError(t, err)
-	require.Len(t, policies, 3)
+	require.Len(t, policies, 4)
 	assert.Equal(t, policy{OperationID: "confirmThing", Method: "POST", Path: "/v1/things", Public: true}, policies[0])
 	assert.Equal(t, policy{OperationID: "listThings", Method: "GET", Path: "/v1/things", TenantBound: true, Scopes: []string{"things.read"}, ScopesDeclared: true}, policies[1])
 	assert.Equal(t, policy{OperationID: "purgeThings", Method: "DELETE", Path: "/v1/things", PlatformOnly: true, Scopes: []string{"platform.admin"}, ScopesDeclared: true}, policies[2])
+	assert.Equal(t, policy{OperationID: "watchThings", Method: "PUT", Path: "/v1/things", UserBound: true, Scopes: []string{}, ScopesDeclared: true}, policies[3])
 
 	source, err := render("gen", policies)
 	require.NoError(t, err)
-	assert.Contains(t, string(source), `{Method: "GET", Path: "/v1/things", TenantBound: true, PlatformOnly: false, Public: false, Scopes: []string{"things.read"}}`)
+	assert.Contains(t, string(source), `{Method: "GET", Path: "/v1/things", TenantBound: true, UserBound: false, PlatformOnly: false, Public: false, Scopes: []string{"things.read"}}`)
 	assert.True(t, strings.HasPrefix(string(source), "// Code generated"))
 }
 
@@ -61,6 +66,8 @@ func TestReadRefusesAnUnclearPolicy(t *testing.T) {
 	cases := map[string]string{
 		"no kind":             "  get:\n    operationId: a\n    x-required-scopes: [s]\n",
 		"two kinds":           "  get:\n    operationId: a\n    x-tenant-bound: true\n    x-platform-only: true\n    x-required-scopes: [s]\n",
+		"user and tenant":     "  get:\n    operationId: a\n    x-tenant-bound: true\n    x-user-bound: true\n    x-required-scopes: [s]\n",
+		"user without scopes": "  get:\n    operationId: a\n    x-user-bound: true\n",
 		"bound without scope": "  get:\n    operationId: a\n    x-tenant-bound: true\n",
 		"public with scope":   "  get:\n    operationId: a\n    security: []\n    x-required-scopes: [s]\n",
 		"no operationId":      "  get:\n    x-tenant-bound: true\n    x-required-scopes: [s]\n",

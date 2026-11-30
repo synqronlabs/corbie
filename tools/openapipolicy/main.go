@@ -2,10 +2,11 @@
 // that authorization and the hold middleware read each operation's policy from the one place it is
 // declared rather than from a hand-kept copy. It reads every operation reachable from the root and
 // writes a Go file to the generated package with, per operationId, its method and whether it is
-// workspace-bound (x-tenant-bound), platform-only (x-platform-only), or public (an empty security
-// list), and its required scopes (x-required-scopes).
+// workspace-bound (x-tenant-bound), bound to a signed-in person outside any workspace
+// (x-user-bound), platform-only (x-platform-only), or public (an empty security list), and its
+// required scopes (x-required-scopes).
 //
-// Generation fails, rather than guessing, when an operation is not exactly one of the three kinds,
+// Generation fails, rather than guessing, when an operation is not exactly one of the four kinds,
 // when a bound or platform operation names no scopes, or when an operationId repeats.
 //
 // Usage:
