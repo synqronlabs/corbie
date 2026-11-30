@@ -1,4 +1,5 @@
-// Package rawmessage serves authorized raw .eml spool files over HTTP.
+// Package rawmessage serves authorized raw .eml messages from the SPOOL object
+// store over HTTP.
 //
 // It is an internal service: endpoints are GET /messages/{task_id}.eml,
 // GET /healthz, and GET /readyz, and public TLS and routing are expected at the
@@ -10,19 +11,22 @@
 //
 // The service verifies HS256 JWTs against raw_message.signing.keys by kid and
 // checks issuer, audience, exp, nbf, iat, task id, subject, tenant id, listener
-// id, spool-key safety, claimed size, and claimed SHA-256. The spool key is
-// treated as a relative path under message_spool.root_path; absolute paths, path
-// traversal, backslashes, missing files, directories, and size or hash
-// mismatches are rejected.
+// id, and the spool key: it must be a spool key, <tenant_id>/<yyyy-mm-dd>/<message_id>,
+// of the token's own workspace. Before sending a byte it checks the stored
+// object's size and SHA-256 against the token's claims. The object's chunks are
+// checked against its digest as they stream; a stream that turns out corrupt, or
+// fails after bytes were sent, aborts the connection, so a client never sees a
+// clean truncated message.
 //
 // # Responses and errors
 //
 // Successful responses set Content-Type message/rfc822, a task-named
 // Content-Disposition attachment, Cache-Control private, no-store, and
 // X-Content-Type-Options nosniff. Missing, malformed, expired, or invalid tokens
-// return 401; a valid token that does not authorize the path or carries an
-// unsafe spool key returns 403; an authorized but missing file returns 404; an
-// authorized file that fails size or hash integrity returns 409; unsupported
-// methods return 405. Responses never include tokens or absolute filesystem
-// paths.
+// return 401; a valid token that does not authorize the path, or names a spool
+// key that is not one or belongs to another workspace, returns 403; an
+// authorized but missing message returns 404; a stored message whose size or
+// hash differs from the token's returns 409; a spool that cannot be read now
+// returns 503; unsupported methods return 405. Responses carry Content-Length
+// and no byte ranges, and never include tokens or spool keys.
 package rawmessage

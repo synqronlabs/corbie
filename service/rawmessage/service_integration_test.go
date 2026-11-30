@@ -3,6 +3,7 @@
 package rawmessage
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"io"
@@ -15,17 +16,29 @@ import (
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"corbie.sh/config"
 	rawmessage "corbie.sh/rawtoken"
+	"corbie.sh/store/objectkey"
+	"corbie.sh/store/spool"
+	"corbie.sh/testutil"
 )
 
 func TestIntegrationRawMessageServesAuthorizedEMLOverHTTP(t *testing.T) {
-	spoolRoot := t.TempDir()
 	body := []byte("From: sender@example.net\r\nTo: inbox@example.com\r\nSubject: raw integration\r\n\r\nhello")
-	require.NoError(t, os.WriteFile(filepath.Join(spoolRoot, "message.eml"), body, 0o600))
+	path := filepath.Join(t.TempDir(), "message.eml")
+	require.NoError(t, os.WriteFile(path, body, 0o600))
+	client := testutil.NewNATSClient(t)
+	t.Cleanup(client.Close)
+	ctx := context.Background()
+	require.NoError(t, spool.CreateBucket(ctx, client.JetStream(), spool.BucketConfig{MaxAge: time.Hour, MaxBytes: 8 << 20, Replicas: 1}))
+	stored, err := spool.Open(ctx, client.JetStream())
+	require.NoError(t, err)
+	object, err := stored.PutFile(ctx, objectkey.SpoolKey(testTenantID, time.Now(), uuid.New()), path)
+	require.NoError(t, err)
 
 	service, err := New(Options{
 		Config: config.RawMessageHTTP{
@@ -43,15 +56,15 @@ func TestIntegrationRawMessageServesAuthorizedEMLOverHTTP(t *testing.T) {
 				},
 			},
 		},
-		Logger:    slog.New(slog.NewTextHandler(io.Discard, nil)),
-		SpoolRoot: spoolRoot,
+		Logger:   slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Messages: stored,
 	})
 	require.NoError(t, err)
 
 	server := httptest.NewServer(service.routes())
 	t.Cleanup(server.Close)
 
-	token := signedRawMessageToken(t, body)
+	token := signedRawMessageToken(t, body, object.Key)
 	req, err := http.NewRequest(http.MethodGet, server.URL+"/messages/task-1.eml", nil)
 	require.NoError(t, err)
 	req.Header.Set("Authorization", "Bearer "+token)
@@ -67,14 +80,14 @@ func TestIntegrationRawMessageServesAuthorizedEMLOverHTTP(t *testing.T) {
 	assert.Equal(t, body, got)
 }
 
-func signedRawMessageToken(t *testing.T, body []byte) string {
+func signedRawMessageToken(t *testing.T, body []byte, spoolKey string) string {
 	t.Helper()
 	sum := sha256.Sum256(body)
 	claims := rawmessage.Claims{
 		TaskID:     "task-1",
-		TenantID:   "11111111-1111-1111-1111-111111111111",
+		TenantID:   testTenantID.String(),
 		ListenerID: "22222222-2222-2222-2222-222222222222",
-		SpoolKey:   "message.eml",
+		SpoolKey:   spoolKey,
 		SizeBytes:  int64(len(body)),
 		SHA256Hex:  hex.EncodeToString(sum[:]),
 		RegisteredClaims: jwt.RegisteredClaims{

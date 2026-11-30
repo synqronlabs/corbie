@@ -1,23 +1,33 @@
 package rawmessage
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/golang-jwt/jwt/v5"
+	"github.com/nats-io/nats.go/jetstream"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"corbie.sh/config"
 	rawmessage "corbie.sh/rawtoken"
+	"corbie.sh/store/objectkey"
+	"corbie.sh/store/spool"
+	"corbie.sh/testutil/spooltest"
 )
 
 func TestServeMessageSuccess(t *testing.T) {
@@ -97,7 +107,7 @@ func TestServeMessageRejectsTraversalSpoolKey(t *testing.T) {
 }
 
 func TestServeMessageMissingFile(t *testing.T) {
-	service, token, _ := testRawMessageService(t, rawmessage.Claims{SpoolKey: "missing.eml"})
+	service, token, _ := testRawMessageService(t, rawmessage.Claims{SpoolKey: objectkey.SpoolKey(testTenantID, time.Now(), uuid.New())})
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/messages/task-1.eml", nil)
 	req.Header.Set("Authorization", "Bearer "+token)
 	rec := httptest.NewRecorder()
@@ -129,16 +139,91 @@ func TestServeMessageHashMismatch(t *testing.T) {
 	assert.Equal(t, http.StatusConflict, rec.Code)
 }
 
-func TestServeMessageRejectsDirectory(t *testing.T) {
-	service, token, _ := testRawMessageService(t, rawmessage.Claims{SpoolKey: "nested"})
-	require.NoError(t, os.Mkdir(filepath.Join(service.spoolRoot, "nested"), 0o700))
+func TestServeMessageRejectsAnotherWorkspacesKey(t *testing.T) {
+	service, token, _ := testRawMessageService(t, rawmessage.Claims{SpoolKey: objectkey.SpoolKey(uuid.New(), time.Now(), uuid.New())})
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/messages/task-1.eml", nil)
 	req.Header.Set("Authorization", "Bearer "+token)
 	rec := httptest.NewRecorder()
 
 	service.routes().ServeHTTP(rec, req)
 
-	assert.Equal(t, http.StatusConflict, rec.Code)
+	assert.Equal(t, http.StatusForbidden, rec.Code, "a token reads only its own workspace's messages")
+}
+
+func TestServeMessageAnswers503WhenTheSpoolIsUnavailable(t *testing.T) {
+	service, token, _ := testRawMessageService(t, rawmessage.Claims{})
+	service.messages = brokenStore{statErr: errors.New("nats: no responders")}
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/messages/task-1.eml", nil)
+	req.Header.Set("Authorization", "Bearer "+token)
+	rec := httptest.NewRecorder()
+
+	service.routes().ServeHTTP(rec, req)
+
+	assert.Equal(t, http.StatusServiceUnavailable, rec.Code)
+}
+
+func TestServeMessageAnswers503WhenTheReadFailsBeforeAnyByte(t *testing.T) {
+	service, token, body := testRawMessageService(t, rawmessage.Claims{})
+	service.messages = brokenStore{object: storedObject(body), getErr: errors.New("nats: timeout")}
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/messages/task-1.eml", nil)
+	req.Header.Set("Authorization", "Bearer "+token)
+	rec := httptest.NewRecorder()
+
+	service.routes().ServeHTTP(rec, req)
+
+	assert.Equal(t, http.StatusServiceUnavailable, rec.Code)
+	assert.Empty(t, rec.Header().Get("Content-Disposition"))
+}
+
+func TestServeMessageAbortsAStreamThatTurnsOutCorrupt(t *testing.T) {
+	service, token, body := testRawMessageService(t, rawmessage.Claims{})
+	service.messages = brokenStore{object: storedObject(body), partial: body[:10], getErr: jetstream.ErrDigestMismatch}
+	server := httptest.NewServer(service.routes())
+	t.Cleanup(server.Close)
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, server.URL+"/messages/task-1.eml", nil)
+	require.NoError(t, err)
+	req.Header.Set("Authorization", "Bearer "+token)
+
+	resp, err := server.Client().Do(req)
+	if err == nil {
+		_, err = io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+	}
+
+	require.Error(t, err, "the client sees a broken response, never a clean one")
+}
+
+func TestServeMessageAnswersHEADWithoutTheBody(t *testing.T) {
+	service, token, body := testRawMessageService(t, rawmessage.Claims{})
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodHead, "/messages/task-1.eml", nil)
+	req.Header.Set("Authorization", "Bearer "+token)
+	rec := httptest.NewRecorder()
+
+	service.routes().ServeHTTP(rec, req)
+
+	assert.Equal(t, http.StatusOK, rec.Code)
+	assert.Equal(t, strconv.Itoa(len(body)), rec.Header().Get("Content-Length"))
+	assert.Empty(t, rec.Body.Bytes())
+}
+
+// brokenStore describes object, then writes partial and fails with getErr.
+type brokenStore struct {
+	object  spool.Object
+	statErr error
+	partial []byte
+	getErr  error
+}
+
+func (b brokenStore) Stat(context.Context, string) (spool.Object, error) { return b.object, b.statErr }
+
+func (b brokenStore) Get(_ context.Context, _ string, w io.Writer) (spool.Object, error) {
+	_, _ = w.Write(b.partial)
+	return spool.Object{}, b.getErr
+}
+
+func storedObject(body []byte) spool.Object {
+	sum := sha256.Sum256(body)
+	return spool.Object{Size: int64(len(body)), SHA256: sum[:]}
 }
 
 func TestServeMessageMethodNotAllowed(t *testing.T) {
@@ -163,6 +248,9 @@ func TestProbes(t *testing.T) {
 	}
 }
 
+// testTenantID is the workspace the tests' tokens and stored message belong to.
+var testTenantID = uuid.MustParse("11111111-1111-1111-1111-111111111111")
+
 const (
 	testSigningKID         = "local-test"
 	testRawMessageSecret   = "0123456789abcdef0123456789abcdef"
@@ -177,16 +265,19 @@ func testRawMessageService(t *testing.T, overrides rawmessage.Claims) (*Service,
 
 func testRawMessageServiceWithKID(t *testing.T, kid string, overrides rawmessage.Claims) (*Service, string, []byte) {
 	t.Helper()
-	spoolRoot := t.TempDir()
 	body := []byte("From: sender@example.net\r\nTo: inbox@example.com\r\nSubject: raw\r\n\r\nhello")
-	require.NoError(t, os.WriteFile(filepath.Join(spoolRoot, "message.eml"), body, 0o600))
+	path := filepath.Join(t.TempDir(), "message.eml")
+	require.NoError(t, os.WriteFile(path, body, 0o600))
+	stored := &spooltest.Spool{}
+	object, err := stored.PutFile(t.Context(), objectkey.SpoolKey(testTenantID, time.Now(), uuid.New()), path)
+	require.NoError(t, err)
 
 	sum := sha256.Sum256(body)
 	claims := rawmessage.Claims{
 		TaskID:     "task-1",
-		TenantID:   "11111111-1111-1111-1111-111111111111",
+		TenantID:   testTenantID.String(),
 		ListenerID: "22222222-2222-2222-2222-222222222222",
-		SpoolKey:   "message.eml",
+		SpoolKey:   object.Key,
 		SizeBytes:  int64(len(body)),
 		SHA256Hex:  hex.EncodeToString(sum[:]),
 		Issuer:     testRawMessageIssuer,
@@ -220,8 +311,8 @@ func testRawMessageServiceWithKID(t *testing.T, kid string, overrides rawmessage
 				},
 			},
 		},
-		Logger:    slog.New(slog.DiscardHandler),
-		SpoolRoot: spoolRoot,
+		Logger:   slog.New(slog.DiscardHandler),
+		Messages: stored.Reader(),
 	})
 	require.NoError(t, err)
 	return service, signed, body

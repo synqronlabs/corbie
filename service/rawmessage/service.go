@@ -2,7 +2,6 @@ package rawmessage
 
 import (
 	"context"
-	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -11,13 +10,12 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
-	"os"
-	"path"
-	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
+	"github.com/google/uuid"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	otelmetric "go.opentelemetry.io/otel/metric"
@@ -25,6 +23,8 @@ import (
 
 	"corbie.sh/config"
 	rawmessage "corbie.sh/rawtoken"
+	"corbie.sh/store/objectkey"
+	"corbie.sh/store/spool"
 	"corbie.sh/telemetry"
 	"corbie.sh/telemetry/probes"
 )
@@ -34,23 +34,30 @@ const instrumentationName = "github.com/synqronlabs/mxraven/internal/services/ra
 const maxBearerTokenBytes = 16 * 1024
 
 // Options configures the raw-message HTTP service: resolved config,
-// environment, logger, spool root, and readiness gate.
+// environment, logger, the spool it reads messages from, and readiness gate.
 type Options struct {
 	Config         config.RawMessageHTTP
 	Env            string
 	Logger         *slog.Logger
-	SpoolRoot      string
+	Messages       MessageStore
 	ReadinessCheck func(context.Context) error
 }
 
-// Service serves stored raw messages over HTTP with bearer-token auth and
-// spool-root confinement. Use New to construct; ListenAndServe runs it.
+// MessageStore describes and reads stored messages. *spool.Spool implements it.
+type MessageStore interface {
+	Stat(ctx context.Context, key string) (spool.Object, error)
+	Get(ctx context.Context, key string, w io.Writer) (spool.Object, error)
+}
+
+// Service serves stored raw messages over HTTP with bearer-token auth, each
+// token confined to one message of its own workspace. Use New to construct;
+// ListenAndServe runs it.
 type Service struct {
 	cfg            config.RawMessageHTTP
 	logger         *slog.Logger
 	server         *http.Server
 	addr           string
-	spoolRoot      string
+	messages       MessageStore
 	readinessCheck func(context.Context) error
 	metrics        rawMessageMetrics
 	tracer         trace.Tracer
@@ -65,13 +72,8 @@ func New(opts Options) (*Service, error) {
 	}
 	logger = logger.With("component", "raw_message")
 
-	spoolRoot := strings.TrimSpace(opts.SpoolRoot)
-	if spoolRoot == "" {
-		return nil, fmt.Errorf("raw message spool root is empty")
-	}
-	cleanSpoolRoot, err := filepath.Abs(filepath.Clean(spoolRoot))
-	if err != nil {
-		return nil, fmt.Errorf("raw message spool root: %w", err)
+	if opts.Messages == nil {
+		return nil, fmt.Errorf("raw message store is nil")
 	}
 	cfg, err := config.ResolveRawMessageHTTPForEnv(opts.Env, opts.Config)
 	if err != nil {
@@ -86,7 +88,7 @@ func New(opts Options) (*Service, error) {
 		cfg:            cfg,
 		logger:         logger,
 		addr:           cfg.Addr,
-		spoolRoot:      cleanSpoolRoot,
+		messages:       opts.Messages,
 		readinessCheck: opts.ReadinessCheck,
 		metrics:        metrics,
 		tracer:         otel.Tracer(instrumentationName),
@@ -212,30 +214,65 @@ func (s *Service) serveMessage(w http.ResponseWriter, r *http.Request) {
 		writeError(w, status, "forbidden")
 		return
 	}
-	filePath, err := s.resolveSpoolPath(claims.SpoolKey)
-	if err != nil {
+	if err := authorizeSpoolKey(claims); err != nil {
 		status = http.StatusForbidden
 		outcome = "unsafe_spool_key"
 		writeError(w, status, "forbidden")
 		return
 	}
-	file, info, err := s.openAndVerify(ctx, filePath, claims)
+	object, err := s.describe(ctx, claims)
 	if err != nil {
 		status, outcome = fileErrorStatus(err)
 		writeError(w, status, errorMessageForStatus(status))
 		return
 	}
-	defer func() {
-		_ = file.Close()
-	}()
+	bytesServed = object.Size
+	status, outcome = s.stream(ctx, logger, w, r, claims, object)
+}
 
-	bytesServed = info.Size()
+// stream sends the described message. The stored object's digest is known to be right only after
+// its last byte is read, so a message that turns out corrupt, or a read that fails, once bytes are
+// sent aborts the connection: the client sees a truncated response, never a clean one. A read that
+// fails before any byte is sent is answered 503.
+func (s *Service) stream(ctx context.Context, logger *slog.Logger, w http.ResponseWriter, r *http.Request, claims *rawmessage.Claims, object spool.Object) (int, string) {
 	w.Header().Set("Content-Type", "message/rfc822")
 	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", claims.TaskID+".eml"))
 	w.Header().Set("Cache-Control", "private, no-store")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
-	s.metrics.recordBytes(ctx, bytesServed)
-	http.ServeContent(w, r, claims.TaskID+".eml", info.ModTime(), file)
+	w.Header().Set("Content-Length", strconv.FormatInt(object.Size, 10))
+	s.metrics.recordBytes(ctx, object.Size)
+	if r.Method == http.MethodHead {
+		w.WriteHeader(http.StatusOK)
+		return http.StatusOK, "delivered"
+	}
+	body := &countingWriter{w: w}
+	if _, err := s.messages.Get(ctx, claims.SpoolKey, body); err != nil {
+		if body.n == 0 {
+			w.Header().Del("Content-Length")
+			w.Header().Del("Content-Disposition")
+			writeError(w, http.StatusServiceUnavailable, errorMessageForStatus(http.StatusServiceUnavailable))
+			return http.StatusServiceUnavailable, "spool_unavailable"
+		}
+		logger.ErrorContext(ctx, "raw message stream aborted", "task_id", claims.TaskID, "sent", body.n, "err", err)
+		panic(http.ErrAbortHandler)
+	}
+	return http.StatusOK, "delivered"
+}
+
+// countingWriter counts the bytes written through it. It forwards no empty write, which would
+// commit the response's status before any byte is known to be sent.
+type countingWriter struct {
+	w io.Writer
+	n int64
+}
+
+func (c *countingWriter) Write(p []byte) (int, error) {
+	if len(p) == 0 {
+		return 0, nil
+	}
+	n, err := c.w.Write(p)
+	c.n += int64(n)
+	return n, err
 }
 
 func (s *Service) verifyRequestToken(r *http.Request) (*rawmessage.Claims, error) {
@@ -298,27 +335,17 @@ func authorizeClaimsForRequest(claims *rawmessage.Claims, requestTaskID string) 
 	return nil
 }
 
-func (s *Service) resolveSpoolPath(spoolKey string) (string, error) {
-	spoolKey = strings.TrimSpace(spoolKey)
-	if spoolKey == "" || strings.Contains(spoolKey, "\\") {
-		return "", fmt.Errorf("raw message spool key is invalid")
-	}
-	cleanKey := path.Clean(spoolKey)
-	if cleanKey == "." || cleanKey != spoolKey || strings.HasPrefix(cleanKey, "../") || strings.HasPrefix(cleanKey, "/") {
-		return "", fmt.Errorf("raw message spool key is unsafe")
-	}
-	absPath, err := filepath.Abs(filepath.Join(s.spoolRoot, filepath.FromSlash(cleanKey)))
+// authorizeSpoolKey checks that the token names a spool key, and one of the token's own workspace.
+func authorizeSpoolKey(claims *rawmessage.Claims) error {
+	tenant, err := objectkey.SpoolKeyTenant(claims.SpoolKey)
 	if err != nil {
-		return "", fmt.Errorf("raw message spool path: %w", err)
+		return fmt.Errorf("raw message spool key is unsafe: %w", err)
 	}
-	rel, err := filepath.Rel(s.spoolRoot, absPath)
-	if err != nil {
-		return "", fmt.Errorf("raw message spool path relative to root: %w", err)
+	claimed, err := uuid.Parse(claims.TenantID)
+	if err != nil || claimed != tenant {
+		return fmt.Errorf("raw message spool key belongs to another workspace")
 	}
-	if rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
-		return "", fmt.Errorf("raw message spool path escapes root")
-	}
-	return absPath, nil
+	return nil
 }
 
 var (
@@ -326,48 +353,31 @@ var (
 	errMessageInvalid      = errors.New("raw message file invalid")
 	errMessageSizeMismatch = errors.New("raw message file size mismatch")
 	errMessageHashMismatch = errors.New("raw message file hash mismatch")
+	errSpoolUnavailable    = errors.New("raw message spool unavailable")
 )
 
-func (s *Service) openAndVerify(ctx context.Context, filePath string, claims *rawmessage.Claims) (*os.File, os.FileInfo, error) {
+// describe looks the token's message up in the spool and checks it is the message the token
+// names, by its size and digest as stored, before any of it is sent.
+func (s *Service) describe(ctx context.Context, claims *rawmessage.Claims) (spool.Object, error) {
 	if claims.SizeBytes > s.cfg.MaxPayloadBytes {
-		return nil, nil, errMessageInvalid
-	}
-	file, err := os.Open(filePath)
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return nil, nil, errMessageMissing
-		}
-		return nil, nil, fmt.Errorf("%w: open", errMessageInvalid)
-	}
-	info, err := file.Stat()
-	if err != nil {
-		_ = file.Close()
-		return nil, nil, fmt.Errorf("%w: stat", errMessageInvalid)
-	}
-	if !info.Mode().IsRegular() {
-		_ = file.Close()
-		return nil, nil, errMessageInvalid
-	}
-	if info.Size() != claims.SizeBytes {
-		_ = file.Close()
-		return nil, nil, errMessageSizeMismatch
+		return spool.Object{}, errMessageInvalid
 	}
 	startedAt := time.Now()
-	hash := sha256.New()
-	if _, err := io.Copy(hash, file); err != nil {
-		_ = file.Close()
-		return nil, nil, fmt.Errorf("%w: hash", errMessageInvalid)
-	}
+	object, err := s.messages.Stat(ctx, claims.SpoolKey)
 	s.metrics.recordVerifyDuration(ctx, time.Since(startedAt))
-	if !strings.EqualFold(hex.EncodeToString(hash.Sum(nil)), claims.SHA256Hex) {
-		_ = file.Close()
-		return nil, nil, errMessageHashMismatch
+	if errors.Is(err, spool.ErrNotFound) {
+		return spool.Object{}, errMessageMissing
 	}
-	if _, err := file.Seek(0, io.SeekStart); err != nil {
-		_ = file.Close()
-		return nil, nil, fmt.Errorf("%w: seek", errMessageInvalid)
+	if err != nil {
+		return spool.Object{}, fmt.Errorf("%w: %w", errSpoolUnavailable, err)
 	}
-	return file, info, nil
+	if object.Size != claims.SizeBytes {
+		return spool.Object{}, errMessageSizeMismatch
+	}
+	if !strings.EqualFold(hex.EncodeToString(object.SHA256), claims.SHA256Hex) {
+		return spool.Object{}, errMessageHashMismatch
+	}
+	return object, nil
 }
 
 func fileErrorStatus(err error) (int, string) {
@@ -376,6 +386,8 @@ func fileErrorStatus(err error) (int, string) {
 		return http.StatusNotFound, "missing"
 	case errors.Is(err, errMessageSizeMismatch), errors.Is(err, errMessageHashMismatch):
 		return http.StatusConflict, "integrity_mismatch"
+	case errors.Is(err, errSpoolUnavailable):
+		return http.StatusServiceUnavailable, "spool_unavailable"
 	default:
 		return http.StatusConflict, "invalid_file"
 	}
@@ -391,6 +403,8 @@ func errorMessageForStatus(status int) string {
 		return "message not found"
 	case http.StatusConflict:
 		return "message integrity mismatch"
+	case http.StatusServiceUnavailable:
+		return "message temporarily unavailable"
 	default:
 		return http.StatusText(status)
 	}
