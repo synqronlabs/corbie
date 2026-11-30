@@ -55,6 +55,7 @@ func Core() []Command {
 		migrateCommand(),
 		mtaCommand(),
 		natscalloutCommand(),
+		natsCommand(),
 		outcomesCommand(),
 		platformAdminCommand(),
 		rawMessageCommand(),
