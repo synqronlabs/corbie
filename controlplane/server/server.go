@@ -15,6 +15,7 @@ import (
 	"corbie.sh/controlplane/api/gen"
 	"corbie.sh/controlplane/apitoken"
 	"corbie.sh/controlplane/domain"
+	"corbie.sh/controlplane/invite"
 	"corbie.sh/controlplane/me"
 	"corbie.sh/controlplane/member"
 	"corbie.sh/controlplane/signin"
@@ -48,6 +49,7 @@ type Options struct {
 	Domains *domain.Service
 	// Members, APITokens, Me, and SignIn answer the identity operations.
 	Members   *member.Service
+	Invites   *invite.Service
 	APITokens *apitoken.Service
 	Me        *me.Service
 	SignIn    *idsignin.Flow
@@ -68,6 +70,7 @@ type handler struct {
 	*tenantAPI
 	*domainAPI
 	*memberAPI
+	*inviteAPI
 	*apitokenAPI
 	*meAPI
 	*signinAPI
@@ -80,6 +83,7 @@ type (
 	tenantAPI   = tenant.Handler
 	domainAPI   = domain.Handler
 	memberAPI   = member.Handler
+	inviteAPI   = invite.Handler
 	apitokenAPI = apitoken.Handler
 	meAPI       = me.Handler
 	signinAPI   = signin.Handler
@@ -87,7 +91,7 @@ type (
 
 // resourceErrors are the tables the server joins into the one mapping, beside the caller's.
 var resourceErrors = [][]api.Mapping{
-	errorTable, api.IdentityErrors, tenant.Errors, domain.Errors, member.Errors, apitoken.Errors, signin.Errors,
+	errorTable, api.IdentityErrors, tenant.Errors, domain.Errors, member.Errors, invite.Errors, apitoken.Errors, signin.Errors,
 }
 
 // compose builds the handler every operation is answered by.
@@ -100,6 +104,7 @@ func compose(opts Options, problems *api.Errors) (handler, error) {
 		tenantAPI:   tenant.NewHandler(opts.Tenants, problems),
 		domainAPI:   domain.NewHandler(opts.Domains, problems),
 		memberAPI:   member.NewHandler(opts.Members, problems),
+		inviteAPI:   invite.NewHandler(opts.Invites, problems),
 		apitokenAPI: apitoken.NewHandler(opts.APITokens, problems),
 		meAPI:       me.NewHandler(opts.Me, problems),
 		signinAPI:   signIn,
@@ -109,7 +114,7 @@ func compose(opts Options, problems *api.Errors) (handler, error) {
 // required reports whether every dependency is set.
 func (opts Options) required() bool {
 	return opts.Logger != nil && opts.Holds != nil && opts.Tenants != nil && opts.Domains != nil &&
-		opts.Members != nil && opts.APITokens != nil && opts.Me != nil && opts.SignIn != nil
+		opts.Members != nil && opts.Invites != nil && opts.APITokens != nil && opts.Me != nil && opts.SignIn != nil
 }
 
 // unimplemented answers 501 for the operations no resource serves yet. It is embedded one level

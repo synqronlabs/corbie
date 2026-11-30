@@ -12,6 +12,7 @@ import (
 	"corbie.sh/config"
 	"corbie.sh/controlplane/api"
 	"corbie.sh/controlplane/apitoken"
+	"corbie.sh/controlplane/invite"
 	"corbie.sh/controlplane/me"
 	"corbie.sh/controlplane/member"
 	"corbie.sh/controlplane/server"
@@ -47,6 +48,9 @@ func (a *controlPlaneApp) openIdentity(cfg config.ControlPlaneIdentity, store co
 		return err
 	}
 	if opts.Members, err = member.NewService(queries, tx); err != nil {
+		return err
+	}
+	if opts.Invites, err = invite.NewService(queries, tx, nil); err != nil {
 		return err
 	}
 	if opts.APITokens, err = apitoken.NewService(queries, nil); err != nil {

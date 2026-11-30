@@ -48,3 +48,7 @@ WHERE id = $1 AND last_seen_at < CURRENT_TIMESTAMP - interval '1 minute';
 UPDATE auth_sessions
 SET revoked_at = CURRENT_TIMESTAMP
 WHERE id = $1 AND revoked_at IS NULL;
+
+-- name: GetUserIdentity :one
+SELECT * FROM user_identities
+WHERE id = $1;

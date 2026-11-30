@@ -23,6 +23,8 @@ type Principal struct {
 	UserID uuid.UUID
 	// SessionID is the session a human's request was made with.
 	SessionID uuid.UUID
+	// IdentityID is the provider identity a human's session was signed in with.
+	IdentityID uuid.UUID
 	// TokenID is the API token a machine's request was made with.
 	TokenID uuid.UUID
 	// PlatformAdmin is set for a person an operator made a platform administrator.

@@ -29,8 +29,8 @@ SET revoked_at = CURRENT_TIMESTAMP
 WHERE tenant_id = $1 AND id = $2 AND revoked_at IS NULL;
 
 -- name: CreateInvite :one
-INSERT INTO workspace_invites (tenant_id, role, email, token_hash, invited_by, expires_at)
-VALUES ($1, $2, $3, $4, $5, $6)
+INSERT INTO workspace_invites (tenant_id, role, email, invited_by, expires_at)
+VALUES ($1, $2, $3, $4, $5)
 RETURNING *;
 
 -- name: ListInvitesPage :many
@@ -41,9 +41,11 @@ WHERE tenant_id = sqlc.arg('tenant_id')
 ORDER BY created_at DESC, id DESC
 LIMIT sqlc.arg('row_limit');
 
--- name: LockInviteByTokenHash :one
+-- name: LockInviteByID :one
+-- The invite an accepted mail token named, locked; the token's mail job carries no tenant check, so
+-- the caller compares the job's tenant with the invite's.
 SELECT * FROM workspace_invites
-WHERE token_hash = $1
+WHERE id = $1
 FOR UPDATE;
 
 -- name: LockInvite :one

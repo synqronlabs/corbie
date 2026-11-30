@@ -22,6 +22,7 @@ import (
 	"corbie.sh/controlplane/api/gen"
 	"corbie.sh/controlplane/apitoken"
 	"corbie.sh/controlplane/domain"
+	"corbie.sh/controlplane/invite"
 	"corbie.sh/controlplane/me"
 	"corbie.sh/controlplane/member"
 	"corbie.sh/controlplane/tenant"
@@ -127,6 +128,8 @@ func identityOptions(t *testing.T, opts Options) Options {
 	t.Helper()
 	var err error
 	opts.Members, err = member.NewService(struct{ member.Store }{}, noTx{})
+	require.NoError(t, err)
+	opts.Invites, err = invite.NewService(struct{ invite.Store }{}, noTx{}, nil)
 	require.NoError(t, err)
 	opts.APITokens, err = apitoken.NewService(struct{ apitoken.Store }{}, nil)
 	require.NoError(t, err)

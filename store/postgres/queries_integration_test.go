@@ -214,14 +214,14 @@ func TestIntegrationIdentityQueries(t *testing.T) {
 	assert.Empty(t, listed, "a revoked token is not listed")
 
 	invite, err := q.CreateInvite(ctx, db.CreateInviteParams{
-		TenantID: tenant.ID, Role: "operator", Email: "bob@example.com", TokenHash: []byte("invite-hash"),
+		TenantID: tenant.ID, Role: "operator", Email: "bob@example.com",
 		ExpiresAt: time.Now().Add(time.Hour),
 	})
 	require.NoError(t, err)
 	require.NoError(t, q.MarkInviteAwaitingConfirmation(ctx, db.MarkInviteAwaitingConfirmationParams{
 		ID: invite.ID, AcceptedBy: pgtype.UUID{Bytes: user.ID, Valid: true}, AcceptedIdentityID: pgtype.UUID{Bytes: identity.ID, Valid: true},
 	}))
-	locked, err := q.LockInviteByTokenHash(ctx, []byte("invite-hash"))
+	locked, err := q.LockInviteByID(ctx, invite.ID)
 	require.NoError(t, err)
 	assert.Equal(t, "pending", locked.Status, "an acceptance awaiting confirmation stays pending")
 	assert.True(t, locked.AcceptedBy.Valid)
