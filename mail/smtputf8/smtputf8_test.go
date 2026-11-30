@@ -12,15 +12,15 @@ func TestRequires(t *testing.T) {
 	}{
 		{
 			name:        "ascii envelope and headers",
-			mailFrom:    "login@abcnotjust.xyz",
-			recipients:  []string{"kush@synqronlabs.com"},
-			headerBlock: "Subject: Test email\r\nFrom: Example <login@abcnotjust.xyz>\r\n\r\n",
+			mailFrom:    "login@example.test",
+			recipients:  []string{"sender@example.test"},
+			headerBlock: "Subject: Test email\r\nFrom: Example <login@example.test>\r\n\r\n",
 			want:        false,
 		},
 		{
 			name:        "mime encoded word stays ascii",
-			mailFrom:    "login@abcnotjust.xyz",
-			recipients:  []string{"kush@synqronlabs.com"},
+			mailFrom:    "login@example.test",
+			recipients:  []string{"sender@example.test"},
 			headerBlock: "Subject: =?UTF-8?B?VGVzdCDigJMgZW1haWw=?=\r\n\r\n",
 			want:        false,
 		},

@@ -15,16 +15,16 @@ func TestParseEnvelopeAcceptsRFC5321Forms(t *testing.T) {
 		wantDomain string
 		wantString string
 	}{
-		{name: "dot", address: "iron.man@avengers.com", wantLocal: "iron.man", wantDomain: "avengers.com"},
-		{name: "hyphen", address: "spider-man@avengers.com", wantLocal: "spider-man", wantDomain: "avengers.com"},
-		{name: "apostrophe", address: "t'challa@avengers.com", wantLocal: "t'challa", wantDomain: "avengers.com"},
-		{name: "subaddress", address: "rocket+groot@avengers.com", wantLocal: "rocket+groot", wantDomain: "avengers.com"},
+		{name: "dot", address: "iron.man@example.test", wantLocal: "iron.man", wantDomain: "example.test"},
+		{name: "hyphen", address: "spider-man@example.test", wantLocal: "spider-man", wantDomain: "example.test"},
+		{name: "apostrophe", address: "t'challa@example.test", wantLocal: "t'challa", wantDomain: "example.test"},
+		{name: "subaddress", address: "rocket+groot@example.test", wantLocal: "rocket+groot", wantDomain: "example.test"},
 		{
 			name:       "quoted local part",
-			address:    `"Bruce 'The Hulk' Banner"@avengers.com`,
+			address:    `"Bruce 'The Hulk' Banner"@example.test`,
 			wantLocal:  `Bruce 'The Hulk' Banner`,
-			wantDomain: "avengers.com",
-			wantString: `"Bruce 'The Hulk' Banner"@avengers.com`,
+			wantDomain: "example.test",
+			wantString: `"Bruce 'The Hulk' Banner"@example.test`,
 		},
 		{
 			name:       "IPv6 literal",
@@ -32,8 +32,8 @@ func TestParseEnvelopeAcceptsRFC5321Forms(t *testing.T) {
 			wantLocal:  "vision",
 			wantDomain: "[IPv6:2001:db8:1ff::a0b:dbd0]",
 		},
-		{name: "angle brackets", address: "<iron.man@avengers.com>", wantLocal: "iron.man", wantDomain: "avengers.com"},
-		{name: "uppercase domain normalized", address: "iron.man@Avengers.COM", wantLocal: "iron.man", wantDomain: "avengers.com"},
+		{name: "angle brackets", address: "<iron.man@example.test>", wantLocal: "iron.man", wantDomain: "example.test"},
+		{name: "uppercase domain normalized", address: "iron.man@Example.TEST", wantLocal: "iron.man", wantDomain: "example.test"},
 	}
 
 	for _, test := range tests {
@@ -57,17 +57,17 @@ func TestParseEnvelopeAcceptsRFC5321Forms(t *testing.T) {
 }
 
 func TestParseEnvelopeRejectsDisplayName(t *testing.T) {
-	if _, err := ParseEnvelope("Bruce Banner <hulk@avengers.com>"); !errors.Is(err, ErrDisplayName) {
+	if _, err := ParseEnvelope("Bruce Banner <hulk@example.test>"); !errors.Is(err, ErrDisplayName) {
 		t.Fatalf("ParseEnvelope display name error = %v, want ErrDisplayName", err)
 	}
 }
 
 func TestParseMailboxAcceptsDisplayName(t *testing.T) {
-	mailbox, err := ParseMailbox(`Bruce Banner <hulk@avengers.com>`)
+	mailbox, err := ParseMailbox(`Bruce Banner <hulk@example.test>`)
 	if err != nil {
 		t.Fatalf("ParseMailbox: %v", err)
 	}
-	if mailbox.DisplayName != "Bruce Banner" || mailbox.LocalPart != "hulk" || mailbox.Domain != "avengers.com" {
+	if mailbox.DisplayName != "Bruce Banner" || mailbox.LocalPart != "hulk" || mailbox.Domain != "example.test" {
 		t.Fatalf("ParseMailbox = %+v", mailbox)
 	}
 }
@@ -78,9 +78,9 @@ func TestFormat(t *testing.T) {
 		mailbox string
 		want    string
 	}{
-		{name: "plain", mailbox: "hulk@avengers.com", want: "hulk@avengers.com"},
-		{name: "simple display name", mailbox: `Bruce Banner <hulk@avengers.com>`, want: `Bruce Banner <hulk@avengers.com>`},
-		{name: "quoted display name", mailbox: `"Banner, Bruce" <hulk@avengers.com>`, want: `"Banner, Bruce" <hulk@avengers.com>`},
+		{name: "plain", mailbox: "hulk@example.test", want: "hulk@example.test"},
+		{name: "simple display name", mailbox: `Bruce Banner <hulk@example.test>`, want: `Bruce Banner <hulk@example.test>`},
+		{name: "quoted display name", mailbox: `"Banner, Bruce" <hulk@example.test>`, want: `"Banner, Bruce" <hulk@example.test>`},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -125,29 +125,29 @@ func TestCanonicalProviderEquivalence(t *testing.T) {
 }
 
 func TestCanonicalPreservesQuotedLocalPart(t *testing.T) {
-	canonical, err := CanonicalAddress(`"Bruce 'The Hulk' Banner"@avengers.com`)
+	canonical, err := CanonicalAddress(`"Bruce 'The Hulk' Banner"@example.test`)
 	if err != nil {
 		t.Fatalf("CanonicalAddress: %v", err)
 	}
-	want := `"bruce 'the hulk' banner"@avengers.com`
+	want := `"bruce 'the hulk' banner"@example.test`
 	if canonical != want {
 		t.Fatalf("CanonicalAddress = %q, want %q", canonical, want)
 	}
 }
 
 func TestNormalizeMailbox(t *testing.T) {
-	normalized, err := NormalizeMailbox(`"Bruce 'The Hulk' Banner"@Avengers.com`)
+	normalized, err := NormalizeMailbox(`"Bruce 'The Hulk' Banner"@Example.TEST`)
 	if err != nil {
 		t.Fatalf("NormalizeMailbox: %v", err)
 	}
-	want := `"bruce 'the hulk' banner"@avengers.com`
+	want := `"bruce 'the hulk' banner"@example.test`
 	if normalized != want {
 		t.Fatalf("NormalizeMailbox = %q, want %q", normalized, want)
 	}
 }
 
 func TestNormalizeMailboxRejectsDisplayName(t *testing.T) {
-	if _, err := NormalizeMailbox("Bruce <hulk@avengers.com>"); !errors.Is(err, ErrDisplayName) {
+	if _, err := NormalizeMailbox("Bruce <hulk@example.test>"); !errors.Is(err, ErrDisplayName) {
 		t.Fatalf("NormalizeMailbox display name error = %v, want ErrDisplayName", err)
 	}
 }
