@@ -54,6 +54,7 @@ func Core() []Command {
 		mtaCommand(),
 		natscalloutCommand(),
 		outcomesCommand(),
+		rawMessageCommand(),
 		submissionCommand(),
 		versionCommand(),
 	}
