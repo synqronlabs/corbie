@@ -357,6 +357,8 @@ func tierControlPlanePublish() []string {
 		"$JS.API.CONSUMER.INFO.CLIENT_NOTIFY.>",
 		"$JS.API.CONSUMER.DELETE.CLIENT_NOTIFY.*",
 		"$JS.API.CONSUMER.CREATE.CLIENT_NOTIFY.*." + bus.ClientNotifySubjectWildcard,
+		"$JS.API.CONSUMER.MSG.NEXT.CLIENT_NOTIFY.>",
+		"$JS.ACK.CLIENT_NOTIFY.>",
 	}
 }
 
@@ -402,6 +404,10 @@ func controlPlanePublish() []string {
 			"$JS.API.CONSUMER.CREATE." + bus.ClientNotifyStreamName + ".*." + bus.ClientNotifySubjectWildcard,
 			"$JS.API.CONSUMER.INFO." + bus.ClientNotifyStreamName + ".*",
 			"$JS.API.CONSUMER.DELETE." + bus.ClientNotifyStreamName + ".*",
+			"$JS.API.STREAM.NAMES",
+			"$JS.API.CONSUMER.NAMES." + bus.ClientNotifyStreamName,
+			"$JS.API.CONSUMER.MSG.NEXT." + bus.ClientNotifyStreamName + ".>",
+			"$JS.ACK." + bus.ClientNotifyStreamName + ".>",
 		},
 		kvWriteGrant(bus.EdgeHoldsBucket)...,
 	)

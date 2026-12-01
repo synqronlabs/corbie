@@ -59,10 +59,10 @@ func runNats(ctx context.Context, env Env, args []string) error {
 	tierURL := fs.String("tier-url", "nats://nats-client-headless:4222", "client tier URL written to the service credentials")
 	spoolMaxAge := fs.Duration("spool-max-age", 14*24*time.Hour, "SPOOL object-store retention")
 	spoolMaxBytes := fs.Int64("spool-max-bytes", 2<<30, "SPOOL object-store byte budget")
-	ensurePool := fs.String("ensure-pool", "", "create this pool's egress stream and consumer after bootstrap")
+	ensurePool := fs.String("ensure-pool", "", "create these comma-separated pool egress streams and consumers after bootstrap")
 	edgeAgent := fs.String("edge-agent", "", "seed this edge agent's configuration (with --edge-ip and --edge-pool)")
-	edgeIP := fs.String("edge-ip", "", "the seeded edge agent's public address")
-	edgePool := fs.String("edge-pool", "", "the pool the seeded edge agent's address belongs to")
+	edgeIP := fs.String("edge-ip", "", "the seeded edge agent's comma-separated public addresses")
+	edgePool := fs.String("edge-pool", "", "the comma-separated pools the addresses belong to")
 	if err := ParseFlags(fs, args); err != nil {
 		return err
 	}
@@ -227,19 +227,28 @@ func seedEdgeAgent(ctx context.Context, hub *bus.Client, opts natsRunOptions) er
 	if err != nil {
 		return fmt.Errorf("seed edge agent: %w", err)
 	}
-	poolID, err := uuid.Parse(opts.edgePool)
-	if err != nil {
-		return fmt.Errorf("seed edge pool: %w", err)
+	ips := strings.Split(opts.edgeIP, ",")
+	pools := strings.Split(opts.edgePool, ",")
+	if len(ips) == 0 || len(ips) != len(pools) {
+		return fmt.Errorf("seed edge agent: --edge-ip and --edge-pool must list the same number of addresses")
 	}
-	if strings.TrimSpace(opts.edgeIP) == "" {
-		return fmt.Errorf("seed edge agent: --edge-ip is required")
+	agentIPs := make([]*events.AgentIP, 0, len(ips))
+	for i, address := range ips {
+		address = strings.TrimSpace(address)
+		poolID, err := uuid.Parse(strings.TrimSpace(pools[i]))
+		if err != nil {
+			return fmt.Errorf("seed edge pool: %w", err)
+		}
+		if address == "" {
+			return fmt.Errorf("seed edge agent: --edge-ip contains an empty address")
+		}
+		agentIPs = append(agentIPs, &events.AgentIP{
+			PublicIp: address, PoolId: poolID.String(),
+			Status: events.AgentIPStatus_AGENT_IP_STATUS_ACTIVE,
+		})
 	}
 	payload, err := proto.Marshal(&events.EdgeAgentConfig{
-		AgentId: agentID.String(), Generation: 1,
-		Ips: []*events.AgentIP{{
-			PublicIp: opts.edgeIP, PoolId: poolID.String(),
-			Status: events.AgentIPStatus_AGENT_IP_STATUS_ACTIVE,
-		}},
+		AgentId: agentID.String(), Generation: 1, Ips: agentIPs,
 	})
 	if err != nil {
 		return fmt.Errorf("seed edge agent: encode: %w", err)
@@ -313,8 +322,12 @@ func (d *natsDeployment) bootstrapHub(ctx context.Context, hubClient *bus.Client
 	}); err != nil {
 		return err
 	}
-	if opts.ensurePool != "" {
-		poolID, err := uuid.Parse(opts.ensurePool)
+	for _, raw := range strings.Split(opts.ensurePool, ",") {
+		raw = strings.TrimSpace(raw)
+		if raw == "" {
+			continue
+		}
+		poolID, err := uuid.Parse(raw)
 		if err != nil {
 			return fmt.Errorf("ensure pool: %w", err)
 		}

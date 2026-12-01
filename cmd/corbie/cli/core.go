@@ -49,6 +49,7 @@ func Core() []Command {
 		archiveCommand(),
 		connectedAppsCommand(),
 		controlPlaneCommand(),
+		devSinkCommand(),
 		edgeCommand(),
 		feedbackCommand(),
 		ledgerWriterCommand(),
