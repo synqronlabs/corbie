@@ -14,6 +14,7 @@ import (
 	"corbie.sh/controlplane/api"
 	"corbie.sh/controlplane/api/gen"
 	"corbie.sh/controlplane/apitoken"
+	"corbie.sh/controlplane/audit"
 	"corbie.sh/controlplane/autoreply"
 	"corbie.sh/controlplane/connectedapp"
 	"corbie.sh/controlplane/credential"
@@ -81,6 +82,9 @@ type Options struct {
 	Storage *storage.Service
 	// Forwarding answers the SMTP forward destination operations.
 	Forwarding *forwarding.Service
+	// Audit answers the audit log, inbound routing outcome, dedicated IP pool, and resource
+	// search operations.
+	Audit *audit.Service
 	// Members, APITokens, Me, and SignIn answer the identity operations.
 	Members       *member.Service
 	Invites       *invite.Service
@@ -115,6 +119,7 @@ type handler struct {
 	*webhookAPI
 	*storageAPI
 	*forwardingAPI
+	*auditAPI
 	*memberAPI
 	*inviteAPI
 	*apitokenAPI
@@ -140,6 +145,7 @@ type (
 	webhookAPI        = webhook.Handler
 	storageAPI        = storage.Handler
 	forwardingAPI     = forwarding.Handler
+	auditAPI          = audit.Handler
 	memberAPI         = member.Handler
 	inviteAPI         = invite.Handler
 	apitokenAPI       = apitoken.Handler
@@ -177,7 +183,7 @@ func compose(opts Options, problems *api.Errors) (handler, error) {
 
 // required reports whether every dependency is set.
 func (opts Options) required() bool {
-	return opts.Logger != nil && opts.Holds != nil && opts.Tenants != nil && opts.Domains != nil && opts.Listeners != nil && opts.Deliverability != nil && opts.AutoReply != nil && opts.Credentials != nil && opts.InboundRoutes != nil && opts.Suppressions != nil && opts.RecipientSets != nil && opts.SMTPRelays != nil && opts.Webhooks != nil && opts.Storage != nil && opts.Forwarding != nil &&
+	return opts.Logger != nil && opts.Holds != nil && opts.Tenants != nil && opts.Domains != nil && opts.Listeners != nil && opts.Deliverability != nil && opts.AutoReply != nil && opts.Credentials != nil && opts.InboundRoutes != nil && opts.Suppressions != nil && opts.RecipientSets != nil && opts.SMTPRelays != nil && opts.Webhooks != nil && opts.Storage != nil && opts.Forwarding != nil && opts.Audit != nil &&
 		opts.Members != nil && opts.Invites != nil && opts.APITokens != nil && opts.Me != nil &&
 		opts.SignIn != nil && opts.ConnectedApps != nil
 }

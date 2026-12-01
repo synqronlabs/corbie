@@ -17,6 +17,7 @@ import (
 	"corbie.sh/bus"
 	"corbie.sh/config"
 	"corbie.sh/controlplane/api"
+	"corbie.sh/controlplane/audit"
 	"corbie.sh/controlplane/autoreply"
 	"corbie.sh/controlplane/credential"
 	"corbie.sh/controlplane/deliverability"
@@ -223,13 +224,17 @@ func (a *controlPlaneApp) openAPI(ctx context.Context, boot *config.Bootstrap, e
 	if err != nil {
 		return err
 	}
+	auditSvc, err := audit.NewService(audit.Options{Store: db.New(a.pool)})
+	if err != nil {
+		return fmt.Errorf("build audit resource: %w", err)
+	}
 	deliverabilitySvc, err := deliverability.NewService(deliverability.Options{Store: db.New(a.pool), Logger: a.logger})
 	if err != nil {
 		return fmt.Errorf("build deliverability resource: %w", err)
 	}
 	opts := server.Options{
 		Logger: a.logger, Holds: db.New(a.pool), Tenants: tenants, Domains: domains,
-		Listeners: listeners, Deliverability: deliverabilitySvc, AutoReply: autoReplySvc, Credentials: credentials, InboundRoutes: inboundRoutes, Suppressions: suppressions, RecipientSets: recipientSets, SMTPRelays: relays, Webhooks: webhooks, Storage: storageSvc, Forwarding: forwardingSvc,
+		Listeners: listeners, Deliverability: deliverabilitySvc, AutoReply: autoReplySvc, Credentials: credentials, InboundRoutes: inboundRoutes, Suppressions: suppressions, RecipientSets: recipientSets, SMTPRelays: relays, Webhooks: webhooks, Storage: storageSvc, Forwarding: forwardingSvc, Audit: auditSvc,
 	}
 	crypto, err := a.openConnectedApps(controlPlane.ConnectedApps, controlPlane.Identity.PublicURL, env, &opts)
 	if err != nil {
