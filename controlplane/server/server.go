@@ -17,6 +17,7 @@ import (
 	"corbie.sh/controlplane/connectedapp"
 	"corbie.sh/controlplane/domain"
 	"corbie.sh/controlplane/invite"
+	"corbie.sh/controlplane/listener"
 	"corbie.sh/controlplane/me"
 	"corbie.sh/controlplane/member"
 	"corbie.sh/controlplane/signin"
@@ -48,6 +49,8 @@ type Options struct {
 	Tenants *tenant.Service
 	// Domains answers the domain and sending-domain policy operations.
 	Domains *domain.Service
+	// Listeners answers the listener and listener notification operations.
+	Listeners *listener.Service
 	// Members, APITokens, Me, and SignIn answer the identity operations.
 	Members       *member.Service
 	Invites       *invite.Service
@@ -71,6 +74,7 @@ type Options struct {
 type handler struct {
 	*tenantAPI
 	*domainAPI
+	*listenerAPI
 	*memberAPI
 	*inviteAPI
 	*apitokenAPI
@@ -85,6 +89,7 @@ type handler struct {
 type (
 	tenantAPI        = tenant.Handler
 	domainAPI        = domain.Handler
+	listenerAPI      = listener.Handler
 	memberAPI        = member.Handler
 	inviteAPI        = invite.Handler
 	apitokenAPI      = apitoken.Handler
@@ -95,7 +100,7 @@ type (
 
 // resourceErrors are the tables the server joins into the one mapping, beside the caller's.
 var resourceErrors = [][]api.Mapping{
-	errorTable, api.IdentityErrors, tenant.Errors, domain.Errors, member.Errors, invite.Errors,
+	errorTable, api.IdentityErrors, tenant.Errors, domain.Errors, listener.Errors, member.Errors, invite.Errors,
 	apitoken.Errors, signin.Errors, connectedapp.Errors,
 }
 
@@ -108,6 +113,7 @@ func compose(opts Options, problems *api.Errors) (handler, error) {
 	return handler{
 		tenantAPI:        tenant.NewHandler(opts.Tenants, problems),
 		domainAPI:        domain.NewHandler(opts.Domains, problems),
+		listenerAPI:      listener.NewHandler(opts.Listeners, problems),
 		memberAPI:        member.NewHandler(opts.Members, problems),
 		inviteAPI:        invite.NewHandler(opts.Invites, problems),
 		apitokenAPI:      apitoken.NewHandler(opts.APITokens, problems),
@@ -119,7 +125,7 @@ func compose(opts Options, problems *api.Errors) (handler, error) {
 
 // required reports whether every dependency is set.
 func (opts Options) required() bool {
-	return opts.Logger != nil && opts.Holds != nil && opts.Tenants != nil && opts.Domains != nil &&
+	return opts.Logger != nil && opts.Holds != nil && opts.Tenants != nil && opts.Domains != nil && opts.Listeners != nil &&
 		opts.Members != nil && opts.Invites != nil && opts.APITokens != nil && opts.Me != nil &&
 		opts.SignIn != nil && opts.ConnectedApps != nil
 }

@@ -25,6 +25,7 @@ import (
 	"corbie.sh/controlplane/connectedapp"
 	"corbie.sh/controlplane/domain"
 	"corbie.sh/controlplane/invite"
+	"corbie.sh/controlplane/listener"
 	"corbie.sh/controlplane/me"
 	"corbie.sh/controlplane/member"
 	"corbie.sh/controlplane/tenant"
@@ -124,6 +125,13 @@ func newDomains(t *testing.T) *domain.Service {
 	return svc
 }
 
+func newListeners(t *testing.T) *listener.Service {
+	t.Helper()
+	svc, err := listener.NewService(listener.Options{Store: struct{ listener.Store }{}, Tx: noTx{}, Logger: slog.New(slog.DiscardHandler)})
+	require.NoError(t, err)
+	return svc
+}
+
 // identityOptions fills in the identity resources with dependencies the server's tests never call:
 // nil interfaces, so a call would panic. Sign-in offers no provider.
 func identityOptions(t *testing.T, opts Options) Options {
@@ -161,7 +169,7 @@ func newTestHandlerWith(t *testing.T, w *workspaces, h *holds, security gen.Secu
 	t.Helper()
 	handler, err := New(identityOptions(t, Options{
 		Logger: slog.New(slog.DiscardHandler), Holds: h, Tenants: newTenants(t, w), Domains: newDomains(t),
-		Security: security, Mounts: mounts,
+		Listeners: newListeners(t), Security: security, Mounts: mounts,
 	}))
 	require.NoError(t, err)
 	return handler
@@ -251,7 +259,7 @@ func TestAWorkspaceIsResolvedBeforeItsOperation(t *testing.T) {
 	assert.Equal(t, "tenant_closed", code)
 
 	status, _ = serve(t, handler, http.MethodGet, "/v1/tenants/gone/listeners", "")
-	assert.Equal(t, http.StatusNotImplemented, status, "a closed workspace keeps its reads")
+	assert.Equal(t, http.StatusInternalServerError, status, "a closed workspace keeps its reads")
 
 	status, _ = serve(t, handler, http.MethodGet, "/v1/tenants/gone", "")
 	assert.Equal(t, http.StatusOK, status, "the resolved workspace reaches getTenant")
@@ -266,14 +274,14 @@ func TestAHeldWorkspaceRefusesWritesAndKeepsReads(t *testing.T) {
 	assert.Equal(t, "tenant_held", code)
 
 	status, code = serve(t, handler, http.MethodGet, "/v1/tenants/acme/listeners", "")
-	assert.Equal(t, http.StatusNotImplemented, status, "a read reaches the operation")
-	assert.Equal(t, "not_implemented", code)
+	assert.Equal(t, http.StatusInternalServerError, status, "a read reaches the operation")
+	assert.Equal(t, "internal_error", code)
 
 	status, _ = serve(t, handler, http.MethodDelete, "/v1/platform/tenants/acme/guardrail-overrides", "")
 	assert.Equal(t, http.StatusNotImplemented, status, "a platform operation is not held, so an operator can act")
 
 	status, _ = serve(t, handler, http.MethodDelete, "/v1/tenants/other/listeners/"+listenerID, "")
-	assert.Equal(t, http.StatusNotImplemented, status, "another workspace's write reaches the operation")
+	assert.Equal(t, http.StatusInternalServerError, status, "another workspace's write reaches the operation")
 }
 
 func TestAnUnreadableHoldFailsClosed(t *testing.T) {

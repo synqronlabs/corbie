@@ -18,6 +18,7 @@ import (
 	"corbie.sh/config"
 	"corbie.sh/controlplane/api"
 	"corbie.sh/controlplane/domain"
+	"corbie.sh/controlplane/listener"
 	"corbie.sh/controlplane/relaycreds"
 	"corbie.sh/controlplane/server"
 	"corbie.sh/controlplane/tenant"
@@ -172,7 +173,11 @@ func (a *controlPlaneApp) openAPI(ctx context.Context, boot *config.Bootstrap, e
 	if err != nil {
 		return err
 	}
-	opts := server.Options{Logger: a.logger, Holds: db.New(a.pool), Tenants: tenants, Domains: domains}
+	listeners, err := a.openListeners()
+	if err != nil {
+		return err
+	}
+	opts := server.Options{Logger: a.logger, Holds: db.New(a.pool), Tenants: tenants, Domains: domains, Listeners: listeners}
 	crypto, err := a.openConnectedApps(controlPlane.ConnectedApps, controlPlane.Identity.PublicURL, env, &opts)
 	if err != nil {
 		return fmt.Errorf("open connected apps: %w", err)
@@ -238,6 +243,25 @@ func (a *controlPlaneApp) openDomains(boot *config.Bootstrap, etcdCfg config.Etc
 		return nil, fmt.Errorf("build domain resource: %w", err)
 	}
 	return domains, nil
+}
+
+// openListeners builds the listener resource and its client notification consumers.
+func (a *controlPlaneApp) openListeners() (*listener.Service, error) {
+	consumers, err := bus.NewNotificationConsumers(a.bus.JetStream())
+	if err != nil {
+		return nil, fmt.Errorf("open notification consumers: %w", err)
+	}
+	tx, err := api.NewTxRunner(a.pool)
+	if err != nil {
+		return nil, err
+	}
+	listeners, err := listener.NewService(listener.Options{
+		Store: db.New(a.pool), Tx: tx, Notifications: consumers, Logger: a.logger,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("build listener resource: %w", err)
+	}
+	return listeners, nil
 }
 
 // openBroker builds the broker that answers edge agents' relay credential requests, verifying each
