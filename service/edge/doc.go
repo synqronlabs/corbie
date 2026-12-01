@@ -19,4 +19,8 @@
 // them every minute with its IPs' FCrDNS results, its capacity, version, and configuration
 // generation. A change of generation means a change of pools, so Run returns ErrReconfigured and
 // the caller reconnects for a new grant.
+//
+// The delivery core applies MTA-STS and DANE for direct MX delivery. With edge.telemetry enabled,
+// the agent pushes attempt metrics, queue and capacity timings, and per-attempt span events over
+// OTLP; without an endpoint the instruments are no-ops.
 package edge
