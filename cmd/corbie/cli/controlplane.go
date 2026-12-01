@@ -25,6 +25,7 @@ import (
 	"corbie.sh/controlplane/forwarding"
 	"corbie.sh/controlplane/inboundroute"
 	"corbie.sh/controlplane/listener"
+	"corbie.sh/controlplane/quota"
 	"corbie.sh/controlplane/ratelimit"
 	"corbie.sh/controlplane/recipientset"
 	"corbie.sh/controlplane/relay"
@@ -233,13 +234,17 @@ func (a *controlPlaneApp) openAPI(ctx context.Context, boot *config.Bootstrap, e
 	if err != nil {
 		return fmt.Errorf("build rate-limit resource: %w", err)
 	}
+	quotas, err := a.openQuotas()
+	if err != nil {
+		return err
+	}
 	deliverabilitySvc, err := deliverability.NewService(deliverability.Options{Store: db.New(a.pool), Logger: a.logger})
 	if err != nil {
 		return fmt.Errorf("build deliverability resource: %w", err)
 	}
 	opts := server.Options{
 		Logger: a.logger, Holds: db.New(a.pool), Tenants: tenants, Domains: domains,
-		Listeners: listeners, Deliverability: deliverabilitySvc, AutoReply: autoReplySvc, Credentials: credentials, InboundRoutes: inboundRoutes, Suppressions: suppressions, RecipientSets: recipientSets, SMTPRelays: relays, Webhooks: webhooks, Storage: storageSvc, Forwarding: forwardingSvc, Audit: auditSvc, RateLimits: rateLimits,
+		Listeners: listeners, Deliverability: deliverabilitySvc, AutoReply: autoReplySvc, Credentials: credentials, InboundRoutes: inboundRoutes, Suppressions: suppressions, RecipientSets: recipientSets, SMTPRelays: relays, Webhooks: webhooks, Storage: storageSvc, Forwarding: forwardingSvc, Audit: auditSvc, RateLimits: rateLimits, Quotas: quotas,
 	}
 	crypto, err := a.openConnectedApps(controlPlane.ConnectedApps, controlPlane.Identity.PublicURL, env, &opts)
 	if err != nil {
@@ -306,6 +311,19 @@ func (a *controlPlaneApp) openDomains(boot *config.Bootstrap, etcdCfg config.Etc
 		return nil, fmt.Errorf("build domain resource: %w", err)
 	}
 	return domains, nil
+}
+
+// openQuotas builds the workspace quota and limit-profile resource.
+func (a *controlPlaneApp) openQuotas() (*quota.Service, error) {
+	tx, err := api.NewTxRunner(a.pool)
+	if err != nil {
+		return nil, err
+	}
+	svc, err := quota.NewService(quota.Options{Store: db.New(a.pool), Tx: tx})
+	if err != nil {
+		return nil, fmt.Errorf("build quota resource: %w", err)
+	}
+	return svc, nil
 }
 
 // openForwarding builds the SMTP forward destination resource.

@@ -34,6 +34,7 @@ import (
 	"corbie.sh/controlplane/listener"
 	"corbie.sh/controlplane/me"
 	"corbie.sh/controlplane/member"
+	"corbie.sh/controlplane/quota"
 	"corbie.sh/controlplane/ratelimit"
 	"corbie.sh/controlplane/recipientset"
 	"corbie.sh/controlplane/relay"
@@ -134,6 +135,13 @@ func newDomains(t *testing.T) *domain.Service {
 		Store: struct{ domain.Store }{}, Tx: noTx{}, Keys: struct{ domain.KeyStore }{}, DNS: struct{ domain.DNSStore }{},
 		Publisher: struct{ bus.Publisher }{}, Logger: slog.New(slog.DiscardHandler),
 	})
+	require.NoError(t, err)
+	return svc
+}
+
+func newQuotas(t *testing.T) *quota.Service {
+	t.Helper()
+	svc, err := quota.NewService(quota.Options{Store: struct{ quota.Store }{}, Tx: noTx{}})
 	require.NoError(t, err)
 	return svc
 }
@@ -278,7 +286,7 @@ func newTestHandlerWith(t *testing.T, w *workspaces, h *holds, security gen.Secu
 	t.Helper()
 	handler, err := New(identityOptions(t, Options{
 		Logger: slog.New(slog.DiscardHandler), Holds: h, Tenants: newTenants(t, w), Domains: newDomains(t),
-		Listeners: newListeners(t), Deliverability: newDeliverability(t), AutoReply: newAutoReply(t), Credentials: newCredentials(t), InboundRoutes: newInboundRoutes(t), Suppressions: newSuppressions(t), RecipientSets: newRecipientSets(t), SMTPRelays: newSMTPRelays(t), Webhooks: newWebhooks(t), Storage: newStorage(t), Forwarding: newForwarding(t), Audit: newAudit(t), RateLimits: newRateLimits(t), Security: security, Mounts: mounts,
+		Listeners: newListeners(t), Deliverability: newDeliverability(t), AutoReply: newAutoReply(t), Credentials: newCredentials(t), InboundRoutes: newInboundRoutes(t), Suppressions: newSuppressions(t), RecipientSets: newRecipientSets(t), SMTPRelays: newSMTPRelays(t), Webhooks: newWebhooks(t), Storage: newStorage(t), Forwarding: newForwarding(t), Audit: newAudit(t), RateLimits: newRateLimits(t), Quotas: newQuotas(t), Security: security, Mounts: mounts,
 	}))
 	require.NoError(t, err)
 	return handler
@@ -387,7 +395,7 @@ func TestAHeldWorkspaceRefusesWritesAndKeepsReads(t *testing.T) {
 	assert.Equal(t, "internal_error", code)
 
 	status, _ = serve(t, handler, http.MethodDelete, "/v1/platform/tenants/acme/guardrail-overrides", "")
-	assert.Equal(t, http.StatusNotImplemented, status, "a platform operation is not held, so an operator can act")
+	assert.Equal(t, http.StatusInternalServerError, status, "a platform operation is not held, so an operator can act")
 
 	status, _ = serve(t, handler, http.MethodDelete, "/v1/tenants/other/listeners/"+listenerID, "")
 	assert.Equal(t, http.StatusInternalServerError, status, "another workspace's write reaches the operation")
