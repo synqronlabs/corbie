@@ -45,6 +45,8 @@ type AgentConfig struct {
 	Version string
 	// Resolver checks each IP's FCrDNS for reports; nil uses the system resolver.
 	Resolver Resolver
+	// Observer records delivery metrics and spans; nil creates the default instruments.
+	Observer *Observer
 	Logger   *slog.Logger
 }
 
@@ -58,6 +60,7 @@ type Agent struct {
 	counters *Counters
 	slots    *slots
 	resolver Resolver
+	observer *Observer
 	fcrdns   fcrdnsCache
 	logger   *slog.Logger
 	now      func() time.Time
@@ -72,11 +75,8 @@ type Agent struct {
 // reports through reports. holds is the view sender reads, which the agent keeps current;
 // counters, when set, persists each IP's sends.
 func NewAgent(cfg AgentConfig, js jetstream.JetStream, sender *smtp.Sender, reports messaging.Publisher, holds *Holds, counters *Counters) (*Agent, error) {
-	if cfg.AgentID == uuid.Nil || js == nil || sender == nil || reports == nil || holds == nil {
-		return nil, errors.New("edge: an agent needs its ID, a JetStream context, a sender, a report publisher, and its holds")
-	}
-	if cfg.MaxConcurrent < 1 || cfg.MaxInFlightPerIP < 1 || cfg.FetchWait <= 0 || cfg.TaskTimeout <= 0 || cfg.ReportInterval <= 0 || cfg.CountersInterval <= 0 {
-		return nil, errors.New("edge: an agent needs positive concurrency limits, fetch wait, task timeout, and intervals")
+	if err := validateAgentConfig(cfg, js, sender, reports, holds); err != nil {
+		return nil, err
 	}
 	resolver := cfg.Resolver
 	if resolver == nil {
@@ -86,11 +86,38 @@ func NewAgent(cfg AgentConfig, js jetstream.JetStream, sender *smtp.Sender, repo
 	if logger == nil {
 		logger = slog.Default()
 	}
+	observer, err := ensureObserver(cfg.Observer)
+	if err != nil {
+		return nil, err
+	}
 	return &Agent{
 		cfg: cfg, js: js, sender: sender, reports: reports, holds: holds, counters: counters, slots: newSlots(cfg.MaxConcurrent),
-		resolver: resolver, fcrdns: fcrdnsCache{results: make(map[netip.Addr]fcrdnsResult)},
+		resolver: resolver, observer: observer, fcrdns: fcrdnsCache{results: make(map[netip.Addr]fcrdnsResult)},
 		logger: logger.With("agent_id", cfg.AgentID.String()), now: time.Now, pools: make(map[uuid.UUID]*Pool),
 	}, nil
+}
+
+// validateAgentConfig checks the agent's dependencies and bounds.
+func validateAgentConfig(cfg AgentConfig, js jetstream.JetStream, sender *smtp.Sender, reports messaging.Publisher, holds *Holds) error {
+	if cfg.AgentID == uuid.Nil || js == nil || sender == nil || reports == nil || holds == nil {
+		return errors.New("edge: an agent needs its ID, a JetStream context, a sender, a report publisher, and its holds")
+	}
+	if cfg.MaxConcurrent < 1 || cfg.MaxInFlightPerIP < 1 || cfg.FetchWait <= 0 || cfg.TaskTimeout <= 0 || cfg.ReportInterval <= 0 || cfg.CountersInterval <= 0 {
+		return errors.New("edge: an agent needs positive concurrency limits, fetch wait, task timeout, and intervals")
+	}
+	return nil
+}
+
+// ensureObserver returns the configured observer or the default instruments.
+func ensureObserver(observer *Observer) (*Observer, error) {
+	if observer != nil {
+		return observer, nil
+	}
+	created, err := NewObserver()
+	if err != nil {
+		return nil, fmt.Errorf("edge: create telemetry instruments: %w", err)
+	}
+	return created, nil
 }
 
 // Pools returns the sending state of the agent's pools, for reports and counters.

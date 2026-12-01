@@ -80,8 +80,26 @@ type Sender struct {
 	suppression SuppressionReader
 	messages    MessageReader
 	outcomes    messaging.Publisher
+	observer    DeliveryObserver
 	logger      *slog.Logger
 	now         func() time.Time
+}
+
+// DeliveryObservation is one finished task: its result, how long it took, and how long it waited
+// in the queue. An observer records it as metrics and spans; the sender itself is transport-only.
+type DeliveryObservation struct {
+	PoolID     string
+	TaskID     string
+	Attempt    uint32
+	Result     DeliveryResult
+	Duration   time.Duration
+	QueueAge   time.Duration
+	RetryDelay time.Duration
+}
+
+// DeliveryObserver is told about every finished task.
+type DeliveryObserver interface {
+	ObserveDelivery(ctx context.Context, observation DeliveryObservation)
 }
 
 // SenderDeps are what a Sender reads and sends through.
@@ -92,6 +110,7 @@ type SenderDeps struct {
 	Suppression SuppressionReader
 	Messages    MessageReader
 	Outcomes    messaging.Publisher
+	Observer    DeliveryObserver
 }
 
 // NewSender returns a Sender.
@@ -112,19 +131,20 @@ func NewSender(cfg SenderConfig, deps SenderDeps) (*Sender, error) {
 	}
 	return &Sender{
 		cfg: cfg, transport: deps.Transport, retrier: deps.Retrier, holds: deps.Holds, suppression: deps.Suppression,
-		messages: deps.Messages, outcomes: deps.Outcomes, logger: logger, now: now,
+		messages: deps.Messages, outcomes: deps.Outcomes, observer: deps.Observer, logger: logger, now: now,
 	}, nil
 }
 
 // run is one fetched task being handled.
 type run struct {
-	msg      jetstream.Msg
-	task     *events.SmtpEgressTask
-	poolID   string
-	attempt  uint32
-	source   Source
-	rendered []byte
-	logger   *slog.Logger
+	msg       jetstream.Msg
+	task      *events.SmtpEgressTask
+	poolID    string
+	attempt   uint32
+	source    Source
+	rendered  []byte
+	startedAt time.Time
+	logger    *slog.Logger
 }
 
 // verdict is what an attempt came to: its outcome's result, the delivery core's result when it
@@ -154,7 +174,7 @@ func (d *Sender) Handle(ctx context.Context, poolID string, source Source, msg j
 		_ = messaging.Term(ctx, logger, msg)
 		return
 	}
-	r := &run{msg: msg, task: &task, poolID: poolID, attempt: 1, source: source,
+	r := &run{msg: msg, task: &task, poolID: poolID, attempt: 1, source: source, startedAt: d.now().UTC(),
 		logger: logger.With("task_id", task.GetMetadata().GetTaskId(), "pool_id", poolID)}
 	if metadata, err := msg.Metadata(); err == nil && metadata.NumDelivered > 0 {
 		r.attempt = uint32(min(metadata.NumDelivered, uint64(^uint32(0)))) // #nosec G115 -- clamped
@@ -366,6 +386,13 @@ func keepInProgress(msg jetstream.Msg) func() {
 // first and retried until it is stored, so a task is never acknowledged without one; if the sender
 // stops first, the task stays unacknowledged and is delivered again.
 func (d *Sender) finish(ctx context.Context, r *run, v verdict) {
+	now := d.now().UTC()
+	if d.observer != nil {
+		d.observer.ObserveDelivery(ctx, DeliveryObservation{
+			PoolID: r.poolID, TaskID: r.task.GetMetadata().GetTaskId(), Attempt: r.attempt,
+			Result: v.delivery, Duration: now.Sub(r.startedAt), QueueAge: taskQueueAge(r.task, now), RetryDelay: v.delay,
+		})
+	}
 	attempt := Attempt{Task: r.task, Number: r.attempt, OccurredAt: d.now().UTC(), AgentID: d.cfg.AgentID,
 		PoolID: r.poolID, RenderedSHA256: r.rendered}
 	if v.attempted {
@@ -386,6 +413,23 @@ func (d *Sender) finish(ctx context.Context, r *run, v verdict) {
 		return
 	}
 	_ = messaging.Ack(ctx, r.logger, r.msg)
+}
+
+// taskQueueAge is how long a task waited between its acceptance and this attempt. The older
+// seconds field is the fallback for a task produced before the millisecond field existed.
+func taskQueueAge(task *events.SmtpEgressTask, now time.Time) time.Duration {
+	originated := task.GetMetadata().GetTaskOriginatedAtUnixMs()
+	if originated == 0 {
+		originated = task.GetMetadata().GetAcceptedAtUtc() * 1000
+	}
+	if originated == 0 {
+		return 0
+	}
+	age := now.Sub(time.UnixMilli(originated))
+	if age < 0 {
+		return 0
+	}
+	return age
 }
 
 // publishRetry is how long a failed outcome publication waits before it is tried again.

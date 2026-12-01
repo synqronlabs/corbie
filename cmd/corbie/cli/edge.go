@@ -25,6 +25,7 @@ import (
 	"corbie.sh/config"
 	"corbie.sh/delivery"
 	"corbie.sh/delivery/smtp"
+	"corbie.sh/delivery/tlspolicy"
 	"corbie.sh/service/edge"
 	"corbie.sh/service/natscallout"
 	"corbie.sh/store/spool"
@@ -84,6 +85,19 @@ func runEdge(ctx context.Context, env Env, args []string) error {
 	}
 	if err := checkSeedFile(cfg.NATS.SeedFile); err != nil {
 		return err
+	}
+	if cfg.Telemetry.Enabled {
+		provider, err := telemetry.Init(ctx, edgeService, boot.Env, cfg.Telemetry.Endpoint)
+		if err != nil {
+			return fmt.Errorf("init telemetry: %w", err)
+		}
+		defer func() {
+			shutCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), serviceShutdownTimeout)
+			defer cancel()
+			if err := provider.Shutdown(shutCtx); err != nil {
+				logger.Error("telemetry shutdown error", "err", err)
+			}
+		}()
 	}
 	return serveEdge(ctx, logger, cfg)
 }
@@ -311,14 +325,22 @@ func runEdgeAgent(ctx context.Context, logger *slog.Logger, cfg config.Edge, cli
 	if err != nil {
 		return err
 	}
-	transport := smtp.NewRavenTransport(cfg.Delivery, edge.NewRelayCredentials(js.Conn(), agentID))
+	policy, err := tlspolicy.New()
+	if err != nil {
+		return fmt.Errorf("open TLS policy resolver: %w", err)
+	}
+	transport := smtp.NewRavenTransport(cfg.Delivery, edge.NewRelayCredentials(js.Conn(), agentID)).WithTLSPolicy(policy)
 	defer func() { _ = transport.Close() }()
 	holds := edge.NewHolds()
+	observer, err := edge.NewObserver()
+	if err != nil {
+		return fmt.Errorf("create edge telemetry instruments: %w", err)
+	}
 	sender, err := smtp.NewSender(smtp.SenderConfig{
 		AgentID: cfg.AgentID, OutcomeSubject: bus.OutcomeSubject(agentID), ScratchDir: scratch, Logger: logger,
 	}, smtp.SenderDeps{
 		Transport: transport, Retrier: smtp.NewRetrier(delivery.NewRetryPolicy(cfg.Delivery.Retry)), Holds: holds,
-		Suppression: edge.NewSuppression(suppression), Messages: store, Outcomes: client,
+		Suppression: edge.NewSuppression(suppression), Messages: store, Outcomes: client, Observer: observer,
 	})
 	if err != nil {
 		return err
@@ -330,7 +352,7 @@ func runEdgeAgent(ctx context.Context, logger *slog.Logger, cfg config.Edge, cli
 	agent, err := edge.NewAgent(edge.AgentConfig{
 		AgentID: agentID, Binds: binds, MaxConcurrent: cfg.MaxConcurrent, MaxInFlightPerIP: cfg.MaxInFlightPerIP,
 		FetchWait: edgeFetchWait, TaskTimeout: edgeTaskTimeout, ReportInterval: edgeReportInterval,
-		CountersInterval: edgeCountersInterval, Version: Version(), Logger: logger,
+		CountersInterval: edgeCountersInterval, Version: Version(), Logger: logger, Observer: observer,
 	}, js, sender, client, holds, counters)
 	if err != nil {
 		return err

@@ -39,6 +39,7 @@ func TestResolveEdge(t *testing.T) {
 	assert.Equal(t, 25, resolved.Delivery.DirectMXPort)
 	assert.True(t, resolved.Delivery.StartTLSOpportunistic)
 	assert.Equal(t, 30, resolved.Delivery.Retry.Attempt1MinSeconds)
+	assert.False(t, resolved.Telemetry.Enabled)
 	binds, err := resolved.BindMap()
 	require.NoError(t, err)
 	assert.Equal(t, map[netip.Addr]netip.Addr{netip.MustParseAddr("203.0.113.7"): netip.MustParseAddr("10.0.0.7")}, binds)
@@ -60,6 +61,7 @@ func TestResolveEdgeRefusesAnIncompleteSection(t *testing.T) {
 		{name: "delivery", change: func(e *Edge) { e.Delivery.ConnectionPoolSize = 0 }, want: "edge.delivery.connection_pool_size"},
 		{name: "retry", change: func(e *Edge) { e.Delivery.Retry.Attempt2MaxSeconds = 1 }, want: "edge.delivery.retry.attempt_2"},
 		{name: "throttle", change: func(e *Edge) { e.Delivery.DestinationDefault.Burst = 0 }, want: "edge.delivery.destination_default.burst"},
+		{name: "telemetry endpoint", change: func(e *Edge) { e.Telemetry.Enabled = true }, want: "edge.telemetry.endpoint"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			edge := validEdge(t)

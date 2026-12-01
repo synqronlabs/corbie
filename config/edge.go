@@ -22,10 +22,18 @@ type Edge struct {
 	Binds []EdgeBind `koanf:"binds"`
 	// MaxConcurrent bounds the deliveries in flight on the machine, and MaxInFlightPerIP those from
 	// one IP.
-	MaxConcurrent    int         `koanf:"max_concurrent"`
-	MaxInFlightPerIP int         `koanf:"max_in_flight_per_ip"`
-	Probes           ProbeServer `koanf:"probes"`
-	Delivery         Delivery    `koanf:"delivery"`
+	MaxConcurrent    int           `koanf:"max_concurrent"`
+	MaxInFlightPerIP int           `koanf:"max_in_flight_per_ip"`
+	Probes           ProbeServer   `koanf:"probes"`
+	Delivery         Delivery      `koanf:"delivery"`
+	Telemetry        EdgeTelemetry `koanf:"telemetry"`
+}
+
+// EdgeTelemetry configures the agent's OTLP export. An agent outside the cluster has no collector
+// beside it, so export is off unless an operator names one it can reach.
+type EdgeTelemetry struct {
+	Enabled  bool   `koanf:"enabled"`
+	Endpoint string `koanf:"endpoint"`
 }
 
 // EdgeNATS is the agent's connection to the hub.
@@ -50,6 +58,7 @@ func edgeDefaults() map[string]any {
 		"edge.max_concurrent":       256,
 		"edge.max_in_flight_per_ip": 16,
 		"edge.probes.addr":          DefaultEdgeProbeAddr,
+		"edge.telemetry.enabled":    false,
 	}
 	for key, value := range deliveryDefaults("edge.delivery") {
 		defaults[key] = value
@@ -85,6 +94,10 @@ func ResolveEdge(cfg Edge) (Edge, error) {
 	cfg.Probes.Addr = strings.TrimSpace(cfg.Probes.Addr)
 	if cfg.Probes.Addr == "" {
 		cfg.Probes.Addr = DefaultEdgeProbeAddr
+	}
+	cfg.Telemetry.Endpoint = strings.TrimSpace(cfg.Telemetry.Endpoint)
+	if cfg.Telemetry.Enabled && cfg.Telemetry.Endpoint == "" {
+		return cfg, fmt.Errorf("edge.telemetry.endpoint is required when edge.telemetry.enabled is true")
 	}
 	delivery, err := resolveDelivery("edge.delivery", cfg.Delivery)
 	cfg.Delivery = delivery

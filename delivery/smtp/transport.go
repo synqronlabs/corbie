@@ -21,6 +21,7 @@ import (
 	events "corbie.sh/api/proto/gen/corbie/v1"
 	"corbie.sh/config"
 	"corbie.sh/delivery"
+	"corbie.sh/delivery/tlspolicy"
 	"corbie.sh/httpguard"
 )
 
@@ -121,12 +122,20 @@ type RavenTransport struct {
 	resolver   MXResolver
 	smarthosts SmarthostResolver
 	limits     *DestinationLimiter
+	tlsPolicy  TLSPolicy
 	tlsConfig  *tls.Config
 	mu         sync.Mutex
 	rngMu      sync.Mutex
 	pools      map[string]*ConnectionPool
 	rng        *rand.Rand
 	newDialer  func(string, int) *ravenclient.Dialer
+}
+
+// TLSPolicy is the recipient-published TLS policy MTA-STS and DANE require. *tlspolicy.Client
+// implements it.
+type TLSPolicy interface {
+	MTASTS(ctx context.Context, domain string) (tlspolicy.Policy, bool, error)
+	DANE(ctx context.Context, host string, port int) ([]tlspolicy.Record, bool, error)
 }
 
 // MXResolver resolves the MX hosts of a domain and the addresses of a host.
@@ -159,6 +168,12 @@ func NewRavenTransport(cfg config.Delivery, smarthosts SmarthostResolver) *Raven
 		rng:        rand.New(rand.NewSource(time.Now().UnixNano())), // #nosec G404 -- MX shuffle only, not security-sensitive
 		newDialer:  ravenclient.NewDialer,
 	}
+}
+
+// WithTLSPolicy enables MTA-STS and DANE enforcement through policy. A nil policy leaves both off.
+func (t *RavenTransport) WithTLSPolicy(policy TLSPolicy) *RavenTransport {
+	t.tlsPolicy = policy
+	return t
 }
 
 // WithResolver replaces the transport's DNS resolver, for tests that point it at local servers.
@@ -203,42 +218,18 @@ func (t *RavenTransport) deliverDirect(ctx context.Context, task *events.SmtpEgr
 		return DeliveryResult{Status: DeliveryStatusFailed, Reason: ReasonNoMXRecords, Message: "no MX records"}
 	}
 	t.sortMX(mxs)
+	mtaSTS, enforceTLS := t.mtaSTSPolicy(ctx, domain, mxs)
+	if enforceTLS {
+		if len(mtaSTS) == 0 {
+			return DeliveryResult{Status: DeliveryStatusDeferred, Reason: ReasonMTASTSPolicy, Message: "no MX host matches the recipient's MTA-STS policy"}
+		}
+		mxs = mtaSTS
+	}
 	attempts := make([]DeliveryAttempt, 0, len(mxs))
 	var last DeliveryResult
+	attempt := directAttempt{task: task, msg: msg, source: source, domain: domain, enforceTLS: enforceTLS}
 	for _, mx := range mxs {
-		host := strings.TrimSuffix(mx.Host, ".")
-		addresses, err := t.resolveMXAddresses(ctx, host, source.BindAddress, t.cfg.AllowPrivateDestinations)
-		if err != nil {
-			status := DeliveryStatusFailed
-			reason := ReasonMXAddressFailure
-			switch {
-			case errors.Is(err, errMXNoPublicAddresses):
-				reason = ReasonMXNoPublicAddress
-			case errors.Is(err, errMXNoCompatibleAddresses):
-				reason = ReasonMXAddressFamilyUnsupported
-			case isTemporaryDNSError(err):
-				status = DeliveryStatusDeferred
-				reason = ReasonDNSTemporary
-			}
-			last = DeliveryResult{Status: status, RemoteHost: host, Reason: reason, Message: err.Error()}
-			attempts = append(attempts, attemptFromResult(last))
-			continue
-		}
-		reservation, wait := t.limits.Reserve(source.PublicAddress, domain, host, time.Now().UTC())
-		if wait > 0 {
-			last = DeliveryResult{Status: DeliveryStatusDeferred, RemoteHost: host, RetryAfter: wait, Reason: ReasonDestinationThrottled, Message: "destination throttle capacity unavailable"}
-			attempts = append(attempts, attemptFromResult(last))
-			continue
-		}
-		result := t.send(ctx, task, msg, dialTarget{
-			key: directMXPoolKey(source.PublicAddress, host, t.cfg.DirectMXPort, addresses), host: host,
-			port: t.cfg.DirectMXPort, sourceIP: source.BindAddress, addresses: addresses,
-		})
-		reservation.Release()
-		result.RemoteHost = host
-		if cooldown := t.limits.ApplyResult(source.PublicAddress, domain, host, result, time.Now().UTC()); cooldown > 0 {
-			result.RetryAfter = delivery.MaxDuration(result.RetryAfter, cooldown)
-		}
+		result := t.deliverToMX(ctx, attempt, mx)
 		attempts = append(attempts, attemptFromResult(result))
 		if result.Status == DeliveryStatusDelivered || result.Status == DeliveryStatusFailed {
 			result.Attempts = attempts
@@ -251,6 +242,65 @@ func (t *RavenTransport) deliverDirect(ctx context.Context, task *events.SmtpEgr
 	}
 	last.Attempts = attempts
 	return last
+}
+
+// directAttempt is the shared state of one direct-MX delivery.
+type directAttempt struct {
+	task       *events.SmtpEgressTask
+	msg        Message
+	source     DeliverySource
+	domain     string
+	enforceTLS bool
+}
+
+// deliverToMX makes one attempt against one MX host, applying that host's DANE policy.
+func (t *RavenTransport) deliverToMX(ctx context.Context, attempt directAttempt, mx *net.MX) DeliveryResult {
+	host := strings.TrimSuffix(mx.Host, ".")
+	dane, useDANE, err := t.daneRecords(ctx, host, t.cfg.DirectMXPort)
+	if err != nil {
+		return DeliveryResult{Status: DeliveryStatusDeferred, RemoteHost: host, Reason: ReasonDANEFailure, Message: err.Error()}
+	}
+	addresses, err := t.resolveMXAddresses(ctx, host, attempt.source.BindAddress, t.cfg.AllowPrivateDestinations)
+	if err != nil {
+		return DeliveryResult{Status: mxAddressStatus(err), RemoteHost: host, Reason: mxAddressReason(err), Message: err.Error()}
+	}
+	reservation, wait := t.limits.Reserve(attempt.source.PublicAddress, attempt.domain, host, time.Now().UTC())
+	if wait > 0 {
+		return DeliveryResult{Status: DeliveryStatusDeferred, RemoteHost: host, RetryAfter: wait, Reason: ReasonDestinationThrottled, Message: "destination throttle capacity unavailable"}
+	}
+	requireTLS := attempt.enforceTLS || useDANE
+	key := directMXPoolKey(attempt.source.PublicAddress, host, t.cfg.DirectMXPort, addresses) + tlsPoolKey(requireTLS, dane)
+	result := t.send(ctx, attempt.task, attempt.msg, dialTarget{
+		key: key, host: host, port: t.cfg.DirectMXPort, sourceIP: attempt.source.BindAddress, addresses: addresses,
+		requireTLS: requireTLS, dane: dane,
+	})
+	reservation.Release()
+	result.RemoteHost = host
+	if cooldown := t.limits.ApplyResult(attempt.source.PublicAddress, attempt.domain, host, result, time.Now().UTC()); cooldown > 0 {
+		result.RetryAfter = delivery.MaxDuration(result.RetryAfter, cooldown)
+	}
+	return result
+}
+
+// mxAddressStatus and mxAddressReason classify an MX address resolution failure.
+func mxAddressStatus(err error) DeliveryStatus {
+	if isTemporaryDNSError(err) {
+		return DeliveryStatusDeferred
+	}
+	return DeliveryStatusFailed
+}
+
+func mxAddressReason(err error) DeliveryReason {
+	switch {
+	case errors.Is(err, errMXNoPublicAddresses):
+		return ReasonMXNoPublicAddress
+	case errors.Is(err, errMXNoCompatibleAddresses):
+		return ReasonMXAddressFamilyUnsupported
+	case isTemporaryDNSError(err):
+		return ReasonDNSTemporary
+	default:
+		return ReasonMXAddressFailure
+	}
 }
 
 func (t *RavenTransport) deliverSmarthost(ctx context.Context, task *events.SmtpEgressTask, relayRef string, msg Message, source DeliverySource) DeliveryResult {
@@ -288,16 +338,66 @@ func (t *RavenTransport) deliverSmarthost(ctx context.Context, task *events.Smtp
 	return result
 }
 
+// mtaSTSPolicy returns the policy's MX hosts when a valid policy is in enforce mode.
+func (t *RavenTransport) mtaSTSPolicy(ctx context.Context, domain string, mxs []*net.MX) ([]*net.MX, bool) {
+	if t.tlsPolicy == nil {
+		return nil, false
+	}
+	policy, found, err := t.tlsPolicy.MTASTS(ctx, domain)
+	if err != nil || !found || policy.Mode != tlspolicy.ModeEnforce {
+		return nil, false
+	}
+	allowed := make([]*net.MX, 0, len(mxs))
+	for _, mx := range mxs {
+		if policy.Allows(mx.Host) {
+			allowed = append(allowed, mx)
+		}
+	}
+	return allowed, true
+}
+
+// daneRecords reads the host's TLSA policy. A resolver that did not authenticate the answer is an
+// error, not a missing policy: silently ignoring it would make DANE strippable.
+func (t *RavenTransport) daneRecords(ctx context.Context, host string, port int) ([]tlspolicy.Record, bool, error) {
+	if t.tlsPolicy == nil {
+		return nil, false, nil
+	}
+	records, found, err := t.tlsPolicy.DANE(ctx, host, port)
+	if err != nil {
+		return nil, found, fmt.Errorf("DANE for %s: %w", host, err)
+	}
+	return records, found, nil
+}
+
+// tlsPoolKey keeps a connection pool per TLS policy, so an opportunistic connection is never
+// reused for an MTA-STS-enforced or DANE-verified destination.
+func tlsPoolKey(requireTLS bool, dane []tlspolicy.Record) string {
+	if len(dane) > 0 {
+		parts := make([]string, 0, len(dane))
+		for _, record := range dane {
+			parts = append(parts, fmt.Sprintf("%d/%d/%d/%x", record.Usage, record.Selector, record.Matching, record.Certificate))
+		}
+		sort.Strings(parts)
+		return "|dane:" + strings.Join(parts, ",")
+	}
+	if requireTLS {
+		return "|mta-sts"
+	}
+	return "|opportunistic"
+}
+
 // dialTarget is where one send connects: its connection pool's key, the host and port, the local
 // address to bind, the relay credentials if any, and the resolved addresses to dial instead of
 // the host when set.
 type dialTarget struct {
-	key       string
-	host      string
-	port      int
-	sourceIP  string
-	auth      *ravenclient.ClientAuth
-	addresses []netip.Addr
+	key        string
+	host       string
+	port       int
+	sourceIP   string
+	auth       *ravenclient.ClientAuth
+	addresses  []netip.Addr
+	requireTLS bool
+	dane       []tlspolicy.Record
 }
 
 func (t *RavenTransport) send(ctx context.Context, task *events.SmtpEgressTask, msg Message, target dialTarget) DeliveryResult {
@@ -347,6 +447,13 @@ func (t *RavenTransport) getPool(target dialTarget) *ConnectionPool {
 	}
 	tlsConfig = tlsConfig.Clone()
 	tlsConfig.ServerName = target.host
+	if len(target.dane) > 0 {
+		records := target.dane
+		tlsConfig.InsecureSkipVerify = tlspolicy.NeedsInsecureSkipVerify(records) // #nosec G402 -- DANE-EE replaces the PKIX chain with the TLSA match
+		tlsConfig.VerifyConnection = func(state tls.ConnectionState) error {
+			return tlspolicy.Verify(records, state)
+		}
+	}
 	dialHosts := []string{target.host}
 	if len(target.addresses) > 0 {
 		dialHosts = make([]string, 0, len(target.addresses))
@@ -364,11 +471,11 @@ func (t *RavenTransport) getPool(target dialTarget) *ConnectionPool {
 		dialer.LocalName = t.cfg.EHLOHostname
 		dialer.LocalAddr = target.sourceIP
 		dialer.Auth = target.auth
-		dialer.StartTLS = t.cfg.StartTLSOpportunistic
-		// Opportunistic TLS (RFC 7435): raven falls back to plaintext when the
-		// handshake fails. Envelope REQUIRETLS is enforced per message at send
-		// time, which a shared per-destination pool cannot express per dial.
-		dialer.RequireTLS = false
+		dialer.StartTLS = t.cfg.StartTLSOpportunistic || target.requireTLS
+		// Opportunistic TLS (RFC 7435) falls back to plaintext on a failed handshake. MTA-STS in
+		// enforce mode and any DANE record turn that fallback off for this destination, and DANE
+		// replaces PKIX verification with the TLSA match.
+		dialer.RequireTLS = target.requireTLS
 		dialer.ConnectTimeout = time.Duration(t.cfg.ConnectTimeoutSeconds) * time.Second
 		dialer.ReadTimeout = time.Duration(t.cfg.ReadTimeoutSeconds) * time.Second
 		dialer.WriteTimeout = time.Duration(t.cfg.WriteTimeoutSeconds) * time.Second

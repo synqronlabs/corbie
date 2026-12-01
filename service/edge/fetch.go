@@ -8,6 +8,8 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/nats-io/nats.go/jetstream"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/trace"
 
 	messaging "corbie.sh/bus"
 	"corbie.sh/delivery/smtp"
@@ -76,7 +78,7 @@ func (a *Agent) fetchLoop(ctx context.Context, poolID uuid.UUID, pool *Pool, del
 				continue
 			}
 		}
-		reservations := a.reserve(ctx, pool)
+		reservations := a.reserve(ctx, poolID, pool)
 		if len(reservations) == 0 {
 			continue
 		}
@@ -89,7 +91,7 @@ func (a *Agent) fetchLoop(ctx context.Context, poolID uuid.UUID, pool *Pool, del
 
 // reserve waits until the pool may send and the machine has room, then reserves an IP and a slot
 // for each task it may start now. It returns nothing when ctx ends.
-func (a *Agent) reserve(ctx context.Context, pool *Pool) []*Reservation {
+func (a *Agent) reserve(ctx context.Context, poolID uuid.UUID, pool *Pool) []*Reservation {
 	for ctx.Err() == nil {
 		ready, wait, err := pool.Ready(a.now())
 		if err != nil {
@@ -109,7 +111,9 @@ func (a *Agent) reserve(ctx context.Context, pool *Pool) []*Reservation {
 		if len(reservations) > 0 {
 			return reservations
 		}
+		started := a.now()
 		a.waitForCapacity(ctx, pool, ready, wait)
+		a.observer.ObserveCapacityWait(ctx, poolID.String(), a.now().Sub(started))
 	}
 	return nil
 }
@@ -156,6 +160,9 @@ func (a *Agent) fetch(ctx context.Context, consumer jetstream.Consumer, poolID u
 			// A delivery outlives the agent's stop by up to its timeout, so that stopping drains it.
 			taskCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), a.cfg.TaskTimeout)
 			defer cancel()
+			taskCtx, span := a.observer.Tracer().Start(taskCtx, "corbie.edge.deliver",
+				trace.WithAttributes(attribute.String("corbie.edge.pool_id", poolID.String())))
+			defer span.End()
 			a.sender.Handle(taskCtx, poolID.String(), reservedSource{reservation: reservation, poolID: poolID.String(), now: a.now}, msg)
 		})
 	}

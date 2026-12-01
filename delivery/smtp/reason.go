@@ -34,6 +34,8 @@ const (
 	ReasonDNSTemporary     DeliveryReason = "dns_temporary"
 	ReasonDeliveryDeferred DeliveryReason = "delivery_deferred"
 	ReasonDeliveryFailed   DeliveryReason = "delivery_failed"
+	ReasonMTASTSPolicy     DeliveryReason = "mta_sts_policy"
+	ReasonDANEFailure      DeliveryReason = "dane_failure"
 )
 
 // Destination resolution failures.
