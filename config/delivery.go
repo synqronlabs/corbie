@@ -21,7 +21,7 @@ type Delivery struct {
 	// back to plaintext when the handshake fails (RFC 7435). REQUIRETLS is enforced per message.
 	StartTLSOpportunistic bool `koanf:"starttls_opportunistic"`
 	// AllowPrivateDestinations lets an edge agent deliver to a local simulation sink. It is
-	// only valid in development; Config.Load rejects it everywhere else.
+	// only valid in development and local; Config.Load rejects it elsewhere.
 	AllowPrivateDestinations bool               `koanf:"allow_private_destinations"`
 	Retry                    SMTPEgressRetry    `koanf:"retry"`
 	DestinationDefault       SMTPEgressThrottle `koanf:"destination_default"`

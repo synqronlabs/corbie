@@ -84,11 +84,22 @@ type ProbeServer struct {
 // ScriptHTTP guards routing-script calls (corbie.http) to registered endpoints.
 // Loopback, private, link-local, multicast, unspecified, and reserved ranges
 // are always refused; BlockedCIDRs adds ranges on top. AllowPrivateDestinations
-// is for local development only and is rejected outside it. Timeouts and call
+// is for local development only and is rejected outside development and local. Timeouts and call
 // budgets are compiled constants, not configuration.
 type ScriptHTTP struct {
 	AllowPrivateDestinations bool     `koanf:"allow_private_destinations"`
 	BlockedCIDRs             []string `koanf:"blocked_cidrs"`
+}
+
+// allowsPrivateDestinations reports whether an environment may target private simulation endpoints.
+// Development and local are local-only environments; staging and production must not.
+func allowsPrivateDestinations(env string) bool {
+	switch strings.ToLower(strings.TrimSpace(env)) {
+	case "development", "local":
+		return true
+	default:
+		return false
+	}
 }
 
 // LoadBootstrap reads environment variables to build the minimum config needed
@@ -165,11 +176,11 @@ func Load(ctx context.Context, localFile string) (*App, error) {
 	if err := rejectInlineSecrets(cfg); err != nil {
 		return nil, err
 	}
-	if cfg.ScriptHTTP.AllowPrivateDestinations && boot.Env != "development" {
-		return nil, fmt.Errorf("config: script_http.allow_private_destinations is only valid in development")
+	if cfg.ScriptHTTP.AllowPrivateDestinations && !allowsPrivateDestinations(boot.Env) {
+		return nil, fmt.Errorf("config: script_http.allow_private_destinations is only valid in development or local")
 	}
-	if cfg.Edge.Delivery.AllowPrivateDestinations && boot.Env != "development" {
-		return nil, fmt.Errorf("config: edge.delivery.allow_private_destinations is only valid in development")
+	if cfg.Edge.Delivery.AllowPrivateDestinations && !allowsPrivateDestinations(boot.Env) {
+		return nil, fmt.Errorf("config: edge.delivery.allow_private_destinations is only valid in development or local")
 	}
 	return &cfg, nil
 }

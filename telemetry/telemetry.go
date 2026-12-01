@@ -146,7 +146,7 @@ func resolveTraceSamplerForEnvironment(environment, name, arg string) (traceSamp
 		return resolveTraceSampler(name, arg)
 	}
 	switch strings.ToLower(strings.TrimSpace(environment)) {
-	case "staging", "kind", "development", "test":
+	case "staging", "kind", "development", "local", "test":
 		return resolveTraceSampler(traceSamplerParentAlwaysOn, "")
 	default:
 		return resolveTraceSampler("", arg)

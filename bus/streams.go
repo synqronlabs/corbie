@@ -239,7 +239,7 @@ var streamProfiles = map[string]streamProfileValues{
 func StreamProfileForEnvironment(env string) (StreamProfile, error) {
 	normalized := strings.ToLower(strings.TrimSpace(env))
 	switch normalized {
-	case "", "development", "staging":
+	case "", "development", "local", "staging":
 		normalized = "development"
 	}
 	values, ok := streamProfiles[normalized]

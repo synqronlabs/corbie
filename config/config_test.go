@@ -417,6 +417,22 @@ func TestLoadRejectsRetiredForwardingVerificationSection(t *testing.T) {
 	}
 }
 
+func TestLoadAllowsPrivateDestinationsInLocal(t *testing.T) {
+	t.Setenv("APP_ENV", "local")
+	dir := t.TempDir()
+	localFile := filepath.Join(dir, "config.yaml")
+	require.NoError(t, os.WriteFile(localFile, []byte(
+		"script_http:\n"+
+			"  allow_private_destinations: true\n"+
+			"edge:\n"+
+			"  delivery:\n"+
+			"    allow_private_destinations: true\n",
+	), 0o600))
+
+	_, err := Load(context.Background(), localFile)
+	require.NoError(t, err)
+}
+
 func TestLoadRejectsPrivateEdgeDeliveryOutsideDevelopment(t *testing.T) {
 	t.Setenv("APP_ENV", "staging")
 	dir := t.TempDir()
@@ -430,5 +446,5 @@ func TestLoadRejectsPrivateEdgeDeliveryOutsideDevelopment(t *testing.T) {
 	_, err := Load(context.Background(), localFile)
 
 	require.Error(t, err)
-	assert.ErrorContains(t, err, "edge.delivery.allow_private_destinations is only valid in development")
+	assert.ErrorContains(t, err, "edge.delivery.allow_private_destinations is only valid in development or local")
 }
