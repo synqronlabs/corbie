@@ -9,7 +9,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 
 	"corbie.sh/controlplane/api"
 	"corbie.sh/controlplane/tenant"
@@ -26,11 +25,8 @@ const resourceKind = "storage_integration"
 // between the two leaves a cleanup behind rather than an orphaned secret.
 const stagedSecretCleanupDelay = 15 * time.Minute
 
-// constraintReferenced is the constraint the schema's trigger raises when a published routing
-// script still references the integration.
-const constraintReferenced = "tenant_resource_referenced"
-
-// Store is what the storage operations read outside a transaction. *db.Queries implements it.
+// Store is what the storage operations read and write outside a transaction. *db.Queries
+// implements it.
 type Store interface {
 	GetStorageIntegrationByTenant(ctx context.Context, arg db.GetStorageIntegrationByTenantParams) (db.StorageIntegration, error)
 	GetStorageIntegrationByRef(ctx context.Context, arg db.GetStorageIntegrationByRefParams) (db.StorageIntegration, error)
@@ -38,6 +34,7 @@ type Store interface {
 	ListStorageIntegrationsByTenantReverse(ctx context.Context, arg db.ListStorageIntegrationsByTenantReverseParams) ([]db.StorageIntegration, error)
 	DeleteStorageIntegrationByTenant(ctx context.Context, arg db.DeleteStorageIntegrationByTenantParams) (db.StorageIntegration, error)
 	SetStorageIntegrationActiveByTenant(ctx context.Context, arg db.SetStorageIntegrationActiveByTenantParams) (db.StorageIntegration, error)
+	EnqueueSecretCleanup(ctx context.Context, arg db.EnqueueSecretCleanupParams) error
 }
 
 // SecretStore keeps a storage integration's bucket settings and credentials. It is the only place
@@ -117,7 +114,7 @@ func (s *Service) insert(ctx context.Context, t tenant.Tenant, id uuid.UUID, sto
 			}
 			return fmt.Errorf("storage: lock workspace: %w", err)
 		}
-		if err := checkQuota(ctx, q, t.ID); err != nil {
+		if err := requireQuota(ctx, q, t.ID); err != nil {
 			return err
 		}
 		if _, err := q.CreateStorageIntegration(ctx, db.CreateStorageIntegrationParams{
@@ -223,9 +220,7 @@ func (s *Service) Update(ctx context.Context, t tenant.Tenant, id uuid.UUID, in 
 
 // stage schedules the cleanup of a path a rotation is about to write, before it writes it.
 func (s *Service) stage(ctx context.Context, path string) error {
-	return s.tx.RunInTx(ctx, func(q db.Querier) error {
-		return scheduleCleanup(ctx, q, path, time.Now().UTC().Add(stagedSecretCleanupDelay))
-	})
+	return scheduleCleanup(ctx, s.store, path, time.Now().UTC().Add(stagedSecretCleanupDelay))
 }
 
 // replace moves the row to the new secret and queues the old path for removal, with the row locked
@@ -274,8 +269,8 @@ func (s *Service) SetActive(ctx context.Context, t tenant.Tenant, id uuid.UUID, 
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
 		return db.StorageIntegration{}, ErrNotFound
-	case err != nil && referenced(err):
-		return db.StorageIntegration{}, ErrReferencedWhenDeactivating
+	case err != nil && constraintOn(err, constraintReferenced):
+		return db.StorageIntegration{}, ErrReferencedDeactivate
 	case err != nil:
 		return db.StorageIntegration{}, fmt.Errorf("storage: set active: %w", err)
 	}
@@ -301,14 +296,19 @@ func (s *Service) Delete(ctx context.Context, t tenant.Tenant, id uuid.UUID) err
 		}
 		return scheduleCleanup(ctx, q, current.VaultPath, time.Now().UTC())
 	})
-	if err != nil && referenced(err) {
-		return ErrReferencedWhenDeleting
+	if err != nil && constraintOn(err, constraintReferenced) {
+		return ErrReferencedDelete
 	}
 	return err
 }
 
+// cleanupQueue queues a secret's removal. *db.Queries and db.Querier implement it.
+type cleanupQueue interface {
+	EnqueueSecretCleanup(ctx context.Context, arg db.EnqueueSecretCleanupParams) error
+}
+
 // scheduleCleanup queues the removal of a Vault path at or after availableAt.
-func scheduleCleanup(ctx context.Context, q db.Querier, path string, availableAt time.Time) error {
+func scheduleCleanup(ctx context.Context, q cleanupQueue, path string, availableAt time.Time) error {
 	if err := q.EnqueueSecretCleanup(ctx, db.EnqueueSecretCleanupParams{
 		VaultPath: path, ResourceKind: resourceKind, AvailableAt: availableAt,
 	}); err != nil {
@@ -317,28 +317,30 @@ func scheduleCleanup(ctx context.Context, q db.Querier, path string, availableAt
 	return nil
 }
 
-// checkQuota refuses a create past the workspace's effective limit for storage integrations; a
-// negative limit is unlimited.
-func checkQuota(ctx context.Context, q db.Querier, tenantID uuid.UUID) error {
-	limits, err := q.GetEffectiveTenantQuotas(ctx, tenantID)
+// quotaReader is what the create quota check reads. *db.Queries and db.Querier implement it.
+type quotaReader interface {
+	GetEffectiveTenantQuotas(ctx context.Context, tenantID uuid.UUID) (db.GetEffectiveTenantQuotasRow, error)
+	GetTenantQuotaUsage(ctx context.Context, tenantID uuid.UUID) (db.GetTenantQuotaUsageRow, error)
+}
+
+// requireQuota refuses a create that would pass the workspace's effective storage integration
+// limit. A limit below zero is unlimited.
+func requireQuota(ctx context.Context, q quotaReader, tenantID uuid.UUID) error {
+	quotas, err := q.GetEffectiveTenantQuotas(ctx, tenantID)
 	if err != nil {
-		return fmt.Errorf("storage: read limits: %w", err)
+		return fmt.Errorf("storage: read quota: %w", err)
+	}
+	if quotas.MaxStorageIntegrations < 0 {
+		return nil
 	}
 	usage, err := q.GetTenantQuotaUsage(ctx, tenantID)
 	if err != nil {
-		return fmt.Errorf("storage: read usage: %w", err)
+		return fmt.Errorf("storage: read quota usage: %w", err)
 	}
-	if limit := limits.MaxStorageIntegrations; limit >= 0 && usage.StorageIntegrations+1 > int64(limit) {
+	if usage.StorageIntegrations+1 > int64(quotas.MaxStorageIntegrations) {
 		return ErrQuotaExceeded
 	}
 	return nil
-}
-
-// referenced reports whether err is the schema trigger refusing to remove or deactivate an
-// integration a published routing script still references.
-func referenced(err error) bool {
-	var pgErr *pgconn.PgError
-	return errors.As(err, &pgErr) && pgErr.ConstraintName == constraintReferenced
 }
 
 // versionPath is the Vault path of one version of an integration's secret. Every write gets a fresh

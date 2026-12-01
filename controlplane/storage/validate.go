@@ -1,12 +1,19 @@
 package storage
 
 import (
+	"errors"
 	"net/url"
 	"strings"
+
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"corbie.sh/controlplane/api"
 	"corbie.sh/secrets"
 )
+
+// constraintReferenced is the constraint the reference-protection trigger raises when a published
+// script references an integration and the change would break it.
+const constraintReferenced = "tenant_resource_referenced"
 
 // Input is the configuration and credentials a create or a replace stores: the bucket settings go
 // to Postgres through OpenBao as one secret, and the credentials never leave OpenBao.
@@ -81,4 +88,10 @@ func normalizeEndpointURL(value string) (string, error) {
 
 func invalidField(field, detail string) error {
 	return api.Invalid(detail, api.FieldError{Pointer: "/" + field, Code: "invalid", Detail: detail})
+}
+
+// constraintOn reports whether err is a Postgres constraint violation of the named constraint.
+func constraintOn(err error, constraint string) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.ConstraintName == constraint
 }

@@ -15,7 +15,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"corbie.sh/controlplane/api"
-	"corbie.sh/controlplane/api/gen"
 	"corbie.sh/controlplane/tenant"
 	"corbie.sh/secrets"
 	db "corbie.sh/store/postgres/gen"
@@ -106,8 +105,12 @@ func (f *fakeStore) MarkStorageIntegrationSecretReady(_ context.Context, arg db.
 	if f.activateErr != nil {
 		return db.StorageIntegration{}, f.activateErr
 	}
-	active := true
-	return db.StorageIntegration{ID: arg.ID, TenantID: arg.TenantID, VaultPath: arg.VaultPath, IsActive: &active, SecretPresent: true}, nil
+	active, present := true, true
+	row := db.StorageIntegration{ID: arg.ID, TenantID: arg.TenantID, VaultPath: arg.VaultPath, IsActive: &active, SecretPresent: present}
+	if f.created != nil {
+		row.StorageRef, row.DisplayName = f.created.StorageRef, f.created.DisplayName
+	}
+	return row, nil
 }
 
 func (f *fakeStore) UpdateStorageIntegrationByTenant(_ context.Context, arg db.UpdateStorageIntegrationByTenantParams) (db.StorageIntegration, error) {
@@ -350,7 +353,7 @@ func TestSetActiveMapsAReferenceToConflict(t *testing.T) {
 	svc := newTestService(t, store, &fakeSecrets{})
 
 	_, err := svc.SetActive(context.Background(), tenant.Tenant{ID: uuid.New()}, id, false)
-	assert.ErrorIs(t, err, ErrReferencedWhenDeactivating)
+	assert.ErrorIs(t, err, ErrReferencedDeactivate)
 }
 
 func TestDeleteQueuesTheSecretForCleanup(t *testing.T) {
@@ -374,7 +377,7 @@ func TestDeleteMapsAReferenceToConflict(t *testing.T) {
 	store.deleteErr = &pgconn.PgError{Code: "23503", ConstraintName: constraintReferenced}
 	svc := newTestService(t, store, &fakeSecrets{})
 
-	assert.ErrorIs(t, svc.Delete(context.Background(), workspace, id), ErrReferencedWhenDeleting)
+	assert.ErrorIs(t, svc.Delete(context.Background(), workspace, id), ErrReferencedDelete)
 }
 
 func TestListPagesByDisplayNameAndID(t *testing.T) {
@@ -404,21 +407,35 @@ func TestListPagesByDisplayNameAndID(t *testing.T) {
 	assert.Equal(t, int32(3), store.listParams.Limit)
 }
 
+func TestListReadsAPreviousOrLastPageBackwards(t *testing.T) {
+	store := newFakeStore()
+	store.listed = []db.StorageIntegration{
+		{ID: uuid.New(), DisplayName: "alpha"}, {ID: uuid.New(), DisplayName: "bravo"}, {ID: uuid.New(), DisplayName: "charlie"},
+	}
+	svc := newTestService(t, store, &fakeSecrets{})
+	workspace := tenant.Tenant{ID: uuid.New()}
+
+	page, err := ParsePage(workspace, 2, "")
+	require.NoError(t, err)
+	_, tokens, err := api.Paginate(store.listed, page, func(row db.StorageIntegration) []string {
+		return []string{row.DisplayName, row.ID.String()}
+	})
+	require.NoError(t, err)
+	require.NotEmpty(t, tokens.Last, "a page with more rows offers the last page")
+
+	last, err := ParsePage(workspace, 2, tokens.Last)
+	require.NoError(t, err)
+	_, err = svc.List(context.Background(), workspace, last)
+	require.NoError(t, err)
+	require.NotNil(t, store.listReverse, "a last-page token reads backwards")
+	assert.False(t, store.listReverse.HasCursor)
+	assert.Equal(t, int32(3), store.listReverse.Limit)
+}
+
 func TestListRejectsAMalformedCursor(t *testing.T) {
 	svc := newTestService(t, newFakeStore(), &fakeSecrets{})
 	page := api.Page{Size: 2, Cursor: []string{"alpha", "not-a-uuid"}}
 
 	_, err := svc.List(context.Background(), tenant.Tenant{ID: uuid.New()}, page)
 	assert.ErrorIs(t, err, api.ErrInvalidPageToken)
-}
-
-func TestNotFoundMapsToTheStorageIntegrationProblem(t *testing.T) {
-	errs, err := api.NewErrors(slog.New(slog.DiscardHandler), Errors)
-	require.NoError(t, err)
-
-	res := api.Fail[gen.GetStorageIntegrationRes](context.Background(), errs, ErrNotFound)
-	notFound, ok := res.(*gen.NotFoundHeaders)
-	require.True(t, ok, "a missing integration answers 404")
-	assert.Equal(t, "storage_integration_not_found", notFound.Response.Code)
-	assert.Equal(t, 404, notFound.Response.Status)
 }

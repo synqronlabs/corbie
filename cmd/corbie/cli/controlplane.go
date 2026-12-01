@@ -27,6 +27,7 @@ import (
 	"corbie.sh/controlplane/relay"
 	"corbie.sh/controlplane/relaycreds"
 	"corbie.sh/controlplane/server"
+	"corbie.sh/controlplane/storage"
 	"corbie.sh/controlplane/suppression"
 	"corbie.sh/controlplane/tenant"
 	"corbie.sh/controlplane/webhook"
@@ -213,13 +214,17 @@ func (a *controlPlaneApp) openAPI(ctx context.Context, boot *config.Bootstrap, e
 	if err != nil {
 		return err
 	}
+	storageSvc, err := a.openStorage(boot)
+	if err != nil {
+		return err
+	}
 	deliverabilitySvc, err := deliverability.NewService(deliverability.Options{Store: db.New(a.pool), Logger: a.logger})
 	if err != nil {
 		return fmt.Errorf("build deliverability resource: %w", err)
 	}
 	opts := server.Options{
 		Logger: a.logger, Holds: db.New(a.pool), Tenants: tenants, Domains: domains,
-		Listeners: listeners, Deliverability: deliverabilitySvc, AutoReply: autoReplySvc, Credentials: credentials, InboundRoutes: inboundRoutes, Suppressions: suppressions, RecipientSets: recipientSets, SMTPRelays: relays, Webhooks: webhooks,
+		Listeners: listeners, Deliverability: deliverabilitySvc, AutoReply: autoReplySvc, Credentials: credentials, InboundRoutes: inboundRoutes, Suppressions: suppressions, RecipientSets: recipientSets, SMTPRelays: relays, Webhooks: webhooks, Storage: storageSvc,
 	}
 	crypto, err := a.openConnectedApps(controlPlane.ConnectedApps, controlPlane.Identity.PublicURL, env, &opts)
 	if err != nil {
@@ -286,6 +291,25 @@ func (a *controlPlaneApp) openDomains(boot *config.Bootstrap, etcdCfg config.Etc
 		return nil, fmt.Errorf("build domain resource: %w", err)
 	}
 	return domains, nil
+}
+
+// openStorage builds the storage-integration resource and its Vault-backed secrets.
+func (a *controlPlaneApp) openStorage(boot *config.Bootstrap) (*storage.Service, error) {
+	tx, err := api.NewTxRunner(a.pool)
+	if err != nil {
+		return nil, err
+	}
+	secretStore, err := secrets.NewVaultTenantResourceSecretStore(a.vault.Client(), boot.Vault.MountPath)
+	if err != nil {
+		return nil, fmt.Errorf("open storage integration secret store: %w", err)
+	}
+	svc, err := storage.NewService(storage.Options{
+		Store: db.New(a.pool), Tx: tx, Secrets: secretStore, Logger: a.logger,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("build storage-integration resource: %w", err)
+	}
+	return svc, nil
 }
 
 // openWebhooks builds the webhook endpoint resource and its Vault-backed secrets.
