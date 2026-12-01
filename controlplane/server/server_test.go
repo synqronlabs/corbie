@@ -342,7 +342,7 @@ func TestComposeEmbedsEveryResource(t *testing.T) {
 	composed, err := compose(opts, problems)
 	require.NoError(t, err)
 	value := reflect.ValueOf(composed)
-	for i := 0; i < value.NumField(); i++ {
+	for i := range value.NumField() {
 		field := value.Field(i)
 		if field.Kind() == reflect.Pointer && field.IsNil() {
 			t.Errorf("compose left %s nil", value.Type().Field(i).Name)
