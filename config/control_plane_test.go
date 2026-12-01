@@ -35,7 +35,7 @@ func TestResolveControlPlaneRateLimits_NormalizesValkeyConfig(t *testing.T) {
 		Valkey: ControlPlaneRateLimitValkey{
 			Addresses:             []string{" valkey-a:6379 ", "", "valkey-a:6379", " valkey-b:6379"},
 			Username:              " limiter ",
-			KeyPrefix:             " :mxraven:test:control-plane: ",
+			KeyPrefix:             " :corbie:test:control-plane: ",
 			ConnectTimeoutSeconds: 7,
 		},
 	})
@@ -45,7 +45,7 @@ func TestResolveControlPlaneRateLimits_NormalizesValkeyConfig(t *testing.T) {
 	assert.Equal(t, "valkey", resolved.Backend)
 	assert.Equal(t, []string{"valkey-a:6379", "valkey-b:6379"}, resolved.Valkey.Addresses)
 	assert.Equal(t, "limiter", resolved.Valkey.Username)
-	assert.Equal(t, "mxraven:test:control-plane", resolved.Valkey.KeyPrefix)
+	assert.Equal(t, "corbie:test:control-plane", resolved.Valkey.KeyPrefix)
 	assert.Equal(t, 7, resolved.Valkey.ConnectTimeoutSeconds)
 }
 
@@ -64,7 +64,7 @@ func TestResolveControlPlaneRequiresInboundSMTPHostname(t *testing.T) {
 func platformMailFixture() ControlPlanePlatformMail {
 	return ControlPlanePlatformMail{
 		Enabled:             true,
-		FromAddress:         "mxRaven <notify@example.test>",
+		FromAddress:         "Corbie <notify@example.test>",
 		ReplyToAddress:      "support@example.test",
 		SupportAddress:      "support@example.test",
 		DashboardBaseURL:    "http://dashboard.example.test/",
@@ -101,7 +101,7 @@ func TestResolveControlPlane_ValidatesPlatformMail(t *testing.T) {
 	})
 	require.NoError(t, err)
 	mail := resolved.PlatformMail
-	assert.Equal(t, "mxRaven <notify@example.test>", mail.FromAddress)
+	assert.Equal(t, "Corbie <notify@example.test>", mail.FromAddress)
 	assert.Equal(t, "support@example.test", mail.ReplyToAddress)
 	assert.Equal(t, "http://dashboard.example.test", mail.DashboardBaseURL)
 	assert.Equal(t, "http://site.example.test", mail.SiteBaseURL)

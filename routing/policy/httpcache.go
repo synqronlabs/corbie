@@ -10,7 +10,7 @@ import (
 	"github.com/google/uuid"
 )
 
-// HTTPCache shares mx.http responses between the invocations of one
+// HTTPCache shares corbie.http responses between the invocations of one
 // transaction. An MTA message for several recipients on one listener runs the
 // same revision once per recipient, and a script that asks its classifier
 // about the message makes the same call each time; the cache answers repeats
@@ -33,7 +33,7 @@ type httpCacheKey struct {
 	request    [sha256.Size]byte
 }
 
-// NewHTTPCache returns an empty transaction-scoped mx.http cache.
+// NewHTTPCache returns an empty transaction-scoped corbie.http cache.
 func NewHTTPCache() *HTTPCache {
 	return &HTTPCache{entries: make(map[httpCacheKey]HTTPResponse)}
 }

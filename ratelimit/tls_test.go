@@ -41,10 +41,10 @@ func TestValkeyTLSConfigCarriesServerName(t *testing.T) {
 	caFile := filepath.Join(t.TempDir(), "ca.crt")
 	require.NoError(t, os.WriteFile(caFile, []byte(testCACert), 0o600))
 
-	cfg, err := ValkeyTLSConfig(caFile, "  valkey.mxraven-production.svc.cluster.local  ")
+	cfg, err := ValkeyTLSConfig(caFile, "  valkey.corbie-production.svc.cluster.local  ")
 	require.NoError(t, err)
 	require.NotNil(t, cfg)
-	assert.Equal(t, "valkey.mxraven-production.svc.cluster.local", cfg.ServerName)
+	assert.Equal(t, "valkey.corbie-production.svc.cluster.local", cfg.ServerName)
 	assert.NotNil(t, cfg.RootCAs)
 }
 

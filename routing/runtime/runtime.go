@@ -34,7 +34,7 @@ import (
 )
 
 const (
-	instrumentationName = "github.com/synqronlabs/mxraven/internal/routingruntime"
+	instrumentationName = "corbie.sh/routing/runtime"
 
 	// revisionTTL is the publish propagation window: a listener picks up a
 	// newly published revision within this time. Revisions themselves are
@@ -64,7 +64,7 @@ type Options struct {
 	Engine  *luabox.Engine
 	Store   Store
 	Secrets EndpointSecrets
-	// BlockedCIDRs extends the always-refused non-public ranges for mx.http.
+	// BlockedCIDRs extends the always-refused non-public ranges for corbie.http.
 	BlockedCIDRs []string
 	// AllowPrivateDestinations permits non-public endpoint addresses.
 	// Development only; config validation rejects it elsewhere.
@@ -135,7 +135,7 @@ type Input struct {
 	// Deadline bounds the invocation by the enclosing routing budget, such as
 	// the MTA transaction budget. Zero means only the invocation timeout.
 	Deadline time.Time
-	// HTTPCache, when set, shares identical mx.http calls across the
+	// HTTPCache, when set, shares identical corbie.http calls across the
 	// transaction's invocations.
 	HTTPCache *policy.HTTPCache
 }
@@ -260,7 +260,7 @@ func truncate(value string, limit int) string {
 	return value[:limit]
 }
 
-// endpointResolver resolves mx.http endpoints from the tenant's active
+// endpointResolver resolves corbie.http endpoints from the tenant's active
 // webhook_endpoints rows and their Vault-backed signing secrets.
 type endpointResolver struct {
 	store   Store
@@ -377,10 +377,10 @@ func newMetrics(meter otelmetric.Meter) (metrics, error) {
 	if m.quarantined, err = meter.Int64Gauge("corbie.routing_script.quarantined", otelmetric.WithDescription("1 while a listener revision is quarantined.")); err != nil {
 		return m, err
 	}
-	if m.httpCalls, err = meter.Int64Counter("corbie.routing_script.http_calls", otelmetric.WithDescription("mx.http calls by outcome class.")); err != nil {
+	if m.httpCalls, err = meter.Int64Counter("corbie.routing_script.http_calls", otelmetric.WithDescription("corbie.http calls by outcome class.")); err != nil {
 		return m, err
 	}
-	if m.httpTime, err = meter.Float64Histogram("corbie.routing_script.http_duration", otelmetric.WithUnit("ms"), otelmetric.WithDescription("mx.http call duration.")); err != nil {
+	if m.httpTime, err = meter.Float64Histogram("corbie.routing_script.http_duration", otelmetric.WithUnit("ms"), otelmetric.WithDescription("corbie.http call duration.")); err != nil {
 		return m, err
 	}
 	return m, nil

@@ -88,7 +88,7 @@ func runNatscallout(ctx context.Context, env Env, args []string) error {
 	return app.serve(ctx)
 }
 
-// openNatscallout resolves configuration and connects each dependency, in the order mxRaven's
+// openNatscallout resolves configuration and connects each dependency, in the order Corbie's
 // cmd/nats-auth-callout opened them. A failure closes what was already opened.
 func openNatscallout(ctx context.Context, env Env) (*natscalloutApp, error) {
 	boot, err := config.LoadBootstrap()

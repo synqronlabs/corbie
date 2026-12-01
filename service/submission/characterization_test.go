@@ -56,20 +56,20 @@ func TestCharacterizeSubmission(t *testing.T) {
 		{name: "missing-headers-default-shared", sample: "missing-headers", mailFrom: "<script@sender.example>"},
 		{name: "folded-dkim-default-shared", sample: "folded-dkim", mailFrom: "<frank@sender.example>"},
 		{name: "plain-dedicated", sample: "plain", script: `local deps = { pool = { "dev-route-pool" } }
-function handle(mail, mx)
-  return mx.deliver:dedicated{ pool = "dev-route-pool" }
+function handle(mail, corbie)
+  return corbie.deliver:dedicated{ pool = "dev-route-pool" }
 end`},
-		{name: "plain-reject", sample: "plain", script: `function handle(mail, mx)
-  return mx.reject{ code = 554, enhanced = "5.7.1", text = "not sent", reason = "test reject" }
+		{name: "plain-reject", sample: "plain", script: `function handle(mail, corbie)
+  return corbie.reject{ code = 554, enhanced = "5.7.1", text = "not sent", reason = "test reject" }
 end`},
-		{name: "plain-drop", sample: "plain", script: `function handle(mail, mx)
-  return mx.drop{ reason = "test drop" }
+		{name: "plain-drop", sample: "plain", script: `function handle(mail, corbie)
+  return corbie.drop{ reason = "test drop" }
 end`},
-		{name: "plain-header-edit", sample: "plain", script: `function handle(mail, mx)
-  mx.header:set("X-Route", "characterized")
-  return mx.deliver:shared{}
+		{name: "plain-header-edit", sample: "plain", script: `function handle(mail, corbie)
+  corbie.header:set("X-Route", "characterized")
+  return corbie.deliver:shared{}
 end`},
-		{name: "plain-script-fault", sample: "plain", script: `function handle(mail, mx)
+		{name: "plain-script-fault", sample: "plain", script: `function handle(mail, corbie)
   error("script bug")
 end`},
 		{name: "return-path-header", sample: "with-return-path"},
@@ -239,7 +239,7 @@ func charAcceptor(t *testing.T, store *charStore, pub *characterize.Recorder, st
 	}
 	signer, err := accept.NewMailSigner(accept.SignerConfig{
 		RelayGrants: grants,
-		Store:       store, Keys: charKeys{"mxr1_private_key": keyPEM}, SRS: rewriter,
+		Store:       store, Keys: charKeys{"s1_private_key": keyPEM}, SRS: rewriter,
 		Forwarding: config.SMTPForwarding{
 			Domain: "forward.corbie.test",
 			ARC:    config.SMTPForwardingARC{Selector: "arc1", AuthServID: "mx.corbie.test", PrivateKey: keyPEM},

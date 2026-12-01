@@ -55,7 +55,7 @@ func runLedgerWriter(ctx context.Context, env Env, args []string) error {
 	return app.serve(ctx)
 }
 
-// openLedgerWriter resolves configuration and connects each dependency, in the order mxRaven's
+// openLedgerWriter resolves configuration and connects each dependency, in the order Corbie's
 // cmd/ledger-writer opened them. A failure closes what was already opened.
 func openLedgerWriter(ctx context.Context, env Env) (*ledgerWriterApp, error) {
 	boot, err := config.LoadBootstrap()

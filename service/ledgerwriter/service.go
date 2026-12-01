@@ -23,7 +23,7 @@ import (
 	"corbie.sh/telemetry"
 )
 
-const instrumentationName = "github.com/synqronlabs/mxraven/internal/services/ledger-writer"
+const instrumentationName = "corbie.sh/service/ledgerwriter"
 
 // Options configures the ledger writer: resolved config, logger, JetStream
 // client, and ClickHouse writer.

@@ -66,20 +66,20 @@ func TestLoad_Development_WithLocalFile(t *testing.T) {
 			"  password_ref:\n"+
 			"    path: \"services/{service}/nats\"\n"+
 			"    field: \"password\"\n"+
-			"  inbox_prefix: \"_INBOX.mxraven.{service}\"\n"+
-			"  tls_ca_file: \"/var/run/mxraven/nats/ca.crt\"\n"+
+			"  inbox_prefix: \"_INBOX.corbie.{service}\"\n"+
+			"  tls_ca_file: \"/var/run/corbie/nats/ca.crt\"\n"+
 			"  tls_server_name: \"nats.staging.internal\"\n"+
 			"clickhouse:\n"+
 			"  dsn_ref:\n"+
 			"    path: \"services/{service}/clickhouse\"\n"+
 			"    field: \"dsn\"\n"+
-			"  database: \"mxraven_ledger\"\n"+
+			"  database: \"corbie_ledger\"\n"+
 			"etcd:\n"+
 			"  endpoints:\n"+
 			"    - \"http://localhost:12379\"\n"+
 			"    - \"http://localhost:22379\"\n"+
 			"  dial_timeout_seconds: 7\n"+
-			"  dns_path_prefix: \"/mxraven-dns\"\n"+
+			"  dns_path_prefix: \"/corbie-dns\"\n"+
 			"smtp_submission:\n"+
 			"  domain: \"submission.example.test\"\n"+
 			"  addr: \":2587\"\n"+
@@ -142,15 +142,15 @@ func TestLoad_Development_WithLocalFile(t *testing.T) {
 	assert.Equal(t, SecretRef{Path: "services/{service}/nats", Field: "url"}, cfg.NATS.URLRef)
 	assert.Equal(t, SecretRef{Path: "services/{service}/nats", Field: "username"}, cfg.NATS.UsernameRef)
 	assert.Equal(t, SecretRef{Path: "services/{service}/nats", Field: "password"}, cfg.NATS.PasswordRef)
-	assert.Equal(t, "_INBOX.mxraven.{service}", cfg.NATS.InboxPrefix)
-	assert.Equal(t, "/var/run/mxraven/nats/ca.crt", cfg.NATS.TLSCAFile)
+	assert.Equal(t, "_INBOX.corbie.{service}", cfg.NATS.InboxPrefix)
+	assert.Equal(t, "/var/run/corbie/nats/ca.crt", cfg.NATS.TLSCAFile)
 	assert.Equal(t, "nats.staging.internal", cfg.NATS.TLSServerName)
 	assert.Empty(t, cfg.ClickHouse.DSN)
 	assert.Equal(t, SecretRef{Path: "services/{service}/clickhouse", Field: "dsn"}, cfg.ClickHouse.DSNRef)
-	assert.Equal(t, "mxraven_ledger", cfg.ClickHouse.Database)
+	assert.Equal(t, "corbie_ledger", cfg.ClickHouse.Database)
 	assert.Equal(t, []string{"http://localhost:12379", "http://localhost:22379"}, cfg.Etcd.Endpoints)
 	assert.Equal(t, 7, cfg.Etcd.DialTimeoutSeconds)
-	assert.Equal(t, "/mxraven-dns", cfg.Etcd.DNSPathPrefix)
+	assert.Equal(t, "/corbie-dns", cfg.Etcd.DNSPathPrefix)
 	assert.Equal(t, "submission.example.test", cfg.SMTPSubmission.Domain)
 	assert.Equal(t, ":2587", cfg.SMTPSubmission.Addr)
 	assert.Equal(t, "dev/services/smtp-submission/tls", cfg.SMTPSubmission.TLS.SecretPath)
@@ -345,12 +345,12 @@ func TestResolveValkeyNormalizesTLSFields(t *testing.T) {
 		Backend: "valkey",
 		Valkey: SMTPSubmissionSourceAbuseValkey{
 			TLSCAFile:     "  /etc/valkey/ca.crt  ",
-			TLSServerName: "  valkey.mxraven-production.svc.cluster.local  ",
+			TLSServerName: "  valkey.corbie-production.svc.cluster.local  ",
 		},
 	})
 	require.NoError(t, err)
 	assert.Equal(t, "/etc/valkey/ca.crt", sourceAbuse.Valkey.TLSCAFile)
-	assert.Equal(t, "valkey.mxraven-production.svc.cluster.local", sourceAbuse.Valkey.TLSServerName)
+	assert.Equal(t, "valkey.corbie-production.svc.cluster.local", sourceAbuse.Valkey.TLSServerName)
 
 	mta, err := ResolveSMTPMTARateLimits(SMTPMTARateLimits{
 		Backend: "valkey",

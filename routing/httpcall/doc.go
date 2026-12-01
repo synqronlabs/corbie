@@ -1,4 +1,4 @@
-// Package httpcall performs routing-script HTTP calls (mx.http) to
+// Package httpcall performs routing-script HTTP calls (corbie.http) to
 // tenant-registered endpoints, the existing tenant-scoped webhook_endpoints
 // resources. The URL is always the endpoint's: a script chooses only the
 // method, an allowlisted set of request headers, query parameters (percent

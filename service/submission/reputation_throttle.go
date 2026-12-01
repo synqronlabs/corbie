@@ -57,7 +57,7 @@ func newReputationThrottleFromConfig(ctx context.Context, cfg config.SMTPSubmiss
 			DB:                resolved.Valkey.DB,
 			KeyPrefix:         resolved.Valkey.KeyPrefix,
 			HashTag:           submissionThrottleHashTag,
-			ClientName:        "mxraven-smtp-submission-reputation-throttle",
+			ClientName:        "corbie-smtp-submission-reputation-throttle",
 			ConnectTimeout:    time.Duration(resolved.Valkey.ConnectTimeoutSeconds) * time.Second,
 			ReservationTTL:    time.Duration(resolved.ReservationTTLSeconds) * time.Second,
 			ForceSingleClient: len(resolved.Valkey.Addresses) == 1,

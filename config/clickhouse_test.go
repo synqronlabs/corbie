@@ -16,7 +16,7 @@ func TestResolveClickHouseDefaultsDatabase(t *testing.T) {
 
 func TestResolveClickHouseNormalizesTLSCAFile(t *testing.T) {
 	resolved, err := ResolveClickHouse(ClickHouse{
-		DSN:       "clickhouse://user:pass@clickhouse.mxraven-production.svc.cluster.local:9440?secure=true",
+		DSN:       "clickhouse://user:pass@clickhouse.corbie-production.svc.cluster.local:9440?secure=true",
 		TLSCAFile: "  /etc/clickhouse/ca.crt  ",
 	})
 

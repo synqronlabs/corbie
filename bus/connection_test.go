@@ -24,7 +24,7 @@ func TestConnectionOptionsConfigureTLSAndAuthentication(t *testing.T) {
 	opts, err := connectionOptions(ConnectionConfig{
 		TLSCAFile:     caFile,
 		TLSServerName: "nats.staging.internal",
-		InboxPrefix:   "_INBOX.mxraven.service-user",
+		InboxPrefix:   "_INBOX.corbie.service-user",
 		Username:      "service-user",
 		Password:      "service-password",
 	})
@@ -36,7 +36,7 @@ func TestConnectionOptionsConfigureTLSAndAuthentication(t *testing.T) {
 	}
 	assert.Equal(t, "service-user", actual.User)
 	assert.Equal(t, "service-password", actual.Password)
-	assert.Equal(t, "_INBOX.mxraven.service-user", actual.InboxPrefix)
+	assert.Equal(t, "_INBOX.corbie.service-user", actual.InboxPrefix)
 	assert.True(t, actual.Secure)
 	require.NotNil(t, actual.TLSConfig)
 	assert.Equal(t, "nats.staging.internal", actual.TLSConfig.ServerName)
@@ -45,7 +45,7 @@ func TestConnectionOptionsConfigureTLSAndAuthentication(t *testing.T) {
 }
 
 func TestConnectionOptionsRejectInvalidInboxPrefix(t *testing.T) {
-	_, err := connectionOptions(ConnectionConfig{InboxPrefix: "_INBOX.mxraven.*"})
+	_, err := connectionOptions(ConnectionConfig{InboxPrefix: "_INBOX.corbie.*"})
 	require.Error(t, err)
 	assert.ErrorContains(t, err, "invalid NATS inbox prefix")
 }

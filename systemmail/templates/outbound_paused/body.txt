@@ -1,6 +1,6 @@
 Outbound sending is paused
 
-mxRaven paused outbound sending for {{.WorkspaceName}} on {{.PausedOn}}.
+Corbie paused outbound sending for {{.WorkspaceName}} on {{.PausedOn}}.
 Submission from your systems now fails with a permanent SMTP error
 (554 5.7.1), and queued deliveries that had not left are suppressed rather
 than retried. The pause does not lift on its own.
@@ -29,6 +29,6 @@ To get sending resumed
 A person reviews every pause, and we email you the moment this one is lifted.
 
 --
-This is a service notice about your mxRaven account. It is not marketing.
+This is a service notice about your Corbie account. It is not marketing.
 Questions? Email {{.SupportEmail}}.
-Sent by mxRaven.
+Sent by Corbie.

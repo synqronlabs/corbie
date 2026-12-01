@@ -56,7 +56,7 @@ func Build(input Input) ([]byte, error) {
 			status = "5.0.0"
 		}
 	}
-	boundary := "mxraven-dsn-" + strings.ReplaceAll(input.TaskID, "-", "")
+	boundary := "corbie-dsn-" + strings.ReplaceAll(input.TaskID, "-", "")
 	reportType := "delivery-status"
 	statusContentType := "message/delivery-status"
 	originalContentType := "text/rfc822-headers"
@@ -88,7 +88,7 @@ func Build(input Input) ([]byte, error) {
 
 	out.WriteString("--" + boundary + "\r\n")
 	out.WriteString("Content-Type: text/plain; charset=utf-8\r\n\r\n")
-	out.WriteString("mxRaven accepted this message but could not deliver it to the forwarding destination.\r\n")
+	out.WriteString("Corbie accepted this message but could not deliver it to the forwarding destination.\r\n")
 
 	out.WriteString("\r\n--" + boundary + "\r\n")
 	out.WriteString("Content-Type: " + statusContentType + "\r\n\r\n")

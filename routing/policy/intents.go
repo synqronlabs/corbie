@@ -178,20 +178,20 @@ func (v validator) check(intent Intent) (Intent, string, error) {
 	case KindRecipientAdd:
 		address, err := actionvalidation.ValidateMailbox(intent.Address, "recipient address")
 		if err != nil {
-			return intent, "", invalid("mx.recipients:add: %v", err)
+			return intent, "", invalid("corbie.recipients:add: %v", err)
 		}
 		intent.Address = address
 		return intent, "", nil
 	case KindArchiveS3:
-		if err := v.declared(DepStorage, intent.Ref, "mx.archive:s3"); err != nil {
+		if err := v.declared(DepStorage, intent.Ref, "corbie.archive:s3"); err != nil {
 			return intent, "", err
 		}
 		if err := objectkey.Validate(intent.Key); err != nil {
-			return intent, "", invalid("mx.archive:s3 key: %v", err)
+			return intent, "", invalid("corbie.archive:s3 key: %v", err)
 		}
 		return intent, "", nil
 	case KindForwardSMTP:
-		if err := v.declared(DepForward, intent.Ref, "mx.forward:smtp"); err != nil {
+		if err := v.declared(DepForward, intent.Ref, "corbie.forward:smtp"); err != nil {
 			return intent, "", err
 		}
 		if v.facts == nil || v.facts.Auth == nil || !v.facts.Auth.DKIM.AnyAlignedPass {
@@ -203,19 +203,19 @@ func (v validator) check(intent Intent) (Intent, string, error) {
 		intent.Reason, err = checkReason(intent.Reason)
 		return intent, "", err
 	case KindDeliverDedicated:
-		return v.checkPool(intent, "mx.deliver:dedicated", true)
+		return v.checkPool(intent, "corbie.deliver:dedicated", true)
 	case KindDeliverSmarthost:
-		if err := v.declared(DepRelay, intent.Ref, "mx.deliver:smarthost"); err != nil {
+		if err := v.declared(DepRelay, intent.Ref, "corbie.deliver:smarthost"); err != nil {
 			return intent, "", err
 		}
-		return v.checkPool(intent, "mx.deliver:smarthost", false)
+		return v.checkPool(intent, "corbie.deliver:smarthost", false)
 	case KindRelaySMTP:
-		if err := v.declared(DepRelay, intent.Ref, "mx.relay:smtp"); err != nil {
+		if err := v.declared(DepRelay, intent.Ref, "corbie.relay:smtp"); err != nil {
 			return intent, "", err
 		}
-		return v.checkPool(intent, "mx.relay:smtp", false)
+		return v.checkPool(intent, "corbie.relay:smtp", false)
 	case KindReply:
-		if err := v.declared(DepTemplate, intent.Template, "mx.reply"); err != nil {
+		if err := v.declared(DepTemplate, intent.Template, "corbie.reply"); err != nil {
 			return intent, "", err
 		}
 		return intent, "", nil
@@ -273,7 +273,7 @@ func (v validator) checkHeader(intent Intent) (Intent, string, error) {
 	intent.Header = canonical
 	if intent.Kind == KindHeaderAppend {
 		if _, singleton := singletonHeaders[lower]; singleton {
-			return intent, "", invalid("header %q may appear only once; use mx.header:set", canonical)
+			return intent, "", invalid("header %q may appear only once; use corbie.header:set", canonical)
 		}
 	}
 	if intent.Kind != KindHeaderRemove {
@@ -306,9 +306,9 @@ func checkReason(reason string) (string, error) {
 }
 
 func checkResponse(intent Intent, class int, defaultCode int, defaultEnhanced, defaultText string) (Intent, string, error) {
-	effect := "mx.reject"
+	effect := "corbie.reject"
 	if class == 4 {
-		effect = "mx.defer"
+		effect = "corbie.defer"
 	}
 	if intent.Code == 0 {
 		intent.Code = defaultCode

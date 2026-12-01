@@ -67,7 +67,7 @@ func TestSessionDataPublishesFaultEventWhenScriptFaultDefers(t *testing.T) {
 		address: "user@example.test",
 		route:   db.InboundRoute{TenantID: tenantID, MtaListenerID: listenerID, DomainName: "example.test"},
 	})
-	sess.evaluator = routingtest.Script(t, "mta", "function handle(mail, mx)\n  mx.log('checking')\n  error('bug')\nend", nil)
+	sess.evaluator = routingtest.Script(t, "mta", "function handle(mail, corbie)\n  corbie.log('checking')\n  error('bug')\nend", nil)
 	recorder := &faultEventRecorder{events: make(chan faultEvent, 4)}
 	publisher, err := mailnotify.NewPublisher(recorder, func(context.Context, string, string) (bool, error) { return true, nil })
 	require.NoError(t, err)

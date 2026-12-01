@@ -341,7 +341,7 @@ func TestClientNotifyMirrorSpecification(t *testing.T) {
 	profile, err := StreamProfileForEnvironment("staging")
 	require.NoError(t, err)
 
-	spec, err := ClientNotifyMirrorSpecification(profile, "mxraven")
+	spec, err := ClientNotifyMirrorSpecification(profile, "corbie")
 	require.NoError(t, err)
 
 	origin, ok := StreamSpecification(profile, ClientNotifyStreamName)
@@ -361,7 +361,7 @@ func TestClientNotifyMirrorSpecification(t *testing.T) {
 	require.NotNil(t, spec.Mirror)
 	assert.Equal(t, ClientNotifyStreamName, spec.Mirror.Name)
 	require.NotNil(t, spec.Mirror.External)
-	assert.Equal(t, "$JS.mxraven.API", spec.Mirror.External.APIPrefix)
+	assert.Equal(t, "$JS.corbie.API", spec.Mirror.External.APIPrefix)
 	assert.Equal(t, ClientNotifyMirrorDeliverPrefix, spec.Mirror.External.DeliverPrefix)
 }
 
@@ -388,7 +388,7 @@ func TestClientNotifyMirrorSpecificationRequiresOriginDomain(t *testing.T) {
 func TestCheckStreamCompatibilityMirrorDrift(t *testing.T) {
 	profile, err := StreamProfileForEnvironment("staging")
 	require.NoError(t, err)
-	spec, err := ClientNotifyMirrorSpecification(profile, "mxraven")
+	spec, err := ClientNotifyMirrorSpecification(profile, "corbie")
 	require.NoError(t, err)
 
 	matching := spec.jetStreamConfig()

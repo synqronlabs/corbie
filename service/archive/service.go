@@ -50,9 +50,9 @@ const (
 	maxBucketLimiterEntries      = 10_000
 	concurrencyRetryDelay        = time.Second
 	bucketRateLimitedMessage     = "s3 egress destination is rate limited"
-	instrumentationName          = "github.com/synqronlabs/mxraven/internal/services/s3-egress"
+	instrumentationName          = "corbie.sh/service/archive"
 	defaultS3ObjectContentType   = "message/rfc822"
-	defaultS3ObjectUserAgentApp  = "mxraven-s3-egress"
+	defaultS3ObjectUserAgentApp  = "corbie-s3-egress"
 	defaultS3StatusMessageLength = 512
 )
 

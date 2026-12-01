@@ -53,7 +53,7 @@ const (
 	globalReasonHardBounce        = "hard_bounce"
 	globalReasonSpamComplaint     = "spam_complaint"
 	globalReasonPolicyViolation   = "policy_violation"
-	instrumentationName           = "github.com/synqronlabs/mxraven/internal/services/smtp-feedback"
+	instrumentationName           = "corbie.sh/service/feedback"
 )
 
 var eventIDNamespace = uuid.MustParse("9489c9c1-0a34-59bc-a6cb-e2a4a17c65de")

@@ -109,11 +109,11 @@ func evaluate(t *testing.T, engine *luabox.Engine, source string, facts *mailfac
 
 func TestEmptyScriptsApplyTypeDefaults(t *testing.T) {
 	engine := newEngine(t)
-	mta := evaluate(t, engine, "function handle(mail, mx)\nend", mtaFacts(), Input{})
+	mta := evaluate(t, engine, "function handle(mail, corbie)\nend", mtaFacts(), Input{})
 	if mta.Terminal.Kind != KindDrop || !mta.DefaultApplied {
 		t.Fatalf("MTA default = %+v, want drop", mta.Terminal)
 	}
-	submission := evaluate(t, engine, "function handle(mail, mx)\nend", submissionFacts(), Input{})
+	submission := evaluate(t, engine, "function handle(mail, corbie)\nend", submissionFacts(), Input{})
 	if submission.Terminal.Kind != KindDeliverShared || !submission.DefaultApplied {
 		t.Fatalf("submission default = %+v, want deliver.shared", submission.Terminal)
 	}
@@ -123,11 +123,11 @@ func TestForwardThenRelay(t *testing.T) {
 	engine := newEngine(t)
 	source := `
 local deps = { forward = { "owner-inbox" }, relay = { "internal-mailhub" } }
-function handle(mail, mx)
+function handle(mail, corbie)
   if mail.auth.dkim.any_aligned_pass then
-    mx.forward:smtp{ ref = "owner-inbox" }
+    corbie.forward:smtp{ ref = "owner-inbox" }
   end
-  return mx.relay:smtp{ ref = "internal-mailhub" }
+  return corbie.relay:smtp{ ref = "internal-mailhub" }
 end`
 	outcome := evaluate(t, engine, source, mtaFacts(), Input{})
 	if outcome.Terminal.Kind != KindRelaySMTP || outcome.Terminal.Ref != "internal-mailhub" || outcome.DefaultApplied {
@@ -150,11 +150,11 @@ func TestComputedArchiveKeyAndDrop(t *testing.T) {
 	engine := newEngine(t)
 	source := `
 local deps = { storage = { "inbound-archive" } }
-function handle(mail, mx)
+function handle(mail, corbie)
   local key = string.format("support/%s/%s/%02d/%s/%s.eml",
     mail.route.domain, mail.received_at.yyyy, tonumber(mail.received_at.mm),
-    mail.route.local_part, mx.hash:sha256_hex(mail.message.message_id):sub(1, 16))
-  mx.archive:s3{ ref = "inbound-archive", key = key }
+    mail.route.local_part, corbie.hash:sha256_hex(mail.message.message_id):sub(1, 16))
+  corbie.archive:s3{ ref = "inbound-archive", key = key }
 end`
 	outcome := evaluate(t, engine, source, mtaFacts(), Input{})
 	if outcome.Terminal.Kind != KindDrop || len(outcome.Intents) != 1 {
@@ -166,7 +166,7 @@ end`
 
 	bad := evaluate(t, engine, `
 local deps = { storage = { "inbound-archive" } }
-function handle(mail, mx) mx.archive:s3{ ref = "inbound-archive", key = "../escape.eml" } end`, mtaFacts(), Input{})
+function handle(mail, corbie) corbie.archive:s3{ ref = "inbound-archive", key = "../escape.eml" } end`, mtaFacts(), Input{})
 	if bad.Fault == nil || bad.Fault.Reason != FaultReasonInvalidEffect || len(bad.Intents) != 0 {
 		t.Fatalf("traversal key outcome = %+v, want invalid-effect fault", bad)
 	}
@@ -175,9 +175,9 @@ function handle(mail, mx) mx.archive:s3{ ref = "inbound-archive", key = "../esca
 func TestRejectDiscardsStagedEffectsAndComputesText(t *testing.T) {
 	engine := newEngine(t)
 	outcome := evaluate(t, engine, `
-function handle(mail, mx)
-  mx.header:set("X-Seen", "1")
-  return mx.reject{ text = "mail for " .. mail.route.domain .. " is closed", reason = "closed" }
+function handle(mail, corbie)
+  corbie.header:set("X-Seen", "1")
+  return corbie.reject{ text = "mail for " .. mail.route.domain .. " is closed", reason = "closed" }
 end`, mtaFacts(), Input{})
 	if outcome.Terminal.Kind != KindReject || outcome.Terminal.Code != 550 || outcome.Terminal.Enhanced != "5.7.1" || outcome.Terminal.Text != "mail for acme.example is closed" {
 		t.Fatalf("terminal = %+v", outcome.Terminal)
@@ -189,11 +189,11 @@ end`, mtaFacts(), Input{})
 
 func TestDeferCodesStayInRange(t *testing.T) {
 	engine := newEngine(t)
-	outcome := evaluate(t, engine, `function handle(mail, mx) return mx.defer{ code = 452 } end`, submissionFacts(), Input{})
+	outcome := evaluate(t, engine, `function handle(mail, corbie) return corbie.defer{ code = 452 } end`, submissionFacts(), Input{})
 	if outcome.Terminal.Kind != KindDefer || outcome.Terminal.Code != 452 || outcome.Terminal.Enhanced != DefaultDeferEnhanced {
 		t.Fatalf("terminal = %+v", outcome.Terminal)
 	}
-	bad := evaluate(t, engine, `function handle(mail, mx) return mx.defer{ code = 550 } end`, submissionFacts(), Input{})
+	bad := evaluate(t, engine, `function handle(mail, corbie) return corbie.defer{ code = 550 } end`, submissionFacts(), Input{})
 	if bad.Fault == nil || bad.Terminal.Kind != KindDeliverShared {
 		t.Fatalf("5xx defer = %+v, want fault and default delivery", bad)
 	}
@@ -202,14 +202,14 @@ func TestDeferCodesStayInRange(t *testing.T) {
 func TestInboundHeaderEditsRespectDKIM(t *testing.T) {
 	engine := newEngine(t)
 	outcome := evaluate(t, engine, `
-function handle(mail, mx)
-  if not mail.auth.dkim:covers("x-mxr-route") then
-    mx.header:set("X-MXR-Route", "tenant-" .. mail.tenant.slug)
+function handle(mail, corbie)
+  if not mail.auth.dkim:covers("x-corbie-route") then
+    corbie.header:set("X-Corbie-Route", "tenant-" .. mail.tenant.slug)
   end
-  mx.header:set("Subject", "[tagged]")
-  mx.header:set("X-Oversigned", "1")
+  corbie.header:set("Subject", "[tagged]")
+  corbie.header:set("X-Oversigned", "1")
 end`, mtaFacts(), Input{})
-	if len(outcome.Intents) != 1 || outcome.Intents[0].Header != "X-Mxr-Route" || outcome.Intents[0].Value != "tenant-acme" {
+	if len(outcome.Intents) != 1 || outcome.Intents[0].Header != "X-Corbie-Route" || outcome.Intents[0].Value != "tenant-acme" {
 		t.Fatalf("intents = %+v", outcome.Intents)
 	}
 	if len(outcome.Skipped) != 2 {
@@ -223,9 +223,9 @@ end`, mtaFacts(), Input{})
 func TestProtectedHeaderIsAFault(t *testing.T) {
 	engine := newEngine(t)
 	outcome := evaluate(t, engine, `
-function handle(mail, mx)
+function handle(mail, corbie)
   local name = "DKIM" .. "-Signature"
-  mx.header:set(name, "x")
+  corbie.header:set(name, "x")
 end`, submissionFacts(), Input{})
 	if outcome.Fault == nil || outcome.Terminal.Kind != KindDeliverShared {
 		t.Fatalf("outcome = %+v, want fault with default delivery", outcome)
@@ -240,9 +240,9 @@ func TestRecipientSetsAndDedicatedPool(t *testing.T) {
 	}
 	outcome := evaluate(t, engine, `
 local deps = { pool = { "vip-outbound" }, sets = { "vip" } }
-function handle(mail, mx)
-  if mx.sets:any("vip", mail.envelope.rcpt_to) then
-    return mx.deliver:dedicated{ pool = "vip-outbound" }
+function handle(mail, corbie)
+  if corbie.sets:any("vip", mail.envelope.rcpt_to) then
+    return corbie.deliver:dedicated{ pool = "vip-outbound" }
   end
 end`, submissionFacts(), Input{Sets: snapshot})
 	if outcome.Terminal.Kind != KindDeliverDedicated || outcome.Terminal.PoolID != "0190b5b4-0000-7000-8000-000000000001" {
@@ -252,7 +252,7 @@ end`, submissionFacts(), Input{Sets: snapshot})
 	failing := recipientsets.NewLazySource(func() (recipientsets.Snapshot, error) { return nil, errors.New("db down") })
 	revision := publish(t, engine, `
 local deps = { sets = { "vip" } }
-function handle(mail, mx) mx.sets:contains("vip", mail.envelope.mail_from) end`, mailfacts.ListenerSubmission)
+function handle(mail, corbie) corbie.sets:contains("vip", mail.envelope.mail_from) end`, mailfacts.ListenerSubmission)
 	_, err = NewEvaluator(engine).Evaluate(context.Background(), revision, Input{Facts: submissionFacts(), Sets: failing})
 	if err == nil {
 		t.Fatal("a recipient-set load failure was not an infrastructure error")
@@ -263,9 +263,9 @@ func TestUndeclaredComputedNameFaults(t *testing.T) {
 	engine := newEngine(t)
 	outcome := evaluate(t, engine, `
 local deps = { forward = { "a" } }
-function handle(mail, mx)
+function handle(mail, corbie)
   local name = "b"
-  mx.forward:smtp{ ref = name }
+  corbie.forward:smtp{ ref = name }
 end`, mtaFacts(), Input{})
 	if outcome.Fault == nil || !strings.Contains(outcome.Fault.Message, "not declared") {
 		t.Fatalf("outcome = %+v, want undeclared-name fault", outcome)
@@ -274,7 +274,7 @@ end`, mtaFacts(), Input{})
 
 func TestFaultKeepsLogsAndAppliesDefault(t *testing.T) {
 	engine := newEngine(t)
-	outcome := evaluate(t, engine, "function handle(mail, mx)\n  mx.log('start')\n  mx.header:set('X-A', '1')\n  local x = nil + 1\nend", submissionFacts(), Input{})
+	outcome := evaluate(t, engine, "function handle(mail, corbie)\n  corbie.log('start')\n  corbie.header:set('X-A', '1')\n  local x = nil + 1\nend", submissionFacts(), Input{})
 	if outcome.Fault == nil || outcome.Fault.Line != 4 || outcome.Fault.Reason != FaultReasonRuntime {
 		t.Fatalf("fault = %+v", outcome.Fault)
 	}
@@ -289,7 +289,7 @@ func TestFaultKeepsLogsAndAppliesDefault(t *testing.T) {
 func TestQuarantineAndPublishReset(t *testing.T) {
 	engine := newEngine(t)
 	evaluator := NewEvaluator(engine)
-	revision := publish(t, engine, `function handle(mail, mx) error("bug") end`, mailfacts.ListenerMTA)
+	revision := publish(t, engine, `function handle(mail, corbie) error("bug") end`, mailfacts.ListenerMTA)
 	for range QuarantineFaults {
 		if _, err := evaluator.Evaluate(context.Background(), revision, Input{Facts: mtaFacts()}); err != nil {
 			t.Fatal(err)
@@ -299,7 +299,7 @@ func TestQuarantineAndPublishReset(t *testing.T) {
 	if err != nil || outcome.Fault == nil || outcome.Fault.Reason != FaultReasonQuarantined {
 		t.Fatalf("outcome = %+v, %v, want quarantined", outcome, err)
 	}
-	fixed := publish(t, engine, `function handle(mail, mx) end`, mailfacts.ListenerMTA)
+	fixed := publish(t, engine, `function handle(mail, corbie) end`, mailfacts.ListenerMTA)
 	fixed.ListenerID = revision.ListenerID
 	outcome, err = evaluator.Evaluate(context.Background(), fixed, Input{Facts: mtaFacts()})
 	if err != nil || outcome.Fault != nil {
@@ -309,7 +309,7 @@ func TestQuarantineAndPublishReset(t *testing.T) {
 
 func TestMTAScriptFaultDefers(t *testing.T) {
 	engine := newEngine(t)
-	outcome := evaluate(t, engine, "function handle(mail, mx)\n  mx.header:set('X-A', '1')\n  error('bug')\nend", mtaFacts(), Input{})
+	outcome := evaluate(t, engine, "function handle(mail, corbie)\n  corbie.header:set('X-A', '1')\n  error('bug')\nend", mtaFacts(), Input{})
 	if outcome.Fault == nil || outcome.Fault.Reason != FaultReasonRuntime {
 		t.Fatalf("fault = %+v", outcome.Fault)
 	}
@@ -324,7 +324,7 @@ func TestMTAScriptFaultDefers(t *testing.T) {
 func TestTransactionBudgetExhaustedDefersWithoutQuarantine(t *testing.T) {
 	engine := newEngine(t)
 	evaluator := NewEvaluator(engine)
-	revision := publish(t, engine, `function handle(mail, mx) end`, mailfacts.ListenerMTA)
+	revision := publish(t, engine, `function handle(mail, corbie) end`, mailfacts.ListenerMTA)
 	spent := Input{Facts: mtaFacts(), Deadline: time.Now().Add(-time.Millisecond)}
 	for range QuarantineFaults + 1 {
 		outcome, err := evaluator.Evaluate(context.Background(), revision, spent)
@@ -355,15 +355,15 @@ func TestHTTPDecisionPoint(t *testing.T) {
 	engine := newEngine(t)
 	source := `
 local deps = { endpoint = { "risk-check" } }
-function handle(mail, mx)
-  local r = mx.http{ ref = "risk-check", body = mx.json:encode{ from = mail.envelope.mail_from }, timeout_ms = 900 }
+function handle(mail, corbie)
+  local r = corbie.http{ ref = "risk-check", body = corbie.json:encode{ from = mail.envelope.mail_from }, timeout_ms = 900 }
   if r.error ~= nil or r.status ~= 200 then
-    return mx.defer{ text = "risk service unavailable" }
+    return corbie.defer{ text = "risk service unavailable" }
   end
   if r.json.verdict == "block" then
-    return mx.reject{ text = "rejected by recipient policy", reason = "risk_block" }
+    return corbie.reject{ text = "rejected by recipient policy", reason = "risk_block" }
   end
-  mx.header:set("X-MXR-Risk-Score", tostring(r.json.score))
+  corbie.header:set("X-Corbie-Risk-Score", tostring(r.json.score))
 end`
 	block := &stubHTTP{response: HTTPResponse{Status: 200, Body: []byte(`{"verdict":"block","score":9}`)}}
 	outcome := evaluate(t, engine, source, mtaFacts(), Input{HTTP: block})
@@ -388,7 +388,7 @@ end`
 
 	loop := evaluate(t, engine, `
 local deps = { endpoint = { "risk-check" } }
-function handle(mail, mx) for i = 1, 3 do mx.http{ ref = "risk-check" } end end`, mtaFacts(), Input{HTTP: allow})
+function handle(mail, corbie) for i = 1, 3 do corbie.http{ ref = "risk-check" } end end`, mtaFacts(), Input{HTTP: allow})
 	if loop.Fault == nil || !strings.Contains(loop.Fault.Message, "2 calls") {
 		t.Fatalf("outcome = %+v, want the call cap to fault", loop)
 	}
@@ -397,15 +397,15 @@ function handle(mail, mx) for i = 1, 3 do mx.http{ ref = "risk-check" } end end`
 func TestHelpers(t *testing.T) {
 	engine := newEngine(t)
 	outcome := evaluate(t, engine, `
-function handle(mail, mx)
-  mx.log(mx.addr:domain("Someone@Example.COM"))
-  mx.log(mx.addr["local"](mx.addr, "someone@example.com"))
-  mx.log(tostring(mx.addr:domain("not an address")))
-  mx.log(tostring(mx.cidr:contains(mail.session.remote_addr, "203.0.113.0/24")))
-  mx.log(mx.text:slugify("Hello, World! Ünïcode"))
-  local v, err = mx.json:decode("{bad")
-  mx.log(tostring(v) .. " " .. tostring(err ~= nil))
-  mx.log(mx.json:encode{ list = { 1, 2 }, empty = {} })
+function handle(mail, corbie)
+  corbie.log(corbie.addr:domain("Someone@Example.COM"))
+  corbie.log(corbie.addr["local"](corbie.addr, "someone@example.com"))
+  corbie.log(tostring(corbie.addr:domain("not an address")))
+  corbie.log(tostring(corbie.cidr:contains(mail.session.remote_addr, "203.0.113.0/24")))
+  corbie.log(corbie.text:slugify("Hello, World! Ünïcode"))
+  local v, err = corbie.json:decode("{bad")
+  corbie.log(tostring(v) .. " " .. tostring(err ~= nil))
+  corbie.log(corbie.json:encode{ list = { 1, 2 }, empty = {} })
 end`, submissionFacts(), Input{})
 	want := []string{"example.com", "someone", "nil", "true", "hello-world-n-code", "nil true", `{"empty":{},"list":[1,2]}`}
 	if strings.Join(outcome.Logs, "|") != strings.Join(want, "|") {
@@ -416,12 +416,12 @@ end`, submissionFacts(), Input{})
 func TestSubmissionTransactionView(t *testing.T) {
 	engine := newEngine(t)
 	outcome := evaluate(t, engine, `
-function handle(mail, mx)
+function handle(mail, corbie)
   if mail.listener.stream == "marketing" then
-    mx.header:append("List-Unsubscribe", "<mailto:unsubscribe@" .. mail.sender.domain .. ">")
+    corbie.header:append("List-Unsubscribe", "<mailto:unsubscribe@" .. mail.sender.domain .. ">")
   end
-  mx.recipients:add("compliance@" .. mail.tenant.slug .. ".example.net")
-  mx.log(#mail.envelope.rcpt_to .. " " .. mail.from.address .. " " .. mail.from.count)
+  corbie.recipients:add("compliance@" .. mail.tenant.slug .. ".example.net")
+  corbie.log(#mail.envelope.rcpt_to .. " " .. mail.from.address .. " " .. mail.from.count)
 end`, submissionFacts(), Input{})
 	if len(outcome.Intents) != 2 || outcome.Intents[1].Address != "compliance@acme.example.net" {
 		t.Fatalf("intents = %+v", outcome.Intents)
@@ -432,19 +432,19 @@ end`, submissionFacts(), Input{})
 }
 
 // A message for several recipients on one listener runs the same revision
-// once per recipient. Identical mx.http calls share one endpoint call per
+// once per recipient. Identical corbie.http calls share one endpoint call per
 // transaction; a different request, or a different revision, does not.
 func TestHTTPCacheSharesIdenticalCallsWithinATransaction(t *testing.T) {
 	engine := newEngine(t)
 	evaluator := NewEvaluator(engine)
 	source := `
 local deps = { endpoint = { "classifier" } }
-function handle(mail, mx)
-  local r = mx.http{ ref = "classifier", body = mx.json:encode{ from = mail.envelope.mail_from } }
+function handle(mail, corbie)
+  local r = corbie.http{ ref = "classifier", body = corbie.json:encode{ from = mail.envelope.mail_from } }
   if r.error ~= nil then
-    return mx.defer{}
+    return corbie.defer{}
   end
-  mx.header:set("X-Label", r.json.label)
+  corbie.header:set("X-Label", r.json.label)
 end`
 	revision := publish(t, engine, source, mailfacts.ListenerMTA)
 	classifier := &stubHTTP{response: HTTPResponse{Status: 200, Body: []byte(`{"label":"invoice"}`)}}
@@ -495,10 +495,10 @@ func TestHTTPCacheSharesFailuresButNotLocalRefusals(t *testing.T) {
 	evaluator := NewEvaluator(engine)
 	source := `
 local deps = { endpoint = { "classifier" } }
-function handle(mail, mx)
-  local r = mx.http{ ref = "classifier", body = "same" }
+function handle(mail, corbie)
+  local r = corbie.http{ ref = "classifier", body = "same" }
   if r.error ~= nil then
-    return mx.defer{ text = r.error }
+    return corbie.defer{ text = r.error }
   end
 end`
 	revision := publish(t, engine, source, mailfacts.ListenerMTA)
@@ -537,15 +537,15 @@ end`
 func TestScriptsReadContentFacts(t *testing.T) {
 	engine := newEngine(t)
 	source := `
-function handle(mail, mx)
+function handle(mail, corbie)
   local attachments = mail.body:attachments()
   local links = mail.body:links()
-  mx.header:set("X-Attachments", tostring(#attachments) .. ":" .. attachments[1].filename .. ":" .. tostring(attachments[1].size_bytes))
-  mx.header:set("X-Hosts", table.concat(links.hosts, ","))
+  corbie.header:set("X-Attachments", tostring(#attachments) .. ":" .. attachments[1].filename .. ":" .. tostring(attachments[1].size_bytes))
+  corbie.header:set("X-Hosts", table.concat(links.hosts, ","))
   if #links.mismatched > 0 then
-    mx.header:set("X-Mismatch", links.mismatched[1].text_host .. "->" .. links.mismatched[1].href_host)
+    corbie.header:set("X-Mismatch", links.mismatched[1].text_host .. "->" .. links.mismatched[1].href_host)
   end
-  mx.header:set("X-Text", (mail.body:text(64):gsub("\n", "|")))
+  corbie.header:set("X-Text", (mail.body:text(64):gsub("\n", "|")))
   if mail.body:attachments() ~= attachments then
     error("repeated calls must reuse the decoded result")
   end
@@ -577,7 +577,7 @@ end`
 func TestContentFactsAreAbsentWithoutBodyAccess(t *testing.T) {
 	engine := newEngine(t)
 	outcome := evaluate(t, engine, `
-function handle(mail, mx)
+function handle(mail, corbie)
   if mail.body:attachments() ~= nil or mail.body:links() ~= nil or mail.body:text(10) ~= nil then
     error("content must be absent without body access")
   end
@@ -591,7 +591,7 @@ func TestContentFactsRequireAColonCall(t *testing.T) {
 	engine := newEngine(t)
 	facts := mtaFacts()
 	facts.Content = mailfacts.ContentFromParts("hi", "", nil)
-	outcome := evaluate(t, engine, "function handle(mail, mx)\n  local links = mail.body.links()\n  return links\nend", facts, Input{})
+	outcome := evaluate(t, engine, "function handle(mail, corbie)\n  local links = mail.body.links()\n  return links\nend", facts, Input{})
 	if outcome.Fault == nil || !strings.Contains(outcome.Fault.Message, "mail.body:links() with a colon") || outcome.Fault.Line != 2 {
 		t.Fatalf("fault = %+v, want a colon error at the tenant's line", outcome.Fault)
 	}

@@ -24,7 +24,7 @@ func TestStoredAcceptancePayloadRawAccessAndWebhookParity(t *testing.T) {
 	const signingKey = "a-valid-test-signing-key-that-is-at-least-thirty-two-bytes"
 	builder, err := BuilderFromConfig(config.MailNotify{
 		RawMessageBaseURL: "https://raw.example.test",
-		TokenIssuer:       "mxraven-test",
+		TokenIssuer:       "corbie-test",
 		TokenAudience:     "raw-message-test",
 		TokenTTLSeconds:   int((25 * time.Hour).Seconds()),
 		Signing: config.HMACKeyRing{
@@ -74,7 +74,7 @@ func TestStoredAcceptancePayloadRawAccessAndWebhookParity(t *testing.T) {
 		require.Equal(t, jwt.SigningMethodHS256, token.Method)
 		require.Equal(t, "test-key", token.Header["kid"])
 		return []byte(signingKey), nil
-	}, jwt.WithIssuer("mxraven-test"), jwt.WithAudience("raw-message-test"), jwt.WithTimeFunc(func() time.Time { return now }))
+	}, jwt.WithIssuer("corbie-test"), jwt.WithAudience("raw-message-test"), jwt.WithTimeFunc(func() time.Time { return now }))
 	require.NoError(t, err)
 	require.True(t, parsed.Valid)
 	require.Equal(t, "task-1", claims.TaskID)

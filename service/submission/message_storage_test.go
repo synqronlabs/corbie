@@ -25,7 +25,7 @@ func TestEnsureMessageSpoolRootCreatesDirectory(t *testing.T) {
 func TestWriteRenderedMessageFromFileCreatesFinalSpoolFile(t *testing.T) {
 	spoolRoot := t.TempDir()
 	headerBlock := []byte("Subject: spool test\r\nFrom: sender@example.test\r\n")
-	bodyContent := []byte("hello from mxRaven\r\n")
+	bodyContent := []byte("hello from Corbie\r\n")
 
 	bodyPath, _, _, err := streamBodyToSpool(spoolRoot, "tenants/test/body.tmp", strings.NewReader(string(bodyContent)))
 	require.NoError(t, err)

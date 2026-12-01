@@ -34,7 +34,7 @@ func TestHandleLearningRequestReportsTraceIDWhenEvidenceIsMissing(t *testing.T) 
 	queries := &testLearningQueries{
 		credentials: []db.ListenerCredential{{
 			TenantID:   tenantID,
-			Username:   "mxr_tx_demo",
+			Username:   "crb_tx_demo",
 			SecretHash: hash,
 		}},
 	}
@@ -45,7 +45,7 @@ func TestHandleLearningRequestReportsTraceIDWhenEvidenceIsMissing(t *testing.T) 
 	defer span.End()
 
 	req := httptest.NewRequestWithContext(ctx, http.MethodPost, "/v1/feedback/learn/spam", bytesReader([]byte("Subject: learn\r\n\r\nbody\r\n")))
-	req.SetBasicAuth("mxr_tx_demo", secret)
+	req.SetBasicAuth("crb_tx_demo", secret)
 	recorder := httptest.NewRecorder()
 
 	svc.handleLearningRequest(recorder, req, LearningDispositionSpam)
@@ -83,14 +83,14 @@ func TestProcessLearningRequestLearnsVerifiedTenantMessage(t *testing.T) {
 	queries := &testLearningQueries{
 		credentials: []db.ListenerCredential{{
 			TenantID:   tenantID,
-			Username:   "mxr_tx_demo",
+			Username:   "crb_tx_demo",
 			SecretHash: hash,
 		}},
 	}
 	svc := testLearningService(t, queries, evidence, NewRspamdLearningBridge(learner))
 
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/v1/feedback/learn/spam", bytesReader(raw))
-	req.SetBasicAuth("mxr_tx_demo", secret)
+	req.SetBasicAuth("crb_tx_demo", secret)
 	resp, err := svc.processLearningRequest(req.Context(), req, LearningDispositionSpam)
 	require.NoError(t, err)
 
@@ -121,13 +121,13 @@ func TestProcessLearningRequestRejectsMissingEvidence(t *testing.T) {
 	svc := testLearningService(t, &testLearningQueries{
 		credentials: []db.ListenerCredential{{
 			TenantID:   uuid.New(),
-			Username:   "mxr_tx_demo",
+			Username:   "crb_tx_demo",
 			SecretHash: hash,
 		}},
 	}, &recordingLearningEvidenceStore{}, NewRspamdLearningBridge(&recordingRspamdLearner{}))
 
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/v1/feedback/learn/ham", bytesReader([]byte("Subject: x\r\n\r\nbody\r\n")))
-	req.SetBasicAuth("mxr_tx_demo", secret)
+	req.SetBasicAuth("crb_tx_demo", secret)
 	_, err = svc.processLearningRequest(req.Context(), req, LearningDispositionHam)
 	require.ErrorIs(t, err, errLearningEvidenceMiss)
 }
@@ -138,13 +138,13 @@ func TestProcessLearningRequestRejectsAmbiguousCredentials(t *testing.T) {
 	require.NoError(t, err)
 	svc := testLearningService(t, &testLearningQueries{
 		credentials: []db.ListenerCredential{
-			{TenantID: uuid.New(), Username: "mxr_tx_demo", SecretHash: hash},
-			{TenantID: uuid.New(), Username: "mxr_tx_demo", SecretHash: hash},
+			{TenantID: uuid.New(), Username: "crb_tx_demo", SecretHash: hash},
+			{TenantID: uuid.New(), Username: "crb_tx_demo", SecretHash: hash},
 		},
 	}, &recordingLearningEvidenceStore{}, NewRspamdLearningBridge(&recordingRspamdLearner{}))
 
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/v1/feedback/learn/spam", bytesReader([]byte("Subject: x\r\n\r\nbody\r\n")))
-	req.SetBasicAuth("mxr_tx_demo", secret)
+	req.SetBasicAuth("crb_tx_demo", secret)
 	_, err = svc.processLearningRequest(req.Context(), req, LearningDispositionSpam)
 	require.ErrorIs(t, err, errLearningAmbiguousAuth)
 }
@@ -160,7 +160,7 @@ func TestProcessLearningRequestMarksAuditFailedWhenRspamdFails(t *testing.T) {
 	queries := &testLearningQueries{
 		credentials: []db.ListenerCredential{{
 			TenantID:   tenantID,
-			Username:   "mxr_tx_demo",
+			Username:   "crb_tx_demo",
 			SecretHash: hash,
 		}},
 	}
@@ -179,7 +179,7 @@ func TestProcessLearningRequestMarksAuditFailedWhenRspamdFails(t *testing.T) {
 	}, NewRspamdLearningBridge(&recordingRspamdLearner{err: errors.New("rspamd unavailable")}))
 
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/v1/feedback/learn/spam", bytesReader(raw))
-	req.SetBasicAuth("mxr_tx_demo", secret)
+	req.SetBasicAuth("crb_tx_demo", secret)
 	_, err = svc.processLearningRequest(req.Context(), req, LearningDispositionSpam)
 
 	require.Error(t, err)
@@ -202,12 +202,12 @@ func TestProcessLearningRequestAppliesPreAuthRateLimit(t *testing.T) {
 	})
 
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/v1/feedback/learn/spam", bytesReader([]byte("Subject: x\r\n\r\nbody\r\n")))
-	req.SetBasicAuth("mxr_tx_demo", "bad-secret")
+	req.SetBasicAuth("crb_tx_demo", "bad-secret")
 	_, err := svc.processLearningRequest(req.Context(), req, LearningDispositionSpam)
 	require.ErrorIs(t, err, errLearningUnauthorized)
 
 	req = httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/v1/feedback/learn/spam", bytesReader([]byte("Subject: x\r\n\r\nbody\r\n")))
-	req.SetBasicAuth("mxr_tx_demo", "bad-secret")
+	req.SetBasicAuth("crb_tx_demo", "bad-secret")
 	_, err = svc.processLearningRequest(req.Context(), req, LearningDispositionSpam)
 	require.ErrorIs(t, err, errLearningRateLimited)
 }
@@ -251,7 +251,7 @@ func TestClickHouseLearningEvidenceStorePrefersRenderedBeforeAccepted(t *testing
 			}},
 		},
 	}
-	store := &clickHouseLearningEvidenceStore{conn: conn, database: "mxraven"}
+	store := &clickHouseLearningEvidenceStore{conn: conn, database: "corbie"}
 
 	evidence, ok, err := store.FindLearningEvidence(context.Background(), learningEvidenceQuery{
 		TenantID: tenantID,

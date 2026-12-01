@@ -3,7 +3,7 @@
 {{define "content"}}
 {{template "status" .Status}}
 <h1 class="mrx-heading" style="margin:0 0 16px 0;font-family:'IBM Plex Sans',-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:20px;line-height:28px;font-weight:600;color:#25272d;">{{.EmailAddress}} could not be verified</h1>
-<p style="margin:0 0 16px 0;font-family:'IBM Plex Sans',-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:24px;color:#4d545a;">Hi there, mxRaven tried {{.Attempts}} times to deliver a confirmation message to {{.EmailAddress}} for the destination {{.Reference}}. Every attempt failed, so we stopped retrying.</p>
+<p style="margin:0 0 16px 0;font-family:'IBM Plex Sans',-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:24px;color:#4d545a;">Hi there, Corbie tried {{.Attempts}} times to deliver a confirmation message to {{.EmailAddress}} for the destination {{.Reference}}. Every attempt failed, so we stopped retrying.</p>
 {{with .Note}}{{template "callout" .}}{{end}}
 {{with .Facts}}{{template "facts" .}}{{end}}
 <p style="margin:0 0 8px 0;font-family:'IBM Plex Sans',-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:24px;font-weight:600;color:#25272d;">To fix it</p>

@@ -284,7 +284,7 @@ func activeDKIMSelector(domain db.Domain) string {
 	if domain.DkimActiveSelector != nil && strings.TrimSpace(*domain.DkimActiveSelector) != "" {
 		return strings.TrimSpace(*domain.DkimActiveSelector)
 	}
-	return "mxr1"
+	return "s1"
 }
 
 func arcChainStatus(value corbiev1.ArcChainValidationStatus) arc.ChainValidationStatus {

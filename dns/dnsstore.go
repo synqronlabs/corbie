@@ -191,8 +191,8 @@ func (s *Store) DeleteSendingDomain(ctx context.Context, token string) error {
 	}
 	ops := []etcd.Op{
 		deletePrefixOp(ownerKey(token+".bounces."+s.cfg.Zone, s.cfg)),
-		deletePrefixOp(ownerKey(token+".mxr1._domainkey.dkim."+s.cfg.Zone, s.cfg)),
-		deletePrefixOp(ownerKey(token+".mxr2._domainkey.dkim."+s.cfg.Zone, s.cfg)),
+		deletePrefixOp(ownerKey(token+".s1._domainkey.dkim."+s.cfg.Zone, s.cfg)),
+		deletePrefixOp(ownerKey(token+".s2._domainkey.dkim."+s.cfg.Zone, s.cfg)),
 	}
 	return s.kv.Apply(ctx, ops)
 }
@@ -220,13 +220,13 @@ func SendingDomain(records SendingDomainRecords, cfg Config) ([]etcd.Op, error) 
 	}
 
 	ops := make([]etcd.Op, 0, 2)
-	activeOps, err := TXT(records.Token+".mxr1._domainkey.dkim."+cfg.Zone, "dkim", records.DKIMActive, ttl, cfg)
+	activeOps, err := TXT(records.Token+".s1._domainkey.dkim."+cfg.Zone, "dkim", records.DKIMActive, ttl, cfg)
 	if err != nil {
 		return nil, err
 	}
 	ops = append(ops, activeOps...)
 
-	stagingOps, err := TXT(records.Token+".mxr2._domainkey.dkim."+cfg.Zone, "dkim", records.DKIMStaging, ttl, cfg)
+	stagingOps, err := TXT(records.Token+".s2._domainkey.dkim."+cfg.Zone, "dkim", records.DKIMStaging, ttl, cfg)
 	if err != nil {
 		return nil, err
 	}

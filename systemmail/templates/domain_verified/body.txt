@@ -3,21 +3,21 @@
 Hi there,
 
 Every DNS check passes for {{.DomainName}}. SPF, DKIM, and DMARC all resolve
-to the values mxRaven expects, so mail from this domain is accepted and
+to the values Corbie expects, so mail from this domain is accepted and
 signed.
 {{if .Facts}}
 {{range .Facts}}{{.Label}}: {{.Value}}
 {{end}}{{end}}
-Leave these records in place. If one is removed or changed, mxRaven suspends
+Leave these records in place. If one is removed or changed, Corbie suspends
 the domain rather than send unsigned, and it emails you when that happens.
 
-You do not need to verify again. mxRaven rechecks DNS on a schedule and tells
+You do not need to verify again. Corbie rechecks DNS on a schedule and tells
 you if the result changes.
 {{if .CTA}}
 {{.CTA.Label}}:
 {{.CTA.URL}}
 {{end}}
 --
-This is a service notice about your mxRaven account. It is not marketing.
+This is a service notice about your Corbie account. It is not marketing.
 Questions? Email {{.SupportEmail}}.
-Sent by mxRaven.
+Sent by Corbie.

@@ -80,7 +80,7 @@ func runScheduler(ctx context.Context, env Env, args []string) error {
 }
 
 // connect opens Vault and the secret provider, resolves the secrets, then opens telemetry,
-// Postgres, etcd, the DNS projection, the bus, and the service, in mxRaven's order.
+// Postgres, etcd, the DNS projection, the bus, and the service, in Corbie's order.
 func (a *schedulerApp) connect(ctx context.Context, cfg *config.App, boot *config.Bootstrap) error {
 	var err error
 	if a.vault, err = config.NewManagedVaultClient(ctx, boot); err != nil {

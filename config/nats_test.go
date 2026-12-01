@@ -30,13 +30,13 @@ func TestResolveNATSSecretsResolvesUsernameAndPassword(t *testing.T) {
 		URLRef:      SecretRef{Path: "services/{service}/nats", Field: "url"},
 		UsernameRef: SecretRef{Path: "services/{service}/nats", Field: "username"},
 		PasswordRef: SecretRef{Path: "services/{service}/nats", Field: "password"},
-		InboxPrefix: "_INBOX.mxraven.{service}",
+		InboxPrefix: "_INBOX.corbie.{service}",
 	})
 	require.NoError(t, err)
 	assert.Equal(t, "tls://nats.internal:4222", resolved.URL)
 	assert.Equal(t, "smtp-egress", resolved.Username)
 	assert.Equal(t, "nats-password", resolved.Password)
-	assert.Equal(t, "_INBOX.mxraven.smtp-egress", resolved.InboxPrefix)
+	assert.Equal(t, "_INBOX.corbie.smtp-egress", resolved.InboxPrefix)
 }
 
 func TestResolveNATSTierSecretsIsOptional(t *testing.T) {
@@ -68,7 +68,7 @@ func TestResolveNATSTierSecretsResolvesTierCredentials(t *testing.T) {
 		UsernameRef:    SecretRef{Path: "services/{service}/nats_client_tier", Field: "username"},
 		PasswordRef:    SecretRef{Path: "services/{service}/nats_client_tier", Field: "password"},
 		ConnectTimeout: 5,
-		OriginDomain:   " mxraven ",
+		OriginDomain:   " corbie ",
 	})
 	require.NoError(t, err)
 	require.True(t, resolved.Configured())
@@ -76,7 +76,7 @@ func TestResolveNATSTierSecretsResolvesTierCredentials(t *testing.T) {
 	assert.Equal(t, "nats-bootstrap-tier", resolved.Username)
 	assert.Equal(t, "tier-password", resolved.Password)
 	// The origin domain is trimmed, because it is interpolated into a subject.
-	assert.Equal(t, "mxraven", resolved.OriginDomain)
+	assert.Equal(t, "corbie", resolved.OriginDomain)
 
 	connection := resolved.ConnectionConfig("staging")
 	assert.Equal(t, "nats://nats-client-headless:4222", connection.URL)
@@ -95,7 +95,7 @@ func TestResolveNATSTierSecretsRequiresBothCredentialRefs(t *testing.T) {
 	_, err := ResolveNATSTierSecrets(context.Background(), provider, "bootstrap", NATSTier{
 		URLRef:       SecretRef{Path: "services/bootstrap/tier", Field: "url"},
 		UsernameRef:  SecretRef{Path: "services/bootstrap/tier", Field: "username"},
-		OriginDomain: "mxraven",
+		OriginDomain: "corbie",
 	})
 	require.Error(t, err)
 }
@@ -125,7 +125,7 @@ func TestResolveNATSSecretsRequiresServiceForInboxTemplate(t *testing.T) {
 	}}
 	_, err := ResolveNATSSecrets(context.Background(), provider, "", NATS{
 		URLRef:      SecretRef{Path: "services/shared/nats", Field: "url"},
-		InboxPrefix: "_INBOX.mxraven.{service}",
+		InboxPrefix: "_INBOX.corbie.{service}",
 	})
 	require.Error(t, err)
 	assert.ErrorContains(t, err, "requires a service name")
@@ -152,7 +152,7 @@ func TestNATSConnectionConfig(t *testing.T) {
 	got := (NATS{
 		URL:            "tls://nats.internal:4222",
 		CredsFile:      "/run/nats/service.creds",
-		InboxPrefix:    "_INBOX.mxraven.service-user",
+		InboxPrefix:    "_INBOX.corbie.service-user",
 		TLSCAFile:      "/run/nats/ca.crt",
 		TLSServerName:  "nats.staging.internal",
 		Username:       "service-user",
@@ -164,7 +164,7 @@ func TestNATSConnectionConfig(t *testing.T) {
 	assert.Equal(t, "staging", got.Environment)
 	assert.Equal(t, 12*time.Second, got.Timeout)
 	assert.Equal(t, "/run/nats/service.creds", got.CredsFile)
-	assert.Equal(t, "_INBOX.mxraven.service-user", got.InboxPrefix)
+	assert.Equal(t, "_INBOX.corbie.service-user", got.InboxPrefix)
 	assert.Equal(t, "/run/nats/ca.crt", got.TLSCAFile)
 	assert.Equal(t, "nats.staging.internal", got.TLSServerName)
 	assert.Equal(t, "service-user", got.Username)

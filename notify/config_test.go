@@ -12,7 +12,7 @@ import (
 func TestBuilderFromConfigUsesActiveSigningKey(t *testing.T) {
 	cfg := config.MailNotify{
 		RawMessageBaseURL: "https://raw.example.test",
-		TokenIssuer:       "mxraven",
+		TokenIssuer:       "corbie",
 		TokenAudience:     "raw-message",
 		TokenTTLSeconds:   int((25 * time.Hour).Seconds()),
 		Signing: config.HMACKeyRing{

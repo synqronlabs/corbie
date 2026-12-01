@@ -55,7 +55,7 @@ func NewValkeyLockouts(ctx context.Context, opts ValkeyOptions, policy LockoutPo
 	}
 	clientName := opts.ClientName
 	if clientName == "" {
-		clientName = "mxraven-nats-auth-callout"
+		clientName = "corbie-nats-auth-callout"
 	}
 	timeout := opts.ConnectTimeout
 	if timeout <= 0 {

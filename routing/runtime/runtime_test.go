@@ -103,9 +103,9 @@ func TestEvaluateStoreFailureIsAnInfrastructureFault(t *testing.T) {
 func TestEvaluateRunsThePublishedRevision(t *testing.T) {
 	engine := newEngine(t)
 	report, err := policy.Validate(context.Background(), engine, `local deps = { relay = { "hub" } }
-function handle(mail, mx)
-  mx.log("routing " .. mail.envelope.rcpt)
-  return mx.relay:smtp{ ref = "hub" }
+function handle(mail, corbie)
+  corbie.log("routing " .. mail.envelope.rcpt)
+  return corbie.relay:smtp{ ref = "hub" }
 end`, mailfacts.ListenerMTA, nil)
 	require.NoError(t, err)
 	require.True(t, report.Valid())

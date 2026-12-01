@@ -81,7 +81,7 @@ func runFeedback(ctx context.Context, env Env, args []string) error {
 	return app.serve(ctx)
 }
 
-// openFeedback resolves configuration and connects each dependency, in the order mxRaven's
+// openFeedback resolves configuration and connects each dependency, in the order Corbie's
 // cmd/smtp-feedback opened them. A failure closes what was already opened.
 func openFeedback(ctx context.Context, env Env) (*feedbackApp, error) {
 	boot, err := config.LoadBootstrap()

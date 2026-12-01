@@ -47,19 +47,19 @@ func (f *fakeDomainKeyProvisioner) GetDKIMPrivateKeys(context.Context, uuid.UUID
 func (f *fakeDomainKeyProvisioner) PutDKIMKeys(_ context.Context, _ uuid.UUID, _ uuid.UUID, keys secrets.DKIMKeyPairSet) error {
 	f.put = append(f.put, keys)
 	f.keys = map[string]string{
-		"mxr1_private_key": keys.MXR1PrivateKeyPEM,
-		"mxr2_private_key": keys.MXR2PrivateKeyPEM,
+		"s1_private_key": keys.Selector1PrivateKeyPEM,
+		"s2_private_key": keys.Selector2PrivateKeyPEM,
 	}
 	return nil
 }
 
 func TestDomainDNSProvisionEnsureDKIMKeysUsesExistingKeys(t *testing.T) {
-	mxr1PrivateKey, mxr1TXT := testDKIMMaterial(t)
-	mxr2PrivateKey, mxr2TXT := testDKIMMaterial(t)
+	s1PrivateKey, s1TXT := testDKIMMaterial(t)
+	s2PrivateKey, s2TXT := testDKIMMaterial(t)
 	keyStore := &fakeDomainKeyProvisioner{
 		keys: map[string]string{
-			"mxr1_private_key": mxr1PrivateKey,
-			"mxr2_private_key": mxr2PrivateKey,
+			"s1_private_key": s1PrivateKey,
+			"s2_private_key": s2PrivateKey,
 		},
 	}
 	driver := &domainDNSProvisionDriver{keyStore: keyStore}
@@ -70,10 +70,10 @@ func TestDomainDNSProvisionEnsureDKIMKeysUsesExistingKeys(t *testing.T) {
 	})
 
 	require.NoError(t, err)
-	assert.Equal(t, mxr1PrivateKey, keys.MXR1PrivateKeyPEM)
-	assert.Equal(t, mxr2PrivateKey, keys.MXR2PrivateKeyPEM)
-	assert.Equal(t, mxr1TXT, keys.MXR1TXT)
-	assert.Equal(t, mxr2TXT, keys.MXR2TXT)
+	assert.Equal(t, s1PrivateKey, keys.Selector1PrivateKeyPEM)
+	assert.Equal(t, s2PrivateKey, keys.Selector2PrivateKeyPEM)
+	assert.Equal(t, s1TXT, keys.Selector1TXT)
+	assert.Equal(t, s2TXT, keys.Selector2TXT)
 	assert.Empty(t, keyStore.put)
 }
 
@@ -88,10 +88,10 @@ func TestDomainDNSProvisionEnsureDKIMKeysRepairsMissingKeys(t *testing.T) {
 
 	require.NoError(t, err)
 	require.Len(t, keyStore.put, 1)
-	assert.NotEmpty(t, keys.MXR1PrivateKeyPEM)
-	assert.NotEmpty(t, keys.MXR2PrivateKeyPEM)
-	assert.NotEmpty(t, keys.MXR1TXT)
-	assert.NotEmpty(t, keys.MXR2TXT)
+	assert.NotEmpty(t, keys.Selector1PrivateKeyPEM)
+	assert.NotEmpty(t, keys.Selector2PrivateKeyPEM)
+	assert.NotEmpty(t, keys.Selector1TXT)
+	assert.NotEmpty(t, keys.Selector2TXT)
 }
 
 func TestDomainDNSProvisionEnsureDKIMKeysDoesNotReplaceOnReadFailure(t *testing.T) {

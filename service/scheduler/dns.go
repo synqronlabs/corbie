@@ -26,8 +26,8 @@ import (
 
 const (
 	dnsVerificationScanInterval = 5 * time.Minute
-	dkimSelectorActive          = "mxr1"
-	dkimSelectorStaging         = "mxr2"
+	dkimSelectorActive          = "s1"
+	dkimSelectorStaging         = "s2"
 )
 
 type dnsVerificationJobPayload struct {
@@ -164,12 +164,12 @@ func (d *dnsVerificationDriver) ProcessJob(ctx context.Context, job db.WorkflowJ
 	}
 
 	updateParams := db.UpdateDomainVerificationParams{
-		ID:               domain.ID,
-		SpfVerified:      new(result.SPFVerified),
-		DkimMxr1Verified: result.DKIMMXR1Verified,
-		DkimMxr2Verified: result.DKIMMXR2Verified,
-		DmarcVerified:    new(result.DMARCVerified),
-		Status:           stringPtr(result.Status),
+		ID:                  domain.ID,
+		SpfVerified:         new(result.SPFVerified),
+		DkimActiveVerified:  result.DKIMActiveVerified,
+		DkimStagingVerified: result.DKIMStagingVerified,
+		DmarcVerified:       new(result.DMARCVerified),
+		Status:              stringPtr(result.Status),
 	}
 	priorStatus := stringValue(domain.Status)
 	if priorStatus != result.Status {
@@ -198,14 +198,14 @@ func (d *dnsVerificationDriver) ProcessJob(ctx context.Context, job db.WorkflowJ
 			ResourceID:   domain.ID.String(),
 			Status:       "success",
 			Details: map[string]any{
-				"domain_name":    domain.DomainName,
-				"spf_verified":   result.SPFVerified,
-				"dkim_verified":  result.DKIMVerified,
-				"mxr1_verified":  result.DKIMMXR1Verified,
-				"mxr2_verified":  result.DKIMMXR2Verified,
-				"dmarc_verified": result.DMARCVerified,
-				"arc_ready":      result.DKIMVerified,
-				"domain_status":  result.Status,
+				"domain_name":           domain.DomainName,
+				"spf_verified":          result.SPFVerified,
+				"dkim_verified":         result.DKIMVerified,
+				"dkim_active_verified":  result.DKIMActiveVerified,
+				"dkim_staging_verified": result.DKIMStagingVerified,
+				"dmarc_verified":        result.DMARCVerified,
+				"arc_ready":             result.DKIMVerified,
+				"domain_status":         result.Status,
 			},
 		})
 	}
@@ -214,12 +214,12 @@ func (d *dnsVerificationDriver) ProcessJob(ctx context.Context, job db.WorkflowJ
 }
 
 type dnsVerificationResult struct {
-	SPFVerified      bool
-	DKIMMXR1Verified bool
-	DKIMMXR2Verified bool
-	DKIMVerified     bool
-	DMARCVerified    bool
-	Status           string
+	SPFVerified         bool
+	DKIMActiveVerified  bool
+	DKIMStagingVerified bool
+	DKIMVerified        bool
+	DMARCVerified       bool
+	Status              string
 }
 
 func (d *dnsVerificationDriver) verifyDomain(ctx context.Context, domain db.Domain) (dnsVerificationResult, error) {
@@ -228,11 +228,11 @@ func (d *dnsVerificationDriver) verifyDomain(ctx context.Context, domain db.Doma
 		return dnsVerificationResult{}, err
 	}
 
-	dkimMXR1Verified, dkimMXR2Verified, err := d.verifyDKIM(ctx, domain)
+	dkimActiveVerified, dkimStagingVerified, err := d.verifyDKIM(ctx, domain)
 	if err != nil {
 		return dnsVerificationResult{}, err
 	}
-	dkimVerified := dkimMXR1Verified && dkimMXR2Verified
+	dkimVerified := dkimActiveVerified && dkimStagingVerified
 
 	dmarcVerified, err := d.verifyDMARC(ctx, domain)
 	if err != nil {
@@ -247,12 +247,12 @@ func (d *dnsVerificationDriver) verifyDomain(ctx context.Context, domain db.Doma
 	}
 
 	return dnsVerificationResult{
-		SPFVerified:      spfVerified,
-		DKIMMXR1Verified: dkimMXR1Verified,
-		DKIMMXR2Verified: dkimMXR2Verified,
-		DKIMVerified:     dkimVerified,
-		DMARCVerified:    dmarcVerified,
-		Status:           status,
+		SPFVerified:         spfVerified,
+		DKIMActiveVerified:  dkimActiveVerified,
+		DKIMStagingVerified: dkimStagingVerified,
+		DKIMVerified:        dkimVerified,
+		DMARCVerified:       dmarcVerified,
+		Status:              status,
 	}, nil
 }
 
@@ -290,15 +290,15 @@ func (d *dnsVerificationDriver) verifyDKIM(ctx context.Context, domain db.Domain
 		return false, false, fmt.Errorf("load DKIM private keys: %w", err)
 	}
 
-	mxr1Verified, err := d.verifyDKIMSelector(ctx, domain, platformZone, privateKeys, dkimSelectorActive)
+	activeVerified, err := d.verifyDKIMSelector(ctx, domain, platformZone, privateKeys, dkimSelectorActive)
 	if err != nil {
 		return false, false, err
 	}
-	mxr2Verified, err := d.verifyDKIMSelector(ctx, domain, platformZone, privateKeys, dkimSelectorStaging)
+	stagingVerified, err := d.verifyDKIMSelector(ctx, domain, platformZone, privateKeys, dkimSelectorStaging)
 	if err != nil {
 		return false, false, err
 	}
-	return mxr1Verified, mxr2Verified, nil
+	return activeVerified, stagingVerified, nil
 }
 
 func (d *dnsVerificationDriver) verifyDKIMSelector(
@@ -575,9 +575,9 @@ func dkimRecordsMatch(actual, expected *dkim.Record) bool {
 func privateKeyForSelector(keys map[string]string, selector string) string {
 	switch selector {
 	case dkimSelectorStaging:
-		return keys["mxr2_private_key"]
+		return keys["s2_private_key"]
 	default:
-		return keys["mxr1_private_key"]
+		return keys["s1_private_key"]
 	}
 }
 

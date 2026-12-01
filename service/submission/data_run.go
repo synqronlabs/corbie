@@ -322,7 +322,7 @@ func (r *submissionRun) finishEnvelope(ctx context.Context) (runErr error) {
 		r.commandReason = "invalid_headers_after_message_id"
 		return s.rejectInvalidSubmissionHeaders(ctx, r.span, &r.parsedHeaders, err, r.commandReason)
 	}
-	r.span.SetAttributes(attribute.String("corbie.smtp.x_mxr_id", plan.submissionMessageID))
+	r.span.SetAttributes(attribute.String("corbie.smtp.x_corbie_id", plan.submissionMessageID))
 	if plan.finalMessageID != "" {
 		r.span.SetAttributes(attribute.String("corbie.smtp.message_id", plan.finalMessageID))
 	}

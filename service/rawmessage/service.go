@@ -29,7 +29,7 @@ import (
 	"corbie.sh/telemetry/probes"
 )
 
-const instrumentationName = "github.com/synqronlabs/mxraven/internal/services/raw-message"
+const instrumentationName = "corbie.sh/service/rawmessage"
 
 const maxBearerTokenBytes = 16 * 1024
 
@@ -453,14 +453,14 @@ type rawMessageMetrics struct {
 
 func newRawMessageMetrics(meter otelmetric.Meter) (rawMessageMetrics, error) {
 	requests, err := meter.Int64Counter(
-		"mxraven.raw_message.requests_total",
+		"corbie.raw_message.requests_total",
 		otelmetric.WithDescription("Count of raw message HTTP requests by outcome and status."),
 	)
 	if err != nil {
 		return rawMessageMetrics{}, fmt.Errorf("create raw message requests counter: %w", err)
 	}
 	responseBytes, err := meter.Int64Histogram(
-		"mxraven.raw_message.response_bytes",
+		"corbie.raw_message.response_bytes",
 		otelmetric.WithDescription("Raw message response sizes in bytes."),
 		otelmetric.WithUnit("By"),
 	)
@@ -468,7 +468,7 @@ func newRawMessageMetrics(meter otelmetric.Meter) (rawMessageMetrics, error) {
 		return rawMessageMetrics{}, fmt.Errorf("create raw message response bytes histogram: %w", err)
 	}
 	verifyDuration, err := meter.Int64Histogram(
-		"mxraven.raw_message.verify_duration",
+		"corbie.raw_message.verify_duration",
 		otelmetric.WithDescription("Raw message file verification durations in milliseconds."),
 		otelmetric.WithUnit("ms"),
 	)
@@ -476,7 +476,7 @@ func newRawMessageMetrics(meter otelmetric.Meter) (rawMessageMetrics, error) {
 		return rawMessageMetrics{}, fmt.Errorf("create raw message verify duration histogram: %w", err)
 	}
 	tokenFailures, err := meter.Int64Counter(
-		"mxraven.raw_message.token_failures_total",
+		"corbie.raw_message.token_failures_total",
 		otelmetric.WithDescription("Count of raw message JWT verification failures by reason."),
 	)
 	if err != nil {

@@ -26,9 +26,9 @@ const (
 	// MaxSourceBytes is the largest script source the sandbox compiles. The
 	// control plane enforces the same constant at save time.
 	MaxSourceBytes = 128 * 1024
-	// MaxLogLines is the number of mx.log lines kept per invocation.
+	// MaxLogLines is the number of corbie.log lines kept per invocation.
 	MaxLogLines = 8
-	// MaxLogLineBytes bounds one mx.log line after escaping.
+	// MaxLogLineBytes bounds one corbie.log line after escaping.
 	MaxLogLineBytes = 256
 	// LogLimitMarker replaces the ninth and later log lines.
 	LogLimitMarker = "log limit reached"
@@ -41,7 +41,7 @@ const (
 	maxFaultBytes      = 1024
 )
 
-// Invocation modes understood by the guest's mx_invoke export.
+// Invocation modes understood by the guest's corbie_invoke export.
 const (
 	modeHandle   = 0
 	modeValidate = 1
@@ -97,9 +97,9 @@ type Host interface {
 
 // Result is the outcome of one successful invocation.
 type Result struct {
-	// Output is the decoded value the prelude reported through mx_result.
+	// Output is the decoded value the prelude reported through corbie_result.
 	Output any
-	// Logs are the bounded, escaped mx.log lines in call order.
+	// Logs are the bounded, escaped corbie.log lines in call order.
 	Logs []string
 	// Duration is the wall time spent inside the guest, host calls included.
 	Duration time.Duration
@@ -225,7 +225,7 @@ func (p *Program) Validate(ctx context.Context, host Host) (*Result, error) {
 	return p.run(ctx, host, modeValidate)
 }
 
-// Run invokes handle(mail, mx) under ctx's deadline. A *FaultError is returned
+// Run invokes handle(mail, corbie) under ctx's deadline. A *FaultError is returned
 // for tenant-attributable failures; any other error is an infrastructure
 // failure.
 // Logs written before a fault are returned with the fault in the Result.
@@ -344,12 +344,12 @@ func (e *Engine) newInstance(ctx context.Context) (*instance, error) {
 	}
 	instance := &instance{
 		module:  module,
-		alloc:   module.ExportedFunction("mx_alloc"),
-		free:    module.ExportedFunction("mx_free"),
-		compile: module.ExportedFunction("mx_compile"),
-		init:    module.ExportedFunction("mx_init"),
-		invoke:  module.ExportedFunction("mx_invoke"),
-		reset:   module.ExportedFunction("mx_reset"),
+		alloc:   module.ExportedFunction("corbie_alloc"),
+		free:    module.ExportedFunction("corbie_free"),
+		compile: module.ExportedFunction("corbie_compile"),
+		init:    module.ExportedFunction("corbie_init"),
+		invoke:  module.ExportedFunction("corbie_invoke"),
+		reset:   module.ExportedFunction("corbie_reset"),
 	}
 	if instance.alloc == nil || instance.compile == nil || instance.init == nil || instance.invoke == nil || instance.reset == nil {
 		_ = module.Close(ctx)
@@ -503,13 +503,13 @@ const (
 )
 
 func instantiateHostModules(ctx context.Context, runtime wazero.Runtime) error {
-	mx := runtime.NewHostModuleBuilder("mx")
-	mx.NewFunctionBuilder().WithFunc(hostGet).Export("get")
-	mx.NewFunctionBuilder().WithFunc(hostCall).Export("call")
-	mx.NewFunctionBuilder().WithFunc(hostLog).Export("log")
-	mx.NewFunctionBuilder().WithFunc(hostFault).Export("fault")
-	mx.NewFunctionBuilder().WithFunc(hostResult).Export("result")
-	if _, err := mx.Instantiate(ctx); err != nil {
+	corbie := runtime.NewHostModuleBuilder("corbie")
+	corbie.NewFunctionBuilder().WithFunc(hostGet).Export("get")
+	corbie.NewFunctionBuilder().WithFunc(hostCall).Export("call")
+	corbie.NewFunctionBuilder().WithFunc(hostLog).Export("log")
+	corbie.NewFunctionBuilder().WithFunc(hostFault).Export("fault")
+	corbie.NewFunctionBuilder().WithFunc(hostResult).Export("result")
+	if _, err := corbie.Instantiate(ctx); err != nil {
 		return fmt.Errorf("instantiate luabox host module: %w", err)
 	}
 
@@ -604,7 +604,7 @@ func hostCall(ctx context.Context, module api.Module, opPtr, opLen, argsPtr, arg
 	}
 	args, _ := decoded.([]any)
 	// ctx is the invocation's call context: it carries the deadline and
-	// cancellation the host's own calls (mx.http) must respect.
+	// cancellation the host's own calls (corbie.http) must respect.
 	value, err := inv.host.Call(ctx, op, args)
 	if err != nil {
 		return inv.deliver(mem, EncodeError(err.Error()), out, capacity)

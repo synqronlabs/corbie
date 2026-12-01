@@ -281,7 +281,7 @@ func TestBuildSubmissionEgressTasksDeliverUsesDirectMxTarget(t *testing.T) {
 	listenerID := uuid.New()
 	acceptedAt := time.Date(2026, time.April, 26, 17, 0, 0, 0, time.UTC)
 	spoolRoot := t.TempDir()
-	body := []byte("hello from mxRaven")
+	body := []byte("hello from Corbie")
 	headers := mail.Headers{{Name: "Date", Value: acceptedAt.Format(time.RFC1123Z)}, {Name: "From", Value: "sender@example.test"}}
 	headerPlan, err := prepareHeaders(&headers, "submit.example.test", 1)
 	require.NoError(t, err)

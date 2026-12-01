@@ -62,8 +62,8 @@ type charCase struct {
 
 func TestCharacterizeMTA(t *testing.T) {
 	relay := `local deps = { relay = { "relay-primary" } }
-function handle(mail, mx)
-  return mx.relay:smtp{ ref = "relay-primary" }
+function handle(mail, corbie)
+  return corbie.relay:smtp{ ref = "relay-primary" }
 end`
 	cases := []charCase{
 		{name: "plain-relay", sample: "plain", script: relay},
@@ -77,32 +77,32 @@ end`
 		{name: "folded-dkim-relay", sample: "folded-dkim", script: relay,
 			rcpts: []string{"bob@example.test", "second@example.test"}},
 		{name: "plain-default-drop", sample: "plain"},
-		{name: "plain-reject", sample: "plain", script: `function handle(mail, mx)
-  return mx.reject{ code = 554, enhanced = "5.7.1", text = "not accepted here", reason = "test reject" }
+		{name: "plain-reject", sample: "plain", script: `function handle(mail, corbie)
+  return corbie.reject{ code = 554, enhanced = "5.7.1", text = "not accepted here", reason = "test reject" }
 end`},
-		{name: "plain-defer", sample: "plain", script: `function handle(mail, mx)
-  return mx.defer{ text = "try later" }
+		{name: "plain-defer", sample: "plain", script: `function handle(mail, corbie)
+  return corbie.defer{ text = "try later" }
 end`},
 		{name: "plain-header-edit-relay", sample: "plain", script: `local deps = { relay = { "relay-primary" } }
-function handle(mail, mx)
-  mx.header:set("X-Route", "characterized")
-  return mx.relay:smtp{ ref = "relay-primary" }
+function handle(mail, corbie)
+  corbie.header:set("X-Route", "characterized")
+  return corbie.relay:smtp{ ref = "relay-primary" }
 end`},
-		{name: "plain-script-fault", sample: "plain", script: `function handle(mail, mx)
+		{name: "plain-script-fault", sample: "plain", script: `function handle(mail, corbie)
   error("script bug")
 end`},
 		{name: "plain-archive-and-relay", sample: "plain", script: `local deps = { storage = { "archive" }, relay = { "relay-primary" } }
-function handle(mail, mx)
-  mx.archive:s3{ ref = "archive", key = "inbound/" .. mail.message.ref .. ".eml" }
-  return mx.relay:smtp{ ref = "relay-primary" }
+function handle(mail, corbie)
+  corbie.archive:s3{ ref = "archive", key = "inbound/" .. mail.message.ref .. ".eml" }
+  return corbie.relay:smtp{ ref = "relay-primary" }
 end`},
 		{name: "unknown-domain", sample: "plain", script: relay, rcpts: []string{"someone@unrouted.test"}},
 		{name: "access-hold", sample: "plain", script: relay, holds: db.GetTenantHoldsRow{Access: true}},
 		{name: "outbound-hold-archive-and-relay", sample: "plain", holds: db.GetTenantHoldsRow{Outbound: true},
 			script: `local deps = { storage = { "archive" }, relay = { "relay-primary" } }
-function handle(mail, mx)
-  mx.archive:s3{ ref = "archive", key = "inbound/" .. mail.message.ref .. ".eml" }
-  return mx.relay:smtp{ ref = "relay-primary" }
+function handle(mail, corbie)
+  corbie.archive:s3{ ref = "archive", key = "inbound/" .. mail.message.ref .. ".eml" }
+  return corbie.relay:smtp{ ref = "relay-primary" }
 end`},
 	}
 	for _, tc := range cases {

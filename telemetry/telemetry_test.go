@@ -105,7 +105,7 @@ func TestKubernetesResourceAttributesOmitsEmptyValues(t *testing.T) {
 }
 
 func TestKubernetesResourceAttributesIncludesPodIdentity(t *testing.T) {
-	t.Setenv(envK8sNamespace, "mxraven-staging")
+	t.Setenv(envK8sNamespace, "corbie-staging")
 	t.Setenv(envK8sPodName, "smtp-egress-123")
 	t.Setenv(envK8sPodUID, "pod-uid")
 	t.Setenv(envK8sNodeName, "stg-egress-1")
@@ -115,7 +115,7 @@ func TestKubernetesResourceAttributesIncludesPodIdentity(t *testing.T) {
 	for _, attr := range attrs {
 		values[string(attr.Key)] = attr.Value.AsString()
 	}
-	assert.Equal(t, "mxraven-staging", values["k8s.namespace.name"])
+	assert.Equal(t, "corbie-staging", values["k8s.namespace.name"])
 	assert.Equal(t, "smtp-egress-123", values["k8s.pod.name"])
 	assert.Equal(t, "pod-uid", values["service.instance.id"])
 	assert.Equal(t, "stg-egress-1", values["host.name"])

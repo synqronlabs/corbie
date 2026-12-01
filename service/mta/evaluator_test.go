@@ -32,7 +32,7 @@ func TestResolveScriptOutcomeMapsTerminalsAndEffects(t *testing.T) {
 	outcome := &mailpolicy.Outcome{
 		Terminal: mailpolicy.Intent{Kind: mailpolicy.KindRelaySMTP, Ref: "hub", PoolID: "0190b5b4-0000-7000-8000-000000000001"},
 		Intents: []mailpolicy.Intent{
-			{Kind: mailpolicy.KindHeaderSet, Header: "X-Mxr-Route", Value: "tenant-acme"},
+			{Kind: mailpolicy.KindHeaderSet, Header: "X-Corbie-Route", Value: "tenant-acme"},
 			{Kind: mailpolicy.KindArchiveS3, Ref: "archive", Key: "support/a.eml"},
 			{Kind: mailpolicy.KindForwardSMTP, Ref: "owner"},
 		},
@@ -44,7 +44,7 @@ func TestResolveScriptOutcomeMapsTerminalsAndEffects(t *testing.T) {
 	var relay actionvalidation.SMTPRelayPayload
 	require.NoError(t, json.Unmarshal(decision.TerminalActionPayload, &relay))
 	assert.Equal(t, "hub", relay.RelayRef)
-	assert.Equal(t, []actionvalidation.ModifyHeaderOperation{{Op: "set", Header: "X-Mxr-Route", Value: "tenant-acme"}}, decision.HeaderOperations)
+	assert.Equal(t, []actionvalidation.ModifyHeaderOperation{{Op: "set", Header: "X-Corbie-Route", Value: "tenant-acme"}}, decision.HeaderOperations)
 	require.Len(t, decision.SideEffects, 2)
 	assert.Equal(t, actionS3Store, decision.SideEffects[0].ActionType)
 	assert.JSONEq(t, `{"storage_ref":"archive","object_key":"support/a.eml"}`, string(decision.SideEffects[0].ActionPayload))
@@ -100,11 +100,11 @@ func TestEditHeaderBlockPreservesUntouchedFieldsVerbatim(t *testing.T) {
 	block := []byte("DKIM-Signature: v=1; d=example.net;\r\n\th=from:subject; b=abc\r\nFrom: a@example.net\r\nSubject:   folded\r\n  continued\r\nX-Old: 1\r\nX-Old: 2\r\n")
 	edited := editHeaderBlock(block, []actionvalidation.ModifyHeaderOperation{
 		{Op: "remove", Header: "X-Old"},
-		{Op: "set", Header: "X-Mxr-Route", Value: "a"},
+		{Op: "set", Header: "X-Corbie-Route", Value: "a"},
 		{Op: "append", Header: "X-Tag", Value: "b"},
-		{Op: "set", Header: "X-Mxr-Route", Value: "c"},
+		{Op: "set", Header: "X-Corbie-Route", Value: "c"},
 	})
-	assert.Equal(t, "DKIM-Signature: v=1; d=example.net;\r\n\th=from:subject; b=abc\r\nFrom: a@example.net\r\nSubject:   folded\r\n  continued\r\nX-Tag: b\r\nX-Mxr-Route: c\r\n", string(edited))
+	assert.Equal(t, "DKIM-Signature: v=1; d=example.net;\r\n\th=from:subject; b=abc\r\nFrom: a@example.net\r\nSubject:   folded\r\n  continued\r\nX-Tag: b\r\nX-Corbie-Route: c\r\n", string(edited))
 }
 
 func TestCopyEditedMessageToSpool(t *testing.T) {

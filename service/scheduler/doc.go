@@ -21,8 +21,8 @@
 //
 // The DNS driver (dns.go) handles domain_dns_verify on a 5m scan, triggered by
 // dns.verification.requested. It checks the bounces.<domain> CNAME and the
-// platform wildcard SPF and priority-10 MX, both DKIM selector CNAMEs (mxr1,
-// mxr2) against the Vault-derived public key, and _dmarc.<domain> policy. It
+// platform wildcard SPF and priority-10 MX, both DKIM selector CNAMEs (s1,
+// s2) against the Vault-derived public key, and _dmarc.<domain> policy. It
 // then updates spf_verified, dkim_verified, dmarc_verified, and status: a fully
 // good domain becomes verified, a previously verified regression becomes
 // suspended, and everything else stays pending.

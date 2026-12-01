@@ -173,9 +173,9 @@ webhookEndpointCredential:
     description: >-
       Stores a credential that routing-script mx.http calls to this endpoint send
       as a header, for a third-party API that authenticates with a key instead of
-      verifying mxRaven's signature. The value is write-only. While a credential is
+      verifying Corbie's signature. The value is write-only. While a credential is
       set, calls carry only the script's headers and the credential: they are not
-      signed and carry no X-MxRaven- headers. Replacing the credential takes effect
+      signed and carry no X-Corbie- headers. Replacing the credential takes effect
       within the 30 s endpoint cache window.
     x-tenant-bound: true
     x-required-scopes: [webhook_endpoints.write, credentials.write]

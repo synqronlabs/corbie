@@ -35,7 +35,7 @@ const (
 	DefaultDevelopmentAddr      = "127.0.0.1:2587"
 	DefaultDevelopmentDomain    = "submit.example.test"
 	DefaultDevelopmentOutputDir = "temp/smtp-submission-dev"
-	DefaultDevelopmentUsername  = "mxr_tx_demo"
+	DefaultDevelopmentUsername  = "crb_tx_demo"
 	DefaultDevelopmentPassword  = "dev-secret"
 	DefaultDevelopmentStream    = "transactional"
 )
@@ -150,15 +150,15 @@ func ResolveDevelopmentOptions(opts DevelopmentOptions) (DevelopmentOptions, err
 // everything else is delivered through the development dedicated pool.
 const developmentRoutingScript = `local deps = { pool = { "dev-route-pool" } }
 
-function handle(mail, mx)
+function handle(mail, corbie)
   local route = mail.headers:get("x-dev-route")
   if route == "reject" then
-    return mx.reject{ code = 554, enhanced = "5.7.1", text = "development reject rule triggered", reason = "x-dev-route reject" }
+    return corbie.reject{ code = 554, enhanced = "5.7.1", text = "development reject rule triggered", reason = "x-dev-route reject" }
   end
   if route == "drop" then
-    return mx.drop{ reason = "x-dev-route drop" }
+    return corbie.drop{ reason = "x-dev-route drop" }
   end
-  return mx.deliver:dedicated{ pool = "dev-route-pool" }
+  return corbie.deliver:dedicated{ pool = "dev-route-pool" }
 end
 `
 

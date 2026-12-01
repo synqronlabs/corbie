@@ -480,7 +480,7 @@ func NewValkeyLimiter(ctx context.Context, opts ValkeyOptions) (*ValkeyLimiter, 
 		opts.HashTag = defaultHashTag
 	}
 	if strings.TrimSpace(opts.ClientName) == "" {
-		opts.ClientName = "mxraven-rate-limit"
+		opts.ClientName = "corbie-rate-limit"
 	}
 
 	dialer := net.Dialer{Timeout: opts.ConnectTimeout}

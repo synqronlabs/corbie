@@ -73,9 +73,9 @@ type Resolver interface {
 
 var depNamePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$`)
 
-// mxMembers lists the mx namespace: members with methods require a colon
+// corbieMembers lists the corbie namespace: members with methods require a colon
 // call; nil means a plain function.
-var mxMembers = map[string][]string{
+var corbieMembers = map[string][]string{
 	"header":     {"set", "append", "remove"},
 	"recipients": {"add"},
 	"archive":    {"s3"},
@@ -96,7 +96,7 @@ var mxMembers = map[string][]string{
 	"log":        nil,
 }
 
-// effectKinds maps an mx member (and method) to its effect kind.
+// effectKinds maps an corbie member (and method) to its effect kind.
 var effectKinds = map[string]Kind{
 	"header.set": KindHeaderSet, "header.append": KindHeaderAppend, "header.remove": KindHeaderRemove,
 	"recipients.add": KindRecipientAdd, "archive.s3": KindArchiveS3, "forward.smtp": KindForwardSMTP,
@@ -168,9 +168,9 @@ func Validate(ctx context.Context, engine *luabox.Engine, source, listenerType s
 func topLevelHint(message string) string {
 	switch {
 	case strings.Contains(message, "assignment to global"):
-		return "only function handle(mail, mx) may be global; use local for everything else"
+		return "only function handle(mail, corbie) may be global; use local for everything else"
 	case strings.Contains(message, "must define function handle"):
-		return "add: function handle(mail, mx) ... end"
+		return "add: function handle(mail, corbie) ... end"
 	}
 	return ""
 }
@@ -282,7 +282,7 @@ func (p *manifestParser) parse(deps *Dependencies) {
 	}
 }
 
-// checkEffects applies the token-level effect checks: unknown mx members,
+// checkEffects applies the token-level effect checks: unknown corbie members,
 // effects on the wrong listener type, literal names missing from deps, and
 // literal protected or singleton header names.
 func checkEffects(tokens []token, listenerType string, deps Dependencies, report *Report) {
@@ -293,7 +293,7 @@ func checkEffects(tokens []token, listenerType string, deps Dependencies, report
 		return token{}
 	}
 	for i := 0; i+2 < len(tokens); i++ {
-		if tokens[i].kind != tokName || tokens[i].text != "mx" || at(i+1).text != "." || at(i+2).kind != tokName {
+		if tokens[i].kind != tokName || tokens[i].text != "corbie" || at(i+1).text != "." || at(i+2).kind != tokName {
 			continue
 		}
 		if i > 0 && (at(i-1).text == "." || at(i-1).text == ":") {
@@ -301,9 +301,9 @@ func checkEffects(tokens []token, listenerType string, deps Dependencies, report
 		}
 		memberTok := at(i + 2)
 		member := memberTok.text
-		methods, known := mxMembers[member]
+		methods, known := corbieMembers[member]
 		if !known {
-			report.add(SeverityError, memberTok.line, memberTok.column, fmt.Sprintf("mx has no member %q", member), "see docs/concepts/routing-scripts.md for the mx API")
+			report.add(SeverityError, memberTok.line, memberTok.column, fmt.Sprintf("corbie has no member %q", member), "see docs/concepts/routing-scripts.md for the corbie API")
 			continue
 		}
 		effect := member
@@ -311,20 +311,20 @@ func checkEffects(tokens []token, listenerType string, deps Dependencies, report
 		if methods != nil {
 			sep, methodTok := at(i+3), at(i+4)
 			if sep.text != ":" && sep.text != "." {
-				continue // a value reference such as local h = mx.header
+				continue // a value reference such as local h = corbie.header
 			}
 			if methodTok.kind != tokName || !slices.Contains(methods, methodTok.text) {
-				report.add(SeverityError, methodTok.line, methodTok.column, fmt.Sprintf("mx.%s has no method %q", member, methodTok.text), "methods: "+strings.Join(methods, ", "))
+				report.add(SeverityError, methodTok.line, methodTok.column, fmt.Sprintf("corbie.%s has no method %q", member, methodTok.text), "methods: "+strings.Join(methods, ", "))
 				continue
 			}
 			if sep.text == "." {
-				report.add(SeverityError, sep.line, sep.column, fmt.Sprintf("mx.%s.%s must be called with a colon", member, methodTok.text), fmt.Sprintf("write mx.%s:%s(...)", member, methodTok.text))
+				report.add(SeverityError, sep.line, sep.column, fmt.Sprintf("corbie.%s.%s must be called with a colon", member, methodTok.text), fmt.Sprintf("write corbie.%s:%s(...)", member, methodTok.text))
 			}
 			effect = member + "." + methodTok.text
 			argStart = i + 5
 		}
 		if kind, isEffect := effectKinds[effect]; isEffect && !availableOn(kind, listenerType) {
-			report.add(SeverityError, memberTok.line, memberTok.column, fmt.Sprintf("mx.%s is not available on %s listeners", strings.Replace(effect, ".", ":", 1), listenerType), "")
+			report.add(SeverityError, memberTok.line, memberTok.column, fmt.Sprintf("corbie.%s is not available on %s listeners", strings.Replace(effect, ".", ":", 1), listenerType), "")
 			continue
 		}
 		args := callArguments(tokens, argStart)
@@ -335,7 +335,7 @@ func checkEffects(tokens []token, listenerType string, deps Dependencies, report
 			}
 			if _, declared := deps.Names[depKind]; !declared {
 				report.add(SeverityError, memberTok.line, memberTok.column,
-					fmt.Sprintf("mx.%s needs deps.%s, which the script does not declare", strings.Replace(effect, ".", ":", 1), depKind),
+					fmt.Sprintf("corbie.%s needs deps.%s, which the script does not declare", strings.Replace(effect, ".", ":", 1), depKind),
 					fmt.Sprintf(`add %s = { "<name>" } to local deps`, depKind))
 				continue
 			}
@@ -350,7 +350,7 @@ func checkEffects(tokens []token, listenerType string, deps Dependencies, report
 		}
 		if effect == "sets.contains" || effect == "sets.any" {
 			if _, declared := deps.Names[DepSets]; !declared {
-				report.add(SeverityError, memberTok.line, memberTok.column, "mx.sets needs deps.sets, which the script does not declare", `add sets = { "<name>" } to local deps`)
+				report.add(SeverityError, memberTok.line, memberTok.column, "corbie.sets needs deps.sets, which the script does not declare", `add sets = { "<name>" } to local deps`)
 			} else if len(args) > 0 && args[0].kind == tokString && !deps.Declares(DepSets, args[0].text) {
 				report.add(SeverityError, args[0].line, args[0].column, fmt.Sprintf("recipient set %q is not declared under deps.sets", args[0].text), "")
 			}
@@ -361,7 +361,7 @@ func checkEffects(tokens []token, listenerType string, deps Dependencies, report
 			if actionvalidation.IsProtectedModifyHeader(lower) {
 				report.add(SeverityError, name.line, name.column, fmt.Sprintf("header %q is protected and cannot be modified", textproto.CanonicalMIMEHeaderKey(name.text)), "")
 			} else if _, singleton := singletonHeaders[lower]; singleton && effect == "header.append" {
-				report.add(SeverityError, name.line, name.column, fmt.Sprintf("header %q may appear only once", textproto.CanonicalMIMEHeaderKey(name.text)), "use mx.header:set instead of append")
+				report.add(SeverityError, name.line, name.column, fmt.Sprintf("header %q may appear only once", textproto.CanonicalMIMEHeaderKey(name.text)), "use corbie.header:set instead of append")
 			}
 		}
 	}

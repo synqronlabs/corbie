@@ -21,7 +21,7 @@ import (
 
 const (
 	feedbackIDHeader         = feedbackreport.FeedbackIDHeader
-	feedbackEnvelopeIDPrefix = "mxr."
+	feedbackEnvelopeIDPrefix = "corbie."
 )
 
 // feedbackRef is a minted delivery token: the task's reverse path becomes its bounce address once
@@ -88,7 +88,7 @@ func (s *MailSigner) feedbackToken(ctx context.Context, task *corbiev1.SmtpEgres
 	}
 	domain, err := s.verifiedSendingDomain(ctx, tenantID, env.GetMailFrom())
 	if err != nil {
-		return nil, nil //nolint:nilerr // mxRaven sends without a token from an unverified domain.
+		return nil, nil //nolint:nilerr // Corbie sends without a token from an unverified domain.
 	}
 	token, tokenHash, err := s.feedback.NewDeliveryToken()
 	if err != nil {

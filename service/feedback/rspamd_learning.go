@@ -32,7 +32,7 @@ type rspamdLearner interface {
 	Learn(context.Context, []byte, rspamd.LearnAction, string) error
 }
 
-// RspamdLearningBridge converts mxRaven feedback-service learning requests
+// RspamdLearningBridge converts Corbie feedback-service learning requests
 // into Rspamd controller calls.
 type RspamdLearningBridge struct {
 	client rspamdLearner

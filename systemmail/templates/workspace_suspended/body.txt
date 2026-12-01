@@ -1,6 +1,6 @@
 {{.WorkspaceName}} is suspended
 
-mxRaven suspended the workspace {{.WorkspaceName}} on {{.SuspendedOn}}: its listeners reject mail, and nobody on your team can sign in to it.
+Corbie suspended the workspace {{.WorkspaceName}} on {{.SuspendedOn}}: its listeners reject mail, and nobody on your team can sign in to it.
 {{if .Note.Body}}
 {{.Note.Title}}{{if .Note.Title}}: {{end}}{{.Note.Body}}
 {{end}}{{if .Facts}}
@@ -16,6 +16,6 @@ suspension, so we cannot promise a resolution time, and we email you the moment
 it is lifted.
 
 --
-This is a service notice about your mxRaven account. It is not marketing.
+This is a service notice about your Corbie account. It is not marketing.
 Questions? Email {{.SupportEmail}}.
-Sent by mxRaven.
+Sent by Corbie.

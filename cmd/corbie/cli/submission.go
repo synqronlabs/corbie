@@ -64,7 +64,7 @@ func runSubmission(ctx context.Context, env Env, args []string) error {
 	return app.serve(ctx)
 }
 
-// openSubmission resolves configuration and connects each dependency, in the order mxRaven's
+// openSubmission resolves configuration and connects each dependency, in the order Corbie's
 // cmd/smtp-submission opened them. A failure closes what was already opened.
 func openSubmission(ctx context.Context, env Env) (*submissionApp, error) {
 	boot, err := config.LoadBootstrap()

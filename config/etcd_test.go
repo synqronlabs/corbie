@@ -26,7 +26,7 @@ func TestResolveEtcd_NormalizesAndDefaults(t *testing.T) {
 
 func TestResolveEtcd_NormalizesTLSFiles(t *testing.T) {
 	resolved, err := ResolveEtcd(Etcd{
-		Endpoints:   []string{"https://etcd.mxraven-production.svc.cluster.local:2379"},
+		Endpoints:   []string{"https://etcd.corbie-production.svc.cluster.local:2379"},
 		TLSCAFile:   "  /etc/etcd/ca.crt  ",
 		TLSCertFile: "  /etc/etcd/tls.crt  ",
 		TLSKeyFile:  "  /etc/etcd/tls.key  ",
@@ -38,7 +38,7 @@ func TestResolveEtcd_NormalizesTLSFiles(t *testing.T) {
 
 	// A CA alone is valid: server authentication without a client certificate.
 	caOnly, err := ResolveEtcd(Etcd{
-		Endpoints: []string{"https://etcd.mxraven-production.svc.cluster.local:2379"},
+		Endpoints: []string{"https://etcd.corbie-production.svc.cluster.local:2379"},
 		TLSCAFile: "/etc/etcd/ca.crt",
 	})
 	require.NoError(t, err)
@@ -47,7 +47,7 @@ func TestResolveEtcd_NormalizesTLSFiles(t *testing.T) {
 
 func TestResolveEtcd_RequiresBothCertAndKey(t *testing.T) {
 	_, err := ResolveEtcd(Etcd{
-		Endpoints:   []string{"https://etcd.mxraven-production.svc.cluster.local:2379"},
+		Endpoints:   []string{"https://etcd.corbie-production.svc.cluster.local:2379"},
 		TLSCertFile: "/etc/etcd/tls.crt",
 	})
 	require.Error(t, err)

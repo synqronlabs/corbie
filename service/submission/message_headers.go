@@ -13,8 +13,8 @@ import (
 
 const (
 	messageIDHeader        = "Message-ID"
-	submissionMessageIDHdr = "X-MXR-ID"
-	originalMessageIDHdr   = "X-MXR-Original-Message-ID"
+	submissionMessageIDHdr = "X-Corbie-ID"
+	originalMessageIDHdr   = "X-Corbie-Original-Message-ID"
 	bccHeader              = "Bcc"
 	defaultMessageIDDomain = "localhost"
 )

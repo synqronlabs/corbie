@@ -59,7 +59,7 @@ func TestMTAAcceptanceNotificationCarriesRawAccess(t *testing.T) {
 	publisher, err := mailnotify.NewPublisher(transport, func(context.Context, string, string) (bool, error) { return true, nil })
 	require.NoError(t, err)
 	builder, err := mailnotify.BuilderFromConfig(config.MailNotify{
-		RawMessageBaseURL: "https://raw.example.test", TokenIssuer: "mxraven-test", TokenAudience: "raw-message-test",
+		RawMessageBaseURL: "https://raw.example.test", TokenIssuer: "corbie-test", TokenAudience: "raw-message-test",
 		TokenTTLSeconds: int((25 * time.Hour).Seconds()),
 		Signing:         config.HMACKeyRing{ActiveKID: "key-1", Keys: []config.HMACKey{{KID: "key-1", Secret: "test-signing-key-with-enough-bytes-for-hmac"}}},
 	})
@@ -118,7 +118,7 @@ func TestMTAAcceptanceNotificationRespectsDisabledListenerSetting(t *testing.T) 
 	publisher, err := mailnotify.NewPublisher(transport, func(context.Context, string, string) (bool, error) { return false, nil })
 	require.NoError(t, err)
 	builder, err := mailnotify.BuilderFromConfig(config.MailNotify{
-		RawMessageBaseURL: "https://raw.example.test", TokenIssuer: "mxraven-test", TokenAudience: "raw-message-test",
+		RawMessageBaseURL: "https://raw.example.test", TokenIssuer: "corbie-test", TokenAudience: "raw-message-test",
 		TokenTTLSeconds: int((25 * time.Hour).Seconds()),
 		Signing:         config.HMACKeyRing{ActiveKID: "key-1", Keys: []config.HMACKey{{KID: "key-1", Secret: "test-signing-key-with-enough-bytes-for-hmac"}}},
 	})

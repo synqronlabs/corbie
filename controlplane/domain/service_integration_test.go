@@ -68,7 +68,9 @@ func newFixture(t *testing.T) fixture {
 	f.svc, err = domain.NewService(domain.Options{
 		Store: f.q, Tx: tx, Keys: &keys{}, DNS: f.dns, Publisher: f.published, Logger: slog.New(slog.DiscardHandler),
 		DNSConfig: dns.DomainDNSConfig{PlatformZone: "Platform.Example.", RecordTTL: 300},
-		KeyGen:    func() (secrets.DKIMKeyPairSet, error) { return secrets.DKIMKeyPairSet{MXR1TXT: "a", MXR2TXT: "b"}, nil },
+		KeyGen: func() (secrets.DKIMKeyPairSet, error) {
+			return secrets.DKIMKeyPairSet{Selector1TXT: "a", Selector2TXT: "b"}, nil
+		},
 	})
 	require.NoError(t, err)
 	return f

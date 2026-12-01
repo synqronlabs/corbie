@@ -61,7 +61,7 @@ func newTestIdentity(t *testing.T) testIdentity {
 // request builds and signs an authorization request with the default key prefix.
 func (id testIdentity) request(t *testing.T, secret string) []byte {
 	t.Helper()
-	return id.requestFor(t, "mxr_key", secret)
+	return id.requestFor(t, "crb_key", secret)
 }
 
 // requestFor builds a request for a specific listener credential prefix. The prefix is the
@@ -104,17 +104,17 @@ func TestHandlerLockIsScopedToTheFailingCredential(t *testing.T) {
 
 	// Two failures against one credential exceed its burst and lock it.
 	for range 2 {
-		_, err := handler.Handle(ctx, identity.requestFor(t, "mxr_locked", "wrong-secret"), "")
+		_, err := handler.Handle(ctx, identity.requestFor(t, "crb_locked", "wrong-secret"), "")
 		require.NoError(t, err)
 	}
-	locked, err := budget.Locked(ctx, "mxr_locked")
+	locked, err := budget.Locked(ctx, "crb_locked")
 	require.NoError(t, err)
 	require.True(t, locked)
 
 	// A different credential is unaffected: the budget is per key prefix, so one
 	// attacker's bad keys cannot lock out other clients. Both keys resolve from
 	// the same store, so this isolates the budget rather than the lookup.
-	response, err := handler.Handle(ctx, identity.requestFor(t, "mxr_other", "other-secret"), "")
+	response, err := handler.Handle(ctx, identity.requestFor(t, "crb_other", "other-secret"), "")
 	require.NoError(t, err)
 	envelope, err := jwt.DecodeAuthorizationResponseClaims(string(response))
 	require.NoError(t, err)
@@ -273,7 +273,7 @@ func TestHandlerSealsBothDirectionsWhenXKeyIsConfigured(t *testing.T) {
 	request := jwt.NewAuthorizationRequestClaims(identity.userNkey)
 	request.Server.ID = identity.serverID
 	request.Server.XKey = identity.serverXKeyPub
-	request.ConnectOptions.Username = "mxr_key"
+	request.ConnectOptions.Username = "crb_key"
 	request.ConnectOptions.Password = "correct-secret"
 	token, err := request.Encode(identity.server)
 	require.NoError(t, err)
@@ -314,7 +314,7 @@ func TestHandlerRefusesSealedResponseWithoutLocalXKey(t *testing.T) {
 	request := jwt.NewAuthorizationRequestClaims(identity.userNkey)
 	request.Server.ID = identity.serverID
 	request.Server.XKey = identity.serverXKeyPub
-	request.ConnectOptions.Username = "mxr_key"
+	request.ConnectOptions.Username = "crb_key"
 	request.ConnectOptions.Password = "correct-secret"
 	token, err := request.Encode(identity.server)
 	require.NoError(t, err)

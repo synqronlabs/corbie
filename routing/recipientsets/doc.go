@@ -1,5 +1,5 @@
 // Package recipientsets holds tenant recipient-set membership snapshots used
-// by routing scripts (mx.sets:contains and mx.sets:any). Addresses are
+// by routing scripts (corbie.sets:contains and corbie.sets:any). Addresses are
 // normalized through internal/mailaddr's provider-canonical form on both the
 // stored and the runtime side, so provider-equivalent addresses match.
 // Snapshots are scoped to one tenant by their loader; the lazy source loads at

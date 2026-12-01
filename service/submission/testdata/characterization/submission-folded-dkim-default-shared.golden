@@ -58,7 +58,7 @@ type: corbie.v1.SmtpEgressTask
     "task_originated_at_unix_ms": "<now-unix-ms>"
   },
   "payload": {
-    "size_bytes": "629",
+    "size_bytes": "632",
     "envelope": {
       "mail_from": "frank@sender.example",
       "rcpt_to": [
@@ -77,7 +77,7 @@ type: corbie.v1.SmtpEgressTask
   "signing_policy": "SMTP_SIGNING_POLICY_STANDARD"
 }
 header_block:
-DKIM-Signature: v=1; d=sender.example; s=mxr1; a=rsa-sha256;
+DKIM-Signature: v=1; d=sender.example; s=s1; a=rsa-sha256;
 	c=relaxed/relaxed; t=<now-unix>; h=From:To:Subject:Date:Message-ID:
 	MIME-Version:Content-Type:From:To:Subject:Date:Message-ID:MIME-Version:
 	Content-Type; bh=u2o1uE9C+ZUfiGTp2DSl150VBAtuvQzdI0XPOk/ZZrM=; b=<signature>
@@ -94,7 +94,7 @@ Subject: A subject line that is long enough that a mail client folds it onto
 X-Mailer: ExampleMail 9.1
 MIME-Version: 1.0
 Content-Type: text/plain; charset=us-ascii
-X-MXR-ID: <folded.1@sender.example>
+X-Corbie-ID: <folded.1@sender.example>
 Message-ID: <folded.1@sender.example>
 
 Body after folded headers.
@@ -115,7 +115,7 @@ type: corbie.v1.MailEvent
   "task_id": "<uuid-3>",
   "sender_domain": "sender.example",
   "recipient_domain": "example.test",
-  "size_bytes": "629",
+  "size_bytes": "632",
   "usage_metric": "egress_task.smtp",
   "usage_units": "1",
   "delivery_channel": "MAIL_DELIVERY_CHANNEL_SMTP",

@@ -59,7 +59,7 @@ func newValkeyAdmissionLimiter(ctx context.Context, cfg config.SMTPMTARateLimits
 		DB:                cfg.Valkey.DB,
 		KeyPrefix:         cfg.Valkey.KeyPrefix,
 		HashTag:           rateLimitHashTag,
-		ClientName:        "mxraven-smtp-mta-rate-limit",
+		ClientName:        "corbie-smtp-mta-rate-limit",
 		ConnectTimeout:    time.Duration(cfg.Valkey.ConnectTimeoutSeconds) * time.Second,
 		ReservationTTL:    time.Duration(cfg.ReservationTTLSeconds) * time.Second,
 		ForceSingleClient: len(cfg.Valkey.Addresses) == 1,

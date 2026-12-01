@@ -22,8 +22,8 @@ func schedulerMailSettings() PlatformMailSettings {
 	return PlatformMailSettings{
 		Enabled:          true,
 		SupportAddress:   "support@example.test",
-		SiteBaseURL:      "https://mxraven.com",
-		DashboardBaseURL: "https://app.mxraven.com",
+		SiteBaseURL:      "https://corbie.com",
+		DashboardBaseURL: "https://app.corbie.com",
 	}
 }
 
@@ -62,7 +62,7 @@ func TestSchedulerQueuesDomainVerificationNotice(t *testing.T) {
 	})).Return(db.SystemMailJob{}, nil).Once()
 
 	domain := db.Domain{ID: domainID, TenantID: tenantID, DomainName: "northwind.example", Status: new("pending")}
-	result := dnsVerificationResult{SPFVerified: true, DKIMMXR1Verified: true, DKIMMXR2Verified: true, DKIMVerified: true, DMARCVerified: true, Status: "verified"}
+	result := dnsVerificationResult{SPFVerified: true, DKIMActiveVerified: true, DKIMStagingVerified: true, DKIMVerified: true, DMARCVerified: true, Status: "verified"}
 	require.NoError(t, enqueueDomainStatusNotice(context.Background(), queries, schedulerMailSettings(), domain, "pending", "verified", result, time.Now().UTC()))
 
 	require.Equal(t, string(systemmail.KindDomainVerified), captured.Kind)
@@ -99,7 +99,7 @@ func TestSchedulerQueuesOneNoticePerOwner(t *testing.T) {
 	})).Return(db.SystemMailJob{}, nil).Twice()
 
 	domain := db.Domain{ID: domainID, TenantID: tenantID, DomainName: "northwind.example", Status: new("pending")}
-	result := dnsVerificationResult{SPFVerified: true, DKIMMXR1Verified: true, DKIMMXR2Verified: true, DKIMVerified: true, DMARCVerified: true, Status: "verified"}
+	result := dnsVerificationResult{SPFVerified: true, DKIMActiveVerified: true, DKIMStagingVerified: true, DKIMVerified: true, DMARCVerified: true, Status: "verified"}
 	require.NoError(t, enqueueDomainStatusNotice(context.Background(), queries, schedulerMailSettings(), domain, "pending", "verified", result, time.Now().UTC()))
 
 	require.Len(t, dedupeKeys, 2)
@@ -128,6 +128,6 @@ func TestSchedulerQueuesRemainingOwnersWhenOneIsAlreadyScheduled(t *testing.T) {
 	})).Return(db.SystemMailJob{}, nil).Once()
 
 	domain := db.Domain{ID: domainID, TenantID: tenantID, DomainName: "northwind.example", Status: new("pending")}
-	result := dnsVerificationResult{SPFVerified: true, DKIMMXR1Verified: true, DKIMMXR2Verified: true, DKIMVerified: true, DMARCVerified: true, Status: "verified"}
+	result := dnsVerificationResult{SPFVerified: true, DKIMActiveVerified: true, DKIMStagingVerified: true, DKIMVerified: true, DMARCVerified: true, Status: "verified"}
 	require.NoError(t, enqueueDomainStatusNotice(context.Background(), queries, schedulerMailSettings(), domain, "pending", "verified", result, time.Now().UTC()))
 }

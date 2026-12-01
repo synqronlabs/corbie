@@ -6,7 +6,7 @@
 --   * build a fresh, strict environment for every invocation (no state
 --     survives between messages);
 --   * expose `mail` as a lazily loaded, read-only view over the host getter;
---   * expose `mx` as staged effects plus pure helpers, with client-side
+--   * expose `corbie` as staged effects plus pure helpers, with client-side
 --     argument checks (the host re-validates everything);
 --   * serialize the staged intents into one buffer for the host.
 --
@@ -428,7 +428,7 @@ local function encode_check(value)
 end
 
 ---------------------------------------------------------------------------
--- mx
+-- corbie
 ---------------------------------------------------------------------------
 
 local function check_options(opts, name, spec, level)
@@ -470,12 +470,12 @@ local function require_string(value, what, level)
   return value
 end
 
--- build_mx creates the mx surface once per pooled instance. Per-invocation
+-- build_corbie creates the corbie surface once per pooled instance. Per-invocation
 -- state lives in `state` (the listener type and the staging buffer), which
 -- invoke replaces before every run, so no closure is rebuilt per message and
 -- no staged intent survives into the next invocation.
-local function build_mx(state)
-  local mx = {}
+local function build_corbie(state)
+  local corbie = {}
 
   local function only(name, listener_type, level)
     if state.listener_type ~= listener_type then
@@ -517,96 +517,96 @@ local function build_mx(state)
     state.stage.intents[#state.stage.intents + 1] = { kind = "header." .. op, name = name, value = value }
   end
   function header.set(self, name, value)
-    method_receiver(self, header, "mx.header:set(name, value)", 2)
+    method_receiver(self, header, "corbie.header:set(name, value)", 2)
     header_op("set", require_string(name, "header name", 2), require_string(value, "header value", 2), 2)
   end
   function header.append(self, name, value)
-    method_receiver(self, header, "mx.header:append(name, value)", 2)
+    method_receiver(self, header, "corbie.header:append(name, value)", 2)
     header_op("append", require_string(name, "header name", 2), require_string(value, "header value", 2), 2)
   end
   function header.remove(self, name)
-    method_receiver(self, header, "mx.header:remove(name)", 2)
+    method_receiver(self, header, "corbie.header:remove(name)", 2)
     header_op("remove", require_string(name, "header name", 2), nil, 2)
   end
-  mx.header = header
+  corbie.header = header
 
   local recipients = {}
   function recipients.add(self, address)
-    method_receiver(self, recipients, "mx.recipients:add(address)", 2)
-    only("mx.recipients:add", "submission", 2)
+    method_receiver(self, recipients, "corbie.recipients:add(address)", 2)
+    only("corbie.recipients:add", "submission", 2)
     stage_non_terminal({ kind = "recipients.add", address = require_string(address, "recipient address", 2) }, 2)
   end
-  mx.recipients = recipients
+  corbie.recipients = recipients
 
   local archive = {}
   function archive.s3(self, opts)
-    method_receiver(self, archive, "mx.archive:s3{...}", 2)
-    only("mx.archive:s3", "mta", 2)
-    opts = check_options(opts, "mx.archive:s3", { ref = "string", key = "string" })
+    method_receiver(self, archive, "corbie.archive:s3{...}", 2)
+    only("corbie.archive:s3", "mta", 2)
+    opts = check_options(opts, "corbie.archive:s3", { ref = "string", key = "string" })
     stage_non_terminal({ kind = "archive.s3", ref = opts.ref, key = opts.key }, 2)
   end
-  mx.archive = archive
+  corbie.archive = archive
 
   local forward = {}
   function forward.smtp(self, opts)
-    method_receiver(self, forward, "mx.forward:smtp{...}", 2)
-    only("mx.forward:smtp", "mta", 2)
-    opts = check_options(opts, "mx.forward:smtp", { ref = "string" })
+    method_receiver(self, forward, "corbie.forward:smtp{...}", 2)
+    only("corbie.forward:smtp", "mta", 2)
+    opts = check_options(opts, "corbie.forward:smtp", { ref = "string" })
     stage_non_terminal({ kind = "forward.smtp", ref = opts.ref }, 2)
   end
-  mx.forward = forward
+  corbie.forward = forward
 
   -- Terminal effects.
   local deliver = {}
   function deliver.shared(self)
-    method_receiver(self, deliver, "mx.deliver:shared()", 2)
-    only("mx.deliver:shared", "submission", 2)
+    method_receiver(self, deliver, "corbie.deliver:shared()", 2)
+    only("corbie.deliver:shared", "submission", 2)
     stage_terminal({ kind = "deliver.shared" }, 2)
   end
   function deliver.dedicated(self, opts)
-    method_receiver(self, deliver, "mx.deliver:dedicated{...}", 2)
-    only("mx.deliver:dedicated", "submission", 2)
-    opts = check_options(opts, "mx.deliver:dedicated", { pool = "string" })
+    method_receiver(self, deliver, "corbie.deliver:dedicated{...}", 2)
+    only("corbie.deliver:dedicated", "submission", 2)
+    opts = check_options(opts, "corbie.deliver:dedicated", { pool = "string" })
     stage_terminal({ kind = "deliver.dedicated", pool = opts.pool }, 2)
   end
   function deliver.smarthost(self, opts)
-    method_receiver(self, deliver, "mx.deliver:smarthost{...}", 2)
-    only("mx.deliver:smarthost", "submission", 2)
-    opts = check_options(opts, "mx.deliver:smarthost", { ref = "string", pool = "string" })
+    method_receiver(self, deliver, "corbie.deliver:smarthost{...}", 2)
+    only("corbie.deliver:smarthost", "submission", 2)
+    opts = check_options(opts, "corbie.deliver:smarthost", { ref = "string", pool = "string" })
     stage_terminal({ kind = "deliver.smarthost", ref = opts.ref, pool = opts.pool }, 2)
   end
-  mx.deliver = deliver
+  corbie.deliver = deliver
 
   local relay = {}
   function relay.smtp(self, opts)
-    method_receiver(self, relay, "mx.relay:smtp{...}", 2)
-    only("mx.relay:smtp", "mta", 2)
-    opts = check_options(opts, "mx.relay:smtp", { ref = "string", pool = "string" })
+    method_receiver(self, relay, "corbie.relay:smtp{...}", 2)
+    only("corbie.relay:smtp", "mta", 2)
+    opts = check_options(opts, "corbie.relay:smtp", { ref = "string", pool = "string" })
     stage_terminal({ kind = "relay.smtp", ref = opts.ref, pool = opts.pool }, 2)
   end
-  mx.relay = relay
+  corbie.relay = relay
 
-  function mx.reply(opts)
-    only("mx.reply", "mta", 2)
-    opts = check_options(opts, "mx.reply", { template = "string" })
+  function corbie.reply(opts)
+    only("corbie.reply", "mta", 2)
+    opts = check_options(opts, "corbie.reply", { template = "string" })
     stage_terminal({ kind = "reply", template = opts.template }, 2)
   end
 
-  function mx.drop(opts)
-    opts = check_options(opts, "mx.drop", { reason = "string" })
+  function corbie.drop(opts)
+    opts = check_options(opts, "corbie.drop", { reason = "string" })
     stage_terminal({ kind = "drop", reason = opts.reason }, 2)
   end
 
   local response_spec = { code = "integer", enhanced = "string", text = "string", reason = "string" }
-  function mx.reject(opts)
-    opts = check_options(opts, "mx.reject", response_spec)
+  function corbie.reject(opts)
+    opts = check_options(opts, "corbie.reject", response_spec)
     stage_terminal(
       { kind = "reject", code = opts.code, enhanced = opts.enhanced, text = opts.text, reason = opts.reason },
       2
     )
   end
-  function mx.defer(opts)
-    opts = check_options(opts, "mx.defer", response_spec)
+  function corbie.defer(opts)
+    opts = check_options(opts, "corbie.defer", response_spec)
     stage_terminal(
       { kind = "defer", code = opts.code, enhanced = opts.enhanced, text = opts.text, reason = opts.reason },
       2
@@ -614,8 +614,8 @@ local function build_mx(state)
   end
 
   -- Request/response and helpers.
-  function mx.http(opts)
-    opts = check_options(opts, "mx.http", {
+  function corbie.http(opts)
+    opts = check_options(opts, "corbie.http", {
       ref = "string",
       method = "string",
       headers = "table",
@@ -625,7 +625,7 @@ local function build_mx(state)
     })
     local ok, problem = encode_check(opts)
     if not ok then
-      error("mx.http: " .. problem, 2)
+      error("corbie.http: " .. problem, 2)
     end
     local result = call(2, "http", opts)
     return result
@@ -633,112 +633,112 @@ local function build_mx(state)
 
   local sets = {}
   function sets.contains(self, ref, address)
-    method_receiver(self, sets, "mx.sets:contains(ref, address)", 2)
+    method_receiver(self, sets, "corbie.sets:contains(ref, address)", 2)
     local result = call(2, "sets.contains", require_string(ref, "set name", 2), require_string(address, "address", 2))
     return result
   end
   function sets.any(self, ref, addresses)
-    method_receiver(self, sets, "mx.sets:any(ref, addresses)", 2)
+    method_receiver(self, sets, "corbie.sets:any(ref, addresses)", 2)
     if type(addresses) ~= "table" then
-      error("mx.sets:any expects an array of addresses", 2)
+      error("corbie.sets:any expects an array of addresses", 2)
     end
     local result = call(2, "sets.any", require_string(ref, "set name", 2), addresses)
     return result
   end
-  mx.sets = sets
+  corbie.sets = sets
 
   local cidr = {}
   function cidr.contains(self, address, prefix)
-    method_receiver(self, cidr, "mx.cidr:contains(address, cidr)", 2)
+    method_receiver(self, cidr, "corbie.cidr:contains(address, cidr)", 2)
     local result = call(2, "cidr.contains", require_string(address, "address", 2), require_string(prefix, "cidr", 2))
     return result
   end
-  mx.cidr = cidr
+  corbie.cidr = cidr
 
   local addr = {}
   function addr.domain(self, value)
-    method_receiver(self, addr, "mx.addr:domain(address)", 2)
+    method_receiver(self, addr, "corbie.addr:domain(address)", 2)
     local result = call(2, "addr.domain", require_string(value, "address", 2))
     return result
   end
   addr["local"] = function(self, value)
-    method_receiver(self, addr, "mx.addr:local(address)", 2)
+    method_receiver(self, addr, "corbie.addr:local(address)", 2)
     local result = call(2, "addr.local", require_string(value, "address", 2))
     return result
   end
   function addr.normalize(self, value)
-    method_receiver(self, addr, "mx.addr:normalize(address)", 2)
+    method_receiver(self, addr, "corbie.addr:normalize(address)", 2)
     local result = call(2, "addr.normalize", require_string(value, "address", 2))
     return result
   end
-  mx.addr = addr
+  corbie.addr = addr
 
   local text = {}
   function text.slugify(self, value)
-    method_receiver(self, text, "mx.text:slugify(text)", 2)
+    method_receiver(self, text, "corbie.text:slugify(text)", 2)
     local result = call(2, "text.slugify", require_string(value, "text", 2))
     return result
   end
   function text.matches(self, value, pattern)
-    method_receiver(self, text, "mx.text:matches(text, pattern)", 2)
+    method_receiver(self, text, "corbie.text:matches(text, pattern)", 2)
     local result = call(2, "text.matches", require_string(value, "text", 2), require_string(pattern, "pattern", 2))
     return result
   end
-  mx.text = text
+  corbie.text = text
 
   local hash = {}
   function hash.sha256_hex(self, value)
-    method_receiver(self, hash, "mx.hash:sha256_hex(text)", 2)
+    method_receiver(self, hash, "corbie.hash:sha256_hex(text)", 2)
     local result = call(2, "hash.sha256_hex", require_string(value, "text", 2))
     return result
   end
-  mx.hash = hash
+  corbie.hash = hash
 
   local json = {}
   function json.encode(self, value)
-    method_receiver(self, json, "mx.json:encode(value)", 2)
+    method_receiver(self, json, "corbie.json:encode(value)", 2)
     local ok, problem = encode_check(value)
     if not ok then
-      error("mx.json:encode: " .. problem, 2)
+      error("corbie.json:encode: " .. problem, 2)
     end
     local result = call(2, "json.encode", value)
     return result
   end
   function json.decode(self, value)
-    method_receiver(self, json, "mx.json:decode(text)", 2)
+    method_receiver(self, json, "corbie.json:decode(text)", 2)
     local result = call(2, "json.decode", require_string(value, "json text", 2))
     if result[1] then
       return result[2]
     end
     return nil, result[2]
   end
-  mx.json = json
+  corbie.json = json
 
-  function mx.log(message)
+  function corbie.log(message)
     local tm = type(message)
     if tm == "table" then
-      error("mx.log accepts strings; use mx.json:encode to log a table", 2)
+      error("corbie.log accepts strings; use corbie.json:encode to log a table", 2)
     elseif tm ~= "string" then
       message = tostring(message)
     end
     H.log(message)
   end
 
-  for key, value in next, mx do
+  for key, value in next, corbie do
     if type(value) == "table" then
-      mx[key] = freeze(value, "mx is read-only")
+      corbie[key] = freeze(value, "corbie is read-only")
     end
   end
   return setmetatable({}, {
     __index = function(_, key)
-      local value = mx[key]
+      local value = corbie[key]
       if value == nil then
-        error("mx has no member '" .. tostring(key) .. "'", 2)
+        error("corbie has no member '" .. tostring(key) .. "'", 2)
       end
       return value
     end,
     __newindex = function()
-      error("mx is read-only", 2)
+      error("corbie is read-only", 2)
     end,
     __metatable = false,
   })
@@ -838,7 +838,7 @@ end
 local MODE_HANDLE = 0
 
 local state = { listener_type = nil, stage = nil }
-local mx_surface = build_mx(state)
+local corbie_surface = build_corbie(state)
 
 return function(chunk, mode)
   local env = new_env()
@@ -849,7 +849,7 @@ return function(chunk, mode)
 
   local handle = rawget(env, "handle")
   if type(handle) ~= "function" then
-    error("script must define function handle(mail, mx)", 0)
+    error("script must define function handle(mail, corbie)", 0)
   end
   if mode ~= MODE_HANDLE then
     H.result(encode({ ok = true }))
@@ -861,7 +861,7 @@ return function(chunk, mode)
   local stage = { intents = {}, header_ops = 0, non_terminal = 0, terminal = nil }
   state.listener_type = listener.type
   state.stage = stage
-  handle(build_mail(), mx_surface)
+  handle(build_mail(), corbie_surface)
   state.stage = nil
   H.result(encode({ intents = stage.intents, terminal = stage.terminal }))
 end

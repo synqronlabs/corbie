@@ -14,7 +14,7 @@ import (
 )
 
 // serviceOTLPEndpoint receives a service command's telemetry when neither OTEL_EXPORTER_OTLP_ENDPOINT
-// nor a signal-specific endpoint is set: the address mxRaven's cmd/* exported to.
+// nor a signal-specific endpoint is set: the address Corbie's cmd/* exported to.
 const serviceOTLPEndpoint = "localhost:4317"
 
 // serviceShutdownTimeout bounds what a service command waits for after its context ends: flushing

@@ -26,8 +26,8 @@ func TestInboundRouteDNSVerificationDriver(t *testing.T) {
 		wantMX     bool
 		wantStatus string
 	}{
-		{name: "matching TXT and one matching MX verify", initial: "pending", txts: []string{"unrelated", "mxraven-inbound=inb-test"}, mxs: []*net.MX{{Host: "backup.example."}, {Host: "SMTP.MXRAVEN.TEST."}}, wantTXT: true, wantMX: true, wantStatus: "verified"},
-		{name: "lost TXT suspends verified route", initial: "verified", mxs: []*net.MX{{Host: "smtp.mxraven.test."}}, wantMX: true, wantStatus: "suspended"},
+		{name: "matching TXT and one matching MX verify", initial: "pending", txts: []string{"unrelated", "corbie-inbound=inb-test"}, mxs: []*net.MX{{Host: "backup.example."}, {Host: "SMTP.corbie.TEST."}}, wantTXT: true, wantMX: true, wantStatus: "verified"},
+		{name: "lost TXT suspends verified route", initial: "verified", mxs: []*net.MX{{Host: "smtp.corbie.test."}}, wantMX: true, wantStatus: "suspended"},
 		{name: "missing records keep new route pending", initial: "pending", wantStatus: "pending"},
 	}
 	for _, tt := range tests {
@@ -51,8 +51,8 @@ func TestInboundRouteDNSVerificationDriver(t *testing.T) {
 			}
 			driver := newInboundRouteDNSVerificationDriver(
 				slog.New(slog.DiscardHandler), queries,
-				config.ControlPlaneDNS{InboundSMTPHostname: "smtp.mxraven.test"},
-				&fakeDNSChecker{txts: map[string][]string{"_mxraven-inbound.inbound.example.com": tt.txts}, mxs: map[string][]*net.MX{"inbound.example.com": tt.mxs}},
+				config.ControlPlaneDNS{InboundSMTPHostname: "smtp.corbie.test"},
+				&fakeDNSChecker{txts: map[string][]string{"_corbie-inbound.inbound.example.com": tt.txts}, mxs: map[string][]*net.MX{"inbound.example.com": tt.mxs}},
 			)
 			err = driver.ProcessJob(t.Context(), db.WorkflowJob{JobType: reconcile.JobTypeInboundRouteDNSVerify, Payload: payload})
 			require.NoError(t, err)

@@ -25,7 +25,7 @@ import (
 	"corbie.sh/telemetry"
 )
 
-const instrumentationName = "github.com/synqronlabs/mxraven/pkg/messaging"
+const instrumentationName = "corbie.sh/bus"
 
 var ackErrors, _ = otel.Meter(instrumentationName).Int64Counter(
 	"corbie.messaging.ack_errors_total",
@@ -77,7 +77,7 @@ func DedupeMessageID(parts ...string) string {
 		_, _ = hash.Write([]byte(trimmed))
 		_, _ = hash.Write([]byte{0})
 	}
-	return "mxraven:" + hex.EncodeToString(hash.Sum(nil))
+	return "corbie:" + hex.EncodeToString(hash.Sum(nil))
 }
 
 // jetStreamDuplicateMessageConflictCode is the JetStream API error code for a

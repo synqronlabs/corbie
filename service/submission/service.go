@@ -41,7 +41,7 @@ import (
 )
 
 const (
-	instrumentationName     = "github.com/synqronlabs/mxraven/internal/services/smtp-submission"
+	instrumentationName     = "corbie.sh/service/submission"
 	listenerType            = "submission"
 	deliveryByMinSeconds    = 300
 	maxSubmissionRecipients = 100

@@ -22,7 +22,7 @@ const (
 	SourceDSN = "dsn"
 	SourceARF = "arf"
 
-	FeedbackIDHeader = "X-MXR-Feedback-ID"
+	FeedbackIDHeader = "X-Corbie-Feedback-ID"
 )
 
 var smtpStatusRE = regexp.MustCompile(`\b([245]\d\d)\b`)
@@ -251,7 +251,7 @@ func tokenFromHeaderValue(value string) []string {
 		return nil
 	}
 	value = strings.Trim(value, "<>")
-	value = strings.TrimPrefix(value, "mxr.")
+	value = strings.TrimPrefix(value, "corbie.")
 	if strings.Contains(value, "@") {
 		local, _, _ := strings.Cut(value, "@")
 		if strings.HasPrefix(strings.ToLower(local), "b+") {

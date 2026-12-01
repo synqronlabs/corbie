@@ -31,8 +31,8 @@ UPDATE domains
 SET sending_enabled = TRUE,
     dmarc_report_address = sqlc.narg('dmarc_report_address')::text,
     spf_verified = FALSE,
-    dkim_mxr1_verified = FALSE,
-    dkim_mxr2_verified = FALSE,
+    dkim_active_verified = FALSE,
+    dkim_staging_verified = FALSE,
     dkim_verified = FALSE,
     dmarc_verified = FALSE,
     dns_last_checked_at = NULL,
@@ -157,8 +157,8 @@ ORDER BY d.tenant_id, d.domain_name, d.id;
 -- name: UpdateDomainVerification :one
 UPDATE domains
 SET spf_verified   = $2,
-    dkim_mxr1_verified = $3,
-    dkim_mxr2_verified = $4,
+    dkim_active_verified = $3,
+    dkim_staging_verified = $4,
     dkim_verified  = $3 AND $4,
     dmarc_verified = $5,
     status         = $6,

@@ -23,7 +23,7 @@ import (
 
 // HTTP budgets. Every one is a compiled constant.
 const (
-	// MaxHTTPCalls is the number of mx.http calls per invocation.
+	// MaxHTTPCalls is the number of corbie.http calls per invocation.
 	MaxHTTPCalls = 2
 	// DefaultHTTPTimeout applies when a script does not ask for timeout_ms.
 	DefaultHTTPTimeout = 100 * time.Millisecond
@@ -94,7 +94,7 @@ type host struct {
 	http   HTTPCaller
 	trace  bool
 	budget time.Time
-	// httpCache and revisionID let repeated identical mx.http calls in one
+	// httpCache and revisionID let repeated identical corbie.http calls in one
 	// transaction share a response.
 	httpCache  *HTTPCache
 	revisionID uuid.UUID
@@ -117,7 +117,7 @@ func (h *host) Fact(path string) (any, bool) {
 	return h.facts.Lookup(path)
 }
 
-// Call implements luabox.Host by dispatching one mx helper or effect call.
+// Call implements luabox.Host by dispatching one corbie helper or effect call.
 func (h *host) Call(ctx context.Context, op string, args []any) (any, error) {
 	if h.trace {
 		h.traceEntries = append(h.traceEntries, TraceEntry{Op: op})
@@ -160,7 +160,7 @@ func (h *host) Call(ctx context.Context, op string, args []any) (any, error) {
 		}
 		encoded, err := json.Marshal(args[0])
 		if err != nil {
-			return nil, fmt.Errorf("mx.json:encode: %w", err)
+			return nil, fmt.Errorf("corbie.json:encode: %w", err)
 		}
 		return string(encoded), nil
 	case "json.decode":
@@ -180,14 +180,14 @@ func (h *host) Call(ctx context.Context, op string, args []any) (any, error) {
 // patterns are cached for the invocation.
 func (h *host) matches(text, pattern string) (any, error) {
 	if len(pattern) > maxPatternBytes {
-		return nil, fmt.Errorf("mx.text:matches pattern exceeds %d bytes", maxPatternBytes)
+		return nil, fmt.Errorf("corbie.text:matches pattern exceeds %d bytes", maxPatternBytes)
 	}
 	compiled, ok := h.patterns[pattern]
 	if !ok {
 		var err error
 		compiled, err = regexp.Compile(pattern)
 		if err != nil {
-			return nil, fmt.Errorf("mx.text:matches: invalid pattern: %w", err)
+			return nil, fmt.Errorf("corbie.text:matches: invalid pattern: %w", err)
 		}
 		if h.patterns == nil {
 			h.patterns = map[string]*regexp.Regexp{}
@@ -248,7 +248,7 @@ func cidrContains(address, prefix string) (any, error) {
 	}
 	parsed, err := netip.ParsePrefix(prefix)
 	if err != nil {
-		return nil, fmt.Errorf("mx.cidr:contains: invalid CIDR %q", prefix)
+		return nil, fmt.Errorf("corbie.cidr:contains: invalid CIDR %q", prefix)
 	}
 	return parsed.Contains(ip.Unmap()) || parsed.Contains(ip), nil
 }
@@ -282,7 +282,7 @@ func (h *host) callHTTP(ctx context.Context, args []any) (any, error) {
 		return nil, fmt.Errorf("endpoint %q is not declared under deps.endpoint", endpoint)
 	}
 	if len(h.httpCalls) >= MaxHTTPCalls {
-		return nil, fmt.Errorf("mx.http allows %d calls per invocation", MaxHTTPCalls)
+		return nil, fmt.Errorf("corbie.http allows %d calls per invocation", MaxHTTPCalls)
 	}
 	method, _ := options["method"].(string)
 	if method == "" {
@@ -290,14 +290,14 @@ func (h *host) callHTTP(ctx context.Context, args []any) (any, error) {
 	}
 	body, _ := options["body"].(string)
 	if h.requestBytes+len(body) > MaxHTTPRequestBodyBytes {
-		return nil, fmt.Errorf("mx.http request bodies exceed %d bytes for this invocation", MaxHTTPRequestBodyBytes)
+		return nil, fmt.Errorf("corbie.http request bodies exceed %d bytes for this invocation", MaxHTTPRequestBodyBytes)
 	}
 	h.requestBytes += len(body)
 
 	timeout := DefaultHTTPTimeout
 	if requested, ok := options["timeout_ms"].(int64); ok {
 		if requested <= 0 {
-			return nil, errors.New("mx.http timeout_ms must be positive")
+			return nil, errors.New("corbie.http timeout_ms must be positive")
 		}
 		timeout = time.Duration(requested) * time.Millisecond
 	}
@@ -391,7 +391,7 @@ func stringMap(value any, field string) (map[string]string, error) {
 		if list, isList := value.([]any); isList && len(list) == 0 {
 			return nil, nil
 		}
-		return nil, fmt.Errorf("mx.http %s must be a table of strings", field)
+		return nil, fmt.Errorf("corbie.http %s must be a table of strings", field)
 	}
 	out := make(map[string]string, len(entries))
 	for key, item := range entries {
@@ -401,7 +401,7 @@ func stringMap(value any, field string) (map[string]string, error) {
 		case int64, float64, bool:
 			out[key] = fmt.Sprint(typed)
 		default:
-			return nil, fmt.Errorf("mx.http %s[%q] must be a string", field, key)
+			return nil, fmt.Errorf("corbie.http %s[%q] must be a string", field, key)
 		}
 	}
 	return out, nil

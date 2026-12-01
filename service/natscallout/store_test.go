@@ -52,9 +52,9 @@ func TestDBStoreMapsCandidatesAndSkipsUnknownListenerTypes(t *testing.T) {
 	store, err := NewDBStore(querier)
 	require.NoError(t, err)
 
-	candidates, err := store.ListListenerCredentialsByUsername(context.Background(), "mxr_key")
+	candidates, err := store.ListListenerCredentialsByUsername(context.Background(), "crb_key")
 	require.NoError(t, err)
-	assert.Equal(t, "mxr_key", querier.prefix)
+	assert.Equal(t, "crb_key", querier.prefix)
 	require.Len(t, candidates, 1)
 	assert.Equal(t, CredentialCandidate{
 		SecretHash:           "hash-1",
@@ -74,7 +74,7 @@ func TestDBStoreWrapsQueryFailure(t *testing.T) {
 	store, err := NewDBStore(&fakeCredentialQuerier{err: errors.New("connection reset")})
 	require.NoError(t, err)
 
-	_, err = store.ListListenerCredentialsByUsername(context.Background(), "mxr_key")
+	_, err = store.ListListenerCredentialsByUsername(context.Background(), "crb_key")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "connection reset")
 }

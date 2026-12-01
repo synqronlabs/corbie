@@ -61,12 +61,12 @@ func run(t *testing.T, program *Program, host Host, timeout time.Duration) (*Res
 func TestRunStagesIntentsAndLogs(t *testing.T) {
 	engine := newTestEngine(t)
 	program := compile(t, engine, `
-function handle(mail, mx)
-  mx.log("subject " .. mail.message.subject)
-  mx.log(#mail.envelope.rcpt_to)
-  mx.header:set("X-Seen", mail.headers:get("x-tag"))
+function handle(mail, corbie)
+  corbie.log("subject " .. mail.message.subject)
+  corbie.log(#mail.envelope.rcpt_to)
+  corbie.header:set("X-Seen", mail.headers:get("x-tag"))
   if mail.message.size_bytes > 10 then
-    return mx.drop{ reason = "big" }
+    return corbie.drop{ reason = "big" }
   end
 end`)
 	result, err := run(t, program, mtaHost(), time.Second)
@@ -92,10 +92,10 @@ func TestPooledRunsShareNoState(t *testing.T) {
 	program := compile(t, engine, `
 local counter = 0
 local staged = {}
-function handle(mail, mx)
+function handle(mail, corbie)
   counter = counter + 1
   staged[#staged + 1] = "x"
-  mx.log(counter .. ":" .. #staged)
+  corbie.log(counter .. ":" .. #staged)
 end`)
 	for i := range 3 {
 		result, err := run(t, program, mtaHost(), time.Second)
@@ -108,7 +108,7 @@ end`)
 	}
 
 	// Shared library tables are read-only, so they cannot carry state.
-	program = compile(t, engine, `function handle(mail, mx) string.leak = 1 end`)
+	program = compile(t, engine, `function handle(mail, corbie) string.leak = 1 end`)
 	if _, err := run(t, program, mtaHost(), time.Second); err == nil {
 		t.Fatal("writing the string library succeeded")
 	}
@@ -116,7 +116,7 @@ end`)
 
 func TestSyntaxErrorCarriesLine(t *testing.T) {
 	engine := newTestEngine(t)
-	_, err := engine.Compile(context.Background(), "function handle(mail, mx)\n  if then\nend")
+	_, err := engine.Compile(context.Background(), "function handle(mail, corbie)\n  if then\nend")
 	var fault *FaultError
 	if !errors.As(err, &fault) || fault.Kind != FaultSyntax || fault.Line != 2 {
 		t.Fatalf("Compile error = %v, want syntax fault at line 2", err)
@@ -141,35 +141,35 @@ func TestAdversarialCorpus(t *testing.T) {
 		source string
 		kinds  []FaultKind
 	}{
-		{"infinite loop", `function handle(mail, mx) while true do end end`, []FaultKind{FaultDeadline}},
+		{"infinite loop", `function handle(mail, corbie) while true do end end`, []FaultKind{FaultDeadline}},
 		// Unbounded recursion grows the instance's linear memory towards the
 		// 8 MiB cap and also consumes wall clock, so which budget fires first
 		// depends on how fast the interpreter runs. Both are a legitimate
 		// stop; the memory cap is proven deterministically by the allocation
 		// cases below.
-		{"deep recursion", `local function f(n) return f(n + 1) + 1 end function handle(mail, mx) f(1) end`, []FaultKind{FaultMemory, FaultDeadline}},
-		{"string doubling", `function handle(mail, mx) local s = "x" while true do s = s .. s end end`, []FaultKind{FaultMemory}},
-		{"large table", `function handle(mail, mx) local t = {} for i = 1, 1e9 do t[i] = i end end`, []FaultKind{FaultMemory}},
-		{"string.rep", `function handle(mail, mx) local s = string.rep("x", 1 << 30) end`, []FaultKind{FaultMemory}},
-		{"pathological pattern", `function handle(mail, mx) local s = string.rep("a", 4000) .. "b" while true do s:find(string.rep("a*", 200) .. "c") end end`, []FaultKind{FaultRuntime}},
-		{"backtracking pattern", `function handle(mail, mx) local s = string.rep("a", 30) while true do s:find(string.rep("a?", 30) .. string.rep("a", 30) .. "b") end end`, []FaultKind{FaultDeadline}},
-		{"self-referential table", `function handle(mail, mx) local t = {} t.t = t mx.json:encode(t) end`, []FaultKind{FaultRuntime}},
-		{"host call in a loop", `function handle(mail, mx) while true do mx.log("x") end end`, []FaultKind{FaultDeadline}},
-		{"host error at call site", "function handle(mail, mx)\n  mx.addr:domain(\"a@b.example\")\nend", []FaultKind{FaultRuntime}},
-		{"error object table", `function handle(mail, mx) error({}) end`, []FaultKind{FaultRuntime}},
-		{"global assignment", `function handle(mail, mx) leaked = 1 end`, []FaultKind{FaultRuntime}},
-		{"undefined global", `function handle(mail, mx) return os.time() end`, []FaultKind{FaultRuntime}},
-		{"no pcall", `function handle(mail, mx) pcall(error, "x") end`, []FaultKind{FaultRuntime}},
-		{"no load", `function handle(mail, mx) load("return 1")() end`, []FaultKind{FaultRuntime}},
-		{"no string.dump", `function handle(mail, mx) string.dump(handle) end`, []FaultKind{FaultRuntime}},
-		{"no math.random", `function handle(mail, mx) math.random() end`, []FaultKind{FaultRuntime}},
-		{"string metatable hidden", `function handle(mail, mx) getmetatable("").__index.x = 1 end`, []FaultKind{FaultRuntime}},
-		{"mail read-only", `function handle(mail, mx) mail.message.subject = "x" end`, []FaultKind{FaultRuntime}},
-		{"second terminal", `function handle(mail, mx) mx.drop{} mx.reject{} end`, []FaultKind{FaultRuntime}},
-		{"wrong listener", `function handle(mail, mx) mx.deliver:shared() end`, []FaultKind{FaultRuntime}},
-		{"missing colon", `function handle(mail, mx) mx.header.set("X-A", "1") end`, []FaultKind{FaultRuntime}},
-		{"unknown mx member", `function handle(mail, mx) mx.exec("rm") end`, []FaultKind{FaultRuntime}},
-		{"log a table", `function handle(mail, mx) mx.log({}) end`, []FaultKind{FaultRuntime}},
+		{"deep recursion", `local function f(n) return f(n + 1) + 1 end function handle(mail, corbie) f(1) end`, []FaultKind{FaultMemory, FaultDeadline}},
+		{"string doubling", `function handle(mail, corbie) local s = "x" while true do s = s .. s end end`, []FaultKind{FaultMemory}},
+		{"large table", `function handle(mail, corbie) local t = {} for i = 1, 1e9 do t[i] = i end end`, []FaultKind{FaultMemory}},
+		{"string.rep", `function handle(mail, corbie) local s = string.rep("x", 1 << 30) end`, []FaultKind{FaultMemory}},
+		{"pathological pattern", `function handle(mail, corbie) local s = string.rep("a", 4000) .. "b" while true do s:find(string.rep("a*", 200) .. "c") end end`, []FaultKind{FaultRuntime}},
+		{"backtracking pattern", `function handle(mail, corbie) local s = string.rep("a", 30) while true do s:find(string.rep("a?", 30) .. string.rep("a", 30) .. "b") end end`, []FaultKind{FaultDeadline}},
+		{"self-referential table", `function handle(mail, corbie) local t = {} t.t = t corbie.json:encode(t) end`, []FaultKind{FaultRuntime}},
+		{"host call in a loop", `function handle(mail, corbie) while true do corbie.log("x") end end`, []FaultKind{FaultDeadline}},
+		{"host error at call site", "function handle(mail, corbie)\n  corbie.addr:domain(\"a@b.example\")\nend", []FaultKind{FaultRuntime}},
+		{"error object table", `function handle(mail, corbie) error({}) end`, []FaultKind{FaultRuntime}},
+		{"global assignment", `function handle(mail, corbie) leaked = 1 end`, []FaultKind{FaultRuntime}},
+		{"undefined global", `function handle(mail, corbie) return os.time() end`, []FaultKind{FaultRuntime}},
+		{"no pcall", `function handle(mail, corbie) pcall(error, "x") end`, []FaultKind{FaultRuntime}},
+		{"no load", `function handle(mail, corbie) load("return 1")() end`, []FaultKind{FaultRuntime}},
+		{"no string.dump", `function handle(mail, corbie) string.dump(handle) end`, []FaultKind{FaultRuntime}},
+		{"no math.random", `function handle(mail, corbie) math.random() end`, []FaultKind{FaultRuntime}},
+		{"string metatable hidden", `function handle(mail, corbie) getmetatable("").__index.x = 1 end`, []FaultKind{FaultRuntime}},
+		{"mail read-only", `function handle(mail, corbie) mail.message.subject = "x" end`, []FaultKind{FaultRuntime}},
+		{"second terminal", `function handle(mail, corbie) corbie.drop{} corbie.reject{} end`, []FaultKind{FaultRuntime}},
+		{"wrong listener", `function handle(mail, corbie) corbie.deliver:shared() end`, []FaultKind{FaultRuntime}},
+		{"missing colon", `function handle(mail, corbie) corbie.header.set("X-A", "1") end`, []FaultKind{FaultRuntime}},
+		{"unknown corbie member", `function handle(mail, corbie) corbie.exec("rm") end`, []FaultKind{FaultRuntime}},
+		{"log a table", `function handle(mail, corbie) corbie.log({}) end`, []FaultKind{FaultRuntime}},
 	}
 	// A case whose allocations are cheap per step needs longer on a loaded
 	// machine, or the deadline fires before the memory cap it proves.
@@ -197,7 +197,7 @@ func TestAdversarialCorpus(t *testing.T) {
 	}
 
 	// The engine keeps serving after the corpus.
-	program := compile(t, engine, `function handle(mail, mx) mx.log("alive") end`)
+	program := compile(t, engine, `function handle(mail, corbie) corbie.log("alive") end`)
 	result, err := run(t, program, mtaHost(), time.Second)
 	if err != nil || len(result.Logs) != 1 {
 		t.Fatalf("engine unhealthy after corpus: %v %v", result, err)
@@ -207,10 +207,10 @@ func TestAdversarialCorpus(t *testing.T) {
 func TestLogCapsAndEscaping(t *testing.T) {
 	engine := newTestEngine(t)
 	program := compile(t, engine, `
-function handle(mail, mx)
-  mx.log("line\r\nforged: yes")
-  mx.log(string.rep("y", 1000))
-  for i = 1, 20 do mx.log("n" .. i) end
+function handle(mail, corbie)
+  corbie.log("line\r\nforged: yes")
+  corbie.log(string.rep("y", 1000))
+  for i = 1, 20 do corbie.log("n" .. i) end
 end`)
 	result, err := run(t, program, mtaHost(), time.Second)
 	if err != nil {
@@ -229,7 +229,7 @@ end`)
 
 func TestFaultKeepsLogsWritten(t *testing.T) {
 	engine := newTestEngine(t)
-	program := compile(t, engine, "function handle(mail, mx)\n  mx.log('before')\n  error('boom')\nend")
+	program := compile(t, engine, "function handle(mail, corbie)\n  corbie.log('before')\n  error('boom')\nend")
 	result, err := run(t, program, mtaHost(), time.Second)
 	var fault *FaultError
 	if !errors.As(err, &fault) || fault.Line != 3 || fault.Message != "boom" {
@@ -243,8 +243,8 @@ func TestFaultKeepsLogsWritten(t *testing.T) {
 func TestHostCallsAndPendingResults(t *testing.T) {
 	engine := newTestEngine(t)
 	program := compile(t, engine, `
-function handle(mail, mx)
-  mx.log(tostring(mx.addr:domain("Someone@Example.COM")))
+function handle(mail, corbie)
+  corbie.log(tostring(corbie.addr:domain("Someone@Example.COM")))
 end`)
 	host := &mapHost{facts: mtaHost().facts}
 	host.facts["listener"] = map[string]any{"type": "mta"}
@@ -256,7 +256,7 @@ end`)
 	// A host value larger than the guest's buffer arrives through the
 	// pending path intact.
 	bigHost := &bigFactHost{mapHost: mtaHost()}
-	program = compile(t, engine, `function handle(mail, mx) mx.log(#mail.message.subject) end`)
+	program = compile(t, engine, `function handle(mail, corbie) corbie.log(#mail.message.subject) end`)
 	result, err := run(t, program, bigHost, time.Second)
 	if err != nil {
 		t.Fatalf("Run big: %v", err)
@@ -315,10 +315,10 @@ func TestValueRoundTrip(t *testing.T) {
 func BenchmarkFactOnlyInvocation(b *testing.B) {
 	engine := newTestEngine(b)
 	bytecode, err := engine.Compile(context.Background(), `
-function handle(mail, mx)
-  if mail.verdicts and mail.verdicts.is_spam then return mx.reject{} end
-  if mail.envelope.mail_from == "" then return mx.drop{} end
-  mx.header:set("X-Route", mail.listener.type)
+function handle(mail, corbie)
+  if mail.verdicts and mail.verdicts.is_spam then return corbie.reject{} end
+  if mail.envelope.mail_from == "" then return corbie.drop{} end
+  corbie.header:set("X-Route", mail.listener.type)
 end`)
 	if err != nil {
 		b.Fatal(err)

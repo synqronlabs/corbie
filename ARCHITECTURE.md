@@ -101,11 +101,11 @@ identity/          tokens, sessions, roles and their scopes, the principal
 service/           one package per long-running service listed above
 routing/           the routing-script engine
   luabox/            Lua 5.4 compiled to WebAssembly, run by wazero (guest/ holds the C sources)
-  policy/            the mx effect surface, intent validation, outcome mapping
+  policy/            the corbie effect surface, intent validation, outcome mapping
   runtime/           evaluates a listener's published script inside the SMTP services
   actionvalidation/  routing action payload contract
-  recipientsets/     recipient-set snapshots for mx.sets
-  httpcall/          mx.http calls to workspace webhook endpoints
+  recipientsets/     recipient-set snapshots for corbie.sets
+  httpcall/          corbie.http calls to workspace webhook endpoints
 mail/              message and address libraries with no network or storage access
   mailaddr/  mailbody/  mailfacts/  dsn/  srs/  smtputf8/  feedbackreport/  feedbacktoken/  autoreplytmpl/
 ledger/            mail event model and publisher

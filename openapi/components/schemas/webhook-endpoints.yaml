@@ -81,8 +81,8 @@ SetWebhookEndpointCredentialRequest:
       maxLength: 100
       default: Authorization
       description: >-
-        Authorization, or an X- header such as X-API-Key. mxRaven's own
-        X-MxR- and X-MxRaven- prefixes are refused.
+        Authorization, or an X- header such as X-API-Key. Corbie's own
+        X-Corbie- prefixes are refused.
     value:
       type: string
       minLength: 1

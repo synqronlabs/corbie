@@ -62,8 +62,8 @@
 // strips trust-sensitive headers (DKIM/ARC/SPF/auth-result, Return-Path, and
 // spam/virus verdict headers, keeping only the first Received), canonicalizes
 // Bcc into the envelope, evaluates rules, applies non-terminal actions,
-// resolves the terminal action, stamps X-MXR-ID/Message-ID/
-// X-MXR-Original-Message-ID, writes the body to the pod's scratch volume,
+// resolves the terminal action, stamps X-Corbie-ID/Message-ID/
+// X-Corbie-Original-Message-ID, writes the body to the pod's scratch volume,
 // validates MIME, and builds tasks.
 // Header syntax is validated before and after mutations, and the deduplicated
 // envelope is capped at 100 recipients across RCPT TO, Bcc, and ADD_RECIPIENT.
@@ -74,9 +74,9 @@
 //
 // Routing runs the listener's published routing script once per transaction
 // (internal/mailpolicy; docs/concepts/routing-scripts.md) against the session,
-// envelope, and headers. Non-terminal intents are mx.header edits and
-// mx.recipients:add; terminal intents are mx.deliver:shared, mx.deliver:dedicated,
-// mx.deliver:smarthost, mx.drop, mx.reject, and mx.defer. A listener without a
+// envelope, and headers. Non-terminal intents are corbie.header edits and
+// corbie.recipients:add; terminal intents are corbie.deliver:shared, corbie.deliver:dedicated,
+// corbie.deliver:smarthost, corbie.drop, corbie.reject, and corbie.defer. A listener without a
 // script delivers through the shared pool, and a script fault applies that same
 // default; a script infrastructure fault answers 451 so the client retries.
 //

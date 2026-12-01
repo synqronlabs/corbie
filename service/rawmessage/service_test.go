@@ -254,8 +254,8 @@ var testTenantID = uuid.MustParse("11111111-1111-1111-1111-111111111111")
 const (
 	testSigningKID         = "local-test"
 	testRawMessageSecret   = "0123456789abcdef0123456789abcdef"
-	testRawMessageIssuer   = "mxraven.webhook-egress"
-	testRawMessageAudience = "mxraven.raw-message"
+	testRawMessageIssuer   = "corbie.webhook-egress"
+	testRawMessageAudience = "corbie.raw-message"
 )
 
 func testRawMessageService(t *testing.T, overrides rawmessage.Claims) (*Service, string, []byte) {

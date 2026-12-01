@@ -35,21 +35,21 @@ func (f *fakeKV) PutIfRevision(context.Context, string, string, int64) (bool, er
 }
 
 func TestKeyForName_ReversesLabelsUnderPrefix(t *testing.T) {
-	key, err := KeyForName("abc123.mxr1._domainkey.dkim.mxraven.email", Config{
+	key, err := KeyForName("abc123.s1._domainkey.dkim.corbie.test", Config{
 		PathPrefix: "/skydns",
 	})
 	require.NoError(t, err)
 
-	assert.Equal(t, "/skydns/email/mxraven/dkim/_domainkey/mxr1/abc123", key)
+	assert.Equal(t, "/skydns/test/corbie/dkim/_domainkey/s1/abc123", key)
 }
 
 func TestTXT_EncodesSkyDNSServiceRecord(t *testing.T) {
-	ops, err := TXT("abc123.bounces.mxraven.email", "spf", "v=spf1 ip4:192.0.2.100 -all", 600, Config{})
+	ops, err := TXT("abc123.bounces.corbie.test", "spf", "v=spf1 ip4:192.0.2.100 -all", 600, Config{})
 	require.NoError(t, err)
 	require.Len(t, ops, 1)
 
 	assert.Equal(t, etcd.OpPut, ops[0].Type)
-	assert.Equal(t, "/skydns/email/mxraven/bounces/abc123/spf", ops[0].Key)
+	assert.Equal(t, "/skydns/test/corbie/bounces/abc123/spf", ops[0].Key)
 
 	var got map[string]any
 	require.NoError(t, json.Unmarshal([]byte(ops[0].Value), &got))
@@ -58,22 +58,22 @@ func TestTXT_EncodesSkyDNSServiceRecord(t *testing.T) {
 }
 
 func TestMX_EncodesSkyDNSServiceRecord(t *testing.T) {
-	ops, err := MX("abc123.bounces.mxraven.email", "smtp.mxraven.email", 10, 600, Config{})
+	ops, err := MX("abc123.bounces.corbie.test", "smtp.corbie.test", 10, 600, Config{})
 	require.NoError(t, err)
 	require.Len(t, ops, 1)
 
-	assert.Equal(t, "/skydns/email/mxraven/bounces/abc123/mx", ops[0].Key)
+	assert.Equal(t, "/skydns/test/corbie/bounces/abc123/mx", ops[0].Key)
 
 	var got map[string]any
 	require.NoError(t, json.Unmarshal([]byte(ops[0].Value), &got))
-	assert.Equal(t, "smtp.mxraven.email.", got["host"])
+	assert.Equal(t, "smtp.corbie.test.", got["host"])
 	assert.Equal(t, float64(10), got["priority"])
 	assert.True(t, got["mail"].(bool))
 	assert.Equal(t, float64(600), got["ttl"])
 }
 
 func TestPTR_UsesReverseDNSPath(t *testing.T) {
-	ops, err := PTR("192.0.2.100", "mta-01.mxraven.email", 300, Config{})
+	ops, err := PTR("192.0.2.100", "mta-01.corbie.test", 300, Config{})
 	require.NoError(t, err)
 	require.Len(t, ops, 1)
 
@@ -81,7 +81,7 @@ func TestPTR_UsesReverseDNSPath(t *testing.T) {
 
 	var got map[string]any
 	require.NoError(t, json.Unmarshal([]byte(ops[0].Value), &got))
-	assert.Equal(t, "mta-01.mxraven.email.", got["host"])
+	assert.Equal(t, "mta-01.corbie.test.", got["host"])
 }
 
 func TestPTRName_IPv6(t *testing.T) {
@@ -100,8 +100,8 @@ func TestSendingDomainProducesOnlyTokenSpecificDKIMRecords(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, ops, 2)
 
-	assert.Equal(t, "/skydns/mx/corbie/dkim/_domainkey/mxr1/abc123/dkim", ops[0].Key)
-	assert.Equal(t, "/skydns/mx/corbie/dkim/_domainkey/mxr2/abc123/dkim", ops[1].Key)
+	assert.Equal(t, "/skydns/mx/corbie/dkim/_domainkey/s1/abc123/dkim", ops[0].Key)
+	assert.Equal(t, "/skydns/mx/corbie/dkim/_domainkey/s2/abc123/dkim", ops[1].Key)
 }
 
 func TestStoreDeleteName_DeletesOwnerChildrenOnly(t *testing.T) {
@@ -109,9 +109,9 @@ func TestStoreDeleteName_DeletesOwnerChildrenOnly(t *testing.T) {
 	store, err := New(kv, Config{})
 	require.NoError(t, err)
 
-	require.NoError(t, store.DeleteName(context.Background(), "abc123.bounces.mxraven.email"))
+	require.NoError(t, store.DeleteName(context.Background(), "abc123.bounces.corbie.test"))
 
-	assert.Equal(t, []string{"/skydns/email/mxraven/bounces/abc123/"}, kv.deleted)
+	assert.Equal(t, []string{"/skydns/test/corbie/bounces/abc123/"}, kv.deleted)
 }
 
 func TestStoreDeleteSendingDomainDeletesBounceRRSetAndDKIMOwners(t *testing.T) {
@@ -123,8 +123,8 @@ func TestStoreDeleteSendingDomainDeletesBounceRRSetAndDKIMOwners(t *testing.T) {
 
 	assert.Equal(t, []etcd.Op{
 		{Type: etcd.OpDeletePrefix, Key: "/skydns/mx/corbie/bounces/abc123/"},
-		{Type: etcd.OpDeletePrefix, Key: "/skydns/mx/corbie/dkim/_domainkey/mxr1/abc123/"},
-		{Type: etcd.OpDeletePrefix, Key: "/skydns/mx/corbie/dkim/_domainkey/mxr2/abc123/"},
+		{Type: etcd.OpDeletePrefix, Key: "/skydns/mx/corbie/dkim/_domainkey/s1/abc123/"},
+		{Type: etcd.OpDeletePrefix, Key: "/skydns/mx/corbie/dkim/_domainkey/s2/abc123/"},
 	}, kv.applied)
 }
 

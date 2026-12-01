@@ -8,7 +8,7 @@ Mail from {{.DomainName}} is being rejected, not queued. Receiving is not affect
 {{end}}{{end}}
 To restore it
 
-Put the records back as the DNS panel in your dashboard shows them. mxRaven
+Put the records back as the DNS panel in your dashboard shows them. Corbie
 rechecks on a schedule, so there is nothing to click, and we email you when the
 domain verifies again.
 {{if .CTA}}
@@ -16,6 +16,6 @@ domain verifies again.
 {{.CTA.URL}}
 {{end}}
 --
-This is a service notice about your mxRaven account. It is not marketing.
+This is a service notice about your Corbie account. It is not marketing.
 Questions? Email {{.SupportEmail}}.
-Sent by mxRaven.
+Sent by Corbie.

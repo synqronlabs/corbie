@@ -17,9 +17,9 @@ func catalog(t *testing.T) *Catalog {
 // Fixture envelope values. The support address is the real one and the host is
 // the production dashboard, so a rendered preview looks like the real message.
 const (
-	fixtureSupport = "mxRaven@synqronlabs.com"
-	fixtureHost    = "https://app.mxraven.com"
-	fixtureSite    = "https://mxraven.com"
+	fixtureSupport = "Corbie@synqronlabs.com"
+	fixtureHost    = "https://app.corbie.com"
+	fixtureSite    = "https://corbie.com"
 )
 
 // fixtures returns one complete sample for every kind. A kind without a fixture
@@ -73,7 +73,7 @@ func fixtures() map[Kind]any {
 				Facts: []Fact{
 					{Label: "Workspace", Value: "atlas"},
 					{Label: "Suspended on", Value: "3 August 2026 at 11:20 UTC"},
-					{Label: "Suspended by", Value: "mxRaven platform team"},
+					{Label: "Suspended by", Value: "Corbie platform team"},
 				},
 			},
 			WorkspaceName: "atlas",
@@ -136,7 +136,7 @@ func fixtures() map[Kind]any {
 				Facts: []Fact{
 					{Label: "Domain", Value: "northwind.example"},
 					{Label: "SPF", Value: "Verified"},
-					{Label: "DKIM", Value: "Verified (mxr1, mxr2)"},
+					{Label: "DKIM", Value: "Verified (s1, s2)"},
 					{Label: "DMARC", Value: "Verified"},
 				},
 				CTA: CTA{Label: "Open domains", URL: fixtureHost + "/domains"},
@@ -151,7 +151,7 @@ func fixtures() map[Kind]any {
 				Status:       Status{Label: "Domain suspended", Tone: "critical"},
 				Note: Callout{
 					Title: "Check that failed",
-					Body:  "The DKIM record at mxr1._domainkey.northwind.example no longer matches the published key.",
+					Body:  "The DKIM record at s1._domainkey.northwind.example no longer matches the published key.",
 				},
 				Facts: []Fact{
 					{Label: "Domain", Value: "northwind.example"},
@@ -162,7 +162,7 @@ func fixtures() map[Kind]any {
 				CTA: CTA{Label: "Review DNS records", URL: fixtureHost + "/domains"},
 			},
 			DomainName:  "northwind.example",
-			FailedCheck: "The DKIM record at mxr1._domainkey.northwind.example no longer matches the published key.",
+			FailedCheck: "The DKIM record at s1._domainkey.northwind.example no longer matches the published key.",
 			CheckedOn:   "6 August 2026",
 		},
 		KindDomainReverified: DomainReverifiedMessage{
@@ -200,7 +200,7 @@ func fixtures() map[Kind]any {
 				Status:       Status{Label: "Verification failed", Tone: "warning"},
 				Note: Callout{
 					Title: "What this means",
-					Body:  "The address stays unverified, and mxRaven refuses to save a routing rule that forwards to an unverified destination. Nothing is delivering to it today, so nothing breaks when you fix it.",
+					Body:  "The address stays unverified, and Corbie refuses to save a routing rule that forwards to an unverified destination. Nothing is delivering to it today, so nothing breaks when you fix it.",
 				},
 				Facts: []Fact{
 					{Label: "Destination", Value: "ops@partner.example"},

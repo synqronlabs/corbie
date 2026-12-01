@@ -27,7 +27,7 @@ import (
 func TestIntegrationS3EgressConsumesFromNATSAndStoresObjectInSilo(t *testing.T) {
 	natsClient := testutil.NewNATSClient(t)
 	silo := testutil.NewSilo(t)
-	bucketName := "mxraven-integration"
+	bucketName := "corbie-integration"
 	objectKey := "2026/05/message.eml"
 
 	s3Client := newS3Client(silo.Endpoint)

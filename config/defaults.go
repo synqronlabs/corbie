@@ -14,7 +14,7 @@ const (
 	DefaultSMTPTLSRefreshIntervalSeconds            = 300
 	DefaultSMTPSubmissionSourceAbuseBackend         = "memory"
 	DefaultSMTPSubmissionSourceAbuseValkeyAddress   = "localhost:6379"
-	DefaultSMTPSubmissionSourceAbuseValkeyKeyPrefix = "mxraven:smtp-submission:source-abuse"
+	DefaultSMTPSubmissionSourceAbuseValkeyKeyPrefix = "corbie:smtp-submission:source-abuse"
 	DefaultSMTPSubmissionSourceAbuseValkeyConnect   = 5
 
 	// DefaultNATSAuthCalloutAccount is the client-facing account a minted user
@@ -37,7 +37,7 @@ const (
 	// DefaultNATSAuthCalloutValkeyKeyPrefix namespaces this service's failure
 	// budget. It is its own namespace because the identity is the credential username,
 	// not a client address.
-	DefaultNATSAuthCalloutValkeyKeyPrefix = "mxraven:nats-auth-callout:budget"
+	DefaultNATSAuthCalloutValkeyKeyPrefix = "corbie:nats-auth-callout:budget"
 	// DefaultNATSAuthCalloutValkeyHashTag keeps every budget key in one cluster
 	// slot so the counter and its lock are read together.
 	DefaultNATSAuthCalloutValkeyHashTag = "{nats-auth-callout-budget}"
@@ -52,7 +52,7 @@ const (
 	DefaultSMTPSubmissionSourceReservationTTL       = 600
 	DefaultSMTPSubmissionThrottleBackend            = "memory"
 	DefaultSMTPSubmissionThrottleValkeyAddress      = "localhost:6379"
-	DefaultSMTPSubmissionThrottleValkeyKeyPrefix    = "mxraven:smtp-submission:reputation-throttle"
+	DefaultSMTPSubmissionThrottleValkeyKeyPrefix    = "corbie:smtp-submission:reputation-throttle"
 	DefaultSMTPSubmissionThrottleValkeyConnect      = 5
 	DefaultSMTPSubmissionThrottleRecipientRate      = 6000.0
 	DefaultSMTPSubmissionThrottleBurst              = 200
@@ -64,7 +64,7 @@ const (
 	DefaultSMTPMTATLSSecretPath                     = "services/smtp-mta/tls"
 	DefaultSMTPMTARateLimitBackend                  = "memory"
 	DefaultSMTPMTARateLimitValkeyAddress            = "localhost:6379"
-	DefaultSMTPMTARateLimitValkeyKeyPrefix          = "mxraven:smtp-mta:rate-limit"
+	DefaultSMTPMTARateLimitValkeyKeyPrefix          = "corbie:smtp-mta:rate-limit"
 	DefaultSMTPMTARateLimitValkeyConnectTimeout     = 5
 	DefaultSMTPMTARateLimitMessageRatePerMinute     = 600.0
 	DefaultSMTPMTARateLimitRecipientRatePerMinute   = 6000.0
@@ -95,8 +95,8 @@ const (
 	DefaultSMTPEgressAdaptiveMinRate                = 0.10
 	DefaultSMTPEgressAdaptiveRecovery               = 120
 	DefaultRawMessageMaxPayloadBytes                = 25 * 1024 * 1024
-	DefaultRawMessageTokenIssuer                    = "mxraven.webhook-egress"
-	DefaultRawMessageTokenAudience                  = "mxraven.raw-message"
+	DefaultRawMessageTokenIssuer                    = "corbie.webhook-egress"
+	DefaultRawMessageTokenAudience                  = "corbie.raw-message"
 	DefaultMailNotifyTokenIssuer                    = DefaultRawMessageTokenIssuer
 	DefaultRawMessageTokenTTL                       = 24 * 60 * 60
 	DefaultMailNotifyTokenTTLSeconds                = 25 * 60 * 60
@@ -123,8 +123,8 @@ const (
 	DefaultSMTPFeedbackAckWaitSeconds               = 120
 	DefaultSMTPFeedbackMaxPending                   = 1024
 	DefaultSMTPFeedbackMaxReportBytes               = 1024 * 1024
-	DefaultSMTPFeedbackTokenIssuer                  = "mxraven.smtp-feedback"
-	DefaultSMTPFeedbackTokenAudience                = "mxraven.smtp-feedback"
+	DefaultSMTPFeedbackTokenIssuer                  = "corbie.smtp-feedback"
+	DefaultSMTPFeedbackTokenAudience                = "corbie.smtp-feedback"
 	DefaultSMTPFeedbackTokenTTL                     = 15552000
 	DefaultSMTPFeedbackForwardTimeout               = 5
 	DefaultSMTPFeedbackGlobalThreshold              = 5
@@ -155,7 +155,7 @@ const (
 	DefaultControlPlaneAddr                         = ":8080"
 	DefaultControlPlaneRateLimitBackend             = "valkey"
 	DefaultControlPlaneRateLimitValkeyAddress       = "localhost:6379"
-	DefaultControlPlaneRateLimitValkeyKeyPrefix     = "mxraven:control-plane:rate-limit"
+	DefaultControlPlaneRateLimitValkeyKeyPrefix     = "corbie:control-plane:rate-limit"
 	DefaultControlPlaneRateLimitValkeyConnect       = 5
 	DefaultSchedulerWorkflowLease                   = 900
 	DefaultEdgeProbeAddr                            = ":8091"

@@ -44,7 +44,7 @@ import (
 )
 
 const (
-	instrumentationName         = "github.com/synqronlabs/mxraven/internal/services/smtp-mta"
+	instrumentationName         = "corbie.sh/service/mta"
 	deliveryByMinSeconds        = 300
 	metricActiveSessions        = "corbie.smtp_mta.active_sessions"
 	metricCommandTotal          = "corbie.smtp_mta.command_total"
@@ -1067,7 +1067,7 @@ func (s *session) resolveRecipientContexts(ctx context.Context, auth mailfacts.A
 	// One routing budget covers every script invocation of the transaction,
 	// so slow scripts cannot hold the DATA window open per recipient.
 	routingDeadline := time.Now().Add(mailpolicy.TransactionBudget)
-	// Recipients on one listener run the same revision; identical mx.http
+	// Recipients on one listener run the same revision; identical corbie.http
 	// calls among them reach the endpoint once.
 	httpCache := mailpolicy.NewHTTPCache()
 	for _, p := range pending {

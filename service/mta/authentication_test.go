@@ -72,7 +72,7 @@ func TestNewDKIMExpressionEnvTracksAlignedPasses(t *testing.T) {
 		Status: dkim.StatusPass,
 		Signature: &dkim.Signature{
 			Domain:   "mail.example.test",
-			Selector: "mx",
+			Selector: "cb",
 		},
 	}, {
 		Status: dkim.StatusPass,

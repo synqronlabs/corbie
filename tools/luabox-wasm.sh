@@ -63,7 +63,7 @@ build() {
       -std=gnu2x \
       -O2 \
       -ffile-prefix-map="$guest_dir"=. \
-      -DLUA_USER_H='"mxlua_user.h"' \
+      -DLUA_USER_H='"corbie_lua_user.h"' \
       -Icompat -I. -Ilua \
       -mexec-model=reactor \
       -Wl,-z,stack-size=524288 \

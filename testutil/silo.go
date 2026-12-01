@@ -12,8 +12,8 @@ import (
 // Fixed Silo test-container credentials. They are test-only values and never
 // used outside integration tests.
 const (
-	SiloAccessKey = "mxraven-access-key"
-	SiloSecretKey = "mxraven-secret-key"
+	SiloAccessKey = "corbie-access-key"
+	SiloSecretKey = "corbie-secret-key" //nolint:gosec // fixed test-only Silo credentials
 )
 
 // siloImage is a pinned Silo release rather than a floating tag so that

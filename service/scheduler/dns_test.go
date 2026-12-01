@@ -74,34 +74,34 @@ func (f *fakeDNSChecker) LookupTXT(_ context.Context, host string) ([]string, er
 }
 
 func TestDNSVerificationDriverVerifyDomainVerified(t *testing.T) {
-	mxr1PrivateKey, mxr1TXT := testDKIMMaterial(t)
-	mxr2PrivateKey, mxr2TXT := testDKIMMaterial(t)
+	s1PrivateKey, s1TXT := testDKIMMaterial(t)
+	s2PrivateKey, s2TXT := testDKIMMaterial(t)
 
 	driver := &dnsVerificationDriver{
 		dns: config.ControlPlaneDNS{
-			PlatformZone:        "mxraven.email",
-			InboundSMTPHostname: "smtp.mxraven.email",
+			PlatformZone:        "corbie.test",
+			InboundSMTPHostname: "smtp.corbie.test",
 		},
 		dnsChecker: &fakeDNSChecker{
 			cnames: map[string]string{
-				"bounces.example.com":         "tok123.bounces.mxraven.email.",
-				"mxr1._domainkey.example.com": "tok123.mxr1._domainkey.dkim.mxraven.email.",
-				"mxr2._domainkey.example.com": "tok123.mxr2._domainkey.dkim.mxraven.email.",
+				"bounces.example.com":       "tok123.bounces.corbie.test.",
+				"s1._domainkey.example.com": "tok123.s1._domainkey.dkim.corbie.test.",
+				"s2._domainkey.example.com": "tok123.s2._domainkey.dkim.corbie.test.",
 			},
 			txts: map[string][]string{
-				"tok123.bounces.mxraven.email":              {"v=spf1 ip4:192.0.2.100 -all"},
-				"tok123.mxr1._domainkey.dkim.mxraven.email": {mxr1TXT},
-				"tok123.mxr2._domainkey.dkim.mxraven.email": {mxr2TXT},
-				"_dmarc.example.com":                        {"v=DMARC1; p=reject"},
+				"tok123.bounces.corbie.test":            {"v=spf1 ip4:192.0.2.100 -all"},
+				"tok123.s1._domainkey.dkim.corbie.test": {s1TXT},
+				"tok123.s2._domainkey.dkim.corbie.test": {s2TXT},
+				"_dmarc.example.com":                    {"v=DMARC1; p=reject"},
 			},
 			mxs: map[string][]*net.MX{
-				"tok123.bounces.mxraven.email": {{Host: "smtp.mxraven.email.", Pref: 10}},
+				"tok123.bounces.corbie.test": {{Host: "smtp.corbie.test.", Pref: 10}},
 			},
 		},
 		domainKeys: &fakeDomainKeyReader{
 			keys: map[string]string{
-				"mxr1_private_key": mxr1PrivateKey,
-				"mxr2_private_key": mxr2PrivateKey,
+				"s1_private_key": s1PrivateKey,
+				"s2_private_key": s2PrivateKey,
 			},
 		},
 	}
@@ -116,40 +116,40 @@ func TestDNSVerificationDriverVerifyDomainVerified(t *testing.T) {
 	})
 	require.NoError(t, err)
 	assert.True(t, result.SPFVerified)
-	assert.True(t, result.DKIMMXR1Verified)
-	assert.True(t, result.DKIMMXR2Verified)
+	assert.True(t, result.DKIMActiveVerified)
+	assert.True(t, result.DKIMStagingVerified)
 	assert.True(t, result.DKIMVerified)
 	assert.True(t, result.DMARCVerified)
 	assert.Equal(t, "verified", result.Status)
 }
 
 func TestDNSVerificationDriverVerifyDomainSuspendsRegression(t *testing.T) {
-	mxr1PrivateKey, mxr1TXT := testDKIMMaterial(t)
-	mxr2PrivateKey, _ := testDKIMMaterial(t)
+	s1PrivateKey, s1TXT := testDKIMMaterial(t)
+	s2PrivateKey, _ := testDKIMMaterial(t)
 
 	driver := &dnsVerificationDriver{
 		dns: config.ControlPlaneDNS{
-			PlatformZone:        "mxraven.email",
-			InboundSMTPHostname: "smtp.mxraven.email",
+			PlatformZone:        "corbie.test",
+			InboundSMTPHostname: "smtp.corbie.test",
 		},
 		dnsChecker: &fakeDNSChecker{
 			cnames: map[string]string{
-				"bounces.example.com":         "tok123.bounces.mxraven.email.",
-				"mxr1._domainkey.example.com": "tok123.mxr1._domainkey.dkim.mxraven.email.",
+				"bounces.example.com":       "tok123.bounces.corbie.test.",
+				"s1._domainkey.example.com": "tok123.s1._domainkey.dkim.corbie.test.",
 			},
 			txts: map[string][]string{
-				"tok123.bounces.mxraven.email":              {"v=spf1 ip4:192.0.2.100 -all"},
-				"tok123.mxr1._domainkey.dkim.mxraven.email": {mxr1TXT},
-				"_dmarc.example.com":                        {"v=DMARC1; p=reject"},
+				"tok123.bounces.corbie.test":            {"v=spf1 ip4:192.0.2.100 -all"},
+				"tok123.s1._domainkey.dkim.corbie.test": {s1TXT},
+				"_dmarc.example.com":                    {"v=DMARC1; p=reject"},
 			},
 			mxs: map[string][]*net.MX{
-				"tok123.bounces.mxraven.email": {{Host: "smtp.mxraven.email.", Pref: 10}},
+				"tok123.bounces.corbie.test": {{Host: "smtp.corbie.test.", Pref: 10}},
 			},
 		},
 		domainKeys: &fakeDomainKeyReader{
 			keys: map[string]string{
-				"mxr1_private_key": mxr1PrivateKey,
-				"mxr2_private_key": mxr2PrivateKey,
+				"s1_private_key": s1PrivateKey,
+				"s2_private_key": s2PrivateKey,
 			},
 		},
 	}
@@ -164,8 +164,8 @@ func TestDNSVerificationDriverVerifyDomainSuspendsRegression(t *testing.T) {
 	})
 	require.NoError(t, err)
 	assert.True(t, result.SPFVerified)
-	assert.True(t, result.DKIMMXR1Verified)
-	assert.False(t, result.DKIMMXR2Verified)
+	assert.True(t, result.DKIMActiveVerified)
+	assert.False(t, result.DKIMStagingVerified)
 	assert.False(t, result.DKIMVerified)
 	assert.True(t, result.DMARCVerified)
 	assert.Equal(t, "suspended", result.Status)
@@ -173,7 +173,7 @@ func TestDNSVerificationDriverVerifyDomainSuspendsRegression(t *testing.T) {
 
 func TestHasValidEffectiveSPFAcceptsGeneratedMembershipRecord(t *testing.T) {
 	assert.True(t, hasValidEffectiveSPF([]string{
-		"v=spf1 exists:%{ir}.ip._spf.mxraven.email exists:%{i3r}.net24._spf.mxraven.email -all",
+		"v=spf1 exists:%{ir}.ip._spf.corbie.test exists:%{i3r}.net24._spf.corbie.test -all",
 	}))
 }
 
@@ -183,15 +183,15 @@ func TestHasExpectedMXRequiresOnlyConfiguredPriorityTenTarget(t *testing.T) {
 		records []*net.MX
 		want    bool
 	}{
-		{name: "expected", records: []*net.MX{{Host: "SMTP.MXRAVEN.EMAIL.", Pref: 10}}, want: true},
-		{name: "wrong priority", records: []*net.MX{{Host: "smtp.mxraven.email.", Pref: 20}}},
-		{name: "wrong target", records: []*net.MX{{Host: "other.mxraven.email.", Pref: 10}}},
-		{name: "additional exchanger", records: []*net.MX{{Host: "smtp.mxraven.email.", Pref: 10}, {Host: "other.mxraven.email.", Pref: 20}}},
+		{name: "expected", records: []*net.MX{{Host: "SMTP.corbie.TEST.", Pref: 10}}, want: true},
+		{name: "wrong priority", records: []*net.MX{{Host: "smtp.corbie.test.", Pref: 20}}},
+		{name: "wrong target", records: []*net.MX{{Host: "other.corbie.test.", Pref: 10}}},
+		{name: "additional exchanger", records: []*net.MX{{Host: "smtp.corbie.test.", Pref: 10}, {Host: "other.corbie.test.", Pref: 20}}},
 		{name: "missing"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			assert.Equal(t, tt.want, hasExpectedMX(tt.records, "smtp.mxraven.email", 10))
+			assert.Equal(t, tt.want, hasExpectedMX(tt.records, "smtp.corbie.test", 10))
 		})
 	}
 }

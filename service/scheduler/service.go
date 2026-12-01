@@ -41,7 +41,7 @@ const (
 	defaultJobBatchSize    = int32(32)
 	defaultJobLeaseTimeout = 15 * time.Minute
 	defaultProbeAddr       = ":8082"
-	instrumentationName    = "github.com/synqronlabs/mxraven/internal/services/scheduler"
+	instrumentationName    = "github.com/synqronlabs/corbie/internal/services/scheduler"
 )
 
 type dnsChecker interface {

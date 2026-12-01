@@ -14,7 +14,7 @@ func TestResolveSMTPMTA_NormalizesWhitespaceAndDefaults(t *testing.T) {
 			Backend: "  VALKEY  ",
 			Valkey: SMTPMTARateLimitValkey{
 				Addresses: []string{"  valkey:6379  ", "  "},
-				KeyPrefix: "  mxraven:test:  ",
+				KeyPrefix: "  corbie:test:  ",
 			},
 		},
 	})
@@ -26,7 +26,7 @@ func TestResolveSMTPMTA_NormalizesWhitespaceAndDefaults(t *testing.T) {
 	assert.Equal(t, DefaultSMTPTLSRefreshIntervalSeconds, resolved.TLS.RefreshIntervalSeconds)
 	assert.Equal(t, "valkey", resolved.RateLimits.Backend)
 	assert.Equal(t, []string{"valkey:6379"}, resolved.RateLimits.Valkey.Addresses)
-	assert.Equal(t, "mxraven:test", resolved.RateLimits.Valkey.KeyPrefix)
+	assert.Equal(t, "corbie:test", resolved.RateLimits.Valkey.KeyPrefix)
 	assert.Equal(t, DefaultSMTPMTARateLimitBurst, resolved.RateLimits.DefaultPolicy.Burst)
 }
 

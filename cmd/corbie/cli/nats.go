@@ -394,7 +394,7 @@ func ensureKey(seed, envName string, curve bool) (string, string, error) {
 	return seed, public, nil
 }
 
-// credentialsFile is the same shell-assignable shape mxRaven's script wrote,
+// credentialsFile is the same shell-assignable shape Corbie's script wrote,
 // so the existing population tooling and local scripts can read it.
 func credentialsFile(c natsauth.Credentials) []byte {
 	var b strings.Builder

@@ -20,6 +20,6 @@ harder to lift, and we would rather help you before it happens.
 {{.CTA.URL}}
 {{end}}
 --
-This is a service notice about your mxRaven account. It is not marketing.
+This is a service notice about your Corbie account. It is not marketing.
 Questions? Email {{.SupportEmail}}.
-Sent by mxRaven.
+Sent by Corbie.

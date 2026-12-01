@@ -104,7 +104,7 @@ type Input struct {
 	Deadline time.Time
 	// Trace records host calls for the simulator.
 	Trace bool
-	// HTTPCache, when set, shares mx.http responses with the transaction's
+	// HTTPCache, when set, shares corbie.http responses with the transaction's
 	// other invocations (see HTTPCache).
 	HTTPCache *HTTPCache
 }

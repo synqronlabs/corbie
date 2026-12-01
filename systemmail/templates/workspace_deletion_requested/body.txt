@@ -20,6 +20,6 @@ You can create a new workspace with the same domains afterwards, but the
 deleted configuration will not come back.
 
 --
-This is a service notice about your mxRaven account. It is not marketing.
+This is a service notice about your Corbie account. It is not marketing.
 Questions? Email {{.SupportEmail}}.
-Sent by mxRaven.
+Sent by Corbie.

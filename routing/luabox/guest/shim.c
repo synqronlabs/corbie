@@ -5,16 +5,16 @@
  *
  * Exports (all called by the host, never by tenant code):
  *
- *   mx_alloc(n) -> ptr        allocate n bytes of guest memory for the host
- *   mx_free(ptr)              release memory from mx_alloc
- *   mx_compile(src, n) -> i32 compile Lua source to a bytecode chunk; the
- *                             chunk is returned through mx_result
- *   mx_init(chunk, n) -> i32  create the interpreter and load a chunk
- *   mx_invoke(mode) -> i32    run the loaded chunk; mode 0 calls handle,
+ *   corbie_alloc(n) -> ptr        allocate n bytes of guest memory for the host
+ *   corbie_free(ptr)              release memory from corbie_alloc
+ *   corbie_compile(src, n) -> i32 compile Lua source to a bytecode chunk; the
+ *                             chunk is returned through corbie_result
+ *   corbie_init(chunk, n) -> i32  create the interpreter and load a chunk
+ *   corbie_invoke(mode) -> i32    run the loaded chunk; mode 0 calls handle,
  *                             mode 1 only checks that the top level defines it
- *   mx_reset()                clear interpreter state between invocations
+ *   corbie_reset()                clear interpreter state between invocations
  *
- * Imports (module "mx"):
+ * Imports (module "corbie"):
  *
  *   get(path, n, out, cap) -> len     one generic fact getter
  *   call(op, n, args, m, out, cap) -> len   helpers, set membership, HTTP
@@ -35,19 +35,19 @@
 #include "lua.h"
 #include "lualib.h"
 
-#define MX_IMPORT(name) __attribute__((import_module("mx"), import_name(name)))
-#define MX_EXPORT(name) __attribute__((export_name(name)))
+#define CORBIE_IMPORT(name) __attribute__((import_module("corbie"), import_name(name)))
+#define CORBIE_EXPORT(name) __attribute__((export_name(name)))
 
-MX_IMPORT("get")
-int32_t mx_host_get(const char *path, int32_t path_len, char *out, int32_t cap);
-MX_IMPORT("call")
-int32_t mx_host_call(const char *op, int32_t op_len, const char *args, int32_t args_len, char *out, int32_t cap);
-MX_IMPORT("log")
-void mx_host_log(const char *line, int32_t len);
-MX_IMPORT("fault")
-void mx_host_fault(const char *message, int32_t len);
-MX_IMPORT("result")
-void mx_host_result(const char *data, int32_t len);
+CORBIE_IMPORT("get")
+int32_t corbie_host_get(const char *path, int32_t path_len, char *out, int32_t cap);
+CORBIE_IMPORT("call")
+int32_t corbie_host_call(const char *op, int32_t op_len, const char *args, int32_t args_len, char *out, int32_t cap);
+CORBIE_IMPORT("log")
+void corbie_host_log(const char *line, int32_t len);
+CORBIE_IMPORT("fault")
+void corbie_host_fault(const char *message, int32_t len);
+CORBIE_IMPORT("result")
+void corbie_host_result(const char *data, int32_t len);
 
 static const char prelude_source[] = {
 #embed "prelude.lua"
@@ -60,7 +60,7 @@ static int chunk_ref = LUA_NOREF;
 static char *io_buffer = NULL;
 static int32_t io_capacity = 0;
 
-_Noreturn void mxguest_throw(lua_State *L, int status) {
+_Noreturn void corbieguest_throw(lua_State *L, int status) {
   const char *message = NULL;
   size_t len = 0;
   switch (status) {
@@ -87,12 +87,12 @@ _Noreturn void mxguest_throw(lua_State *L, int status) {
   if (len == 0 && message != NULL) {
     len = strlen(message);
   }
-  mx_host_fault(message, (int32_t)len);
+  corbie_host_fault(message, (int32_t)len);
   __builtin_trap();
 }
 
 static int panic_handler(lua_State *L) {
-  mxguest_throw(L, LUA_ERRRUN);
+  corbieguest_throw(L, LUA_ERRRUN);
 }
 
 static void ignore_warning(void *ud, const char *message, int tocont) {
@@ -121,7 +121,7 @@ static int ensure_io_capacity(lua_State *L, int32_t need) {
 /* take_pending fetches a result the host retained because it did not fit. */
 static int32_t take_pending(lua_State *L, int32_t need) {
   ensure_io_capacity(L, need);
-  return mx_host_call("pending", 7, NULL, 0, io_buffer, io_capacity);
+  return corbie_host_call("pending", 7, NULL, 0, io_buffer, io_capacity);
 }
 
 /* H.get(path) -> encoded value string, or nil when the fact is absent. */
@@ -129,7 +129,7 @@ static int host_get(lua_State *L) {
   size_t path_len = 0;
   const char *path = luaL_checklstring(L, 1, &path_len);
   ensure_io_capacity(L, 1);
-  int32_t n = mx_host_get(path, (int32_t)path_len, io_buffer, io_capacity);
+  int32_t n = corbie_host_get(path, (int32_t)path_len, io_buffer, io_capacity);
   if (n < 0) {
     lua_pushnil(L);
     return 1;
@@ -151,7 +151,7 @@ static int host_call(lua_State *L) {
   const char *op = luaL_checklstring(L, 1, &op_len);
   const char *args = luaL_checklstring(L, 2, &args_len);
   ensure_io_capacity(L, 1);
-  int32_t n = mx_host_call(op, (int32_t)op_len, args, (int32_t)args_len, io_buffer, io_capacity);
+  int32_t n = corbie_host_call(op, (int32_t)op_len, args, (int32_t)args_len, io_buffer, io_capacity);
   if (n > io_capacity) {
     n = take_pending(L, n);
   }
@@ -165,14 +165,14 @@ static int host_call(lua_State *L) {
 static int host_log(lua_State *L) {
   size_t len = 0;
   const char *line = luaL_checklstring(L, 1, &len);
-  mx_host_log(line, (int32_t)len);
+  corbie_host_log(line, (int32_t)len);
   return 0;
 }
 
 static int host_result(lua_State *L) {
   size_t len = 0;
   const char *data = luaL_checklstring(L, 1, &len);
-  mx_host_result(data, (int32_t)len);
+  corbie_host_result(data, (int32_t)len);
   return 0;
 }
 
@@ -195,7 +195,7 @@ static const luaL_Reg host_functions[] = {
 static lua_State *new_state(void) {
   lua_State *L = luaL_newstate();
   if (L == NULL) {
-    mx_host_fault("not enough memory", 17);
+    corbie_host_fault("not enough memory", 17);
     __builtin_trap();
   }
   lua_atpanic(L, panic_handler);
@@ -213,11 +213,11 @@ static lua_State *new_state(void) {
   return L;
 }
 
-MX_EXPORT("mx_alloc")
-void *mx_alloc(int32_t n) { return malloc((size_t)n); }
+CORBIE_EXPORT("corbie_alloc")
+void *corbie_alloc(int32_t n) { return malloc((size_t)n); }
 
-MX_EXPORT("mx_free")
-void mx_free(void *ptr) { free(ptr); }
+CORBIE_EXPORT("corbie_free")
+void corbie_free(void *ptr) { free(ptr); }
 
 typedef struct {
   char *data;
@@ -249,34 +249,34 @@ static int dump_writer(lua_State *L, const void *p, size_t sz, void *ud) {
 }
 
 /*
- * mx_compile parses tenant source in text mode and returns the bytecode
+ * corbie_compile parses tenant source in text mode and returns the bytecode
  * chunk. Debug information is kept so runtime faults carry source lines; the
  * source text itself is never part of the chunk. A syntax error traps through
- * mxguest_throw with the parser's "script:<line>: ..." message.
+ * corbieguest_throw with the parser's "script:<line>: ..." message.
  */
-MX_EXPORT("mx_compile")
-int32_t mx_compile(const char *source, int32_t len) {
+CORBIE_EXPORT("corbie_compile")
+int32_t corbie_compile(const char *source, int32_t len) {
   lua_State *L = new_state();
   luaL_loadbufferx(L, source, (size_t)len, "=script", "t");
   dump_buffer buffer = {NULL, 0, 0};
   if (lua_dump(L, dump_writer, &buffer, 0) != 0) {
-    mx_host_fault("not enough memory", 17);
+    corbie_host_fault("not enough memory", 17);
     __builtin_trap();
   }
-  mx_host_result(buffer.data, (int32_t)buffer.len);
+  corbie_host_result(buffer.data, (int32_t)buffer.len);
   free(buffer.data);
   lua_close(L);
   return 0;
 }
 
 /*
- * mx_init creates the interpreter for one pooled instance: it loads the
+ * corbie_init creates the interpreter for one pooled instance: it loads the
  * prelude, which returns the invoke function, and loads the revision's
- * bytecode chunk in binary-only mode. Only bytecode produced by mx_compile and
+ * bytecode chunk in binary-only mode. Only bytecode produced by corbie_compile and
  * stored by the control plane reaches this function.
  */
-MX_EXPORT("mx_init")
-int32_t mx_init(const char *chunk, int32_t len) {
+CORBIE_EXPORT("corbie_init")
+int32_t corbie_init(const char *chunk, int32_t len) {
   if (state != NULL) {
     return -1;
   }
@@ -301,8 +301,8 @@ int32_t mx_init(const char *chunk, int32_t len) {
   return 0;
 }
 
-MX_EXPORT("mx_invoke")
-int32_t mx_invoke(int32_t mode) {
+CORBIE_EXPORT("corbie_invoke")
+int32_t corbie_invoke(int32_t mode) {
   if (state == NULL) {
     return -1;
   }
@@ -316,13 +316,13 @@ int32_t mx_invoke(int32_t mode) {
 }
 
 /*
- * mx_reset clears the stack between pooled invocations. It deliberately does
+ * corbie_reset clears the stack between pooled invocations. It deliberately does
  * not force a collection: Lua's incremental collector already runs as the
  * script allocates, a forced step costs more than a small script, and the host
  * recycles any instance whose linear memory grows past its threshold.
  */
-MX_EXPORT("mx_reset")
-void mx_reset(void) {
+CORBIE_EXPORT("corbie_reset")
+void corbie_reset(void) {
   if (state != NULL) {
     lua_settop(state, 0);
   }

@@ -38,12 +38,12 @@ func TestResolveRoutingDecisionWithoutScriptDelivers(t *testing.T) {
 func TestResolveRoutingDecisionRunsOncePerTransaction(t *testing.T) {
 	poolID := uuid.New()
 	router := routingtest.Script(t, listenerType, `local deps = { pool = { "vip-outbound" } }
-function handle(mail, mx)
-  mx.header:set("X-Campaign", "launch")
-  mx.recipients:add("audit@example.test")
+function handle(mail, corbie)
+  corbie.header:set("X-Campaign", "launch")
+  corbie.recipients:add("audit@example.test")
   for _, rcpt in ipairs(mail.envelope.rcpt_to) do
     if rcpt == "vip@example.test" and mail.headers:get("subject") == "Launch" then
-      return mx.deliver:dedicated{ pool = "vip-outbound" }
+      return corbie.deliver:dedicated{ pool = "vip-outbound" }
     end
   end
 end`, map[string]string{"vip-outbound": poolID.String()})
@@ -61,9 +61,9 @@ end`, map[string]string{"vip-outbound": poolID.String()})
 // no edit reaches the message, instead of the legacy 550 rejection.
 func TestUnsafeHeaderEditsFaultToDefaultDelivery(t *testing.T) {
 	for name, source := range map[string]string{
-		"crlf injection":   `function handle(mail, mx) mx.header:set("Subject", "Launch\r\nBcc: blind@example.test") end`,
-		"singleton append": `function handle(mail, mx) mx.header:append("Da" .. "te", "Fri, 24 Apr 2026 13:00:00 +0000") end`,
-		"protected header": `function handle(mail, mx) mx.header:append("X-Trace\r\nReturn-Path", "<spoof@example.test>") end`,
+		"crlf injection":   `function handle(mail, corbie) corbie.header:set("Subject", "Launch\r\nBcc: blind@example.test") end`,
+		"singleton append": `function handle(mail, corbie) corbie.header:append("Da" .. "te", "Fri, 24 Apr 2026 13:00:00 +0000") end`,
+		"protected header": `function handle(mail, corbie) corbie.header:append("X-Trace\r\nReturn-Path", "<spoof@example.test>") end`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			decision, err := scriptSession(routingtest.Script(t, listenerType, source, nil)).resolveRoutingDecision(context.Background(), mail.Headers{{Name: "Subject", Value: "Launch"}}, "ref", 10)
@@ -77,8 +77,8 @@ func TestUnsafeHeaderEditsFaultToDefaultDelivery(t *testing.T) {
 }
 
 func TestDeferAndRejectTerminals(t *testing.T) {
-	decision, err := scriptSession(routingtest.Script(t, listenerType, `function handle(mail, mx)
-  return mx.defer{ text = "risk service unavailable" }
+	decision, err := scriptSession(routingtest.Script(t, listenerType, `function handle(mail, corbie)
+  return corbie.defer{ text = "risk service unavailable" }
 end`, nil)).resolveRoutingDecision(context.Background(), nil, "ref", 10)
 	require.NoError(t, err)
 	result, err := resolveTerminalAction(decision)
@@ -89,8 +89,8 @@ end`, nil)).resolveRoutingDecision(context.Background(), nil, "ref", 10)
 	assert.Equal(t, ravenserver.EnhancedCode{4, 3, 0}, result.smtpError.EnhancedCode)
 	assert.Equal(t, "risk service unavailable", result.smtpError.Message)
 
-	decision, err = scriptSession(routingtest.Script(t, listenerType, `function handle(mail, mx)
-  return mx.reject{ text = "sending from " .. mail.sender.domain .. " is not permitted", reason = "blocked" }
+	decision, err = scriptSession(routingtest.Script(t, listenerType, `function handle(mail, corbie)
+  return corbie.reject{ text = "sending from " .. mail.sender.domain .. " is not permitted", reason = "blocked" }
 end`, nil)).resolveRoutingDecision(context.Background(), nil, "ref", 10)
 	require.NoError(t, err)
 	result, err = resolveTerminalAction(decision)
@@ -101,7 +101,7 @@ end`, nil)).resolveRoutingDecision(context.Background(), nil, "ref", 10)
 }
 
 func TestRoutingInfrastructureFaultIsAnError(t *testing.T) {
-	router := routingtest.Script(t, listenerType, `function handle(mail, mx) end`, nil)
+	router := routingtest.Script(t, listenerType, `function handle(mail, corbie) end`, nil)
 	router.Err = errors.New("database unavailable")
 	_, err := scriptSession(router).resolveRoutingDecision(context.Background(), nil, "ref", 10)
 	require.Error(t, err)

@@ -79,14 +79,14 @@ func TestResolveSMTPSubmissionSourceAbuseNormalizesAndDefaults(t *testing.T) {
 		Backend: "  VALKEY  ",
 		Valkey: SMTPSubmissionSourceAbuseValkey{
 			Addresses: []string{"  valkey:6379  ", "  "},
-			KeyPrefix: "  mxraven:test:  ",
+			KeyPrefix: "  corbie:test:  ",
 		},
 	})
 	require.NoError(t, err)
 
 	assert.Equal(t, "valkey", resolved.Backend)
 	assert.Equal(t, []string{"valkey:6379"}, resolved.Valkey.Addresses)
-	assert.Equal(t, "mxraven:test", resolved.Valkey.KeyPrefix)
+	assert.Equal(t, "corbie:test", resolved.Valkey.KeyPrefix)
 	assert.Equal(t, DefaultSMTPSubmissionSourceSessionRate, resolved.SessionRatePerMinute)
 	assert.Equal(t, DefaultSMTPSubmissionFailedAuthBurst, resolved.FailedAuthBurst)
 	assert.Equal(t, DefaultSMTPSubmissionAuthLockoutSeconds, resolved.AuthLockoutSeconds)

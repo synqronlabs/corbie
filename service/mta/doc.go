@@ -29,7 +29,7 @@
 // affects siblings, and a mixed transaction may suppress some contexts while
 // accepting the rest. Rejecting every accepted context is the only case that
 // returns an SMTP rejection for the whole transaction. A deferral from any
-// context (mx.defer, or a script infrastructure fault) answers the whole
+// context (corbie.defer, or a script infrastructure fault) answers the whole
 // transaction with a temporary failure before anything is published, so the
 // sender's retry cannot run a sibling's side effects twice. Every context's
 // script shares one 2 s transaction budget.
@@ -61,13 +61,13 @@
 // # Routing scripts and intents
 //
 // Each context runs the listener's published routing script against the
-// mxraven/mail/v1 facts (envelope, headers, session, route, auth, verdicts;
+// corbie/mail/v1 facts (envelope, headers, session, route, auth, verdicts;
 // the body only when the listener grants script body access). A listener
 // without a script drops, and a script fault applies that same default. The
-// script stages intents: non-terminal mx.forward:smtp, mx.archive:s3, and
-// mx.header edits, and one terminal (mx.relay:smtp, mx.reply, mx.drop,
-// mx.reject, or mx.defer); resolveScriptOutcome maps them to tasks.
-// mx.forward:smtp requires at least one aligned DKIM pass and a tenant-owned
+// script stages intents: non-terminal corbie.forward:smtp, corbie.archive:s3, and
+// corbie.header edits, and one terminal (corbie.relay:smtp, corbie.reply, corbie.drop,
+// corbie.reject, or corbie.defer); resolveScriptOutcome maps them to tasks.
+// corbie.forward:smtp requires at least one aligned DKIM pass and a tenant-owned
 // verified destination, rechecked against PostgreSQL at execution time; a
 // forward that fails either check is skipped and recorded rather than failing
 // the message. Header edits rewrite only the raw header block and never touch

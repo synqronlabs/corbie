@@ -180,8 +180,8 @@ func TestSessionDataRejectsSingleRejectContext(t *testing.T) {
 			DomainName:    "example.test",
 		},
 	})
-	sess.evaluator = routingtest.Script(t, "mta", `function handle(mail, mx)
-  return mx.reject{ code = 554, enhanced = "5.7.23", text = "tenant policy violation" }
+	sess.evaluator = routingtest.Script(t, "mta", `function handle(mail, corbie)
+  return corbie.reject{ code = 554, enhanced = "5.7.23", text = "tenant policy violation" }
 end`, nil)
 
 	err := sess.Data([]byte("From: sender@example.net\r\nSubject: blocked\r\n"), strings.NewReader("hello world"))
@@ -208,10 +208,10 @@ func TestSessionDataDefersTransactionWhenAContextDefers(t *testing.T) {
 		acceptedRecipient{address: "later@example.test", route: route},
 	)
 	sess.evaluator = routingtest.Script(t, "mta", `local deps = { storage = { "archive" } }
-function handle(mail, mx)
-  mx.archive:s3{ ref = "archive", key = "a/" .. mail.message.ref .. ".eml" }
+function handle(mail, corbie)
+  corbie.archive:s3{ ref = "archive", key = "a/" .. mail.message.ref .. ".eml" }
   if mail.envelope.rcpt == "later@example.test" then
-    return mx.defer{ code = 452, text = "risk service unavailable" }
+    return corbie.defer{ code = 452, text = "risk service unavailable" }
   end
 end`, nil)
 
@@ -497,8 +497,8 @@ func TestSessionDataRejectsSingleContextWithDefaultRejectPayload(t *testing.T) {
 			DomainName:    "example.test",
 		},
 	})
-	sess.evaluator = routingtest.Script(t, "mta", `function handle(mail, mx)
-  return mx.reject{}
+	sess.evaluator = routingtest.Script(t, "mta", `function handle(mail, corbie)
+  return corbie.reject{}
 end`, nil)
 
 	err := sess.Data([]byte("From: sender@example.net\r\nSubject: blocked\r\n"), strings.NewReader("hello world"))
@@ -537,9 +537,9 @@ func TestSessionDataSuppressesRejectedSiblingContext(t *testing.T) {
 		acceptedRecipient{address: "allowed@example.test", route: db.InboundRoute{TenantID: uuid.New(), MtaListenerID: listenerID, DomainName: "example.test"}},
 		acceptedRecipient{address: "blocked@example.test", route: db.InboundRoute{TenantID: uuid.New(), MtaListenerID: listenerID, DomainName: "example.test"}},
 	)
-	sess.evaluator = routingtest.Script(t, "mta", `function handle(mail, mx)
+	sess.evaluator = routingtest.Script(t, "mta", `function handle(mail, corbie)
   if mail.envelope.rcpt == "blocked@example.test" then
-    return mx.reject{ text = "blocked", reason = "recipient policy" }
+    return corbie.reject{ text = "blocked", reason = "recipient policy" }
   end
 end`, nil)
 	sess.publisher = publisher
@@ -566,8 +566,8 @@ func TestSessionDataRejectsWhenAllContextsReject(t *testing.T) {
 		acceptedRecipient{address: "first@example.test", route: db.InboundRoute{TenantID: uuid.New(), MtaListenerID: listenerID, DomainName: "example.test"}},
 		acceptedRecipient{address: "second@example.test", route: db.InboundRoute{TenantID: uuid.New(), MtaListenerID: listenerID, DomainName: "example.test"}},
 	)
-	sess.evaluator = routingtest.Script(t, "mta", `function handle(mail, mx)
-  return mx.reject{ text = "blocked" }
+	sess.evaluator = routingtest.Script(t, "mta", `function handle(mail, corbie)
+  return corbie.reject{ text = "blocked" }
 end`, nil)
 
 	err := sess.Data([]byte("From: sender@example.net\r\nSubject: all blocked\r\n"), strings.NewReader("hello world"))
@@ -604,8 +604,8 @@ func TestSessionDataKeeps8BitMIMEBodyTypeFor8BitBody(t *testing.T) {
 		route:   db.InboundRoute{TenantID: tenantID, MtaListenerID: listenerID, DomainName: "example.test"},
 	})
 	sess.evaluator = routingtest.Script(t, "mta", `local deps = { relay = { "relay-primary" } }
-function handle(mail, mx)
-  return mx.relay:smtp{ ref = "relay-primary" }
+function handle(mail, corbie)
+  return corbie.relay:smtp{ ref = "relay-primary" }
 end`, nil)
 	sess.publisher = publisher
 	sess.bodyType = ravenserver.Body8BitMIME
@@ -648,8 +648,8 @@ func TestSessionDataPublishesSMTPRelayTask(t *testing.T) {
 		route: db.InboundRoute{TenantID: tenantID, MtaListenerID: listenerID, DomainName: "example.test"},
 	})
 	sess.evaluator = routingtest.Script(t, "mta", `local deps = { relay = { "relay-primary" } }
-function handle(mail, mx)
-  return mx.relay:smtp{ ref = "relay-primary" }
+function handle(mail, corbie)
+  return corbie.relay:smtp{ ref = "relay-primary" }
 end`, nil)
 	sess.publisher = publisher
 	sess.bodyType = ravenserver.Body8BitMIME
@@ -726,8 +726,8 @@ func TestSessionDataPublishesSMTPRelayTaskWithDedicatedPool(t *testing.T) {
 		route:   db.InboundRoute{TenantID: tenantID, MtaListenerID: listenerID, DomainName: "example.test"},
 	})
 	sess.evaluator = routingtest.Script(t, "mta", `local deps = { relay = { "relay-primary" }, pool = { "pool-a" } }
-function handle(mail, mx)
-  return mx.relay:smtp{ ref = "relay-primary", pool = "pool-a" }
+function handle(mail, corbie)
+  return corbie.relay:smtp{ ref = "relay-primary", pool = "pool-a" }
 end`, map[string]string{"pool-a": poolID.String()})
 	sess.publisher = publisher
 
@@ -769,8 +769,8 @@ func TestSessionDataWritesOnlyScratchAndStoresTheMessage(t *testing.T) {
 		route:   db.InboundRoute{TenantID: tenantID, MtaListenerID: listenerID, DomainName: "example.test"},
 	})
 	sess.evaluator = routingtest.Script(t, "mta", `local deps = { relay = { "relay-primary" } }
-function handle(mail, mx)
-  return mx.relay:smtp{ ref = "relay-primary" }
+function handle(mail, corbie)
+  return corbie.relay:smtp{ ref = "relay-primary" }
 end`, nil)
 	sess.publisher = publisher
 	sess.scratchDir = workRoot
@@ -853,8 +853,8 @@ func TestSessionDataPublishesAutoReplyTask(t *testing.T) {
 		},
 	})
 	sess.evaluator = routingtest.Script(t, "mta", `local deps = { template = { "support-v1" } }
-function handle(mail, mx)
-  return mx.reply{ template = "support-v1" }
+function handle(mail, corbie)
+  return corbie.reply{ template = "support-v1" }
 end`, nil)
 	sess.publisher = publisher
 	sess.mailFrom = "sender@example.net"
@@ -923,8 +923,8 @@ func TestSessionDataSuppressesAutoReplyForNullReversePathSender(t *testing.T) {
 		},
 	})
 	sess.evaluator = routingtest.Script(t, "mta", `local deps = { template = { "support-v1" } }
-function handle(mail, mx)
-  return mx.reply{ template = "support-v1" }
+function handle(mail, corbie)
+  return corbie.reply{ template = "support-v1" }
 end`, nil)
 	sess.mailFrom = "<>"
 
@@ -957,8 +957,8 @@ func TestSessionDataSuppressesAutoReplyForAutomatedMessage(t *testing.T) {
 		},
 	})
 	sess.evaluator = routingtest.Script(t, "mta", `local deps = { template = { "support-v1" } }
-function handle(mail, mx)
-  return mx.reply{ template = "support-v1" }
+function handle(mail, corbie)
+  return corbie.reply{ template = "support-v1" }
 end`, nil)
 	sess.mailFrom = "sender@example.net"
 
@@ -989,8 +989,8 @@ func TestSessionDataReturnsTemporaryErrorWhenSMTPRelayPublishFails(t *testing.T)
 		route:   db.InboundRoute{TenantID: uuid.New(), MtaListenerID: listenerID, DomainName: "example.test"},
 	})
 	sess.evaluator = routingtest.Script(t, "mta", `local deps = { relay = { "relay-primary" } }
-function handle(mail, mx)
-  return mx.relay:smtp{ ref = "relay-primary" }
+function handle(mail, corbie)
+  return corbie.relay:smtp{ ref = "relay-primary" }
 end`, nil)
 	sess.publisher = publisher
 
@@ -1047,8 +1047,8 @@ func TestSessionDataStoresOneObjectForIdenticalCopies(t *testing.T) {
 		},
 	)
 	sess.evaluator = routingtest.Script(t, "mta", `local deps = { relay = { "relay-primary" } }
-function handle(mail, mx)
-  return mx.relay:smtp{ ref = "relay-primary" }
+function handle(mail, corbie)
+  return corbie.relay:smtp{ ref = "relay-primary" }
 end`, nil)
 	sess.publisher = publisher
 
@@ -1106,8 +1106,8 @@ func TestSessionDataPublishesS3StoreSideEffectTask(t *testing.T) {
 		route:   db.InboundRoute{TenantID: tenantID, MtaListenerID: listenerID, DomainName: "example.test"},
 	})
 	sess.evaluator = routingtest.Script(t, "mta", `local deps = { storage = { "archive" } }
-function handle(mail, mx)
-  mx.archive:s3{ ref = "archive", key = "support/" .. mail.received_at.yyyy .. "/" .. mail.message.ref .. ".eml" }
+function handle(mail, corbie)
+  corbie.archive:s3{ ref = "archive", key = "support/" .. mail.received_at.yyyy .. "/" .. mail.message.ref .. ".eml" }
 end`, nil)
 	sess.publisher = publisher
 	sess.auth = staticAuthenticationVerifier{env: mailfacts.Auth{
@@ -1175,8 +1175,8 @@ func TestSessionDataPrependsAuthenticationResultsToEmittedCopy(t *testing.T) {
 		route:   db.InboundRoute{TenantID: tenantID, MtaListenerID: listenerID, DomainName: "example.test"},
 	})
 	sess.evaluator = routingtest.Script(t, "mta", `local deps = { storage = { "archive" } }
-function handle(mail, mx)
-  mx.archive:s3{ ref = "archive", key = "archive/" .. mail.message.ref .. ".eml" }
+function handle(mail, corbie)
+  corbie.archive:s3{ ref = "archive", key = "archive/" .. mail.message.ref .. ".eml" }
 end`, nil)
 	sess.publisher = publisher
 	sess.domain = "MX.Example.Test."
@@ -1248,9 +1248,9 @@ func TestSessionDataPublishesS3StoreSideEffectTaskWithObjectKeyTemplate(t *testi
 		route:   db.InboundRoute{TenantID: tenantID, MtaListenerID: listenerID, DomainName: "Example.Test"},
 	})
 	sess.evaluator = routingtest.Script(t, "mta", `local deps = { storage = { "inbound-archive" } }
-function handle(mail, mx)
-  local key = string.format("support/%s/%s/%s/%s.eml", mail.route.domain, mail.received_at.yyyy, mail.route.local_part, mx.hash:sha256_hex(mail.message.message_id):sub(1, 32))
-  mx.archive:s3{ ref = "inbound-archive", key = key }
+function handle(mail, corbie)
+  local key = string.format("support/%s/%s/%s/%s.eml", mail.route.domain, mail.received_at.yyyy, mail.route.local_part, corbie.hash:sha256_hex(mail.message.message_id):sub(1, 32))
+  corbie.archive:s3{ ref = "inbound-archive", key = key }
 end`, nil)
 	sess.publisher = publisher
 	sess.auth = staticAuthenticationVerifier{env: mailfacts.Auth{
@@ -1312,8 +1312,8 @@ func TestSessionDataPublishesSMTPForwardSideEffectTask(t *testing.T) {
 		route:   db.InboundRoute{TenantID: tenantID, MtaListenerID: listenerID, DomainName: "example.test"},
 	})
 	sess.evaluator = routingtest.Script(t, "mta", `local deps = { forward = { "owner" } }
-function handle(mail, mx)
-  mx.forward:smtp{ ref = "owner" }
+function handle(mail, corbie)
+  corbie.forward:smtp{ ref = "owner" }
 end`, nil)
 	sess.publisher = publisher
 	sess.auth = staticAuthenticationVerifier{env: mailfacts.Auth{
@@ -1407,9 +1407,9 @@ func TestSessionDataPublishesSMTPRelayAfterSMTPForwardToOriginalRecipient(t *tes
 		route:   db.InboundRoute{TenantID: tenantID, MtaListenerID: listenerID, DomainName: "example.test"},
 	})
 	sess.evaluator = routingtest.Script(t, "mta", `local deps = { forward = { "owner" }, relay = { "relay-primary" } }
-function handle(mail, mx)
-  mx.forward:smtp{ ref = "owner" }
-  return mx.relay:smtp{ ref = "relay-primary" }
+function handle(mail, corbie)
+  corbie.forward:smtp{ ref = "owner" }
+  return corbie.relay:smtp{ ref = "relay-primary" }
 end`, nil)
 	sess.publisher = publisher
 	sess.domain = "mx.example.test"
@@ -1462,9 +1462,9 @@ func TestSessionDataDiscardsSideEffectsWhenSingleContextRejects(t *testing.T) {
 		route:   db.InboundRoute{TenantID: uuid.New(), MtaListenerID: listenerID, DomainName: "example.test"},
 	})
 	sess.evaluator = routingtest.Script(t, "mta", `local deps = { storage = { "archive" } }
-function handle(mail, mx)
-  mx.archive:s3{ ref = "archive", key = "a/" .. mail.message.ref .. ".eml" }
-  return mx.reject{ text = "blocked" }
+function handle(mail, corbie)
+  corbie.archive:s3{ ref = "archive", key = "a/" .. mail.message.ref .. ".eml" }
+  return corbie.reject{ text = "blocked" }
 end`, nil)
 	sess.publisher = publisher
 
@@ -1490,9 +1490,9 @@ func TestSessionDataEvaluatesAuthenticationContext(t *testing.T) {
 		address: "user@example.test",
 		route:   db.InboundRoute{TenantID: uuid.New(), MtaListenerID: listenerID, DomainName: "example.test"},
 	})
-	sess.evaluator = routingtest.Script(t, "mta", `function handle(mail, mx)
+	sess.evaluator = routingtest.Script(t, "mta", `function handle(mail, corbie)
   if mail.auth.spf.status == "pass" and mail.auth.dkim.any_pass and mail.auth.dmarc.status == "pass" and mail.auth.arc.status == "fail" then
-    return mx.reject{ text = "blocked by auth results" }
+    return corbie.reject{ text = "blocked by auth results" }
   end
 end`, nil)
 	sess.auth = staticAuthenticationVerifier{env: mailfacts.Auth{
@@ -1525,9 +1525,9 @@ func TestSessionDataEvaluatesVerdictContext(t *testing.T) {
 		address: "user@example.test",
 		route:   db.InboundRoute{TenantID: tenantID, MtaListenerID: listenerID, DomainName: "example.test"},
 	})
-	sess.evaluator = routingtest.Script(t, "mta", `function handle(mail, mx)
+	sess.evaluator = routingtest.Script(t, "mta", `function handle(mail, corbie)
   if mail.verdicts.is_spam and mail.verdicts.has_malware and mail.verdicts.malware_names[1] == "Eicar-Signature" and mail.verdicts.action == "reject" then
-    return mx.reject{ text = "blocked by verdicts" }
+    return corbie.reject{ text = "blocked by verdicts" }
   end
 end`, nil)
 	sess.verdicts = staticVerdictScanner{env: mailfacts.Verdicts{
@@ -1600,9 +1600,9 @@ func TestSessionDataIntegratesRspamdVerdictScan(t *testing.T) {
 		address: "user@example.test",
 		route:   db.InboundRoute{TenantID: tenantID, MtaListenerID: listenerID, DomainName: "example.test"},
 	})
-	sess.evaluator = routingtest.Script(t, "mta", `function handle(mail, mx)
+	sess.evaluator = routingtest.Script(t, "mta", `function handle(mail, corbie)
   if mail.verdicts.action == "reject" and mail.verdicts.is_spam and mail.verdicts.has_malware and mail.verdicts.malware_names[1] == "Eicar-Signature" then
-    return mx.reject{ text = "blocked by rspamd integration" }
+    return corbie.reject{ text = "blocked by rspamd integration" }
   end
 end`, nil)
 	sess.sessionID = "queue-123"
@@ -1640,9 +1640,9 @@ func TestSessionDataExposesRspamdScanErrorInVerdicts(t *testing.T) {
 		address: "user@example.test",
 		route:   db.InboundRoute{TenantID: tenantID, MtaListenerID: listenerID, DomainName: "example.test"},
 	})
-	sess.evaluator = routingtest.Script(t, "mta", `function handle(mail, mx)
+	sess.evaluator = routingtest.Script(t, "mta", `function handle(mail, corbie)
   if mail.verdicts.error ~= "" then
-    return mx.reject{ text = "rspamd unavailable" }
+    return corbie.reject{ text = "rspamd unavailable" }
   end
 end`, nil)
 	client, clientErr := rspamd.New(rspamd.Config{Addr: server.URL})
@@ -1763,9 +1763,9 @@ func TestSessionDataIntegratesRspamdVerdictScanPerRecipientContext(t *testing.T)
 			},
 		},
 	)
-	sess.evaluator = routingtest.Script(t, "mta", `function handle(mail, mx)
+	sess.evaluator = routingtest.Script(t, "mta", `function handle(mail, corbie)
   if mail.verdicts.action == "reject" then
-    return mx.reject{ text = "blocked by rspamd integration" }
+    return corbie.reject{ text = "blocked by rspamd integration" }
   end
 end`, nil)
 	sess.sessionID = "queue-456"
@@ -1822,9 +1822,9 @@ func TestSessionDataSkipsRspamdWithoutEntitlement(t *testing.T) {
 		address: "user@example.test",
 		route:   db.InboundRoute{TenantID: tenantID, MtaListenerID: listenerID, DomainName: "example.test"},
 	})
-	sess.evaluator = routingtest.Script(t, "mta", `function handle(mail, mx)
+	sess.evaluator = routingtest.Script(t, "mta", `function handle(mail, corbie)
   if mail.verdicts.is_skipped and mail.verdicts.error == "" then
-    return mx.reject{ text = "rspamd skipped" }
+    return corbie.reject{ text = "rspamd skipped" }
   end
 end`, nil)
 	sess.verdicts = scanner
@@ -1853,9 +1853,9 @@ func TestSessionDataSkipsRspamdWhenListenerDisablesScanning(t *testing.T) {
 		address: "user@example.test",
 		route:   db.InboundRoute{TenantID: tenantID, MtaListenerID: listenerID, DomainName: "example.test"},
 	})
-	sess.evaluator = routingtest.Script(t, "mta", `function handle(mail, mx)
+	sess.evaluator = routingtest.Script(t, "mta", `function handle(mail, corbie)
   if mail.verdicts.is_skipped and mail.verdicts.error == "" then
-    return mx.reject{ text = "rspamd skipped by listener" }
+    return corbie.reject{ text = "rspamd skipped by listener" }
   end
 end`, nil)
 	sess.verdicts = scanner

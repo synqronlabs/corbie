@@ -87,7 +87,7 @@ func userJWT(issuer nkeys.KeyPair, subject string, grant Grant, account string, 
 
 	claims := jwt.NewUserClaims(subject)
 	claims.Audience = account
-	claims.Name = "mxraven-notify-" + grant.ListenerID
+	claims.Name = "corbie-notify-" + grant.ListenerID
 	claims.IssuedAt = now.Unix()
 	claims.Expires = now.Add(ttl).Unix()
 	claims.Permissions = permissionsFor(grant)

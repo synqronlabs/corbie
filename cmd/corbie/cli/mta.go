@@ -64,7 +64,7 @@ func runMTA(ctx context.Context, env Env, args []string) error {
 	return app.serve(ctx)
 }
 
-// openMTA resolves configuration and connects each dependency, in the order mxRaven's
+// openMTA resolves configuration and connects each dependency, in the order Corbie's
 // cmd/smtp-mta opened them. A failure closes what was already opened.
 func openMTA(ctx context.Context, env Env) (*mtaApp, error) {
 	boot, err := config.LoadBootstrap()

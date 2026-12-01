@@ -98,7 +98,7 @@ func TestSessionDataRejectsWhenEgressTaskBuildFails(t *testing.T) {
 		{Name: "Content-Type", Value: "text/plain; charset=utf-8"},
 	}
 	require.NoError(t, headers.Validate())
-	body := "mxraven-data-path"
+	body := "corbie-data-path"
 
 	err = session.Data(ravenserver.MessageHeaders(headers.ToRaw()), strings.NewReader(body))
 	require.Error(t, err)
@@ -184,9 +184,9 @@ func TestSessionDataAddRecipientPublishesExpandedEnvelope(t *testing.T) {
 		scratchDir: spoolRoot,
 		rules:      queries,
 		evaluator: routingtest.Script(t, listenerType, `local deps = { pool = { "dev-pool" } }
-function handle(mail, mx)
-  mx.recipients:add("audit@example.test")
-  return mx.deliver:dedicated{ pool = "dev-pool" }
+function handle(mail, corbie)
+  corbie.recipients:add("audit@example.test")
+  return corbie.deliver:dedicated{ pool = "dev-pool" }
 end`, map[string]string{"dev-pool": poolID.String()}),
 		egressPublisher: egressPublisher,
 		metrics:         metrics,
@@ -210,7 +210,7 @@ end`, map[string]string{"dev-pool": poolID.String()}),
 		{Name: "Content-Type", Value: "text/plain; charset=utf-8"},
 	}
 	require.NoError(t, headers.Validate())
-	body := "mxraven-audit-copy"
+	body := "corbie-audit-copy"
 
 	err = session.Data(ravenserver.MessageHeaders(headers.ToRaw()), strings.NewReader(body))
 	require.NoError(t, err)
@@ -293,8 +293,8 @@ func TestSessionDataStoresTheCopyAndClearsScratch(t *testing.T) {
 		capacity:   accept.NewCapacity(10, 1<<30),
 		rules:      queries,
 		evaluator: routingtest.Script(t, listenerType, `local deps = { pool = { "dev-pool" } }
-function handle(mail, mx)
-  return mx.deliver:dedicated{ pool = "dev-pool" }
+function handle(mail, corbie)
+  return corbie.deliver:dedicated{ pool = "dev-pool" }
 end`, map[string]string{"dev-pool": poolID.String()}),
 		egressPublisher: egressPublisher,
 		metrics:         metrics,
@@ -319,7 +319,7 @@ end`, map[string]string{"dev-pool": poolID.String()}),
 	}
 	require.NoError(t, headers.Validate())
 
-	err = session.Data(ravenserver.MessageHeaders(headers.ToRaw()), strings.NewReader("mxraven-split-spool-roots"))
+	err = session.Data(ravenserver.MessageHeaders(headers.ToRaw()), strings.NewReader("corbie-split-spool-roots"))
 	require.NoError(t, err)
 	require.Len(t, publisher.tasks, 1)
 
@@ -378,8 +378,8 @@ func TestSessionDataDefersWhenPublishFails(t *testing.T) {
 		scratchDir: spoolRoot,
 		rules:      queries,
 		evaluator: routingtest.Script(t, listenerType, `local deps = { pool = { "dev-pool" } }
-function handle(mail, mx)
-  return mx.deliver:dedicated{ pool = "dev-pool" }
+function handle(mail, corbie)
+  return corbie.deliver:dedicated{ pool = "dev-pool" }
 end`, map[string]string{"dev-pool": poolID.String()}),
 		egressPublisher: egressPublisher,
 		metrics:         metrics,
@@ -404,7 +404,7 @@ end`, map[string]string{"dev-pool": poolID.String()}),
 	}
 	require.NoError(t, headers.Validate())
 
-	err = session.Data(ravenserver.MessageHeaders(headers.ToRaw()), strings.NewReader("mxraven-partial-publish"))
+	err = session.Data(ravenserver.MessageHeaders(headers.ToRaw()), strings.NewReader("corbie-partial-publish"))
 	require.Error(t, err)
 
 	var smtpErr *ravenserver.SMTPError
@@ -624,7 +624,7 @@ func newAuthenticatedSubmissionTestConn(t *testing.T) (*ravenserver.Conn, func()
 	setSubmissionTestConnField(t, conn, "conn", serverSide)
 	setSubmissionTestConnField(t, conn, "tlsState", &tls.ConnectionState{Version: tls.VersionTLS13})
 	setSubmissionTestConnField(t, conn, "authenticated", true)
-	conn.SetAuthIdentity("mxr_test_identity")
+	conn.SetAuthIdentity("crb_test_identity")
 
 	cleanup := func() {
 		_ = serverSide.Close()

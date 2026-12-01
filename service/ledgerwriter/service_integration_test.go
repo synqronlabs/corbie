@@ -30,7 +30,7 @@ func TestIntegrationLedgerWriterPersistsMailEvent(t *testing.T) {
 	ctx := context.Background()
 	nc := testutil.NewNATSClient(t)
 	clickhouseDSN := newClickHouseDSN(t)
-	chCfg := config.ClickHouse{Database: "mxraven"}
+	chCfg := config.ClickHouse{Database: "corbie"}
 	writer, err := NewClickHouseWriter(clickhouseDSN, chCfg)
 	require.NoError(t, err)
 	t.Cleanup(func() {
@@ -102,12 +102,12 @@ func TestIntegrationLedgerWriterPersistsMailEvent(t *testing.T) {
 		default:
 		}
 		var count uint64
-		err := queryConn.QueryRow(ctx, "SELECT count() FROM `mxraven`.`mail_events` WHERE event_id = ?", eventID).Scan(&count)
+		err := queryConn.QueryRow(ctx, "SELECT count() FROM `corbie`.`mail_events` WHERE event_id = ?", eventID).Scan(&count)
 		return err == nil && count == 1
 	}, 10*time.Second, 200*time.Millisecond)
 	require.Eventually(t, func() bool {
 		var count uint64
-		err := queryConn.QueryRow(ctx, "SELECT count() FROM `mxraven`.`mail_event_hashes` WHERE event_id = ? AND hash_kind = 'accepted_eml_sha256' AND listener_id = ? AND direction = ? AND stream_type = ?", eventID, listenerID, ledger.MailDirection_MAIL_DIRECTION_OUTBOUND.String(), ledger.MailStreamType_MAIL_STREAM_TYPE_TRANSACTIONAL.String()).Scan(&count)
+		err := queryConn.QueryRow(ctx, "SELECT count() FROM `corbie`.`mail_event_hashes` WHERE event_id = ? AND hash_kind = 'accepted_eml_sha256' AND listener_id = ? AND direction = ? AND stream_type = ?", eventID, listenerID, ledger.MailDirection_MAIL_DIRECTION_OUTBOUND.String(), ledger.MailStreamType_MAIL_STREAM_TYPE_TRANSACTIONAL.String()).Scan(&count)
 		return err == nil && count == 1
 	}, 10*time.Second, 200*time.Millisecond)
 
@@ -136,7 +136,7 @@ func TestIntegrationLedgerWriterPersistsMailEvent(t *testing.T) {
 	require.Eventually(t, func() bool {
 		var count uint64
 		err := queryConn.QueryRow(ctx, `SELECT count()
-FROM mxraven.mail_events
+FROM corbie.mail_events
 WHERE event_id IN (?, ?)
   AND task_originated_at IS NOT NULL
   AND task_class = ?`,
@@ -159,7 +159,7 @@ WHERE event_id IN (?, ?)
 		default:
 		}
 		var count uint64
-		err := queryConn.QueryRow(ctx, "SELECT count() FROM `mxraven`.`mail_events` WHERE event_id = ?", uuid.MustParse(recoveredEvent.GetEventId())).Scan(&count)
+		err := queryConn.QueryRow(ctx, "SELECT count() FROM `corbie`.`mail_events` WHERE event_id = ?", uuid.MustParse(recoveredEvent.GetEventId())).Scan(&count)
 		return err == nil && count == 1 && service.ConsumerHealth(ctx) == nil
 	}, 15*time.Second, 200*time.Millisecond)
 	// Consumer recovery replays the stream, but the writer's deterministic insert
@@ -168,7 +168,7 @@ WHERE event_id IN (?, ?)
 	// ledger depends on instead: any replay resolves to one logical event.
 	require.Eventually(t, func() bool {
 		var count uint64
-		err := queryConn.QueryRow(ctx, "SELECT count() FROM `mxraven`.`mail_events` FINAL WHERE event_id = ?", eventID).Scan(&count)
+		err := queryConn.QueryRow(ctx, "SELECT count() FROM `corbie`.`mail_events` FINAL WHERE event_id = ?", eventID).Scan(&count)
 		return err == nil && count == 1
 	}, 10*time.Second, 200*time.Millisecond)
 
@@ -181,8 +181,8 @@ WHERE event_id IN (?, ?)
 	require.NoError(t, writer.InsertMailEvents(ctx, []mailEventRow{duplicate, other}))
 
 	var rawCount, finalCount uint64
-	require.NoError(t, queryConn.QueryRow(ctx, "SELECT count() FROM `mxraven`.`mail_events` WHERE event_id = ?", eventID).Scan(&rawCount))
-	require.NoError(t, queryConn.QueryRow(ctx, "SELECT count() FROM `mxraven`.`mail_events` FINAL WHERE event_id = ?", eventID).Scan(&finalCount))
+	require.NoError(t, queryConn.QueryRow(ctx, "SELECT count() FROM `corbie`.`mail_events` WHERE event_id = ?", eventID).Scan(&rawCount))
+	require.NoError(t, queryConn.QueryRow(ctx, "SELECT count() FROM `corbie`.`mail_events` FINAL WHERE event_id = ?", eventID).Scan(&finalCount))
 	// The explicit insert is deliberately re-composed, so its deduplication token
 	// differs and it adds a raw at-least-once row; FINAL collapses it to one.
 	assert.GreaterOrEqual(t, rawCount, uint64(2))
@@ -223,10 +223,10 @@ func newClickHouseDSN(t testing.TB) string {
 	conn, err := openClickHouse(dsn)
 	require.NoError(t, err)
 	require.Eventually(t, func() bool {
-		return conn.Exec(ctx, "CREATE DATABASE mxraven ENGINE = Replicated('/clickhouse/databases/mxraven', '01', 'test-1')") == nil
+		return conn.Exec(ctx, "CREATE DATABASE corbie ENGINE = Replicated('/clickhouse/databases/corbie', '01', 'test-1')") == nil
 	}, 30*time.Second, 500*time.Millisecond)
 	require.NoError(t, conn.Close())
-	require.NoError(t, clickhousemigrations.Up(ctx, dsn, config.ClickHouse{Database: "mxraven"}, testutil.NewLocker()))
+	require.NoError(t, clickhousemigrations.Up(ctx, dsn, config.ClickHouse{Database: "corbie"}, testutil.NewLocker()))
 	return dsn
 }
 

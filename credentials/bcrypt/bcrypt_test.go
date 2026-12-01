@@ -13,7 +13,7 @@ import (
 )
 
 func TestHashUsesDefaultCost(t *testing.T) {
-	encodedHash, err := bcrypthash.Hash("mxr_test_secret")
+	encodedHash, err := bcrypthash.Hash("crb_test_secret")
 	require.NoError(t, err)
 	assert.True(t, strings.HasPrefix(encodedHash, "$2"))
 
@@ -23,10 +23,10 @@ func TestHashUsesDefaultCost(t *testing.T) {
 }
 
 func TestHashAndVerify(t *testing.T) {
-	encodedHash, err := bcrypthash.HashWithCost("mxr_test_secret", 4)
+	encodedHash, err := bcrypthash.HashWithCost("crb_test_secret", 4)
 	require.NoError(t, err)
 
-	verified, err := bcrypthash.Verify("mxr_test_secret", encodedHash)
+	verified, err := bcrypthash.Verify("crb_test_secret", encodedHash)
 	require.NoError(t, err)
 	assert.True(t, verified)
 
@@ -41,6 +41,6 @@ func TestHashRejectsEmptySecret(t *testing.T) {
 }
 
 func TestVerifyRejectsMalformedHash(t *testing.T) {
-	_, err := bcrypthash.Verify("mxr_test_secret", "not-a-bcrypt-hash")
+	_, err := bcrypthash.Verify("crb_test_secret", "not-a-bcrypt-hash")
 	require.Error(t, err)
 }

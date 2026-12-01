@@ -13,15 +13,20 @@ import (
 // GenerateRSA2048DKIMKeyPairSet generates two fresh RSA-2048 DKIM key pairs
 // with their TXT records for a new domain.
 func GenerateRSA2048DKIMKeyPairSet() (DKIMKeyPairSet, error) {
-	mxr1, err := generateRSA2048DKIMKey()
+	selector1, err := generateRSA2048DKIMKey()
 	if err != nil {
 		return DKIMKeyPairSet{}, err
 	}
-	mxr2, err := generateRSA2048DKIMKey()
+	selector2, err := generateRSA2048DKIMKey()
 	if err != nil {
 		return DKIMKeyPairSet{}, err
 	}
-	return DKIMKeyPairSet{MXR1PrivateKeyPEM: mxr1.privateKeyPEM, MXR2PrivateKeyPEM: mxr2.privateKeyPEM, MXR1TXT: mxr1.txt, MXR2TXT: mxr2.txt}, nil
+	return DKIMKeyPairSet{
+		Selector1PrivateKeyPEM: selector1.privateKeyPEM,
+		Selector2PrivateKeyPEM: selector2.privateKeyPEM,
+		Selector1TXT:           selector1.txt,
+		Selector2TXT:           selector2.txt,
+	}, nil
 }
 
 type generatedDKIMKey struct{ privateKeyPEM, txt string }

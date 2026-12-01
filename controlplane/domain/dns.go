@@ -39,8 +39,8 @@ func (s *Service) Instructions(domain db.Domain) []Instruction {
 	token := domain.VerificationToken
 	return []Instruction{
 		{Purpose: "bounce_spf", Name: "bounces." + domain.DomainName, Type: "CNAME", Value: token + ".bounces." + zone, Verified: isTrue(domain.SpfVerified)},
-		{Purpose: "dkim_active", Name: "mxr1._domainkey." + domain.DomainName, Type: "CNAME", Value: token + ".mxr1._domainkey.dkim." + zone, Verified: domain.DkimMxr1Verified},
-		{Purpose: "dkim_staging", Name: "mxr2._domainkey." + domain.DomainName, Type: "CNAME", Value: token + ".mxr2._domainkey.dkim." + zone, Verified: domain.DkimMxr2Verified},
+		{Purpose: "dkim_active", Name: "s1._domainkey." + domain.DomainName, Type: "CNAME", Value: token + ".s1._domainkey.dkim." + zone, Verified: domain.DkimActiveVerified},
+		{Purpose: "dkim_staging", Name: "s2._domainkey." + domain.DomainName, Type: "CNAME", Value: token + ".s2._domainkey.dkim." + zone, Verified: domain.DkimStagingVerified},
 		{Purpose: "dmarc_policy", Name: "_dmarc." + domain.DomainName, Type: "TXT", Value: dmarc, Verified: isTrue(domain.DmarcVerified)},
 	}
 }
@@ -64,7 +64,7 @@ func (s *Service) provision(ctx context.Context, domain db.Domain) error {
 		return err
 	}
 	return s.dns.PublishSendingDomain(ctx, dns.SendingDomainRecords{
-		Token: domain.VerificationToken, DKIMActive: keys.MXR1TXT, DKIMStaging: keys.MXR2TXT, TTL: s.dnsConfig.RecordTTL,
+		Token: domain.VerificationToken, DKIMActive: keys.Selector1TXT, DKIMStaging: keys.Selector2TXT, TTL: s.dnsConfig.RecordTTL,
 	})
 }
 

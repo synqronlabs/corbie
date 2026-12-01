@@ -20,13 +20,13 @@ type previewVariant struct {
 }
 
 // TestWritePreviewDirectory writes every rendered kind to the directory named by
-// MXRAVEN_PLATFORMMAIL_PREVIEW_DIR, so a reviewer can open the real output in a
+// CORBIE_PLATFORMMAIL_PREVIEW_DIR, so a reviewer can open the real output in a
 // browser and in a mail client. It is skipped unless that variable is set, so an
 // ordinary test run writes nothing.
 func TestWritePreviewDirectory(t *testing.T) {
-	dir := os.Getenv("MXRAVEN_PLATFORMMAIL_PREVIEW_DIR")
+	dir := os.Getenv("CORBIE_PLATFORMMAIL_PREVIEW_DIR")
 	if dir == "" {
-		t.Skip("set MXRAVEN_PLATFORMMAIL_PREVIEW_DIR to write rendered previews")
+		t.Skip("set CORBIE_PLATFORMMAIL_PREVIEW_DIR to write rendered previews")
 	}
 	require.NoError(t, os.MkdirAll(dir, 0o750))
 
@@ -70,7 +70,7 @@ func previewVariants(samples map[Kind]any) []previewVariant {
 	long.Facts = []Fact{
 		{Label: "Workspace", Value: "northwind-logistics-transactional-mail-production"},
 		{Label: "Suspended on", Value: "3 August 2026 at 11:20 UTC"},
-		{Label: "Suspended by", Value: "mxRaven platform team"},
+		{Label: "Suspended by", Value: "Corbie platform team"},
 	}
 
 	return []previewVariant{
@@ -83,13 +83,13 @@ func previewVariants(samples map[Kind]any) []previewVariant {
 func previewEML(kind Kind, message Message) []byte {
 	boundary := "mrx-preview-" + string(kind)
 	lines := []string{
-		"From: mxRaven <notifications@mxraven.email>",
+		"From: Corbie <notifications@corbie.email>",
 		"To: Preview Reviewer <preview@example.test>",
 		"Subject: " + message.Subject,
 		"Date: " + time.Now().UTC().Format(time.RFC1123Z),
-		"Message-ID: <" + string(kind) + "@preview.mxraven.email>",
+		"Message-ID: <" + string(kind) + "@preview.corbie.email>",
 		"Auto-Submitted: auto-generated",
-		"X-MxRaven-Platform-Mail-Kind: " + string(kind),
+		"X-Corbie-Platform-Mail-Kind: " + string(kind),
 		"MIME-Version: 1.0",
 		"Content-Type: multipart/alternative; boundary=\"" + boundary + "\"",
 		"",
@@ -115,7 +115,7 @@ const previewIndexHeader = `<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light">
-<title>mxRaven platform mail previews</title>
+<title>Corbie platform mail previews</title>
 <style>
 	body { margin: 0; padding: 40px 20px; background: #f8f9fa; color: #25272d; font-family: 'IBM Plex Sans', ui-sans-serif, system-ui, sans-serif; }
 	main { max-width: 960px; margin: 0 auto; }
@@ -131,7 +131,7 @@ const previewIndexHeader = `<!doctype html>
 </head>
 <body>
 <main>
-<h1>mxRaven platform mail previews</h1>
+<h1>Corbie platform mail previews</h1>
 <p class="lede">Every rendered kind, written by <code>TestWritePreviewDirectory</code>. Open <code>.html</code> for the browser view, <code>.eml</code> for a real mail client, <code>.txt</code> for the plain-text fallback.</p>
 <table>
 <tr><th>Kind</th><th>Subject</th><th>Files</th></tr>

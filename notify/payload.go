@@ -88,7 +88,7 @@ type RoutingFault struct {
 	Line    int32  `json:"line,omitempty"`
 }
 
-// RoutingHTTP records one mx.http call without its response body.
+// RoutingHTTP records one corbie.http call without its response body.
 type RoutingHTTP struct {
 	Endpoint      string `json:"endpoint"`
 	Status        int32  `json:"status"`

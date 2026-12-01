@@ -25,10 +25,10 @@ func TestAuthVerifierCachesSuccessfulCredentials(t *testing.T) {
 
 	store := &countingSubmissionStore{
 		credentialsByUsername: map[string][]db.ListenerCredential{
-			"mxr_tx_demo": {{
+			"crb_tx_demo": {{
 				TenantID:   tenantID,
 				ListenerID: listenerID,
-				Username:   "mxr_tx_demo",
+				Username:   "crb_tx_demo",
 				SecretHash: passwordHash,
 			}},
 		},
@@ -44,7 +44,7 @@ func TestAuthVerifierCachesSuccessfulCredentials(t *testing.T) {
 
 	verifier := newAuthVerifier(store)
 	creds := &sasl.Credentials{
-		AuthenticationID: "mxr_tx_demo",
+		AuthenticationID: "crb_tx_demo",
 		Password:         "dev-secret",
 	}
 
@@ -66,7 +66,7 @@ func TestCachedSubmissionStoreCachesPositiveLookups(t *testing.T) {
 
 	store := &countingSubmissionStore{
 		credentialsByUsername: map[string][]db.ListenerCredential{
-			"mxr_tx_demo": {{Username: "mxr_tx_demo"}},
+			"crb_tx_demo": {{Username: "crb_tx_demo"}},
 		},
 		listeners: map[uuid.UUID]db.Listener{
 			listenerID: {
@@ -94,14 +94,14 @@ func TestCachedSubmissionStoreCachesPositiveLookups(t *testing.T) {
 	cached := newCachedSubmissionStore(store)
 	ctx := context.Background()
 
-	credentials, err := cached.ListListenerCredentialsByUsername(ctx, "mxr_tx_demo")
+	credentials, err := cached.ListListenerCredentialsByUsername(ctx, "crb_tx_demo")
 	require.NoError(t, err)
 	require.Len(t, credentials, 1)
 	credentials[0].Username = "mutated"
 
-	credentials, err = cached.ListListenerCredentialsByUsername(ctx, "mxr_tx_demo")
+	credentials, err = cached.ListListenerCredentialsByUsername(ctx, "crb_tx_demo")
 	require.NoError(t, err)
-	assert.Equal(t, "mxr_tx_demo", credentials[0].Username)
+	assert.Equal(t, "crb_tx_demo", credentials[0].Username)
 
 	listener, err := cached.GetListener(ctx, listenerID)
 	require.NoError(t, err)

@@ -58,7 +58,7 @@ type: corbie.v1.SmtpEgressTask
     "task_originated_at_unix_ms": "<now-unix-ms>"
   },
   "payload": {
-    "size_bytes": "1134",
+    "size_bytes": "1137",
     "envelope": {
       "mail_from": "alice@sender.example",
       "rcpt_to": [
@@ -77,7 +77,7 @@ type: corbie.v1.SmtpEgressTask
   "signing_policy": "SMTP_SIGNING_POLICY_STANDARD"
 }
 header_block:
-DKIM-Signature: v=1; d=sender.example; s=mxr1; a=rsa-sha256;
+DKIM-Signature: v=1; d=sender.example; s=s1; a=rsa-sha256;
 	c=relaxed/relaxed; t=<now-unix>; h=From:To:Subject:Date:Message-ID:
 	MIME-Version:Content-Type:List-Unsubscribe:List-Unsubscribe-Post:From:To:
 	Subject:Date:Message-ID:MIME-Version:Content-Type:List-Unsubscribe:
@@ -95,7 +95,7 @@ List-Unsubscribe: <https://sender.example/u/abc123>,
  <mailto:unsubscribe@sender.example?subject=abc123>
 List-Unsubscribe-Post: List-Unsubscribe=One-Click
 Content-Type: multipart/alternative; boundary="=_alt_7f3a"
-X-MXR-ID: <nl-2026-45.bob@sender.example>
+X-Corbie-ID: <nl-2026-45.bob@sender.example>
 Message-ID: <nl-2026-45.bob@sender.example>
 
 This is a multi-part message in MIME format.
@@ -133,7 +133,7 @@ type: corbie.v1.MailEvent
   "task_id": "<uuid-3>",
   "sender_domain": "sender.example",
   "recipient_domain": "example.test",
-  "size_bytes": "1134",
+  "size_bytes": "1137",
   "usage_metric": "egress_task.smtp",
   "usage_units": "1",
   "delivery_channel": "MAIL_DELIVERY_CHANNEL_SMTP",

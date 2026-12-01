@@ -36,8 +36,8 @@ func NewVaultDomainKeyStore(client *vaultapi.Client, mountPath string) (*VaultDo
 func (s *VaultDomainKeyStore) PutDKIMKeys(ctx context.Context, tenantID, domainID uuid.UUID, keys DKIMKeyPairSet) error {
 	path := domainDKIMVaultPath(tenantID, domainID)
 	_, err := s.client.KVv2(s.mountPath).Put(ctx, path, map[string]any{
-		"mxr1_private_key": keys.MXR1PrivateKeyPEM,
-		"mxr2_private_key": keys.MXR2PrivateKeyPEM,
+		"s1_private_key": keys.Selector1PrivateKeyPEM,
+		"s2_private_key": keys.Selector2PrivateKeyPEM,
 	})
 	if err != nil {
 		return fmt.Errorf("control plane: write DKIM keys to vault %q: %w", path, err)
@@ -68,7 +68,7 @@ func (s *VaultDomainKeyStore) GetDKIMPrivateKeys(ctx context.Context, tenantID, 
 	}
 
 	keys := make(DKIMPrivateKeys, 2)
-	for _, field := range []string{"mxr1_private_key", "mxr2_private_key"} {
+	for _, field := range []string{"s1_private_key", "s2_private_key"} {
 		value, ok := secret.Data[field]
 		if !ok {
 			return nil, fmt.Errorf("control plane: DKIM key field %q missing at vault path %q: %w", field, path, ErrInvalid)

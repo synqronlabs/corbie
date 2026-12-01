@@ -2,7 +2,7 @@ Confirm {{.EmailAddress}}
 
 Hello,
 
-Someone set up {{.EmailAddress}} as a forwarding destination on mxRaven, an
+Someone set up {{.EmailAddress}} as a forwarding destination on Corbie, an
 email platform. We send this message so the owner of the address can agree
 before any mail is forwarded to it.
 
@@ -18,6 +18,6 @@ Questions or concerns: {{.ReplyToSupport}}
 Reference {{.Reference}}.
 
 --
-This is a service notice about your mxRaven account. It is not marketing.
+This is a service notice about your Corbie account. It is not marketing.
 Questions? Email {{.SupportEmail}}.
-Sent by mxRaven.
+Sent by Corbie.

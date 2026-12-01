@@ -50,7 +50,7 @@ ScriptRevisionSummary:
       type: boolean
       description: True when the revision compiled and validated without errors.
     source_sha256: { type: string, minLength: 64, maxLength: 64 }
-    schema_version: { type: string, description: The fact schema the revision is pinned to, such as mxraven/mail/v1. }
+    schema_version: { type: string, description: The fact schema the revision is pinned to, such as corbie/mail/v1. }
     created_by: { type: string }
     created_at: { type: string, format: date-time }
     published_by: { type: string }

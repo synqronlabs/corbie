@@ -875,10 +875,10 @@ func TestAuthVerifierVerifyResolvesSubmissionListener(t *testing.T) {
 	require.NoError(t, err)
 
 	queries := &dbmocks.MockQuerier{}
-	queries.EXPECT().ListListenerCredentialsByUsername(mock.Anything, "mxr_tx_demo").Return([]db.ListenerCredential{{
+	queries.EXPECT().ListListenerCredentialsByUsername(mock.Anything, "crb_tx_demo").Return([]db.ListenerCredential{{
 		TenantID:   tenantID,
 		ListenerID: listenerID,
-		Username:   "mxr_tx_demo",
+		Username:   "crb_tx_demo",
 		SecretHash: passwordHash,
 	}}, nil).Once()
 	queries.EXPECT().GetListener(mock.Anything, listenerID).Return(db.Listener{
@@ -889,7 +889,7 @@ func TestAuthVerifierVerifyResolvesSubmissionListener(t *testing.T) {
 	}, nil).Once()
 
 	resolved, err := newAuthVerifier(queries).Verify(context.Background(), &sasl.Credentials{
-		AuthenticationID: "mxr_tx_demo",
+		AuthenticationID: "crb_tx_demo",
 		Password:         "dev-secret",
 	})
 	require.NoError(t, err)
@@ -905,23 +905,23 @@ func TestAuthVerifierRejectsAmbiguousCredentials(t *testing.T) {
 	require.NoError(t, err)
 
 	queries := &dbmocks.MockQuerier{}
-	queries.EXPECT().ListListenerCredentialsByUsername(mock.Anything, "mxr_tx_demo").Return([]db.ListenerCredential{
+	queries.EXPECT().ListListenerCredentialsByUsername(mock.Anything, "crb_tx_demo").Return([]db.ListenerCredential{
 		{
 			TenantID:   tenantID,
 			ListenerID: uuid.New(),
-			Username:   "mxr_tx_demo",
+			Username:   "crb_tx_demo",
 			SecretHash: passwordHash,
 		},
 		{
 			TenantID:   tenantID,
 			ListenerID: uuid.New(),
-			Username:   "mxr_tx_demo",
+			Username:   "crb_tx_demo",
 			SecretHash: passwordHash,
 		},
 	}, nil).Once()
 
 	_, err = newAuthVerifier(queries).Verify(context.Background(), &sasl.Credentials{
-		AuthenticationID: "mxr_tx_demo",
+		AuthenticationID: "crb_tx_demo",
 		Password:         "dev-secret",
 	})
 	require.Error(t, err)
@@ -934,7 +934,7 @@ func TestAuthVerifierRejectsDelegatedIdentity(t *testing.T) {
 
 	_, err := newAuthVerifier(queries).Verify(context.Background(), &sasl.Credentials{
 		AuthorizationID:  "delegate@example.test",
-		AuthenticationID: "mxr_tx_demo",
+		AuthenticationID: "crb_tx_demo",
 		Password:         "dev-secret",
 	})
 	require.Error(t, err)

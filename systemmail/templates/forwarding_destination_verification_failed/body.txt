@@ -2,7 +2,7 @@
 
 Hi there,
 
-mxRaven tried {{.Attempts}} times to deliver a confirmation message to
+Corbie tried {{.Attempts}} times to deliver a confirmation message to
 {{.EmailAddress}} for the destination {{.Reference}}. Every attempt failed, so
 we stopped retrying.
 {{if .Note.Body}}
@@ -21,6 +21,6 @@ To fix it
 {{.CTA.URL}}
 {{end}}
 --
-This is a service notice about your mxRaven account. It is not marketing.
+This is a service notice about your Corbie account. It is not marketing.
 Questions? Email {{.SupportEmail}}.
-Sent by mxRaven.
+Sent by Corbie.

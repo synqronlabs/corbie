@@ -56,8 +56,8 @@ func TestSessionDataWithholdsOutboundTasksOfAnOutboundHeldWorkspace(t *testing.T
 		route:   db.InboundRoute{TenantID: tenantID, MtaListenerID: listenerID, DomainName: "example.test"},
 	})
 	sess.evaluator = routingtest.Script(t, "mta", `local deps = { relay = { "relay-primary" } }
-function handle(mail, mx)
-  return mx.relay:smtp{ ref = "relay-primary" }
+function handle(mail, corbie)
+  return corbie.relay:smtp{ ref = "relay-primary" }
 end`, nil)
 	sess.tenantState = staticHolds{holds: db.GetTenantHoldsRow{Outbound: true}}
 	publisher := &recordingPublisher{}

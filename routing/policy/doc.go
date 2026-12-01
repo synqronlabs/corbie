@@ -1,4 +1,4 @@
-// Package policy is the routing-script policy layer: the `mx` effect
+// Package policy is the routing-script policy layer: the `corbie` effect
 // surface, intent validation, outcome mapping, the deps manifest, and the
 // save-time validator. It runs tenant scripts through internal/luabox and
 // reads facts from internal/mailfacts.

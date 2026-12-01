@@ -123,7 +123,7 @@ func (d *inboundRouteDNSVerificationDriver) ProcessJob(ctx context.Context, job 
 }
 
 func (d *inboundRouteDNSVerificationDriver) verifyTXT(ctx context.Context, route db.InboundRoute) (bool, error) {
-	host := "_mxraven-inbound." + route.DomainName
+	host := "_corbie-inbound." + route.DomainName
 	records, err := d.dnsChecker.LookupTXT(ctx, host)
 	if err != nil {
 		if isNotFoundDNSError(err) {
@@ -131,7 +131,7 @@ func (d *inboundRouteDNSVerificationDriver) verifyTXT(ctx context.Context, route
 		}
 		return false, fmt.Errorf("lookup TXT %q: %w", host, err)
 	}
-	expected := "mxraven-inbound=" + route.InboundVerificationToken
+	expected := "corbie-inbound=" + route.InboundVerificationToken
 	for _, record := range records {
 		if strings.TrimSpace(record) == expected {
 			return true, nil

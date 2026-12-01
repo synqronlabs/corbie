@@ -161,7 +161,7 @@ func batchDeduplicationToken(rows []mailEventRow) string {
 	for _, row := range rows {
 		_, _ = hash.Write(row.EventID[:])
 	}
-	return fmt.Sprintf("mxraven-mail-events-%x", hash.Sum(nil))
+	return fmt.Sprintf("corbie-mail-events-%x", hash.Sum(nil))
 }
 
 func insertMailEventsSQL(database string) string {

@@ -25,7 +25,7 @@ func ValidationData() map[string]any {
 			},
 		},
 		"message": map[string]any{
-			"subject": "Hello from mxRaven",
+			"subject": "Hello from Corbie",
 		},
 		"mailbox": map[string]any{
 			"address":    "support@example.com",

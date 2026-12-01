@@ -67,7 +67,7 @@ func TestVerifierResolvesExactlyOneListenerForBothListenerTypes(t *testing.T) {
 			}}
 			verifier := newTestVerifier(t, store, nil, time.Minute)
 
-			grant, err := verifier.Verify(context.Background(), Credential{Prefix: "mxr_key", Secret: "correct-secret"})
+			grant, err := verifier.Verify(context.Background(), Credential{Prefix: "crb_key", Secret: "correct-secret"})
 			require.NoError(t, err)
 			assert.Equal(t, Grant{TenantID: "tenant-1", ListenerID: "listener-1"}, grant)
 		})
@@ -81,7 +81,7 @@ func TestVerifierRejectsUnknownAndAmbiguousCredentials(t *testing.T) {
 	}}
 	verifier := newTestVerifier(t, store, nil, time.Minute)
 
-	_, err := verifier.Verify(context.Background(), Credential{Prefix: "mxr_key", Secret: "wrong-secret"})
+	_, err := verifier.Verify(context.Background(), Credential{Prefix: "crb_key", Secret: "wrong-secret"})
 	require.ErrorIs(t, err, ErrInvalidCredentials)
 
 	// Two candidates cannot both verify unless a secret was reused, which is the
@@ -91,7 +91,7 @@ func TestVerifierRejectsUnknownAndAmbiguousCredentials(t *testing.T) {
 		candidate(t, "shared-secret", "tenant-2", "listener-2", ListenerTypeMTA, true),
 	}}
 	ambiguous := newTestVerifier(t, ambiguousStore, nil, time.Minute)
-	_, err = ambiguous.Verify(context.Background(), Credential{Prefix: "mxr_key", Secret: "shared-secret"})
+	_, err = ambiguous.Verify(context.Background(), Credential{Prefix: "crb_key", Secret: "shared-secret"})
 	require.ErrorIs(t, err, ErrAmbiguousCredentials)
 }
 
@@ -101,7 +101,7 @@ func TestVerifierRejectsListenerWithoutNotificationsEnabled(t *testing.T) {
 	}}
 	verifier := newTestVerifier(t, store, nil, time.Minute)
 
-	_, err := verifier.Verify(context.Background(), Credential{Prefix: "mxr_key", Secret: "correct-secret"})
+	_, err := verifier.Verify(context.Background(), Credential{Prefix: "crb_key", Secret: "correct-secret"})
 	require.ErrorIs(t, err, ErrNotificationsDisabled)
 }
 
@@ -111,17 +111,17 @@ func TestVerifierCachesSuccessButNeverCachesFailure(t *testing.T) {
 	}}
 	verifier := newTestVerifier(t, store, nil, time.Minute)
 
-	_, err := verifier.Verify(context.Background(), Credential{Prefix: "mxr_key", Secret: "correct-secret"})
+	_, err := verifier.Verify(context.Background(), Credential{Prefix: "crb_key", Secret: "correct-secret"})
 	require.NoError(t, err)
-	_, err = verifier.Verify(context.Background(), Credential{Prefix: "mxr_key", Secret: "correct-secret"})
+	_, err = verifier.Verify(context.Background(), Credential{Prefix: "crb_key", Secret: "correct-secret"})
 	require.NoError(t, err)
 	assert.Equal(t, 1, store.callCount(), "a successful verification within the cache TTL must not re-read the store")
 
 	// A failure is never cached: every attempt consults the store again, so a
 	// key enabled after a failed attempt is admitted on the next try.
-	_, err = verifier.Verify(context.Background(), Credential{Prefix: "mxr_key", Secret: "wrong-secret"})
+	_, err = verifier.Verify(context.Background(), Credential{Prefix: "crb_key", Secret: "wrong-secret"})
 	require.ErrorIs(t, err, ErrInvalidCredentials)
-	_, err = verifier.Verify(context.Background(), Credential{Prefix: "mxr_key", Secret: "wrong-secret"})
+	_, err = verifier.Verify(context.Background(), Credential{Prefix: "crb_key", Secret: "wrong-secret"})
 	require.ErrorIs(t, err, ErrInvalidCredentials)
 	assert.Equal(t, 3, store.callCount())
 }
@@ -135,12 +135,12 @@ func TestVerifierCacheExpiryBoundsRevocationLatency(t *testing.T) {
 	now := time.Now()
 	verifier.now = func() time.Time { return now }
 
-	_, err := verifier.Verify(context.Background(), Credential{Prefix: "mxr_key", Secret: "correct-secret"})
+	_, err := verifier.Verify(context.Background(), Credential{Prefix: "crb_key", Secret: "correct-secret"})
 	require.NoError(t, err)
 	assert.Equal(t, 1, store.callCount())
 
 	now = now.Add(31 * time.Second)
-	_, err = verifier.Verify(context.Background(), Credential{Prefix: "mxr_key", Secret: "correct-secret"})
+	_, err = verifier.Verify(context.Background(), Credential{Prefix: "crb_key", Secret: "correct-secret"})
 	require.NoError(t, err)
 	assert.Equal(t, 2, store.callCount(), "an expired cache entry must be re-verified")
 }
@@ -149,8 +149,8 @@ func TestVerifierFailureBudgetIsScopedToTheCredential(t *testing.T) {
 	// The budget is keyed by listener credential prefix and stored in Valkey, so the literal
 	// key strings are the contract: they are what makes the counter shared across
 	// callout replicas and isolated between credentials.
-	assert.Equal(t, "nats-auth-callout:key:mxr_tx_a1b2:auth_failure", CredentialKey("mxr_tx_a1b2", AuthFailureKind))
-	assert.Equal(t, "nats-auth-callout:key:mxr_tx_a1b2:auth_lock", CredentialKey("mxr_tx_a1b2", AuthLockKind))
+	assert.Equal(t, "nats-auth-callout:key:crb_tx_a1b2:auth_failure", CredentialKey("crb_tx_a1b2", AuthFailureKind))
+	assert.Equal(t, "nats-auth-callout:key:crb_tx_a1b2:auth_lock", CredentialKey("crb_tx_a1b2", AuthLockKind))
 	assert.Equal(t, "nats-auth-callout:key:unknown:auth_lock", CredentialKey("  ", AuthLockKind))
 
 	budget, err := NewMemoryLockouts(LockoutPolicy{
@@ -166,7 +166,7 @@ func TestVerifierFailureBudgetIsScopedToTheCredential(t *testing.T) {
 	}}
 	verifier := newTestVerifier(t, store, budget, time.Second)
 	ctx := context.Background()
-	cred := Credential{Prefix: "mxr_key", Secret: "wrong-secret"}
+	cred := Credential{Prefix: "crb_key", Secret: "wrong-secret"}
 
 	_, err = verifier.Verify(ctx, cred)
 	require.ErrorIs(t, err, ErrInvalidCredentials)
@@ -177,20 +177,20 @@ func TestVerifierFailureBudgetIsScopedToTheCredential(t *testing.T) {
 	_, err = verifier.Verify(ctx, cred)
 	require.ErrorIs(t, err, ErrCredentialLocked)
 
-	locked, err := budget.Locked(ctx, "mxr_key")
+	locked, err := budget.Locked(ctx, "crb_key")
 	require.NoError(t, err)
 	assert.True(t, locked, "exceeding the budget must lock the credential")
 
 	// Even the correct secret is refused while the lock holds, and without a
 	// store lookup: a locked credential cannot be used to hammer the database.
 	callsBefore := store.callCount()
-	_, err = verifier.Verify(ctx, Credential{Prefix: "mxr_key", Secret: "correct-secret"})
+	_, err = verifier.Verify(ctx, Credential{Prefix: "crb_key", Secret: "correct-secret"})
 	require.ErrorIs(t, err, ErrCredentialLocked)
 	assert.Equal(t, callsBefore, store.callCount(), "a locked credential must be refused without a store lookup")
 
 	// Another credential is unaffected: the identity is the credential, not the
 	// client address, so one attacker cannot lock out other clients.
-	grant, err := verifier.Verify(ctx, Credential{Prefix: "mxr_other", Secret: "other-secret"})
+	grant, err := verifier.Verify(ctx, Credential{Prefix: "crb_other", Secret: "other-secret"})
 	require.NoError(t, err)
 	assert.Equal(t, Grant{TenantID: "tenant-2", ListenerID: "listener-2"}, grant)
 }
@@ -201,7 +201,7 @@ func TestVerifierFailsClosedWhenTheBudgetIsUnavailable(t *testing.T) {
 	}}
 	verifier := newTestVerifier(t, store, failingLockouts{err: errors.New("valkey unavailable")}, time.Minute)
 
-	_, err := verifier.Verify(context.Background(), Credential{Prefix: "mxr_key", Secret: "correct-secret"})
+	_, err := verifier.Verify(context.Background(), Credential{Prefix: "crb_key", Secret: "correct-secret"})
 	require.Error(t, err)
 	assert.NotErrorIs(t, err, ErrInvalidCredentials)
 }
@@ -217,7 +217,7 @@ func TestVerifierReportsStoreFailure(t *testing.T) {
 	store := &fakeStore{err: errors.New("database unavailable")}
 	verifier := newTestVerifier(t, store, nil, time.Minute)
 
-	_, err := verifier.Verify(context.Background(), Credential{Prefix: "mxr_key", Secret: "correct-secret"})
+	_, err := verifier.Verify(context.Background(), Credential{Prefix: "crb_key", Secret: "correct-secret"})
 	require.Error(t, err)
 	assert.NotErrorIs(t, err, ErrInvalidCredentials)
 }
@@ -258,8 +258,8 @@ func TestPermissionsUseTheTierApiPrefixAndCarryNoCreateRight(t *testing.T) {
 	}, perms.Pub.Allow)
 
 	for _, subject := range perms.Pub.Allow {
-		assert.NotContains(t, subject, "$JS.mxraven.", "no granted subject may name the hub's domain")
-		assert.NotContains(t, subject, "mxraven-client", "no granted subject may name the tier's domain either")
+		assert.NotContains(t, subject, "$JS.corbie.", "no granted subject may name the hub's domain")
+		assert.NotContains(t, subject, "corbie-client", "no granted subject may name the tier's domain either")
 		// Stream and consumer lifecycle belong to nats-bootstrap and the control plane.
 		assert.NotContains(t, subject, "CONSUMER.CREATE")
 		assert.NotContains(t, subject, "CONSUMER.DELETE")

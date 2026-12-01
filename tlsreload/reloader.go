@@ -22,7 +22,7 @@ import (
 const (
 	certificatePEMKey = "certificate_pem"
 	privateKeyPEMKey  = "private_key_pem"
-	instrumentation   = "github.com/synqronlabs/mxraven/internal/tlsreload"
+	instrumentation   = "corbie.sh/tlsreload"
 )
 
 // SecretLoader reads the secret object containing certificate_pem and

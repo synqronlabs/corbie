@@ -32,12 +32,12 @@ import (
 // it verified a webhook. The listener and revision headers identify the
 // script that made the call.
 const (
-	RequestIDHeader    = "X-MxRaven-Webhook-ID"
-	TimestampHeader    = "X-MxRaven-Timestamp"
-	SignatureHeader    = "X-MxRaven-Signature"
-	SignatureKIDHeader = "X-MxRaven-Signature-Kid"
-	ListenerHeader     = "X-MxRaven-Listener"
-	RevisionHeader     = "X-MxRaven-Revision"
+	RequestIDHeader    = "X-Corbie-Webhook-ID"
+	TimestampHeader    = "X-Corbie-Timestamp"
+	SignatureHeader    = "X-Corbie-Signature"
+	SignatureKIDHeader = "X-Corbie-Signature-Kid"
+	ListenerHeader     = "X-Corbie-Listener"
+	RevisionHeader     = "X-Corbie-Revision"
 )
 
 // Request and response bounds. Every one is a compiled constant.
@@ -204,8 +204,8 @@ var tokenPattern = regexp.MustCompile("^[!#$%&'*+.^_`|~0-9A-Za-z-]+$")
 
 // ValidateRequestHeader reports whether a script may set a request header.
 // Settable: accept, accept-language, content-type, idempotency-key, and any
-// x- name outside the host-owned x-mxr- and x-corbie- prefixes. Everything
-// else is refused, which by construction excludes host, content-length,
+// x- name outside the host-owned x-corbie- prefix. Everything else is
+// refused, which by construction excludes host, content-length,
 // transfer-encoding, connection, proxy-*, authorization, and cookie.
 func ValidateRequestHeader(name, value string) error {
 	if !tokenPattern.MatchString(name) {
@@ -214,7 +214,7 @@ func ValidateRequestHeader(name, value string) error {
 	lower := strings.ToLower(name)
 	switch {
 	case lower == "accept", lower == "accept-language", lower == "content-type", lower == "idempotency-key":
-	case strings.HasPrefix(lower, "x-mxr-"), strings.HasPrefix(lower, "x-mxraven-"):
+	case strings.HasPrefix(lower, "x-corbie-"):
 		return fmt.Errorf("request header %q uses a host-owned prefix", name)
 	case strings.HasPrefix(lower, "x-"):
 	default:
@@ -231,15 +231,15 @@ const MaxCredentialValueBytes = 4096
 
 // ValidateCredentialHeader reports whether an endpoint credential may be sent
 // as name: value. The name is Authorization or an x- header outside the
-// host-owned x-mxr- and x-corbie- prefixes; the value is non-empty, bounded,
-// and free of line breaks.
+// host-owned x-corbie- prefix; the value is non-empty, bounded, and free of
+// line breaks.
 func ValidateCredentialHeader(name, value string) error {
 	if !tokenPattern.MatchString(name) {
 		return fmt.Errorf("credential header name %q is not a valid token", name)
 	}
 	lower := strings.ToLower(name)
 	switch {
-	case strings.HasPrefix(lower, "x-mxr-"), strings.HasPrefix(lower, "x-mxraven-"):
+	case strings.HasPrefix(lower, "x-corbie-"):
 		return fmt.Errorf("credential header %q uses a host-owned prefix", name)
 	case lower == "authorization", strings.HasPrefix(lower, "x-"):
 	default:

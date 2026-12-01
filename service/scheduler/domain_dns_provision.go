@@ -133,8 +133,8 @@ func (d *domainDNSProvisionDriver) ProcessJob(ctx context.Context, job db.Workfl
 
 	if err := d.dnsStore.PublishSendingDomain(ctx, dns.SendingDomainRecords{
 		Token:       domain.VerificationToken,
-		DKIMActive:  keys.MXR1TXT,
-		DKIMStaging: keys.MXR2TXT,
+		DKIMActive:  keys.Selector1TXT,
+		DKIMStaging: keys.Selector2TXT,
 		TTL:         d.recordTTL(),
 	}); err != nil {
 		return fmt.Errorf("publish platform DNS records: %w", err)
@@ -180,23 +180,23 @@ func (d *domainDNSProvisionDriver) ensureDKIMKeys(ctx context.Context, domain db
 }
 
 func dkimKeyPairSetFromPrivateKeys(privateKeys map[string]string) (secrets.DKIMKeyPairSet, error) {
-	mxr1Private := privateKeyForSelector(privateKeys, dkimSelectorActive)
-	mxr1TXT, err := dkimTXTFromPrivateKey(mxr1Private)
+	selector1Private := privateKeyForSelector(privateKeys, dkimSelectorActive)
+	selector1TXT, err := dkimTXTFromPrivateKey(selector1Private)
 	if err != nil {
-		return secrets.DKIMKeyPairSet{}, fmt.Errorf("build mxr1 DKIM TXT: %w", err)
+		return secrets.DKIMKeyPairSet{}, fmt.Errorf("build s1 DKIM TXT: %w", err)
 	}
 
-	mxr2Private := privateKeyForSelector(privateKeys, dkimSelectorStaging)
-	mxr2TXT, err := dkimTXTFromPrivateKey(mxr2Private)
+	selector2Private := privateKeyForSelector(privateKeys, dkimSelectorStaging)
+	selector2TXT, err := dkimTXTFromPrivateKey(selector2Private)
 	if err != nil {
-		return secrets.DKIMKeyPairSet{}, fmt.Errorf("build mxr2 DKIM TXT: %w", err)
+		return secrets.DKIMKeyPairSet{}, fmt.Errorf("build s2 DKIM TXT: %w", err)
 	}
 
 	return secrets.DKIMKeyPairSet{
-		MXR1PrivateKeyPEM: mxr1Private,
-		MXR2PrivateKeyPEM: mxr2Private,
-		MXR1TXT:           mxr1TXT,
-		MXR2TXT:           mxr2TXT,
+		Selector1PrivateKeyPEM: selector1Private,
+		Selector2PrivateKeyPEM: selector2Private,
+		Selector1TXT:           selector1TXT,
+		Selector2TXT:           selector2TXT,
 	}, nil
 }
 

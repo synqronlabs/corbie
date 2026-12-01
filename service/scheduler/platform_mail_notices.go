@@ -88,7 +88,7 @@ func buildDomainNotice(settings PlatformMailSettings, domain db.Domain, kind sys
 	withChecks := func() []systemmail.Fact {
 		return append(append([]systemmail.Fact{}, facts...),
 			systemmail.Fact{Label: "SPF", Value: verificationWord(result.SPFVerified)},
-			systemmail.Fact{Label: "DKIM", Value: dkimWord(result.DKIMMXR1Verified, result.DKIMMXR2Verified)},
+			systemmail.Fact{Label: "DKIM", Value: dkimWord(result.DKIMActiveVerified, result.DKIMStagingVerified)},
 			systemmail.Fact{Label: "DMARC", Value: verificationWord(result.DMARCVerified)},
 		)
 	}
@@ -182,11 +182,11 @@ func noticeDate(value time.Time) string {
 func failedDNSRecordSummary(result dnsVerificationResult) string {
 	switch {
 	case !result.SPFVerified:
-		return "The bounce SPF record no longer resolves to the value mxRaven expects."
-	case !result.DKIMMXR1Verified:
-		return "The DKIM record for the mxr1 selector no longer matches the published key."
-	case !result.DKIMMXR2Verified:
-		return "The DKIM record for the mxr2 selector no longer matches the published key."
+		return "The bounce SPF record no longer resolves to the value Corbie expects."
+	case !result.DKIMActiveVerified:
+		return "The DKIM record for the s1 selector no longer matches the published key."
+	case !result.DKIMStagingVerified:
+		return "The DKIM record for the s2 selector no longer matches the published key."
 	case !result.DMARCVerified:
 		return "The DMARC record is missing, or its policy is no longer p=quarantine or p=reject."
 	default:
@@ -201,14 +201,14 @@ func verificationWord(verified bool) string {
 	return "Failed"
 }
 
-func dkimWord(mxr1, mxr2 bool) string {
+func dkimWord(active, staging bool) string {
 	switch {
-	case mxr1 && mxr2:
-		return "Verified (mxr1, mxr2)"
-	case mxr1:
-		return "Failed (mxr2)"
-	case mxr2:
-		return "Failed (mxr1)"
+	case active && staging:
+		return "Verified (s1, s2)"
+	case active:
+		return "Failed (s2)"
+	case staging:
+		return "Failed (s1)"
 	default:
 		return "Failed"
 	}

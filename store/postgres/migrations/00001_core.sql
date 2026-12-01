@@ -74,17 +74,17 @@ CREATE TABLE domains (
     tenant_id uuid NOT NULL,
     domain_name character varying(255) NOT NULL,
     verification_token character varying(100) NOT NULL,
-    dkim_active_selector character varying(10) DEFAULT 'mxr1'::character varying,
+    dkim_active_selector character varying(10) DEFAULT 's1'::character varying,
     spf_verified boolean DEFAULT false,
     dkim_verified boolean DEFAULT false,
     dmarc_verified boolean DEFAULT false,
     status character varying(50) DEFAULT 'pending'::character varying,
-    dkim_mxr1_verified boolean DEFAULT false NOT NULL,
-    dkim_mxr2_verified boolean DEFAULT false NOT NULL,
+    dkim_active_verified boolean DEFAULT false NOT NULL,
+    dkim_staging_verified boolean DEFAULT false NOT NULL,
     dns_last_checked_at timestamp with time zone,
     dmarc_report_address text,
     sending_enabled boolean DEFAULT true NOT NULL,
-    CONSTRAINT domains_dkim_active_selector_check CHECK (((dkim_active_selector)::text = ANY ((ARRAY['mxr1'::character varying, 'mxr2'::character varying])::text[]))),
+    CONSTRAINT domains_dkim_active_selector_check CHECK (((dkim_active_selector)::text = ANY ((ARRAY['s1'::character varying, 's2'::character varying])::text[]))),
     CONSTRAINT domains_status_check CHECK (((status)::text = ANY ((ARRAY['pending'::character varying, 'verified'::character varying, 'suspended'::character varying])::text[])))
 );
 ALTER TABLE ONLY domains

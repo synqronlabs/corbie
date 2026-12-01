@@ -81,7 +81,7 @@ type ProbeServer struct {
 	Addr string `koanf:"addr"`
 }
 
-// ScriptHTTP guards routing-script calls (mx.http) to registered endpoints.
+// ScriptHTTP guards routing-script calls (corbie.http) to registered endpoints.
 // Loopback, private, link-local, multicast, unspecified, and reserved ranges
 // are always refused; BlockedCIDRs adds ranges on top. AllowPrivateDestinations
 // is for local development only and is rejected outside it. Timeouts and call

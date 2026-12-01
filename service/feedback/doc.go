@@ -23,8 +23,8 @@
 //
 // Raw reports are published by smtp-mta to smtp_feedback.raw_subject. The
 // service parses multipart DSN and ARF reports and correlates them through the
-// signed mxRaven feedback token from the bounce recipient, DSN
-// Original-Envelope-Id, or the X-MXR-Feedback-ID original-message header.
+// signed Corbie feedback token from the bounce recipient, DSN
+// Original-Envelope-Id, or the X-Corbie-Feedback-ID original-message header.
 // Uncorrelated reports are acknowledged without suppression. Normalized
 // asynchronous feedback uses api/corbie/feedback/v1 signals: hard bounce, spam
 // complaint, and policy violation.

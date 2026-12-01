@@ -76,7 +76,7 @@ func TestCallSignsAndBoundsResponse(t *testing.T) {
 func TestRequestHeaderAllowlist(t *testing.T) {
 	for name, ok := range map[string]bool{
 		"Accept": true, "content-type": true, "Idempotency-Key": true, "X-Custom": true,
-		"Authorization": false, "Host": false, "Cookie": false, "X-MXR-Signature": false, "X-MxRaven-Listener": false,
+		"Authorization": false, "Host": false, "Cookie": false, "X-Corbie-Signature": false, "X-Corbie-Listener": false,
 		"Transfer-Encoding": false, "bad name": false,
 	} {
 		if err := ValidateRequestHeader(name, "v"); (err == nil) != ok {
@@ -160,7 +160,7 @@ func TestCredentialedEndpointSendsCredentialInsteadOfSignature(t *testing.T) {
 	}
 	for _, name := range []string{SignatureHeader, SignatureKIDHeader, TimestampHeader, RequestIDHeader, ListenerHeader, RevisionHeader} {
 		if seen.Header.Get(name) != "" {
-			t.Fatalf("%s = %q, want no mxRaven headers on a third-party call", name, seen.Header.Get(name))
+			t.Fatalf("%s = %q, want no Corbie headers on a third-party call", name, seen.Header.Get(name))
 		}
 	}
 }
@@ -195,8 +195,8 @@ func TestValidateCredentialHeader(t *testing.T) {
 		{"Cookie", "a=b", false},
 		{"Host", "evil.example", false},
 		{"api-key", "k", false},
-		{"X-MxRaven-Signature", "k", false},
-		{"X-MxR-Score", "k", false},
+		{"X-Corbie-Signature", "k", false},
+		{"X-Corbie-Score", "k", false},
 		{"Authorization", "Bearer a\r\nX-Injected: 1", false},
 		{"Authorization", " ", false},
 		{"Authorization", strings.Repeat("k", MaxCredentialValueBytes+1), false},

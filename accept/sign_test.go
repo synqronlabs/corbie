@@ -172,12 +172,12 @@ func TestMailSignerSignsTheFeedbackHeadersItAdds(t *testing.T) {
 	require.True(t, strings.HasPrefix(block, "DKIM-Signature:"), block)
 	assert.Contains(t, block, "\r\nList-Unsubscribe: <https://feedback.example.test/v1/feedback/unsubscribe/")
 	assert.Contains(t, block, "\r\nList-Unsubscribe-Post: List-Unsubscribe=One-Click\r\n")
-	assert.Contains(t, block, "\r\nX-MXR-Feedback-ID: ")
+	assert.Contains(t, block, "\r\nX-Corbie-Feedback-ID: ")
 	results := f.verify(t, task, "s1._domainkey.example.test.")
 	require.Len(t, results, 1)
 	assert.Equal(t, dkim.StatusPass, results[0].Status, results[0].Err)
 	signed := strings.ToLower(strings.Join(results[0].Signature.SignedHeaders, ":"))
-	for _, name := range []string{"list-unsubscribe", "list-unsubscribe-post", "x-mxr-feedback-id"} {
+	for _, name := range []string{"list-unsubscribe", "list-unsubscribe-post", "x-corbie-feedback-id"} {
 		assert.Contains(t, ":"+signed+":", ":"+name+":")
 	}
 
@@ -186,7 +186,7 @@ func TestMailSignerSignsTheFeedbackHeadersItAdds(t *testing.T) {
 	assert.Equal(t, ref.BounceAddress, task.GetPayload().GetEnvelope().GetMailFrom())
 	assert.Equal(t, "user@remote.test", ref.Recipient)
 	assert.Equal(t, f.msg.AcceptedAt.Add(180*24*time.Hour), ref.ExpiresAt)
-	assert.True(t, strings.HasPrefix(task.GetPayload().GetEnvelope().GetDsn().GetEnvid(), "mxr."))
+	assert.True(t, strings.HasPrefix(task.GetPayload().GetEnvelope().GetDsn().GetEnvid(), "corbie."))
 }
 
 func TestMailSignerLeavesAnUnverifiedSenderWithoutAToken(t *testing.T) {
