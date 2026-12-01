@@ -2,8 +2,10 @@ package credential
 
 import (
 	"context"
+	"log/slog"
 	"strings"
 	"testing"
+	stduuid "uuid"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -12,6 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"corbie.sh/controlplane/api"
+	"corbie.sh/controlplane/api/gen"
 	"corbie.sh/controlplane/tenant"
 	"corbie.sh/credentials"
 	"corbie.sh/egresspool"
@@ -202,6 +205,28 @@ func TestDeleteMapsAForeignListenerToNotFound(t *testing.T) {
 
 	err := newTestService(t, q).Delete(context.Background(), tenant.Tenant{ID: tenantID}, listenerID, uuid.New())
 	assert.ErrorIs(t, err, ErrListenerNotFound)
+}
+
+func TestHandlerMapsAnUnknownCredentialToNotFound(t *testing.T) {
+	q := dbmocks.NewMockQuerier(t)
+	tenantID, listenerID, credentialID := uuid.New(), uuid.New(), uuid.New()
+	listener := db.Listener{ID: listenerID, TenantID: tenantID, ListenerType: mailfacts.ListenerSubmission}
+	q.EXPECT().GetListenerByTenant(mock.Anything, db.GetListenerByTenantParams{ID: listenerID, TenantID: tenantID}).Return(listener, nil).Once()
+	q.EXPECT().DeleteListenerCredentialByListener(mock.Anything, db.DeleteListenerCredentialByListenerParams{
+		ID: credentialID, ListenerID: listenerID, TenantID: tenantID,
+	}).Return(db.ListenerCredential{}, pgx.ErrNoRows).Once()
+	errs, err := api.NewErrors(slog.New(slog.DiscardHandler), Errors)
+	require.NoError(t, err)
+	handler := NewHandler(newTestService(t, q), errs)
+	ctx := tenant.WithTenant(context.Background(), tenant.Tenant{ID: tenantID})
+
+	res, err := handler.DeleteListenerCredential(ctx, gen.DeleteListenerCredentialParams{
+		Slug: "acme", ListenerID: stduuid.UUID(listenerID), CredentialID: stduuid.UUID(credentialID),
+	})
+	require.NoError(t, err)
+	notFound, ok := res.(*gen.NotFoundHeaders)
+	require.True(t, ok, "expected 404, got %T", res)
+	assert.Equal(t, "listener_credential_not_found", notFound.Response.Code)
 }
 
 func TestListPagesByCredentialIDWithinTheListener(t *testing.T) {

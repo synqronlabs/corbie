@@ -16,7 +16,7 @@ import (
 // createQueries is what adding a route needs inside the workspace's transaction. *db.Queries
 // implements it.
 type createQueries interface {
-	lockTenant
+	tenantLocker
 	listenerReader
 	domainReader
 	CreateInboundOnlyDomain(ctx context.Context, arg db.CreateInboundOnlyDomainParams) (db.Domain, error)

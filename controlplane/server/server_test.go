@@ -24,13 +24,16 @@ import (
 	"corbie.sh/controlplane/apitoken"
 	"corbie.sh/controlplane/autoreply"
 	"corbie.sh/controlplane/connectedapp"
+	"corbie.sh/controlplane/credential"
 	"corbie.sh/controlplane/deliverability"
 	"corbie.sh/controlplane/domain"
+	"corbie.sh/controlplane/inboundroute"
 	"corbie.sh/controlplane/invite"
 	"corbie.sh/controlplane/listener"
 	"corbie.sh/controlplane/me"
 	"corbie.sh/controlplane/member"
 	"corbie.sh/controlplane/tenant"
+	"corbie.sh/dns"
 	"corbie.sh/identity/signin"
 	db "corbie.sh/store/postgres/gen"
 )
@@ -127,6 +130,23 @@ func newDomains(t *testing.T) *domain.Service {
 	return svc
 }
 
+func newInboundRoutes(t *testing.T) *inboundroute.Service {
+	t.Helper()
+	svc, err := inboundroute.NewService(inboundroute.Options{
+		Store: struct{ inboundroute.Store }{}, Tx: noTx{},
+		DNSConfig: dns.DomainDNSConfig{InboundSMTPHostname: "mail.example.com"},
+	})
+	require.NoError(t, err)
+	return svc
+}
+
+func newCredentials(t *testing.T) *credential.Service {
+	t.Helper()
+	svc, err := credential.NewService(credential.Options{Store: struct{ credential.Store }{}, Tx: noTx{}})
+	require.NoError(t, err)
+	return svc
+}
+
 func newAutoReply(t *testing.T) *autoreply.Service {
 	t.Helper()
 	svc, err := autoreply.NewService(struct{ autoreply.Store }{}, noTx{})
@@ -185,7 +205,7 @@ func newTestHandlerWith(t *testing.T, w *workspaces, h *holds, security gen.Secu
 	t.Helper()
 	handler, err := New(identityOptions(t, Options{
 		Logger: slog.New(slog.DiscardHandler), Holds: h, Tenants: newTenants(t, w), Domains: newDomains(t),
-		Listeners: newListeners(t), Deliverability: newDeliverability(t), AutoReply: newAutoReply(t), Security: security, Mounts: mounts,
+		Listeners: newListeners(t), Deliverability: newDeliverability(t), AutoReply: newAutoReply(t), Credentials: newCredentials(t), InboundRoutes: newInboundRoutes(t), Security: security, Mounts: mounts,
 	}))
 	require.NoError(t, err)
 	return handler

@@ -16,8 +16,10 @@ import (
 	"corbie.sh/controlplane/apitoken"
 	"corbie.sh/controlplane/autoreply"
 	"corbie.sh/controlplane/connectedapp"
+	"corbie.sh/controlplane/credential"
 	"corbie.sh/controlplane/deliverability"
 	"corbie.sh/controlplane/domain"
+	"corbie.sh/controlplane/inboundroute"
 	"corbie.sh/controlplane/invite"
 	"corbie.sh/controlplane/listener"
 	"corbie.sh/controlplane/me"
@@ -57,6 +59,10 @@ type Options struct {
 	Deliverability *deliverability.Service
 	// AutoReply answers the auto-reply template operations.
 	AutoReply *autoreply.Service
+	// Credentials answers the listener credential operations.
+	Credentials *credential.Service
+	// InboundRoutes answers the inbound-route operations.
+	InboundRoutes *inboundroute.Service
 	// Members, APITokens, Me, and SignIn answer the identity operations.
 	Members       *member.Service
 	Invites       *invite.Service
@@ -83,6 +89,8 @@ type handler struct {
 	*listenerAPI
 	*deliverabilityAPI
 	*autoReplyAPI
+	*credentialAPI
+	*inboundRouteAPI
 	*memberAPI
 	*inviteAPI
 	*apitokenAPI
@@ -100,6 +108,8 @@ type (
 	listenerAPI       = listener.Handler
 	deliverabilityAPI = deliverability.Handler
 	autoReplyAPI      = autoreply.Handler
+	credentialAPI     = credential.Handler
+	inboundRouteAPI   = inboundroute.Handler
 	memberAPI         = member.Handler
 	inviteAPI         = invite.Handler
 	apitokenAPI       = apitoken.Handler
@@ -137,7 +147,7 @@ func compose(opts Options, problems *api.Errors) (handler, error) {
 
 // required reports whether every dependency is set.
 func (opts Options) required() bool {
-	return opts.Logger != nil && opts.Holds != nil && opts.Tenants != nil && opts.Domains != nil && opts.Listeners != nil && opts.Deliverability != nil && opts.AutoReply != nil &&
+	return opts.Logger != nil && opts.Holds != nil && opts.Tenants != nil && opts.Domains != nil && opts.Listeners != nil && opts.Deliverability != nil && opts.AutoReply != nil && opts.Credentials != nil && opts.InboundRoutes != nil &&
 		opts.Members != nil && opts.Invites != nil && opts.APITokens != nil && opts.Me != nil &&
 		opts.SignIn != nil && opts.ConnectedApps != nil
 }

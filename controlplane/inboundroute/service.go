@@ -20,8 +20,8 @@ import (
 	db "corbie.sh/store/postgres/gen"
 )
 
-// lockTenant serialises writes that share a workspace's quota.
-type lockTenant interface {
+// tenantLocker serialises writes that share a workspace's quota.
+type tenantLocker interface {
 	LockTenantForInboundRouteCreate(ctx context.Context, id uuid.UUID) (uuid.UUID, error)
 }
 

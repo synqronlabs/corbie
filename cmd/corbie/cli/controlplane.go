@@ -18,8 +18,10 @@ import (
 	"corbie.sh/config"
 	"corbie.sh/controlplane/api"
 	"corbie.sh/controlplane/autoreply"
+	"corbie.sh/controlplane/credential"
 	"corbie.sh/controlplane/deliverability"
 	"corbie.sh/controlplane/domain"
+	"corbie.sh/controlplane/inboundroute"
 	"corbie.sh/controlplane/listener"
 	"corbie.sh/controlplane/relaycreds"
 	"corbie.sh/controlplane/server"
@@ -183,13 +185,21 @@ func (a *controlPlaneApp) openAPI(ctx context.Context, boot *config.Bootstrap, e
 	if err != nil {
 		return err
 	}
+	credentials, err := a.openCredentials()
+	if err != nil {
+		return err
+	}
+	inboundRoutes, err := a.openInboundRoutes(controlPlane)
+	if err != nil {
+		return err
+	}
 	deliverabilitySvc, err := deliverability.NewService(deliverability.Options{Store: db.New(a.pool), Logger: a.logger})
 	if err != nil {
 		return fmt.Errorf("build deliverability resource: %w", err)
 	}
 	opts := server.Options{
 		Logger: a.logger, Holds: db.New(a.pool), Tenants: tenants, Domains: domains,
-		Listeners: listeners, Deliverability: deliverabilitySvc, AutoReply: autoReplySvc,
+		Listeners: listeners, Deliverability: deliverabilitySvc, AutoReply: autoReplySvc, Credentials: credentials, InboundRoutes: inboundRoutes,
 	}
 	crypto, err := a.openConnectedApps(controlPlane.ConnectedApps, controlPlane.Identity.PublicURL, env, &opts)
 	if err != nil {
@@ -256,6 +266,40 @@ func (a *controlPlaneApp) openDomains(boot *config.Bootstrap, etcdCfg config.Etc
 		return nil, fmt.Errorf("build domain resource: %w", err)
 	}
 	return domains, nil
+}
+
+// openInboundRoutes builds the inbound-route resource, which renders the TXT challenge and the
+// inbound MX target a workspace publishes.
+func (a *controlPlaneApp) openInboundRoutes(controlPlane config.ControlPlane) (*inboundroute.Service, error) {
+	tx, err := api.NewTxRunner(a.pool)
+	if err != nil {
+		return nil, err
+	}
+	routes, err := inboundroute.NewService(inboundroute.Options{
+		Store: db.New(a.pool), Tx: tx,
+		DNSConfig: dns.DomainDNSConfig{
+			PlatformZone:        controlPlane.DNS.PlatformZone,
+			InboundSMTPHostname: controlPlane.DNS.InboundSMTPHostname,
+			RecordTTL:           recordTTL(controlPlane),
+		},
+	})
+	if err != nil {
+		return nil, fmt.Errorf("build inbound-route resource: %w", err)
+	}
+	return routes, nil
+}
+
+// openCredentials builds the listener credential resource.
+func (a *controlPlaneApp) openCredentials() (*credential.Service, error) {
+	tx, err := api.NewTxRunner(a.pool)
+	if err != nil {
+		return nil, err
+	}
+	svc, err := credential.NewService(credential.Options{Store: db.New(a.pool), Tx: tx})
+	if err != nil {
+		return nil, fmt.Errorf("build listener credential resource: %w", err)
+	}
+	return svc, nil
 }
 
 // openAutoReply builds the auto-reply template resource.
