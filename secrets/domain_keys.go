@@ -5,7 +5,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/google/uuid"
+	"uuid"
+
 	vaultapi "github.com/hashicorp/vault/api"
 )
 

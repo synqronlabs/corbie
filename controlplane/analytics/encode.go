@@ -3,8 +3,6 @@ package analytics
 import (
 	"uuid"
 
-	googleuuid "github.com/google/uuid"
-
 	"corbie.sh/controlplane/api/gen"
 )
 
@@ -114,7 +112,7 @@ func binLabel(key string) string {
 }
 
 // stdUUID converts the storage library's UUID to the contract's standard-library type.
-func stdUUID(id googleuuid.UUID) uuid.UUID { return uuid.UUID(id) }
+func stdUUID(id uuid.UUID) uuid.UUID { return id }
 
 // overviewToAPI encodes the tenant overview.
 func overviewToAPI(result Overview) (gen.MailAnalyticsOverview, error) {

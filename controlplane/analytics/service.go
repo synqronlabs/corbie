@@ -7,7 +7,7 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/google/uuid"
+	"uuid"
 
 	db "corbie.sh/store/postgres/gen"
 	"corbie.sh/telemetry"

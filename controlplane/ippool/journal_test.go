@@ -8,7 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/google/uuid"
+	"uuid"
+
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/stretchr/testify/assert"
@@ -147,7 +148,7 @@ func TestPublishAgentConfigWritesAddressesWarmupAndGeneration(t *testing.T) {
 	startedAt := time.Date(2026, time.January, 2, 3, 4, 5, 0, time.UTC)
 	address := db.IpAddress{
 		ID: uuid.New(), IpAddress: netip.MustParseAddr("203.0.113.30"), Status: addressStatusActive,
-		PoolID: pgtype.UUID{Bytes: poolID, Valid: true}, WarmupScheduleID: pgtype.UUID{Bytes: scheduleID, Valid: true},
+		PoolID: &poolID, WarmupScheduleID: &scheduleID,
 		WarmupStartedAt: pgtype.Timestamptz{Time: startedAt, Valid: true},
 		SentToday:       12, SentTodayDate: pgtype.Date{Time: startedAt, Valid: true},
 	}
@@ -182,7 +183,7 @@ func TestPublishAgentConfigWritesAddressesWarmupAndGeneration(t *testing.T) {
 func TestPublishAgentConfigRefusesToTreatAWarmingAddressAsWarm(t *testing.T) {
 	address := db.IpAddress{
 		ID: uuid.New(), IpAddress: netip.MustParseAddr("203.0.113.31"), Status: addressStatusProvisioning,
-		WarmupScheduleID: pgtype.UUID{Bytes: uuid.New(), Valid: true},
+		WarmupScheduleID: ptr(uuid.New()),
 	}
 	journal := newJournal(t, &fakeStore{agentAddresses: []db.IpAddress{address}}, &fakeStreams{}, &fakeBucket{}, &fakeBucket{}, nil)
 	err := journal.PublishAgentConfig(context.Background(), uuid.New(), 1)
@@ -221,7 +222,7 @@ func TestPublishAgentConfigRejectsUnorderedWarmupSteps(t *testing.T) {
 	scheduleID := uuid.New()
 	address := db.IpAddress{
 		ID: uuid.New(), IpAddress: netip.MustParseAddr("203.0.113.32"), Status: addressStatusActive,
-		WarmupScheduleID: pgtype.UUID{Bytes: scheduleID, Valid: true},
+		WarmupScheduleID: &scheduleID,
 	}
 	schedules := &fakeSchedules{schedules: map[uuid.UUID]db.WarmupSchedule{
 		scheduleID: {ID: scheduleID, Name: "broken", Steps: []byte(`[{"day":2,"daily_cap":100},{"day":1,"daily_cap":50}]`)},

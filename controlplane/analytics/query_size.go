@@ -5,8 +5,9 @@ import (
 	"fmt"
 	"time"
 
+	"uuid"
+
 	chdriver "github.com/ClickHouse/clickhouse-go/v2/lib/driver"
-	"github.com/google/uuid"
 )
 
 // TaskSizeBucket contains the task-created message-size statistics for one UTC bucket.

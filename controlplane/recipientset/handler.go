@@ -3,7 +3,6 @@ package recipientset
 import (
 	"context"
 	"net/url"
-	"uuid"
 
 	"corbie.sh/controlplane/api"
 	"corbie.sh/controlplane/api/gen"
@@ -267,7 +266,7 @@ func nilStringPtr(value gen.NilString) *string {
 // toAPI is the set as the API shows it.
 func toAPI(set db.RecipientSet) gen.RecipientSet {
 	out := gen.RecipientSet{
-		ID: uuid.UUID(set.ID), TenantID: uuid.UUID(set.TenantID), SetRef: set.SetRef,
+		ID: set.ID, TenantID: set.TenantID, SetRef: set.SetRef,
 		CreatedAt: set.CreatedAt.UTC(), UpdatedAt: set.UpdatedAt.UTC(),
 	}
 	if set.DisplayName != nil {

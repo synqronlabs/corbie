@@ -5,7 +5,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/google/uuid"
+	"uuid"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -41,7 +42,7 @@ func TestValidateSpoolKeyRejectsAnyOtherShape(t *testing.T) {
 		"four segments":     tenant + "/2026-12-01/" + message + "/x",
 		"path traversal":    tenant + "/../" + message,
 		"uppercase uuid":    strings.ToUpper(tenant) + "/2026-12-01/" + message,
-		"nil tenant":        uuid.Nil.String() + "/2026-12-01/" + message,
+		"nil tenant":        uuid.Nil().String() + "/2026-12-01/" + message,
 		"not a uuid":        "acme/2026-12-01/" + message,
 		"not a day":         tenant + "/2026-13-01/" + message,
 		"short day":         tenant + "/2026-1-1/" + message,

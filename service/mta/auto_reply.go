@@ -12,7 +12,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/google/uuid"
+	"uuid"
+
 	"github.com/jackc/pgx/v5"
 	"github.com/synqronlabs/raven/mail"
 	ravenserver "github.com/synqronlabs/raven/server"
@@ -591,16 +592,12 @@ func encodeAutoReplyUnstructured(value string) string {
 	return mime.QEncoding.Encode("utf-8", value)
 }
 
-func generateAutoReplyMessageID(fromAddress string) (string, error) {
+func generateAutoReplyMessageID(fromAddress string) (string, error) { //nolint:unparam // uuid.NewV7 cannot fail
 	domain := autoReplyDefaultMessageIDDomain
 	if _, addressDomain := localAndDomain(fromAddress); addressDomain != "" {
 		domain = addressDomain
 	}
-	messageUUID, err := uuid.NewV7()
-	if err != nil {
-		return "", fmt.Errorf("generate auto reply message id: %w", err)
-	}
-	return formatAutoReplyMessageID(messageUUID, domain), nil
+	return formatAutoReplyMessageID(uuid.NewV7(), domain), nil
 }
 
 func formatAutoReplyMessageID(messageUUID uuid.UUID, domain string) string {

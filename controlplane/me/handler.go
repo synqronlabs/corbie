@@ -3,7 +3,6 @@ package me
 import (
 	"context"
 	"errors"
-	stduuid "uuid"
 
 	"corbie.sh/controlplane/api"
 	"corbie.sh/controlplane/api/gen"
@@ -36,18 +35,18 @@ func (h *Handler) GetMe(ctx context.Context) (gen.GetMeRes, error) {
 	if err != nil {
 		return api.Fail[gen.GetMeRes](ctx, h.errs, err), nil
 	}
-	user := gen.User{ID: stduuid.UUID(me.User.ID), DisplayName: me.User.DisplayName, IsPlatformAdmin: me.User.IsPlatformAdmin}
+	user := gen.User{ID: me.User.ID, DisplayName: me.User.DisplayName, IsPlatformAdmin: me.User.IsPlatformAdmin}
 	if me.User.Email != nil {
 		user.Email = gen.NewOptString(*me.User.Email)
 	}
 	memberships := make([]gen.Membership, len(me.Memberships))
 	for i, m := range me.Memberships {
-		memberships[i] = gen.Membership{TenantID: stduuid.UUID(m.TenantID), Slug: gen.TenantSlug(m.Slug), Role: gen.MemberRole(m.Role)}
+		memberships[i] = gen.Membership{TenantID: m.TenantID, Slug: gen.TenantSlug(m.Slug), Role: gen.MemberRole(m.Role)}
 	}
 	invites := make([]gen.PendingInvite, len(me.Invites))
 	for i, invite := range me.Invites {
 		invites[i] = gen.PendingInvite{
-			ID: stduuid.UUID(invite.ID), TenantID: stduuid.UUID(invite.TenantID),
+			ID: invite.ID, TenantID: invite.TenantID,
 			Slug: gen.TenantSlug(invite.Slug), Role: gen.MemberRole(invite.Role), ExpiresAt: invite.ExpiresAt.UTC(),
 		}
 	}

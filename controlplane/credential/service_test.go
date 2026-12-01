@@ -5,9 +5,8 @@ import (
 	"log/slog"
 	"strings"
 	"testing"
-	stduuid "uuid"
+	"uuid"
 
-	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -214,7 +213,7 @@ func TestHandlerMapsAnUnknownCredentialToNotFound(t *testing.T) {
 	ctx := tenant.WithTenant(context.Background(), tenant.Tenant{ID: tenantID})
 
 	res, err := handler.DeleteListenerCredential(ctx, gen.DeleteListenerCredentialParams{
-		Slug: "acme", ListenerID: stduuid.UUID(listenerID), CredentialID: stduuid.UUID(credentialID),
+		Slug: "acme", ListenerID: listenerID, CredentialID: credentialID,
 	})
 	require.NoError(t, err)
 	notFound, ok := res.(*gen.NotFoundHeaders)

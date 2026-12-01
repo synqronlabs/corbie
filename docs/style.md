@@ -122,9 +122,10 @@ makes code simpler or tests deterministic; do not rewrite working code only to u
   other generic.
 - **`go fix` modernizers** run on each package in its own commit after the package is ported (see
   `docs/porting/rules.md`), and their diffs are reviewed like any other change.
-- **UUIDs** stay on `github.com/google/uuid` for now. The standard `uuid` package has `New`,
-  `NewV4`, `NewV7`, and `Parse`, but sqlc and ogen generate `google/uuid` types and delivery
-  uses name-based IDs (`uuid.NewSHA1`), which the standard package lacks. Do not mix the two types.
+- **UUIDs** use the Go 1.27 standard `uuid` package everywhere: ogen's API types, sqlc's rows and
+  parameters, and hand-written code. Nullable UUID columns are `*uuid.UUID`; non-nullable columns
+  are `uuid.UUID`. Name-based UUIDs, which the standard package does not provide, are
+  `uuidutil.NewSHA1` from `core/uuidutil`. Do not add `github.com/google/uuid` to a new file.
 - **HTTP clients** no longer need to drain a response body before closing it; HTTP/1 `Body.Close`
   now does that, up to a limit.
 - **Not used:** `GOEXPERIMENT=simd` and other experiments.

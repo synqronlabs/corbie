@@ -9,7 +9,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/google/uuid"
+	"uuid"
+
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 
@@ -231,10 +232,10 @@ func (s *Service) failSystemMailJob(ctx context.Context, job db.SystemMailJob, c
 // destination could not be confirmed. The address owner never replied, so the
 // owners are the only people who can correct it.
 func (s *Service) enqueueForwardingVerificationFailedNotice(ctx context.Context, job db.SystemMailJob) error {
-	if !job.TenantID.Valid {
+	if job.TenantID == nil {
 		return nil
 	}
-	owners, err := s.queries.ListActiveWorkspaceOwnerEmails(ctx, uuid.UUID(job.TenantID.Bytes))
+	owners, err := s.queries.ListActiveWorkspaceOwnerEmails(ctx, *job.TenantID)
 	if err != nil {
 		return fmt.Errorf("load workspace owners for verification failure: %w", err)
 	}
@@ -285,10 +286,10 @@ func truncateSystemMailCategory(category string) string {
 }
 
 func systemMailTenantID(job db.SystemMailJob) string {
-	if !job.TenantID.Valid {
+	if job.TenantID == nil {
 		return ""
 	}
-	return uuid.UUID(job.TenantID.Bytes).String()
+	return job.TenantID.String()
 }
 
 // systemMailRetryDelay spaces attempts by a capped exponential backoff with a

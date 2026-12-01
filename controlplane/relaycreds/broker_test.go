@@ -8,7 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/google/uuid"
+	"uuid"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -70,7 +71,7 @@ func newFixture(t *testing.T) *fixture {
 
 func (f *fixture) request(t *testing.T, expires time.Time) *events.RelayCredentialRequest {
 	t.Helper()
-	signed, err := f.grants.Sign(relaygrant.Grant{TenantID: f.tenant, RelayRef: "relay-primary", TaskID: uuid.NewString(), Expires: expires})
+	signed, err := f.grants.Sign(relaygrant.Grant{TenantID: f.tenant, RelayRef: "relay-primary", TaskID: uuid.New().String(), Expires: expires})
 	require.NoError(t, err)
 	return &events.RelayCredentialRequest{Grant: signed, PoolId: f.pool.String()}
 }
@@ -88,7 +89,7 @@ func TestBrokerAnswersAnAuthorizedRequest(t *testing.T) {
 	require.Len(t, f.auth.asks, 1)
 	assert.Equal(t, f.agent, f.auth.asks[0].AgentID)
 	assert.Equal(t, f.tenant, f.auth.asks[0].TenantID, "the workspace comes from the grant")
-	assert.Equal(t, f.pool, uuid.UUID(f.auth.asks[0].PoolID.Bytes))
+	assert.Equal(t, f.pool, *f.auth.asks[0].PoolID)
 }
 
 func TestBrokerRefuses(t *testing.T) {

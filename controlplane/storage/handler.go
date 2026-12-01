@@ -2,9 +2,6 @@ package storage
 
 import (
 	"context"
-	"uuid"
-
-	googleuuid "github.com/google/uuid"
 
 	"corbie.sh/controlplane/api"
 	"corbie.sh/controlplane/api/gen"
@@ -83,7 +80,7 @@ func (h *Handler) GetStorageIntegration(ctx context.Context, params gen.GetStora
 	if err != nil {
 		return api.Fail[gen.GetStorageIntegrationRes](ctx, h.errs, err), nil
 	}
-	row, err := h.svc.Get(ctx, t, googleuuid.UUID(params.IntegrationID))
+	row, err := h.svc.Get(ctx, t, params.IntegrationID)
 	if err != nil {
 		return api.Fail[gen.GetStorageIntegrationRes](ctx, h.errs, err), nil
 	}
@@ -109,7 +106,7 @@ func (h *Handler) UpdateStorageIntegration(ctx context.Context, req *gen.UpdateS
 	if err != nil {
 		return api.Fail[gen.UpdateStorageIntegrationRes](ctx, h.errs, err), nil
 	}
-	row, err := h.svc.Update(ctx, t, googleuuid.UUID(params.IntegrationID), input(req))
+	row, err := h.svc.Update(ctx, t, params.IntegrationID, input(req))
 	if err != nil {
 		return api.Fail[gen.UpdateStorageIntegrationRes](ctx, h.errs, err), nil
 	}
@@ -122,7 +119,7 @@ func (h *Handler) SetStorageIntegrationActive(ctx context.Context, req *gen.SetI
 	if err != nil {
 		return api.Fail[gen.SetStorageIntegrationActiveRes](ctx, h.errs, err), nil
 	}
-	row, err := h.svc.SetActive(ctx, t, googleuuid.UUID(params.IntegrationID), req.IsActive)
+	row, err := h.svc.SetActive(ctx, t, params.IntegrationID, req.IsActive)
 	if err != nil {
 		return api.Fail[gen.SetStorageIntegrationActiveRes](ctx, h.errs, err), nil
 	}
@@ -135,7 +132,7 @@ func (h *Handler) DeleteStorageIntegration(ctx context.Context, params gen.Delet
 	if err != nil {
 		return api.Fail[gen.DeleteStorageIntegrationRes](ctx, h.errs, err), nil
 	}
-	if err := h.svc.Delete(ctx, t, googleuuid.UUID(params.IntegrationID)); err != nil {
+	if err := h.svc.Delete(ctx, t, params.IntegrationID); err != nil {
 		return api.Fail[gen.DeleteStorageIntegrationRes](ctx, h.errs, err), nil
 	}
 	return &gen.DeleteStorageIntegrationNoContent{XTraceID: api.TraceID(ctx)}, nil
@@ -165,7 +162,7 @@ func input(req storageRequest) Input {
 // toAPI is the integration as the API shows it: never its credentials, only whether they exist.
 func toAPI(row db.StorageIntegration) gen.StorageIntegration {
 	return gen.StorageIntegration{
-		ID: uuid.UUID(row.ID), TenantID: uuid.UUID(row.TenantID), StorageRef: row.StorageRef,
+		ID: row.ID, TenantID: row.TenantID, StorageRef: row.StorageRef,
 		DisplayName: row.DisplayName, IsActive: row.IsActive != nil && *row.IsActive,
 		CredentialsPresent: row.SecretPresent,
 	}

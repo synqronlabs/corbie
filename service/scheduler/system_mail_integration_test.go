@@ -9,7 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/google/uuid"
+	"uuid"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -98,7 +99,7 @@ func newPerson(t *testing.T, queries *db.Queries, email string, verified bool) i
 	user, err := queries.CreateUser(ctx, db.CreateUserParams{DisplayName: email})
 	require.NoError(t, err)
 	id, err := queries.CreateUserIdentity(ctx, db.CreateUserIdentityParams{
-		UserID: user.ID, Issuer: "https://issuer.example", Subject: uuid.NewString(), ProviderKind: "oidc", Email: &email, EmailVerified: verified,
+		UserID: user.ID, Issuer: "https://issuer.example", Subject: uuid.New().String(), ProviderKind: "oidc", Email: &email, EmailVerified: verified,
 	})
 	require.NoError(t, err)
 	return identity.Principal{Kind: identity.Human, UserID: user.ID, IdentityID: id.ID}

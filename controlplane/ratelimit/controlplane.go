@@ -5,7 +5,8 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/google/uuid"
+	"uuid"
+
 	"github.com/jackc/pgx/v5"
 
 	"corbie.sh/controlplane/tenant"
@@ -42,7 +43,7 @@ func (s *Service) Effective(ctx context.Context, operationID string, tenantID *u
 		return RequestPolicy{}, false, fmt.Errorf("ratelimit: read operation rate limit: %w", err)
 	}
 	policy := RequestPolicy{RequestsPerMinute: base.RequestsPerMinute, Burst: base.Burst}
-	if tenantID == nil || *tenantID == uuid.Nil {
+	if tenantID == nil || *tenantID == uuid.Nil() {
 		return policy, true, nil
 	}
 	override, found, err := s.tenantOperationOverride(ctx, *tenantID, operationID)

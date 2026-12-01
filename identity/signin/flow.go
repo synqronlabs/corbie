@@ -20,7 +20,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/google/uuid"
+	"uuid"
 
 	"corbie.sh/identity"
 	"corbie.sh/telemetry"

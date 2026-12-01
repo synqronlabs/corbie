@@ -6,7 +6,6 @@ import (
 	"time"
 	"uuid"
 
-	googleuuid "github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -19,7 +18,7 @@ import (
 
 func TestGetNotFoundMapsToAProblem(t *testing.T) {
 	handler := newTestHandler(t, newFakeStore())
-	ctx := tenant.WithTenant(context.Background(), tenant.Tenant{ID: googleuuid.New()})
+	ctx := tenant.WithTenant(context.Background(), tenant.Tenant{ID: uuid.New()})
 
 	res, err := handler.GetSMTPForwardDestination(ctx, gen.GetSMTPForwardDestinationParams{
 		Slug: gen.TenantSlug("acme"), DestinationID: uuid.New(),
@@ -33,7 +32,7 @@ func TestGetNotFoundMapsToAProblem(t *testing.T) {
 
 func TestGetByRefNotFoundMapsToAProblem(t *testing.T) {
 	handler := newTestHandler(t, newFakeStore())
-	ctx := tenant.WithTenant(context.Background(), tenant.Tenant{ID: googleuuid.New()})
+	ctx := tenant.WithTenant(context.Background(), tenant.Tenant{ID: uuid.New()})
 
 	res, err := handler.GetSMTPForwardDestinationByRef(ctx, gen.GetSMTPForwardDestinationByRefParams{
 		Slug: gen.TenantSlug("acme"), DestinationRef: "fwd_missing",
@@ -47,7 +46,7 @@ func TestGetByRefNotFoundMapsToAProblem(t *testing.T) {
 
 func TestDeleteNotFoundMapsToAProblem(t *testing.T) {
 	handler := newTestHandler(t, newFakeStore())
-	ctx := tenant.WithTenant(context.Background(), tenant.Tenant{ID: googleuuid.New()})
+	ctx := tenant.WithTenant(context.Background(), tenant.Tenant{ID: uuid.New()})
 
 	res, err := handler.DeleteSMTPForwardDestination(ctx, gen.DeleteSMTPForwardDestinationParams{
 		Slug: gen.TenantSlug("acme"), DestinationID: uuid.New(),
@@ -61,9 +60,9 @@ func TestDeleteNotFoundMapsToAProblem(t *testing.T) {
 
 func TestCreateDuplicateReferenceMapsToAConflict(t *testing.T) {
 	store := newFakeStore()
-	store.byRef, store.byRefErr = storedDestination(googleuuid.New()), nil
+	store.byRef, store.byRefErr = storedDestination(uuid.New()), nil
 	handler := newTestHandler(t, store)
-	ctx := tenant.WithTenant(context.Background(), tenant.Tenant{ID: googleuuid.New(), Slug: "acme"})
+	ctx := tenant.WithTenant(context.Background(), tenant.Tenant{ID: uuid.New(), Slug: "acme"})
 
 	res, err := handler.CreateSMTPForwardDestination(ctx, &gen.CreateSMTPForwardDestinationRequest{
 		DestinationRef: "fwd_ops", DisplayName: "Operations", EmailAddress: "ops@partner.test",
@@ -77,7 +76,7 @@ func TestCreateDuplicateReferenceMapsToAConflict(t *testing.T) {
 
 func TestCreateInvalidAddressMapsToValidation(t *testing.T) {
 	handler := newTestHandler(t, newFakeStore())
-	ctx := tenant.WithTenant(context.Background(), tenant.Tenant{ID: googleuuid.New(), Slug: "acme"})
+	ctx := tenant.WithTenant(context.Background(), tenant.Tenant{ID: uuid.New(), Slug: "acme"})
 
 	res, err := handler.CreateSMTPForwardDestination(ctx, &gen.CreateSMTPForwardDestinationRequest{
 		DestinationRef: "fwd_ops", DisplayName: "Operations", EmailAddress: "not an address",
@@ -95,14 +94,14 @@ func TestCreateInvalidAddressMapsToValidation(t *testing.T) {
 
 func TestSendVerificationRateLimitCarriesRetryAfter(t *testing.T) {
 	store := newFakeStore()
-	store.lockedDest = storedDestination(googleuuid.New())
+	store.lockedDest = storedDestination(uuid.New())
 	store.lockedDestErr = nil
 	store.recentCount = verificationLimit
 	handler := newTestHandler(t, store)
 	ctx := tenant.WithTenant(context.Background(), tenant.Tenant{ID: store.lockedDest.TenantID, Slug: "acme"})
 
 	res, err := handler.SendSMTPForwardDestinationVerification(ctx, gen.SendSMTPForwardDestinationVerificationParams{
-		Slug: gen.TenantSlug("acme"), DestinationID: uuid.UUID(store.lockedDest.ID),
+		Slug: gen.TenantSlug("acme"), DestinationID: store.lockedDest.ID,
 	})
 
 	require.NoError(t, err)
@@ -116,14 +115,14 @@ func TestSendVerificationRateLimitCarriesRetryAfter(t *testing.T) {
 
 func TestSendVerificationCooldownCarriesRetryAfter(t *testing.T) {
 	store := newFakeStore()
-	store.lockedDest = storedDestination(googleuuid.New())
+	store.lockedDest = storedDestination(uuid.New())
 	store.lockedDestErr = nil
 	store.latest, store.latestErr = queuedJob(store.lockedDest.ID, testNow.Add(-30*time.Second)), nil
 	handler := newTestHandler(t, store)
 	ctx := tenant.WithTenant(context.Background(), tenant.Tenant{ID: store.lockedDest.TenantID, Slug: "acme"})
 
 	res, err := handler.SendSMTPForwardDestinationVerification(ctx, gen.SendSMTPForwardDestinationVerificationParams{
-		Slug: gen.TenantSlug("acme"), DestinationID: uuid.UUID(store.lockedDest.ID),
+		Slug: gen.TenantSlug("acme"), DestinationID: store.lockedDest.ID,
 	})
 
 	require.NoError(t, err)
@@ -138,7 +137,7 @@ func TestSendVerificationCooldownCarriesRetryAfter(t *testing.T) {
 func TestConfirmReturnsNoStore(t *testing.T) {
 	store := newFakeStore()
 	store.tokenErr = nil
-	store.token = tokenJob(googleuuid.New(), googleuuid.New())
+	store.token = tokenJob(uuid.New(), uuid.New())
 	store.consumeErr = nil
 	store.verifyEmailErr = nil
 	handler := newTestHandler(t, store)
@@ -156,9 +155,9 @@ func TestConfirmReturnsNoStore(t *testing.T) {
 
 func TestPlatformVerifyMapsAPendingDestinationToNotFound(t *testing.T) {
 	store := newFakeStore()
-	store.tenantRow, store.tenantErr = dbTenant(googleuuid.New()), nil
+	store.tenantRow, store.tenantErr = dbTenant(uuid.New()), nil
 	handler := newTestHandler(t, store)
-	ctx := identity.WithPrincipal(context.Background(), identity.Principal{Kind: identity.Human, UserID: googleuuid.New(), PlatformAdmin: true})
+	ctx := identity.WithPrincipal(context.Background(), identity.Principal{Kind: identity.Human, UserID: uuid.New(), PlatformAdmin: true})
 
 	res, err := handler.PlatformVerifySMTPForwardDestination(ctx, &gen.PlatformVerifySMTPForwardDestinationRequest{
 		Reason: "owner asked support",
@@ -171,7 +170,7 @@ func TestPlatformVerifyMapsAPendingDestinationToNotFound(t *testing.T) {
 }
 
 func TestListReturnsMappedDestinations(t *testing.T) {
-	tenantID, destinationID := googleuuid.New(), googleuuid.New()
+	tenantID, destinationID := uuid.New(), uuid.New()
 	store := newFakeStore()
 	store.listRows = []db.ListSMTPForwardDestinationsByTenantRow{{
 		ID: destinationID, TenantID: tenantID, DestinationRef: "fwd_ops", DisplayName: "Operations",
@@ -191,7 +190,7 @@ func TestListReturnsMappedDestinations(t *testing.T) {
 	require.True(t, isOK)
 	require.Len(t, ok.Response, 1)
 	destination := ok.Response[0]
-	assert.Equal(t, uuid.UUID(destinationID), destination.ID)
+	assert.Equal(t, destinationID, destination.ID)
 	assert.Equal(t, gen.SMTPForwardDestinationVerificationStatusVerified, destination.VerificationStatus)
 	assert.Equal(t, gen.SMTPForwardVerificationDeliveryStatusSent, destination.DeliveryStatus)
 	method, hasMethod := destination.VerificationMethod.Get()
@@ -206,14 +205,14 @@ func TestListReturnsMappedDestinations(t *testing.T) {
 }
 
 func TestGetReturnsAPendingDestinationWithNoMethod(t *testing.T) {
-	tenantID := googleuuid.New()
+	tenantID := uuid.New()
 	store := newFakeStore()
 	store.byTenant, store.byTenantErr = storedDestination(tenantID), nil
 	handler := newTestHandler(t, store)
 	ctx := tenant.WithTenant(context.Background(), tenant.Tenant{ID: tenantID, Slug: "acme"})
 
 	res, err := handler.GetSMTPForwardDestination(ctx, gen.GetSMTPForwardDestinationParams{
-		Slug: gen.TenantSlug("acme"), DestinationID: uuid.UUID(store.byTenant.ID),
+		Slug: gen.TenantSlug("acme"), DestinationID: store.byTenant.ID,
 	})
 
 	require.NoError(t, err)

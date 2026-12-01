@@ -5,7 +5,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/google/uuid"
+	"uuid"
+
 	"github.com/jackc/pgx/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -127,7 +128,7 @@ func TestPagesWalkBackwards(t *testing.T) {
 
 func TestListRejectsAMalformedCursor(t *testing.T) {
 	f := newFixture(t)
-	_, err := f.svc.List(context.Background(), f.tenant, api.Page{Size: 2, Cursor: []string{"not-a-time", uuid.NewString()}})
+	_, err := f.svc.List(context.Background(), f.tenant, api.Page{Size: 2, Cursor: []string{"not-a-time", uuid.New().String()}})
 	require.ErrorIs(t, err, api.ErrInvalidPageToken)
 }
 

@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgtype"
+	"uuid"
+
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/nats-io/nats.go"
 	"github.com/stretchr/testify/assert"
@@ -59,7 +59,7 @@ func TestIntegrationAuthorizeRelayCredentialFetch(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got, err := q.AuthorizeRelayCredentialFetch(ctx, db.AuthorizeRelayCredentialFetchParams{
-				AgentID: tc.agent, PoolID: pgtype.UUID{Bytes: tc.pool, Valid: true}, TenantID: tc.tenant,
+				AgentID: tc.agent, PoolID: &tc.pool, TenantID: tc.tenant,
 			})
 			require.NoError(t, err)
 			assert.Equal(t, tc.holds, got.AgentHoldsPool, "agent holds pool")

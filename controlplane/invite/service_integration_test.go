@@ -7,7 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/google/uuid"
+	"uuid"
+
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/assert"
@@ -58,7 +59,7 @@ func (f fixture) person(t *testing.T, email string, verified bool) identity.Prin
 	user, err := f.q.CreateUser(ctx, db.CreateUserParams{DisplayName: email})
 	require.NoError(t, err)
 	id, err := f.q.CreateUserIdentity(ctx, db.CreateUserIdentityParams{
-		UserID: user.ID, Issuer: "https://issuer.example", Subject: uuid.NewString(), ProviderKind: "oidc", Email: &email, EmailVerified: verified,
+		UserID: user.ID, Issuer: "https://issuer.example", Subject: uuid.New().String(), ProviderKind: "oidc", Email: &email, EmailVerified: verified,
 	})
 	require.NoError(t, err)
 	return identity.Principal{Kind: identity.Human, UserID: user.ID, IdentityID: id.ID}

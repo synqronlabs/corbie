@@ -4,7 +4,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/google/uuid"
+	"uuid"
+
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -95,7 +96,7 @@ func TestInboundPageTreatsAZeroListenerAsNoFilter(t *testing.T) {
 	require.NoError(t, err)
 	require.NotEmpty(t, tokens.Next)
 
-	zero := uuid.Nil
+	zero := uuid.Nil()
 	_, err = parseInboundPage(workspace, &zero, 2, tokens.Next)
 	require.NoError(t, err, "a zero listener filters nothing, as no listener does")
 

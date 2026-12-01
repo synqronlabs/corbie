@@ -5,7 +5,8 @@ import (
 	"os"
 	"testing"
 
-	"github.com/google/uuid"
+	"uuid"
+
 	"github.com/stretchr/testify/require"
 
 	"corbie.sh/accept"

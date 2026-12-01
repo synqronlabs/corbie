@@ -7,8 +7,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jackc/pgx/v5/pgtype"
-
 	events "corbie.sh/api/proto/gen/corbie/v1"
 	"corbie.sh/dns"
 	"corbie.sh/jobs"
@@ -99,7 +97,7 @@ func domainJob(domain db.Domain, jobType string, payload []byte) db.EnqueueWorkf
 	resourceType, resourceID := jobs.ResourceTypeDomain, domain.ID.String()
 	dedupe := jobs.DedupeKey(resourceType, resourceID)
 	return db.EnqueueWorkflowJobParams{
-		TenantID: pgtype.UUID{Bytes: domain.TenantID, Valid: true}, JobType: jobType, Payload: payload,
+		TenantID: &domain.TenantID, JobType: jobType, Payload: payload,
 		ResourceType: &resourceType, ResourceID: &resourceID, DedupeKey: &dedupe, TriggerSource: jobs.TriggerSourceAPI,
 	}
 }

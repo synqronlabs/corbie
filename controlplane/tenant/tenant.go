@@ -7,7 +7,7 @@ package tenant
 import (
 	"time"
 
-	"github.com/google/uuid"
+	"uuid"
 
 	db "corbie.sh/store/postgres/gen"
 )

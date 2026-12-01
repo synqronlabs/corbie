@@ -10,7 +10,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/google/uuid"
+	"uuid"
+
 	ravenserver "github.com/synqronlabs/raven/server"
 
 	"corbie.sh/mail/mailbody"
@@ -101,10 +102,10 @@ func streamBodyToSpool(spoolRoot, relativePath string, src io.Reader) (string, i
 func mtaBodyScratchRelativePath(sessionID string, now time.Time) string {
 	sessionToken := sanitizeScratchToken(sessionID)
 	if sessionToken == "" {
-		sessionToken = uuid.NewString()
+		sessionToken = uuid.New().String()
 	}
 
-	messageToken := uuid.NewString()
+	messageToken := uuid.New().String()
 	timestamp := now.UTC()
 	return fmt.Sprintf(
 		"smtp-mta/%04d/%02d/%02d/%s/%s.body",
@@ -119,7 +120,7 @@ func mtaBodyScratchRelativePath(sessionID string, now time.Time) string {
 func mtaMessageScratchRelativePath(sessionID string, now time.Time) string {
 	sessionToken := sanitizeScratchToken(sessionID)
 	if sessionToken == "" {
-		sessionToken = uuid.NewString()
+		sessionToken = uuid.New().String()
 	}
 
 	timestamp := now.UTC()
@@ -129,19 +130,19 @@ func mtaMessageScratchRelativePath(sessionID string, now time.Time) string {
 		timestamp.Month(),
 		timestamp.Day(),
 		sessionToken,
-		uuid.NewString(),
+		uuid.New().String(),
 	)
 }
 
 func mtaTaskSpoolRelativePath(tenantID, listenerID uuid.UUID, sessionID, taskID string, now time.Time) string {
 	sessionToken := sanitizeScratchToken(sessionID)
 	if sessionToken == "" {
-		sessionToken = uuid.NewString()
+		sessionToken = uuid.New().String()
 	}
 
 	taskToken := sanitizeScratchToken(taskID)
 	if taskToken == "" {
-		taskToken = uuid.NewString()
+		taskToken = uuid.New().String()
 	}
 
 	timestamp := now.UTC()

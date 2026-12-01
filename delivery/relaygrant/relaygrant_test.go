@@ -5,7 +5,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/google/uuid"
+	"uuid"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/proto"
@@ -19,7 +20,7 @@ var (
 )
 
 func testGrant() Grant {
-	return Grant{TenantID: uuid.New(), RelayRef: "relay-primary", TaskID: uuid.NewString(), Expires: time.Unix(1_800_000_000, 0).UTC()}
+	return Grant{TenantID: uuid.New(), RelayRef: "relay-primary", TaskID: uuid.New().String(), Expires: time.Unix(1_800_000_000, 0).UTC()}
 }
 
 func TestSignThenVerify(t *testing.T) {

@@ -5,7 +5,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/google/uuid"
+	"uuid"
+
 	"github.com/synqronlabs/raven/mail"
 
 	"corbie.sh/mail/mailaddr"
@@ -310,12 +311,8 @@ func filterIdentityHeaders(headers mail.Headers) (mail.Headers, string) {
 	return filteredHeaders, strings.TrimSpace(originalMessageID)
 }
 
-func generateMessageID(domain string) (string, error) {
-	messageUUID, err := uuid.NewV7()
-	if err != nil {
-		return "", fmt.Errorf("generating submission message identifier: %w", err)
-	}
-	return formatMessageID(messageUUID, domain), nil
+func generateMessageID(domain string) (string, error) { //nolint:unparam // uuid.NewV7 cannot fail
+	return formatMessageID(uuid.NewV7(), domain), nil
 }
 
 func ensureMessageIDHeaders(headers *mail.Headers, domain string) (string, error) {

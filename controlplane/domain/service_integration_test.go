@@ -8,7 +8,8 @@ import (
 	"log/slog"
 	"testing"
 
-	"github.com/google/uuid"
+	"uuid"
+
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -141,7 +142,7 @@ func TestIntegrationUnpublishedDNSIsQueued(t *testing.T) {
 	created, outcome, err := f.svc.Create(context.Background(), f.workspace(t, "acme"), "mail.example.com", "")
 	require.NoError(t, err, "the domain stands when its DNS cannot be published")
 	assert.Equal(t, domain.Queued, outcome)
-	assert.NotEqual(t, uuid.Nil, created.ID)
+	assert.NotEqual(t, uuid.Nil(), created.ID)
 	assert.Equal(t, 1, f.jobs(t, "domain_dns_provision"))
 	assert.Empty(t, f.published.subjects, "verification waits for the records")
 }

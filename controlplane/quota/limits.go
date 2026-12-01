@@ -1,7 +1,7 @@
 package quota
 
 import (
-	"github.com/google/uuid"
+	"uuid"
 
 	"corbie.sh/controlplane/api"
 	db "corbie.sh/store/postgres/gen"

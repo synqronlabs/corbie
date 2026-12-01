@@ -4,9 +4,8 @@ import (
 	"context"
 	"log/slog"
 	"testing"
-	stduuid "uuid"
+	"uuid"
 
-	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -73,7 +72,7 @@ func TestGetContentReturnsStoredContent(t *testing.T) {
 	ctx := tenant.WithTenant(context.Background(), tenant.Tenant{ID: row.TenantID})
 
 	result, err := handler.GetAutoReplyTemplateContent(ctx, gen.GetAutoReplyTemplateContentParams{
-		Slug: gen.TenantSlug("tenant-a"), TemplateID: stduuid.UUID(row.ID),
+		Slug: gen.TenantSlug("tenant-a"), TemplateID: row.ID,
 	})
 
 	require.NoError(t, err)
@@ -96,7 +95,7 @@ func TestGetContentHidesMissingTenantScopedRow(t *testing.T) {
 	ctx := tenant.WithTenant(context.Background(), tenant.Tenant{ID: row.TenantID})
 
 	result, err := handler.GetAutoReplyTemplateContent(ctx, gen.GetAutoReplyTemplateContentParams{
-		Slug: gen.TenantSlug("tenant-a"), TemplateID: stduuid.UUID(row.ID),
+		Slug: gen.TenantSlug("tenant-a"), TemplateID: row.ID,
 	})
 
 	require.NoError(t, err)

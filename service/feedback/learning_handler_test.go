@@ -14,8 +14,9 @@ import (
 	"testing"
 	"time"
 
+	"uuid"
+
 	chdriver "github.com/ClickHouse/clickhouse-go/v2/lib/driver"
-	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
@@ -106,7 +107,7 @@ func TestProcessLearningRequestLearnsVerifiedTenantMessage(t *testing.T) {
 	assert.Equal(t, tenantID.String()+":"+listenerID.String(), learner.calls[0].user)
 	require.Len(t, queries.learningInserts, 1)
 	assert.Equal(t, tenantID, queries.learningInserts[0].TenantID)
-	assert.Equal(t, listenerID, uuid.UUID(queries.learningInserts[0].ListenerID.Bytes))
+	assert.Equal(t, listenerID, *queries.learningInserts[0].ListenerID)
 	assert.Equal(t, string(LearningDispositionSpam), queries.learningInserts[0].Disposition)
 	assert.Equal(t, learningHashRendered, queries.learningInserts[0].MatchedHashKind)
 	assert.Equal(t, rawHash[:], queries.learningInserts[0].MatchedHash)
@@ -247,7 +248,7 @@ func TestClickHouseLearningEvidenceStorePrefersRenderedBeforeAccepted(t *testing
 				"MAIL_STREAM_TYPE_TRANSACTIONAL",
 				eventID,
 				"msg_123",
-				uuid.Nil,
+				uuid.Nil(),
 			}},
 		},
 	}
@@ -357,7 +358,7 @@ func (q *testLearningQueries) GetTenantReputationState(_ context.Context, tenant
 	if q.reputationStateErr != nil {
 		return db.TenantReputationState{}, q.reputationStateErr
 	}
-	if q.reputationState.TenantID == uuid.Nil && q.reputationState.Score == 0 {
+	if q.reputationState.TenantID == uuid.Nil() && q.reputationState.Score == 0 {
 		return db.TenantReputationState{TenantID: tenantID, Score: 100}, nil
 	}
 	return q.reputationState, nil

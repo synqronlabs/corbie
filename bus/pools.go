@@ -7,7 +7,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/google/uuid"
+	"uuid"
+
 	"github.com/nats-io/nats.go/jetstream"
 )
 
@@ -87,7 +88,7 @@ func (c *Client) EnsurePoolStream(ctx context.Context, poolID uuid.UUID) error {
 	if c == nil || c.js == nil {
 		return fmt.Errorf("messaging: client is nil")
 	}
-	if poolID == uuid.Nil {
+	if poolID == uuid.Nil() {
 		return fmt.Errorf("messaging: pool id is empty")
 	}
 	spec := PoolStreamSpecification(c.profile, poolID)
@@ -110,7 +111,7 @@ func (c *Client) DeletePoolStream(ctx context.Context, poolID uuid.UUID) error {
 	if c == nil || c.js == nil {
 		return fmt.Errorf("messaging: client is nil")
 	}
-	if poolID == uuid.Nil {
+	if poolID == uuid.Nil() {
 		return fmt.Errorf("messaging: pool id is empty")
 	}
 	if err := c.js.DeleteStream(ctx, PoolStreamName(poolID)); err != nil && !errors.Is(err, jetstream.ErrStreamNotFound) {

@@ -9,7 +9,8 @@ import (
 
 	mailpolicy "corbie.sh/routing/policy"
 
-	"github.com/google/uuid"
+	"uuid"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/synqronlabs/raven/mail"
@@ -108,7 +109,7 @@ func TestBuildSubmissionEgressTasksCreatesOneTaskPerRecipient(t *testing.T) {
 	bodyPath := writeTestBodyFile(t, spoolRoot, body)
 
 	tasks, err := buildEgressTasks(egressTaskInput{
-		transactionRef: uuid.NewString(),
+		transactionRef: uuid.New().String(),
 		tenantID:       tenantID,
 		listenerID:     listenerID,
 		domain:         "submit.example.test",
@@ -128,7 +129,7 @@ func TestBuildSubmissionEgressTasksCreatesOneTaskPerRecipient(t *testing.T) {
 		},
 	}, &smtpDelivery{
 		terminalActionType: events.TerminalActionType_TERMINAL_ACTION_TYPE_DELIVER_DEDICATED,
-		poolID:             uuid.NewString(),
+		poolID:             uuid.New().String(),
 	})
 	require.NoError(t, err)
 	require.Len(t, tasks, 2)
@@ -139,7 +140,7 @@ func TestBuildSubmissionEgressTasksCreatesOneTaskPerRecipient(t *testing.T) {
 		require.NotNil(t, task.GetDeliveryTarget())
 		parsedTaskID, parseErr := uuid.Parse(task.GetMetadata().GetTaskId())
 		require.NoError(t, parseErr)
-		assert.Equal(t, uuid.Version(5), parsedTaskID.Version())
+		assert.Equal(t, byte(5), parsedTaskID[6]>>4)
 		assert.Equal(t, tenantID.String(), task.GetMetadata().GetTenantId())
 		assert.Equal(t, listenerID.String(), task.GetMetadata().GetListenerId())
 		assert.Equal(t, acceptedAt.Unix(), task.GetMetadata().GetAcceptedAtUtc())
@@ -184,7 +185,7 @@ func TestBuildSubmissionEgressTasksCreatesOneTaskPerRecipient(t *testing.T) {
 func TestBuildSubmissionEgressTasksKeepsDeduplicatedTaskIdentityAcrossRoutingChanges(t *testing.T) {
 	spoolRoot := t.TempDir()
 	bodyPath := writeTestBodyFile(t, spoolRoot, []byte("body"))
-	messageRef := uuid.NewString()
+	messageRef := uuid.New().String()
 	headers := mail.Headers{
 		{Name: "Date", Value: time.Now().UTC().Format(time.RFC1123Z)},
 		{Name: "From", Value: "sender@example.test"},
@@ -235,7 +236,7 @@ func TestBuildSubmissionEgressTasksSmarthostRelayUsesFilesystemPayload(t *testin
 	bodyPath := writeTestBodyFile(t, spoolRoot, body)
 
 	tasks, err := buildEgressTasks(egressTaskInput{
-		transactionRef: uuid.NewString(),
+		transactionRef: uuid.New().String(),
 		tenantID:       tenantID,
 		listenerID:     listenerID,
 		domain:         "submit.example.test",
@@ -289,7 +290,7 @@ func TestBuildSubmissionEgressTasksDeliverUsesDirectMxTarget(t *testing.T) {
 	bodyPath := writeTestBodyFile(t, spoolRoot, body)
 
 	tasks, err := buildEgressTasks(egressTaskInput{
-		transactionRef: uuid.NewString(),
+		transactionRef: uuid.New().String(),
 		tenantID:       tenantID,
 		listenerID:     listenerID,
 		domain:         "submit.example.test",
@@ -347,7 +348,7 @@ func TestBuildSubmissionEgressTasksDerivesSMTPUTF8FromMessage(t *testing.T) {
 			require.NoError(t, err)
 
 			tasks, err := buildEgressTasks(egressTaskInput{
-				transactionRef:  uuid.NewString(),
+				transactionRef:  uuid.New().String(),
 				tenantID:        uuid.New(),
 				listenerID:      uuid.New(),
 				domain:          "submit.example.test",
@@ -401,7 +402,7 @@ func TestBuildSubmissionEgressTasksCarryMessageRefAsCorrelation(t *testing.T) {
 	listenerID := uuid.New()
 	acceptedAt := time.Date(2026, time.April, 26, 17, 0, 0, 0, time.UTC)
 	spoolRoot := t.TempDir()
-	transactionRef := uuid.NewString()
+	transactionRef := uuid.New().String()
 	headers := mail.Headers{{Name: "Date", Value: acceptedAt.Format(time.RFC1123Z)}, {Name: "From", Value: "sender@example.test"}}
 	headerPlan, err := prepareHeaders(&headers, "submit.example.test", 2)
 	require.NoError(t, err)

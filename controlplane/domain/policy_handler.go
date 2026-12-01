@@ -2,9 +2,7 @@ package domain
 
 import (
 	"context"
-	stduuid "uuid"
-
-	"github.com/google/uuid"
+	"uuid"
 
 	"corbie.sh/controlplane/api"
 	"corbie.sh/controlplane/api/gen"
@@ -18,7 +16,7 @@ func (h *Handler) GetSendingDomainPolicy(ctx context.Context, params gen.GetSend
 	if err != nil {
 		return api.Fail[gen.GetSendingDomainPolicyRes](ctx, h.errs, err), nil
 	}
-	rows, err := h.svc.Policy(ctx, t, uuid.UUID(params.ListenerID))
+	rows, err := h.svc.Policy(ctx, t, params.ListenerID)
 	if err != nil {
 		return api.Fail[gen.GetSendingDomainPolicyRes](ctx, h.errs, err), nil
 	}
@@ -33,9 +31,9 @@ func (h *Handler) ReplaceSendingDomainPolicy(ctx context.Context, req *gen.Repla
 	}
 	requested := make([]Grant, len(req.Grants))
 	for i, grant := range req.Grants {
-		requested[i] = Grant{DomainID: uuid.UUID(grant.DomainID), SubdomainScope: string(grant.SubdomainScope)}
+		requested[i] = Grant{DomainID: grant.DomainID, SubdomainScope: string(grant.SubdomainScope)}
 	}
-	rows, err := h.svc.ReplacePolicy(ctx, t, uuid.UUID(params.ListenerID), requested)
+	rows, err := h.svc.ReplacePolicy(ctx, t, params.ListenerID, requested)
 	if err != nil {
 		return api.Fail[gen.ReplaceSendingDomainPolicyRes](ctx, h.errs, err), nil
 	}
@@ -49,7 +47,7 @@ func (h *Handler) ListDomainListenerGrants(ctx context.Context, params gen.ListD
 	if err != nil {
 		return api.Fail[gen.ListDomainListenerGrantsRes](ctx, h.errs, err), nil
 	}
-	domainID := uuid.UUID(params.DomainID)
+	domainID := params.DomainID
 	page, err := ParseGrantsPage(t, domainID, params.PageSize.Or(api.DefaultPageSize), params.PageToken.Or(""))
 	if err != nil {
 		return api.Fail[gen.ListDomainListenerGrantsRes](ctx, h.errs, err), nil
@@ -67,7 +65,7 @@ func (h *Handler) ListDomainListenerGrants(ctx context.Context, params gen.ListD
 	out := make([]gen.DomainListenerGrant, len(rows))
 	for i, row := range rows {
 		out[i] = gen.DomainListenerGrant{
-			ListenerID: stduuid.UUID(row.ListenerID), ListenerDisplayName: row.ListenerDisplayName,
+			ListenerID: row.ListenerID, ListenerDisplayName: row.ListenerDisplayName,
 			ListenerType: gen.DomainListenerGrantListenerType(row.ListenerType), StreamType: gen.DomainListenerGrantStreamType(row.StreamType),
 			DomainStatus: gen.DomainStatus(text(row.DomainStatus)), SubdomainScope: gen.SendingDomainSubdomainScope(row.SubdomainScope),
 		}
@@ -80,11 +78,11 @@ func (h *Handler) ListDomainListenerGrants(ctx context.Context, params gen.ListD
 }
 
 // policyToAPI is a listener's sending-domain policy as the API shows it.
-func policyToAPI(listenerID stduuid.UUID, rows []db.ListSubmissionListenerDomainGrantsRow) gen.SendingDomainPolicy {
+func policyToAPI(listenerID uuid.UUID, rows []db.ListSubmissionListenerDomainGrantsRow) gen.SendingDomainPolicy {
 	grants := make([]gen.SendingDomainPolicyGrant, len(rows))
 	for i, row := range rows {
 		grants[i] = gen.SendingDomainPolicyGrant{
-			DomainID: stduuid.UUID(row.DomainID), DomainName: row.DomainName,
+			DomainID: row.DomainID, DomainName: row.DomainName,
 			DomainStatus: gen.DomainStatus(text(row.DomainStatus)), SubdomainScope: gen.SendingDomainSubdomainScope(row.SubdomainScope),
 		}
 	}

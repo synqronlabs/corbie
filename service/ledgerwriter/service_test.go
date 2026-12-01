@@ -9,7 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/google/uuid"
+	"uuid"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/proto"
@@ -110,7 +111,7 @@ func TestMapMailEventRequiresMailboxHMACKeyIDWhenHMACsAreSet(t *testing.T) {
 func TestMapMailEventRequiresDeliveryChannelForEgress(t *testing.T) {
 	_, err := mapMailEvent(validMailEvent(func(event *ledger.MailEvent) {
 		event.EventType = ledger.MailEventType_MAIL_EVENT_TYPE_EGRESS_DELIVERY_SUPPRESSED
-		event.TaskId = uuid.NewString()
+		event.TaskId = uuid.New().String()
 	}))
 
 	require.Error(t, err)
@@ -147,7 +148,7 @@ func TestProcessBatchMessagesInsertsAllEventsAtomically(t *testing.T) {
 	writer := &recordingWriter{}
 	service := newTestService(writer)
 	batch := &ledger.MailEventBatch{
-		BatchId: uuid.NewString(),
+		BatchId: uuid.New().String(),
 		Events:  []*ledger.MailEvent{validMailEvent(), validMailEvent()},
 	}
 	raw, err := proto.Marshal(batch)
@@ -166,7 +167,7 @@ func TestProcessBatchMessagesRejectsWholeInvalidBatch(t *testing.T) {
 	service := newTestService(writer)
 	invalid := validMailEvent(func(event *ledger.MailEvent) { event.TenantId = "invalid" })
 	batch := &ledger.MailEventBatch{
-		BatchId: uuid.NewString(),
+		BatchId: uuid.New().String(),
 		Events:  []*ledger.MailEvent{validMailEvent(), invalid},
 	}
 	raw, err := proto.Marshal(batch)
@@ -204,12 +205,12 @@ func newTestService(writer mailEventWriter) *Service {
 
 func validMailEvent(mutators ...func(*ledger.MailEvent)) *ledger.MailEvent {
 	event := &ledger.MailEvent{
-		EventId:          uuid.NewString(),
+		EventId:          uuid.New().String(),
 		OccurredAtUnixMs: time.Now().UTC().UnixMilli(),
 		SchemaVersion:    schemaVersion,
 		EventType:        ledger.MailEventType_MAIL_EVENT_TYPE_MESSAGE_SUBMISSION_ACCEPTED,
 		SourceService:    "smtp-submission",
-		TenantId:         uuid.NewString(),
+		TenantId:         uuid.New().String(),
 		Direction:        ledger.MailDirection_MAIL_DIRECTION_OUTBOUND,
 		StreamType:       ledger.MailStreamType_MAIL_STREAM_TYPE_TRANSACTIONAL,
 	}

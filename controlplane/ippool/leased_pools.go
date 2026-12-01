@@ -3,9 +3,7 @@ package ippool
 import (
 	"context"
 	"fmt"
-	uuid "uuid"
-
-	googleuuid "github.com/google/uuid"
+	"uuid"
 
 	"corbie.sh/controlplane/api"
 	"corbie.sh/controlplane/api/gen"
@@ -25,11 +23,11 @@ func ParseLeasedPoolPage(t tenant.Tenant, size int, token string) (api.Page, err
 // case-insensitive name order: page.Limit rows, for api.Paginate.
 func (s *Service) ListLeasedPools(ctx context.Context, t tenant.Tenant, page api.Page) ([]db.ListDedicatedIPPoolsByTenantRow, error) {
 	var afterName string
-	var afterID googleuuid.UUID
+	var afterID uuid.UUID
 	if page.HasCursor() {
 		afterName = page.Cursor[0]
 		var err error
-		afterID, err = googleuuid.Parse(page.Cursor[1])
+		afterID, err = uuid.Parse(page.Cursor[1])
 		if err != nil {
 			return nil, api.ErrInvalidPageToken
 		}
@@ -67,7 +65,7 @@ func (h *Handler) ListTenantDedicatedIPPools(ctx context.Context, params gen.Lis
 	out := make([]gen.TenantDedicatedIPPool, len(rows))
 	for i, row := range rows {
 		out[i] = gen.TenantDedicatedIPPool{
-			ID: uuid.UUID(row.ID), Name: row.Name,
+			ID: row.ID, Name: row.Name,
 			StreamType: gen.TenantDedicatedIPPoolStreamType(row.StreamType), Ref: row.Ref,
 		}
 	}

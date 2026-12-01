@@ -7,7 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/google/uuid"
+	"uuid"
+
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/nats-io/nats.go/jetstream"
 	"github.com/stretchr/testify/assert"
@@ -157,5 +158,5 @@ func TestWorkflowRetryDelayCapsBackoff(t *testing.T) {
 func TestUUIDToPG(t *testing.T) {
 	id := uuid.New()
 	value := uuidToPG(&id)
-	assert.Equal(t, pgtype.UUID{Bytes: id, Valid: true}, value)
+	assert.Equal(t, &id, value)
 }

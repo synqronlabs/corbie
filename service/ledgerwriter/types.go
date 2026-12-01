@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/google/uuid"
+	"uuid"
 
 	ledger "corbie.sh/api/proto/gen/corbie/v1"
 )
@@ -206,11 +206,11 @@ func isEgressEvent(eventType ledger.MailEventType) bool {
 func parseRequiredUUID(raw, field string) (uuid.UUID, error) {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {
-		return uuid.Nil, fmt.Errorf("%s must not be empty", field)
+		return uuid.Nil(), fmt.Errorf("%s must not be empty", field)
 	}
 	parsed, err := uuid.Parse(trimmed)
 	if err != nil {
-		return uuid.Nil, fmt.Errorf("%s must be a valid UUID: %w", field, err)
+		return uuid.Nil(), fmt.Errorf("%s must be a valid UUID: %w", field, err)
 	}
 	return parsed, nil
 }
@@ -218,11 +218,11 @@ func parseRequiredUUID(raw, field string) (uuid.UUID, error) {
 func parseOptionalUUID(raw, field string) (uuid.UUID, error) {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {
-		return uuid.Nil, nil
+		return uuid.Nil(), nil
 	}
 	parsed, err := uuid.Parse(trimmed)
 	if err != nil {
-		return uuid.Nil, fmt.Errorf("%s must be a valid UUID: %w", field, err)
+		return uuid.Nil(), fmt.Errorf("%s must be a valid UUID: %w", field, err)
 	}
 	return parsed, nil
 }

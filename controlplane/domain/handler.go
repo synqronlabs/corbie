@@ -2,9 +2,6 @@ package domain
 
 import (
 	"context"
-	stduuid "uuid"
-
-	"github.com/google/uuid"
 
 	"corbie.sh/controlplane/api"
 	"corbie.sh/controlplane/api/gen"
@@ -85,7 +82,7 @@ func (h *Handler) GetDomain(ctx context.Context, params gen.GetDomainParams) (ge
 	if err != nil {
 		return api.Fail[gen.GetDomainRes](ctx, h.errs, err), nil
 	}
-	domain, err := h.svc.Get(ctx, t, uuid.UUID(params.DomainID))
+	domain, err := h.svc.Get(ctx, t, params.DomainID)
 	if err != nil {
 		return api.Fail[gen.GetDomainRes](ctx, h.errs, err), nil
 	}
@@ -99,7 +96,7 @@ func (h *Handler) ReplaceDomain(ctx context.Context, req *gen.ReplaceDomainReque
 		return api.Fail[gen.ReplaceDomainRes](ctx, h.errs, err), nil
 	}
 	report, _ := req.DmarcReportAddress.Get()
-	domain, err := h.svc.ReplaceReportAddress(ctx, t, uuid.UUID(params.DomainID), report)
+	domain, err := h.svc.ReplaceReportAddress(ctx, t, params.DomainID, report)
 	if err != nil {
 		return api.Fail[gen.ReplaceDomainRes](ctx, h.errs, err), nil
 	}
@@ -112,7 +109,7 @@ func (h *Handler) DeleteDomain(ctx context.Context, params gen.DeleteDomainParam
 	if err != nil {
 		return api.Fail[gen.DeleteDomainRes](ctx, h.errs, err), nil
 	}
-	if err := h.svc.Delete(ctx, t, uuid.UUID(params.DomainID)); err != nil {
+	if err := h.svc.Delete(ctx, t, params.DomainID); err != nil {
 		return api.Fail[gen.DeleteDomainRes](ctx, h.errs, err), nil
 	}
 	return &gen.DeleteDomainNoContent{XTraceID: api.TraceID(ctx)}, nil
@@ -145,7 +142,7 @@ func optBool(o gen.OptBool) *bool {
 // toAPI is the domain as the API shows it, with the records it needs in the workspace's DNS.
 func (h *Handler) toAPI(domain db.Domain) gen.Domain {
 	out := gen.Domain{
-		ID: stduuid.UUID(domain.ID), TenantID: stduuid.UUID(domain.TenantID), DomainName: domain.DomainName,
+		ID: domain.ID, TenantID: domain.TenantID, DomainName: domain.DomainName,
 		VerificationToken: domain.VerificationToken, SendingEnabled: domain.SendingEnabled,
 		SpfVerified: isTrue(domain.SpfVerified), DkimVerified: isTrue(domain.DkimVerified), DmarcVerified: isTrue(domain.DmarcVerified),
 		Status: gen.DomainStatus(text(domain.Status)), DkimActiveSelector: text(domain.DkimActiveSelector),

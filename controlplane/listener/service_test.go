@@ -5,7 +5,8 @@ import (
 	"log/slog"
 	"testing"
 
-	"github.com/google/uuid"
+	"uuid"
+
 	"github.com/jackc/pgx/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -23,7 +24,7 @@ type fakeStore struct {
 }
 
 func (f *fakeStore) LockTenantForListenerCreate(context.Context, uuid.UUID) (uuid.UUID, error) {
-	return uuid.Nil, nil
+	return uuid.Nil(), nil
 }
 
 func (f *fakeStore) CreateListener(_ context.Context, arg db.CreateListenerParams) (db.Listener, error) {

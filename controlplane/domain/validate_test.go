@@ -4,7 +4,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/google/uuid"
+	"uuid"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -76,7 +77,7 @@ func TestNormalizeGrants(t *testing.T) {
 		"grants are sorted by domain, scopes are normalized, and exact is the default")
 
 	for name, requests := range map[string][]Grant{
-		"nil domain":    {{DomainID: uuid.Nil}},
+		"nil domain":    {{DomainID: uuid.Nil()}},
 		"repeated":      {{DomainID: a}, {DomainID: a}},
 		"unknown scope": {{DomainID: a, SubdomainScope: "wildcard"}},
 	} {

@@ -6,7 +6,8 @@ import (
 	"math"
 	"time"
 
-	"github.com/google/uuid"
+	"uuid"
+
 	ravenserver "github.com/synqronlabs/raven/server"
 
 	"corbie.sh/config"
@@ -79,7 +80,7 @@ func (t *reputationThrottle) Reserve(ctx context.Context, tenantID uuid.UUID, re
 	if t == nil || t.limiter == nil {
 		return ratelimit.NoopReservation{}, nil
 	}
-	if tenantID == uuid.Nil {
+	if tenantID == uuid.Nil() {
 		return nil, fmt.Errorf("tenant id is not resolved")
 	}
 	if recipientCount <= 0 {

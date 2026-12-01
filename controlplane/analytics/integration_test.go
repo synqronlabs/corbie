@@ -9,8 +9,9 @@ import (
 	"testing"
 	"time"
 
+	"uuid"
+
 	"github.com/ClickHouse/clickhouse-go/v2"
-	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/testcontainers/testcontainers-go"
@@ -38,8 +39,8 @@ func TestIntegrationAnalyticsUsesFinalAndTenantBoundaries(t *testing.T) {
     (event_id, occurred_at, schema_version, event_type, source_service, tenant_id, listener_id, delivery_channel, task_id, size_bytes, usage_units, smtp_status_code)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 	require.NoError(t, conn.Exec(ctx, insert, taskEventID, start, uint32(1), "MAIL_EVENT_TYPE_EGRESS_TASK_CREATED", "smtp-submission", tenantID, listenerID, "MAIL_DELIVERY_CHANNEL_SMTP", taskID, uint64(100), uint64(1), uint16(0)))
-	require.NoError(t, conn.Exec(ctx, insert, uuid.New(), start, uint32(1), "MAIL_EVENT_TYPE_MESSAGE_SUBMISSION_ACCEPTED", "smtp-submission", tenantID, listenerID, "", uuid.Nil, uint64(0), uint64(0), uint16(0)))
-	require.NoError(t, conn.Exec(ctx, insert, uuid.New(), start, uint32(1), "MAIL_EVENT_TYPE_MESSAGE_MTA_ACCEPTED", "smtp-mta", tenantID, listenerID, "", uuid.Nil, uint64(0), uint64(0), uint16(0)))
+	require.NoError(t, conn.Exec(ctx, insert, uuid.New(), start, uint32(1), "MAIL_EVENT_TYPE_MESSAGE_SUBMISSION_ACCEPTED", "smtp-submission", tenantID, listenerID, "", uuid.Nil(), uint64(0), uint64(0), uint16(0)))
+	require.NoError(t, conn.Exec(ctx, insert, uuid.New(), start, uint32(1), "MAIL_EVENT_TYPE_MESSAGE_MTA_ACCEPTED", "smtp-mta", tenantID, listenerID, "", uuid.Nil(), uint64(0), uint64(0), uint16(0)))
 	// The replacing engine keeps the highest schema version: 200 bytes, not 100.
 	require.NoError(t, conn.Exec(ctx, insert, taskEventID, start, uint32(2), "MAIL_EVENT_TYPE_EGRESS_TASK_CREATED", "smtp-submission", tenantID, listenerID, "MAIL_DELIVERY_CHANNEL_SMTP", taskID, uint64(200), uint64(1), uint16(0)))
 	require.NoError(t, conn.Exec(ctx, insert, uuid.New(), start.Add(time.Minute), uint32(1), "MAIL_EVENT_TYPE_EGRESS_DELIVERY_SUCCEEDED", "smtp-egress", tenantID, listenerID, "MAIL_DELIVERY_CHANNEL_SMTP", taskID, uint64(0), uint64(0), uint16(250)))
@@ -48,7 +49,7 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 	require.NoError(t, conn.Exec(ctx, insert, uuid.New(), start.Add(4*time.Minute), uint32(1), "MAIL_EVENT_TYPE_EGRESS_DELIVERY_FAILED", "smtp-egress", tenantID, listenerID, "MAIL_DELIVERY_CHANNEL_SMTP", uuid.New(), uint64(0), uint64(0), uint16(450)))
 	require.NoError(t, conn.Exec(ctx, insert, uuid.New(), start.Add(5*time.Minute), uint32(1), "MAIL_EVENT_TYPE_EGRESS_DELIVERY_EXPIRED", "smtp-egress", tenantID, listenerID, "MAIL_DELIVERY_CHANNEL_SMTP", uuid.New(), uint64(0), uint64(0), uint16(550)))
 	require.NoError(t, conn.Exec(ctx, insert, uuid.New(), start.Add(6*time.Minute), uint32(1), "MAIL_EVENT_TYPE_EGRESS_DELIVERY_SUPPRESSED", "smtp-egress", tenantID, listenerID, "MAIL_DELIVERY_CHANNEL_SMTP", uuid.New(), uint64(0), uint64(0), uint16(0)))
-	require.NoError(t, conn.Exec(ctx, insert, uuid.New(), start.Add(7*time.Minute), uint32(1), "MAIL_EVENT_TYPE_SUPPRESSION_APPLIED", "smtp-feedback", tenantID, listenerID, "", uuid.Nil, uint64(0), uint64(0), uint16(0)))
+	require.NoError(t, conn.Exec(ctx, insert, uuid.New(), start.Add(7*time.Minute), uint32(1), "MAIL_EVENT_TYPE_SUPPRESSION_APPLIED", "smtp-feedback", tenantID, listenerID, "", uuid.Nil(), uint64(0), uint64(0), uint16(0)))
 	require.NoError(t, conn.Exec(ctx, insert, uuid.New(), start.Add(8*time.Minute), uint32(1), "MAIL_EVENT_TYPE_FEEDBACK_DSN_RECEIVED", "smtp-feedback", tenantID, listenerID, "MAIL_DELIVERY_CHANNEL_SMTP", taskID, uint64(0), uint64(0), uint16(0)))
 	require.NoError(t, conn.Exec(ctx, insert, uuid.New(), start.Add(9*time.Minute), uint32(1), "MAIL_EVENT_TYPE_FEEDBACK_ONE_CLICK_UNSUBSCRIBE_RECEIVED", "smtp-feedback", tenantID, listenerID, "MAIL_DELIVERY_CHANNEL_SMTP", taskID, uint64(0), uint64(0), uint16(0)))
 	require.NoError(t, conn.Exec(ctx, insert, uuid.New(), start.Add(10*time.Minute), uint32(1), "MAIL_EVENT_TYPE_FEEDBACK_TENANT_TRAINING_RECEIVED", "smtp-feedback", tenantID, listenerID, "MAIL_DELIVERY_CHANNEL_SMTP", taskID, uint64(0), uint64(0), uint16(0)))
@@ -120,7 +121,7 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 	(event_id, occurred_at, task_originated_at, schema_version, event_type, source_service, tenant_id, listener_id, delivery_channel, task_id, size_bytes, usage_units, attempt, message_ref, rendered_eml_sha256, recipient_domain)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 	lifecycleTaskID := uuid.New()
-	lifecycleMessageRef := uuid.NewString()
+	lifecycleMessageRef := uuid.New().String()
 	renderedHash := strings.Repeat("a", 32)
 	require.NoError(t, conn.Exec(ctx, lifecycleInsert, uuid.New(), start.Add(10*time.Minute), start.Add(10*time.Minute), uint32(2), "MAIL_EVENT_TYPE_EGRESS_TASK_CREATED", "smtp-submission", tenantID, listenerID, "MAIL_DELIVERY_CHANNEL_SMTP", lifecycleTaskID, uint64(2048), uint64(1), uint64(0), lifecycleMessageRef, renderedHash, "example.com"))
 	require.NoError(t, conn.Exec(ctx, lifecycleInsert, uuid.New(), start.Add(11*time.Minute), start.Add(10*time.Minute), uint32(2), "MAIL_EVENT_TYPE_EGRESS_DELIVERY_ATTEMPTED", "smtp-egress", tenantID, listenerID, "MAIL_DELIVERY_CHANNEL_SMTP", lifecycleTaskID, uint64(2048), uint64(0), uint64(1), lifecycleMessageRef, renderedHash, "example.com"))

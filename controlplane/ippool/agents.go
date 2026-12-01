@@ -14,7 +14,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/google/uuid"
+	"uuid"
+
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/nats-io/nats.go/jetstream"
@@ -39,8 +40,8 @@ type AgentStore interface {
 	RevokeEdgeAgent(ctx context.Context, id uuid.UUID) (db.EdgeAgent, error)
 	RecordEdgeAgentReport(ctx context.Context, arg db.RecordEdgeAgentReportParams) (db.EdgeAgent, error)
 	BumpEdgeAgentGeneration(ctx context.Context, id uuid.UUID) (db.EdgeAgent, error)
-	ListEdgeAgentPoolIDs(ctx context.Context, agentID pgtype.UUID) ([]uuid.UUID, error)
-	ListIPAddressesByAgent(ctx context.Context, agentID pgtype.UUID) ([]db.IpAddress, error)
+	ListEdgeAgentPoolIDs(ctx context.Context, agentID *uuid.UUID) ([]uuid.UUID, error)
+	ListIPAddressesByAgent(ctx context.Context, agentID *uuid.UUID) ([]db.IpAddress, error)
 	GetIPAddressByAddress(ctx context.Context, ipAddress netip.Addr) (db.IpAddress, error)
 	ReportIPAddress(ctx context.Context, arg db.ReportIPAddressParams) (db.IpAddress, error)
 	UpdateIPAddressStatus(ctx context.Context, arg db.UpdateIPAddressStatusParams) (db.IpAddress, error)
@@ -328,7 +329,7 @@ func (s *AgentService) claim(ctx context.Context, agentID uuid.UUID, address net
 	if err != nil {
 		return fmt.Errorf("ippool: read reported address %s: %w", address, err)
 	}
-	if existing.AgentID.Valid && uuid.UUID(existing.AgentID.Bytes) != agentID {
+	if existing.AgentID != nil && *existing.AgentID != agentID {
 		return ErrAddressClaimed
 	}
 	return nil
@@ -412,7 +413,7 @@ func (s *AgentService) handleReport(ctx context.Context, msg jetstream.Msg) {
 		return
 	}
 	agentID, err := uuid.Parse(report.GetAgentId())
-	if err != nil || agentID == uuid.Nil {
+	if err != nil || agentID == uuid.Nil() {
 		logger.ErrorContext(ctx, "agent report names no agent", "subject", msg.Subject())
 		_ = bus.Term(ctx, logger, msg)
 		return
@@ -451,7 +452,7 @@ func reportParams(agentID uuid.UUID, in ReportedIP) (db.ReportIPAddressParams, e
 		return db.ReportIPAddressParams{}, invalidField("public_ip", "public_ip must be a valid IP address")
 	}
 	params := db.ReportIPAddressParams{
-		IpAddress: public, AgentID: pgtype.UUID{Bytes: agentID, Valid: true},
+		IpAddress: public, AgentID: &agentID,
 		SentToday: int64(in.SentToday), // #nosec G115 -- a daily send count fits in int64
 	}
 	if strings.TrimSpace(in.BindIP) != "" {
@@ -481,7 +482,7 @@ func reportParams(agentID uuid.UUID, in ReportedIP) (db.ReportIPAddressParams, e
 }
 
 func (s *AgentService) agent(ctx context.Context, id uuid.UUID) (db.EdgeAgent, error) {
-	if id == uuid.Nil {
+	if id == uuid.Nil() {
 		return db.EdgeAgent{}, ErrAgentNotFound
 	}
 	agent, err := s.store.GetEdgeAgent(ctx, id)
@@ -495,7 +496,7 @@ func (s *AgentService) agent(ctx context.Context, id uuid.UUID) (db.EdgeAgent, e
 }
 
 func (s *AgentService) poolIDs(ctx context.Context, agentID uuid.UUID) ([]uuid.UUID, error) {
-	pools, err := s.store.ListEdgeAgentPoolIDs(ctx, pgtype.UUID{Bytes: agentID, Valid: true})
+	pools, err := s.store.ListEdgeAgentPoolIDs(ctx, &agentID)
 	if err != nil {
 		return nil, fmt.Errorf("ippool: read agent pools: %w", err)
 	}

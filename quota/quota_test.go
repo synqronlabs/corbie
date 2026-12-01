@@ -4,8 +4,8 @@ import (
 	"context"
 	"testing"
 
-	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgtype"
+	"uuid"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -47,7 +47,7 @@ func (q *fakeQueries) CountRecipientSetMembers(context.Context, uuid.UUID) (int6
 	return q.setMembers, nil
 }
 
-func (q *fakeQueries) CountIPAddressesByPool(context.Context, pgtype.UUID) (int64, error) {
+func (q *fakeQueries) CountIPAddressesByPool(context.Context, *uuid.UUID) (int64, error) {
 	return q.poolAddresses, nil
 }
 

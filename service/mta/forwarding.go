@@ -7,7 +7,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/google/uuid"
+	"uuid"
+
 	"github.com/synqronlabs/raven/mail"
 	"google.golang.org/protobuf/proto"
 

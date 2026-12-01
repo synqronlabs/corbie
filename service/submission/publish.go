@@ -5,8 +5,11 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/google/uuid"
+	"uuid"
+
 	"google.golang.org/protobuf/proto"
+
+	"corbie.sh/uuidutil"
 
 	events "corbie.sh/api/proto/gen/corbie/v1"
 	messaging "corbie.sh/bus"
@@ -90,7 +93,7 @@ func submissionMessageRef(tenantID, listenerID uuid.UUID, clientMessageID, trans
 		return strings.TrimSpace(transactionRef)
 	}
 	seed := messaging.DedupeMessageID("smtp-submission-message", tenantID.String(), listenerID.String(), source)
-	return uuid.NewSHA1(uuid.NameSpaceOID, []byte(seed)).String()
+	return uuidutil.NewSHA1(uuidutil.NameSpaceOID, []byte(seed)).String()
 }
 
 // submissionPublishDedupeID scopes a client Message-ID by tenant, listener, and

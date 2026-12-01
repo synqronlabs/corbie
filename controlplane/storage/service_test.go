@@ -8,7 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/google/uuid"
+	"uuid"
+
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/stretchr/testify/assert"
@@ -67,7 +68,7 @@ func newFakeStore() *fakeStore {
 
 func (f *fakeStore) LockTenantForStorageIntegrationCreate(context.Context, uuid.UUID) (uuid.UUID, error) {
 	f.locked = true
-	return uuid.Nil, f.lockErr
+	return uuid.Nil(), f.lockErr
 }
 
 func (f *fakeStore) GetStorageIntegrationByTenant(context.Context, db.GetStorageIntegrationByTenantParams) (db.StorageIntegration, error) {

@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"sync"
 
-	"github.com/google/uuid"
+	"uuid"
 )
 
 // HTTPCache shares corbie.http responses between the invocations of one

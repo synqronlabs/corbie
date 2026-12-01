@@ -8,8 +8,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/google/uuid"
+	"uuid"
+
 	"google.golang.org/protobuf/proto"
+
+	"corbie.sh/uuidutil"
 
 	corbiev1 "corbie.sh/api/proto/gen/corbie/v1"
 	messaging "corbie.sh/bus"
@@ -540,7 +543,7 @@ func deterministicUUID(parts ...string) uuid.UUID {
 		_, _ = hash.Write([]byte(trimmed))
 		_, _ = hash.Write([]byte{0})
 	}
-	return uuid.NewSHA1(eventIDNamespace, hash.Sum(nil))
+	return uuidutil.NewSHA1(eventIDNamespace, hash.Sum(nil))
 }
 
 func mapDirection(direction corbiev1.MailDirection) corbiev1.MailDirection {

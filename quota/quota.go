@@ -5,9 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-
-	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgtype"
+	"uuid"
 
 	db "corbie.sh/store/postgres/gen"
 )
@@ -70,7 +68,7 @@ type Queries interface {
 	GetTenantQuotaUsage(ctx context.Context, tenantID uuid.UUID) (db.GetTenantQuotaUsageRow, error)
 	CountListenerCredentialsByListener(ctx context.Context, listenerID uuid.UUID) (int64, error)
 	CountRecipientSetMembers(ctx context.Context, recipientSetID uuid.UUID) (int64, error)
-	CountIPAddressesByPool(ctx context.Context, poolID pgtype.UUID) (int64, error)
+	CountIPAddressesByPool(ctx context.Context, poolID *uuid.UUID) (int64, error)
 	ListDedicatedIPLeasesByPool(ctx context.Context, poolID uuid.UUID) ([]db.DedicatedIpLease, error)
 }
 
@@ -187,7 +185,7 @@ func (e *Enforcer) CheckDedicatedIPLeaseCreate(ctx context.Context, tenantID, po
 	if err := enforce(DedicatedIPLeases, limits.MaxDedicatedIpLeases, usage.DedicatedIpLeases, 1); err != nil {
 		return err
 	}
-	count, err := e.queries.CountIPAddressesByPool(ctx, pgtype.UUID{Bytes: poolID, Valid: true})
+	count, err := e.queries.CountIPAddressesByPool(ctx, &poolID)
 	if err != nil {
 		return fmt.Errorf("quota: count pool addresses: %w", err)
 	}

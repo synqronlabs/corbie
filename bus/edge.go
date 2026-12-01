@@ -8,7 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/google/uuid"
+	"uuid"
+
 	"github.com/nats-io/nats.go/jetstream"
 )
 
@@ -58,11 +59,11 @@ func RelayCredentialsSubject(agentID uuid.UUID) string {
 func RelayCredentialsAgent(subject string) (uuid.UUID, error) {
 	id, ok := strings.CutPrefix(subject, RelayCredentialsSubjectPrefix)
 	if !ok {
-		return uuid.Nil, fmt.Errorf("bus: %q is not a relay credential subject", subject)
+		return uuid.Nil(), fmt.Errorf("bus: %q is not a relay credential subject", subject)
 	}
 	agentID, err := uuid.Parse(id)
-	if err != nil || agentID == uuid.Nil {
-		return uuid.Nil, fmt.Errorf("bus: %q does not name an agent", subject)
+	if err != nil || agentID == uuid.Nil() {
+		return uuid.Nil(), fmt.Errorf("bus: %q does not name an agent", subject)
 	}
 	return agentID, nil
 }

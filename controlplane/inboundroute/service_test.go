@@ -6,10 +6,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/google/uuid"
+	"uuid"
+
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
-	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -119,7 +119,7 @@ func (f *fakeStore) CountRecipientSetMembers(context.Context, uuid.UUID) (int64,
 	return 0, nil
 }
 
-func (f *fakeStore) CountIPAddressesByPool(context.Context, pgtype.UUID) (int64, error) {
+func (f *fakeStore) CountIPAddressesByPool(context.Context, *uuid.UUID) (int64, error) {
 	return 0, nil
 }
 

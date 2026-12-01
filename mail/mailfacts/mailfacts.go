@@ -5,7 +5,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/google/uuid"
+	"uuid"
+
 	"github.com/synqronlabs/raven/mail"
 
 	"corbie.sh/mail/mailaddr"

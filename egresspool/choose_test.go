@@ -5,7 +5,8 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/google/uuid"
+	"uuid"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -58,7 +59,7 @@ func TestChooseSendsOnlyFromEligibleLeasedPools(t *testing.T) {
 		shared: []db.IpPool{sharedPool("shared")},
 	}
 	for range 50 {
-		got, err := egresspool.Choose(t.Context(), pools, uuid.New(), egresspool.StreamTypeTransactional, uuid.NewString()+"@example.test")
+		got, err := egresspool.Choose(t.Context(), pools, uuid.New(), egresspool.StreamTypeTransactional, uuid.New().String()+"@example.test")
 		require.NoError(t, err)
 		assert.Equal(t, "dedicated", got.Name)
 	}

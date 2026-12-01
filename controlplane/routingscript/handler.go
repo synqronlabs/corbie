@@ -5,9 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"strconv"
-	"uuid"
-
-	googleuuid "github.com/google/uuid"
 
 	"corbie.sh/controlplane/api"
 	"corbie.sh/controlplane/api/gen"
@@ -34,7 +31,7 @@ func (h *Handler) GetListenerScript(ctx context.Context, params gen.GetListenerS
 	if err != nil {
 		return api.Fail[gen.GetListenerScriptRes](ctx, h.errs, err), nil
 	}
-	script, err := h.svc.Get(ctx, t, googleuuid.UUID(params.ListenerID))
+	script, err := h.svc.Get(ctx, t, params.ListenerID)
 	if err != nil {
 		return api.Fail[gen.GetListenerScriptRes](ctx, h.errs, err), nil
 	}
@@ -55,7 +52,7 @@ func (h *Handler) DeleteListenerScript(ctx context.Context, params gen.DeleteLis
 	if !ok {
 		return api.Fail[gen.DeleteListenerScriptRes](ctx, h.errs, errNoPrincipal), nil
 	}
-	script, err := h.svc.Remove(ctx, t, actor, googleuuid.UUID(params.ListenerID))
+	script, err := h.svc.Remove(ctx, t, actor, params.ListenerID)
 	if err != nil {
 		return api.Fail[gen.DeleteListenerScriptRes](ctx, h.errs, err), nil
 	}
@@ -72,7 +69,7 @@ func (h *Handler) ListListenerScriptRevisions(ctx context.Context, params gen.Li
 	if err != nil {
 		return api.Fail[gen.ListListenerScriptRevisionsRes](ctx, h.errs, err), nil
 	}
-	listenerID := googleuuid.UUID(params.ListenerID)
+	listenerID := params.ListenerID
 	page, err := ParsePage(t, listenerID, params.PageSize.Or(api.DefaultPageSize), params.PageToken.Or(""))
 	if err != nil {
 		return api.Fail[gen.ListListenerScriptRevisionsRes](ctx, h.errs, err), nil
@@ -108,7 +105,7 @@ func (h *Handler) CreateListenerScriptRevision(ctx context.Context, req *gen.Cre
 	if !ok {
 		return api.Fail[gen.CreateListenerScriptRevisionRes](ctx, h.errs, errNoPrincipal), nil
 	}
-	listenerID := googleuuid.UUID(params.ListenerID)
+	listenerID := params.ListenerID
 	created, err := h.svc.Create(ctx, t, actor, listenerID, req.Source)
 	if err != nil {
 		return api.Fail[gen.CreateListenerScriptRevisionRes](ctx, h.errs, err), nil
@@ -128,7 +125,7 @@ func (h *Handler) GetListenerScriptRevision(ctx context.Context, params gen.GetL
 	if err != nil {
 		return api.Fail[gen.GetListenerScriptRevisionRes](ctx, h.errs, err), nil
 	}
-	row, err := h.svc.Revision(ctx, t, googleuuid.UUID(params.ListenerID), params.Revision)
+	row, err := h.svc.Revision(ctx, t, params.ListenerID, params.Revision)
 	if err != nil {
 		return api.Fail[gen.GetListenerScriptRevisionRes](ctx, h.errs, err), nil
 	}
@@ -145,7 +142,7 @@ func (h *Handler) SimulateListenerScriptRevision(ctx context.Context, req *gen.S
 	if err != nil {
 		return api.Fail[gen.SimulateListenerScriptRevisionRes](ctx, h.errs, err), nil
 	}
-	outcome, err := h.svc.Simulate(ctx, t, googleuuid.UUID(params.ListenerID), params.Revision, simulationInput(req))
+	outcome, err := h.svc.Simulate(ctx, t, params.ListenerID, params.Revision, simulationInput(req))
 	if err != nil {
 		return api.Fail[gen.SimulateListenerScriptRevisionRes](ctx, h.errs, err), nil
 	}
@@ -162,7 +159,7 @@ func (h *Handler) PublishListenerScriptRevision(ctx context.Context, params gen.
 	if !ok {
 		return api.Fail[gen.PublishListenerScriptRevisionRes](ctx, h.errs, errNoPrincipal), nil
 	}
-	script, err := h.svc.Publish(ctx, t, actor, googleuuid.UUID(params.ListenerID), params.Revision)
+	script, err := h.svc.Publish(ctx, t, actor, params.ListenerID, params.Revision)
 	if err != nil {
 		return api.Fail[gen.PublishListenerScriptRevisionRes](ctx, h.errs, err), nil
 	}
@@ -183,7 +180,7 @@ func (h *Handler) RollbackListenerScript(ctx context.Context, req *gen.RollbackL
 	if !ok {
 		return api.Fail[gen.RollbackListenerScriptRes](ctx, h.errs, errNoPrincipal), nil
 	}
-	script, err := h.svc.Rollback(ctx, t, actor, googleuuid.UUID(params.ListenerID), req.Revision)
+	script, err := h.svc.Rollback(ctx, t, actor, params.ListenerID, req.Revision)
 	if err != nil {
 		return api.Fail[gen.RollbackListenerScriptRes](ctx, h.errs, err), nil
 	}
@@ -200,12 +197,12 @@ func (h *Handler) ExportListenerScript(ctx context.Context, params gen.ExportLis
 	if err != nil {
 		return api.Fail[gen.ExportListenerScriptRes](ctx, h.errs, err), nil
 	}
-	export, err := h.svc.Export(ctx, t, googleuuid.UUID(params.ListenerID))
+	export, err := h.svc.Export(ctx, t, params.ListenerID)
 	if err != nil {
 		return api.Fail[gen.ExportListenerScriptRes](ctx, h.errs, err), nil
 	}
 	response := gen.ExportedListenerScript{
-		ListenerID: uuid.UUID(export.ListenerID), Revision: export.Revision,
+		ListenerID: export.ListenerID, Revision: export.Revision,
 		Source: export.Source, Dependencies: dependenciesToAPI(export.Dependencies),
 	}
 	return &gen.ExportedListenerScriptHeaders{XTraceID: api.TraceID(ctx), Response: response}, nil
@@ -217,7 +214,7 @@ func (h *Handler) UpdateListenerScriptBodyAccess(ctx context.Context, req *gen.U
 	if err != nil {
 		return api.Fail[gen.UpdateListenerScriptBodyAccessRes](ctx, h.errs, err), nil
 	}
-	script, err := h.svc.SetBodyAccess(ctx, t, googleuuid.UUID(params.ListenerID), req.Enabled)
+	script, err := h.svc.SetBodyAccess(ctx, t, params.ListenerID, req.Enabled)
 	if err != nil {
 		return api.Fail[gen.UpdateListenerScriptBodyAccessRes](ctx, h.errs, err), nil
 	}

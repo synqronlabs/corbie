@@ -7,7 +7,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/google/uuid"
+	"uuid"
+
 	"github.com/jackc/pgx/v5"
 	ravenserver "github.com/synqronlabs/raven/server"
 	"go.opentelemetry.io/otel/attribute"
@@ -163,7 +164,7 @@ func (d routingDecision) traceAttributes() []attribute.KeyValue {
 		attribute.Bool("corbie.smtp.routing_used_listener_default", d.UsedListenerDefault),
 		attribute.Int("corbie.smtp.routing_side_effect_count", len(d.SideEffects)),
 	}
-	if d.Outcome != nil && d.Outcome.RevisionID != uuid.Nil {
+	if d.Outcome != nil && d.Outcome.RevisionID != uuid.Nil() {
 		attrs = append(attrs, attribute.Int64("corbie.smtp.routing_script_revision", int64(d.Outcome.Revision)))
 	}
 	return attrs
@@ -171,7 +172,7 @@ func (d routingDecision) traceAttributes() []attribute.KeyValue {
 
 func (d routingDecision) scriptRevisionID() uuid.UUID {
 	if d.Outcome == nil {
-		return uuid.Nil
+		return uuid.Nil()
 	}
 	return d.Outcome.RevisionID
 }

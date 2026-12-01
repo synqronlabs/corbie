@@ -12,7 +12,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/google/uuid"
+	"uuid"
+
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"corbie.sh/controlplane/api"
@@ -94,7 +95,7 @@ func (s *Service) Create(ctx context.Context, t tenant.Tenant, creator identity.
 		params.ExpiresAt = pgtype.Timestamptz{Time: req.ExpiresAt.UTC(), Valid: true}
 	}
 	if creator.Kind == identity.Human {
-		params.CreatedBy = pgtype.UUID{Bytes: creator.UserID, Valid: true}
+		params.CreatedBy = &creator.UserID
 	}
 	token, hash, err := identity.NewToken(identity.PrefixAPIToken)
 	if err != nil {

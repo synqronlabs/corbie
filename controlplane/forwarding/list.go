@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/google/uuid"
+	"uuid"
 
 	"corbie.sh/controlplane/api"
 	"corbie.sh/controlplane/tenant"
@@ -59,11 +59,11 @@ func (s *Service) listReverse(ctx context.Context, t tenant.Tenant, page api.Pag
 // cursorID is the ID part of a page's cursor.
 func cursorID(page api.Page) (uuid.UUID, error) {
 	if !page.HasCursor() {
-		return uuid.Nil, nil
+		return uuid.Nil(), nil
 	}
 	id, err := uuid.Parse(page.Cursor[1])
 	if err != nil {
-		return uuid.Nil, api.ErrInvalidPageToken
+		return uuid.Nil(), api.ErrInvalidPageToken
 	}
 	return id, nil
 }

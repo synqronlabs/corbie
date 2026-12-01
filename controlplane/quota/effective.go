@@ -3,7 +3,7 @@ package quota
 import (
 	"encoding/json"
 
-	"github.com/google/uuid"
+	"uuid"
 
 	quotacheck "corbie.sh/quota"
 	db "corbie.sh/store/postgres/gen"

@@ -6,7 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/google/uuid"
+	"uuid"
+
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/stretchr/testify/require"
@@ -226,7 +227,7 @@ func queuedJob(destinationID uuid.UUID, createdAt time.Time) db.SystemMailJob {
 // tokenJob is a mail job carrying a live confirmation token for a destination.
 func tokenJob(tenantID, destinationID uuid.UUID) db.SystemMailJob {
 	job := queuedJob(destinationID, testNow.Add(-time.Minute))
-	job.TenantID = pgtype.UUID{Bytes: tenantID, Valid: true}
+	job.TenantID = &tenantID
 	job.TokenExpiresAt = pgtype.Timestamptz{Time: testNow.Add(time.Hour), Valid: true}
 	return job
 }

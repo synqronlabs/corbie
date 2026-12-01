@@ -5,8 +5,9 @@ import (
 	"fmt"
 	"time"
 
+	"uuid"
+
 	chdriver "github.com/ClickHouse/clickhouse-go/v2/lib/driver"
-	"github.com/google/uuid"
 )
 
 // ListenerTasks is one listener's created egress task count.
@@ -50,7 +51,7 @@ func (s *Store) ListenerOverview(ctx context.Context, tenantID, listenerID uuid.
 	if err := s.validateQuery(tenantID, window.Start, window.End); err != nil {
 		return nil, err
 	}
-	if listenerID == uuid.Nil {
+	if listenerID == uuid.Nil() {
 		return nil, fmt.Errorf("listener_id is required")
 	}
 	query, err := listenerOverviewSQL(s.database, granularity)

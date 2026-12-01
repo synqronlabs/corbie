@@ -4,7 +4,8 @@ import (
 	"net/netip"
 	"testing"
 
-	"github.com/google/uuid"
+	"uuid"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -22,7 +23,7 @@ func loadedDefaults(t *testing.T) Edge {
 func validEdge(t *testing.T) Edge {
 	t.Helper()
 	edge := loadedDefaults(t)
-	edge.AgentID = uuid.NewString()
+	edge.AgentID = uuid.New().String()
 	edge.DataDir = "/var/lib/corbie-edge/"
 	edge.NATS = EdgeNATS{URL: "tls://bus.example:4222", SeedFile: "/var/lib/corbie-edge/agent.nk"}
 	edge.Binds = []EdgeBind{{Public: "203.0.113.7", Bind: "10.0.0.7"}}

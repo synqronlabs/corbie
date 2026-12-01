@@ -9,7 +9,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/google/uuid"
+	"uuid"
 
 	"corbie.sh/accept"
 	"corbie.sh/routing/actionvalidation"

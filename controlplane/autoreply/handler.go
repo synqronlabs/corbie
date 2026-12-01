@@ -2,9 +2,6 @@ package autoreply
 
 import (
 	"context"
-	stduuid "uuid"
-
-	"github.com/google/uuid"
 
 	"corbie.sh/controlplane/api"
 	"corbie.sh/controlplane/api/gen"
@@ -84,7 +81,7 @@ func (h *Handler) GetAutoReplyTemplate(ctx context.Context, params gen.GetAutoRe
 	if err != nil {
 		return api.Fail[gen.GetAutoReplyTemplateRes](ctx, h.errs, err), nil
 	}
-	tpl, err := h.svc.Get(ctx, t, uuid.UUID(params.TemplateID))
+	tpl, err := h.svc.Get(ctx, t, params.TemplateID)
 	if err != nil {
 		return api.Fail[gen.GetAutoReplyTemplateRes](ctx, h.errs, err), nil
 	}
@@ -110,7 +107,7 @@ func (h *Handler) GetAutoReplyTemplateContent(ctx context.Context, params gen.Ge
 	if err != nil {
 		return api.Fail[gen.GetAutoReplyTemplateContentRes](ctx, h.errs, err), nil
 	}
-	row, err := h.svc.Content(ctx, t, uuid.UUID(params.TemplateID))
+	row, err := h.svc.Content(ctx, t, params.TemplateID)
 	if err != nil {
 		return api.Fail[gen.GetAutoReplyTemplateContentRes](ctx, h.errs, err), nil
 	}
@@ -131,7 +128,7 @@ func (h *Handler) UpdateAutoReplyTemplate(ctx context.Context, req *gen.UpdateAu
 	if err != nil {
 		return api.Fail[gen.UpdateAutoReplyTemplateRes](ctx, h.errs, err), nil
 	}
-	tpl, err := h.svc.Update(ctx, t, uuid.UUID(params.TemplateID), updateContentOf(req))
+	tpl, err := h.svc.Update(ctx, t, params.TemplateID, updateContentOf(req))
 	if err != nil {
 		return api.Fail[gen.UpdateAutoReplyTemplateRes](ctx, h.errs, err), nil
 	}
@@ -144,7 +141,7 @@ func (h *Handler) SetAutoReplyTemplateActive(ctx context.Context, req *gen.SetAu
 	if err != nil {
 		return api.Fail[gen.SetAutoReplyTemplateActiveRes](ctx, h.errs, err), nil
 	}
-	tpl, err := h.svc.SetActive(ctx, t, uuid.UUID(params.TemplateID), req.IsActive)
+	tpl, err := h.svc.SetActive(ctx, t, params.TemplateID, req.IsActive)
 	if err != nil {
 		return api.Fail[gen.SetAutoReplyTemplateActiveRes](ctx, h.errs, err), nil
 	}
@@ -157,7 +154,7 @@ func (h *Handler) DeleteAutoReplyTemplate(ctx context.Context, params gen.Delete
 	if err != nil {
 		return api.Fail[gen.DeleteAutoReplyTemplateRes](ctx, h.errs, err), nil
 	}
-	if err := h.svc.Delete(ctx, t, uuid.UUID(params.TemplateID)); err != nil {
+	if err := h.svc.Delete(ctx, t, params.TemplateID); err != nil {
 		return api.Fail[gen.DeleteAutoReplyTemplateRes](ctx, h.errs, err), nil
 	}
 	return &gen.DeleteAutoReplyTemplateNoContent{XTraceID: api.TraceID(ctx)}, nil
@@ -207,7 +204,7 @@ func headersOf(in []gen.AutoReplyTemplateHeader) []autoreplytmpl.Header {
 // toAPI is the template as the API shows it, with its content masked.
 func toAPI(tpl Template) gen.AutoReplyTemplate {
 	return gen.AutoReplyTemplate{
-		ID: stduuid.UUID(tpl.Row.ID), TenantID: stduuid.UUID(tpl.Row.TenantID),
+		ID: tpl.Row.ID, TenantID: tpl.Row.TenantID,
 		TemplateRef: tpl.Row.TemplateRef, DisplayName: tpl.Row.DisplayName,
 		FromAddress: tpl.Row.FromAddress, IsActive: boolValue(tpl.Row.IsActive),
 		Content: gen.AutoReplyTemplateContentSummary{

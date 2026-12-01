@@ -22,7 +22,8 @@ import (
 	"corbie.sh/controlplane/relaycreds"
 	"corbie.sh/delivery/relaygrant"
 
-	"github.com/google/uuid"
+	"uuid"
+
 	"github.com/jackc/pgx/v5"
 	"github.com/nats-io/nats.go/jetstream"
 	ravenclient "github.com/synqronlabs/raven/client"
@@ -328,7 +329,7 @@ type charAuthorizations struct{}
 
 func (charAuthorizations) AuthorizeRelayCredentialFetch(_ context.Context, arg db.AuthorizeRelayCredentialFetchParams) (db.AuthorizeRelayCredentialFetchRow, error) {
 	return db.AuthorizeRelayCredentialFetchRow{
-		AgentHoldsPool:      arg.AgentID == charAgentID && uuid.UUID(arg.PoolID.Bytes) == charPoolID,
+		AgentHoldsPool:      arg.AgentID == charAgentID && *arg.PoolID == charPoolID,
 		PoolServesWorkspace: arg.TenantID == charTenantID,
 	}, nil
 }

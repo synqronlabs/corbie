@@ -8,9 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	stduuid "uuid"
-
-	"github.com/google/uuid"
+	"uuid"
 
 	"corbie.sh/controlplane/api"
 	"corbie.sh/controlplane/api/gen"
@@ -75,7 +73,7 @@ func (h *Handler) GetTenantReputation(ctx context.Context, _ gen.GetTenantReputa
 
 func toAPI(row db.GetTenantReputationStateForTenantRow) gen.TenantReputation {
 	out := gen.TenantReputation{
-		TenantID: stduuid.UUID(row.TenantID), Score: row.Score,
+		TenantID: row.TenantID, Score: row.Score,
 		ConsecutiveNegativeCount: row.ConsecutiveNegativeCount,
 		SuccessfulDeliveryCount:  row.SuccessfulDeliveryCount,
 		SuccessesSinceNegative:   row.SuccessesSinceNegative,

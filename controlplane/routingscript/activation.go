@@ -5,10 +5,10 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/google/uuid"
+	"uuid"
+
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
-	"github.com/jackc/pgx/v5/pgtype"
 
 	"corbie.sh/controlplane/tenant"
 	"corbie.sh/identity"
@@ -142,7 +142,7 @@ func activateRevision(ctx context.Context, q writeQueries, record auditRecorder,
 		return fmt.Errorf("routingscript: mark revision published: %w", err)
 	}
 	params := db.SetListenerActiveScriptParams{
-		ScriptID: pgtype.UUID{Bytes: target.ID, Valid: true}, ListenerID: locked.ID, TenantID: act.tenantID,
+		ScriptID: &target.ID, ListenerID: locked.ID, TenantID: act.tenantID,
 	}
 	if _, err := q.SetListenerActiveScript(ctx, params); err != nil {
 		return fmt.Errorf("routingscript: activate revision: %w", err)

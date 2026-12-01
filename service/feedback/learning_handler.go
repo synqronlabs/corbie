@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/google/uuid"
+	"uuid"
 
 	events "corbie.sh/api/proto/gen/corbie/v1"
 	"corbie.sh/config"

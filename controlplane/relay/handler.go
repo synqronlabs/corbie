@@ -2,9 +2,6 @@ package relay
 
 import (
 	"context"
-	"uuid"
-
-	googleuuid "github.com/google/uuid"
 
 	"corbie.sh/controlplane/api"
 	"corbie.sh/controlplane/api/gen"
@@ -84,7 +81,7 @@ func (h *Handler) GetSMTPRelay(ctx context.Context, params gen.GetSMTPRelayParam
 	if err != nil {
 		return api.Fail[gen.GetSMTPRelayRes](ctx, h.errs, err), nil
 	}
-	relay, err := h.svc.Get(ctx, t, googleuuid.UUID(params.RelayID))
+	relay, err := h.svc.Get(ctx, t, params.RelayID)
 	if err != nil {
 		return api.Fail[gen.GetSMTPRelayRes](ctx, h.errs, err), nil
 	}
@@ -110,7 +107,7 @@ func (h *Handler) UpdateSMTPRelay(ctx context.Context, req *gen.UpdateSMTPRelayR
 	if err != nil {
 		return api.Fail[gen.UpdateSMTPRelayRes](ctx, h.errs, err), nil
 	}
-	relay, err := h.svc.Update(ctx, t, googleuuid.UUID(params.RelayID), UpdateInput{
+	relay, err := h.svc.Update(ctx, t, params.RelayID, UpdateInput{
 		DisplayName: req.DisplayName, Host: req.Host, Port: req.Port,
 		Username: req.Username, Password: req.Password,
 	})
@@ -126,7 +123,7 @@ func (h *Handler) SetSMTPRelayActive(ctx context.Context, req *gen.SetIntegratio
 	if err != nil {
 		return api.Fail[gen.SetSMTPRelayActiveRes](ctx, h.errs, err), nil
 	}
-	relay, err := h.svc.SetActive(ctx, t, googleuuid.UUID(params.RelayID), req.IsActive)
+	relay, err := h.svc.SetActive(ctx, t, params.RelayID, req.IsActive)
 	if err != nil {
 		return api.Fail[gen.SetSMTPRelayActiveRes](ctx, h.errs, err), nil
 	}
@@ -139,7 +136,7 @@ func (h *Handler) DeleteSMTPRelay(ctx context.Context, params gen.DeleteSMTPRela
 	if err != nil {
 		return api.Fail[gen.DeleteSMTPRelayRes](ctx, h.errs, err), nil
 	}
-	if err := h.svc.Delete(ctx, t, googleuuid.UUID(params.RelayID)); err != nil {
+	if err := h.svc.Delete(ctx, t, params.RelayID); err != nil {
 		return api.Fail[gen.DeleteSMTPRelayRes](ctx, h.errs, err), nil
 	}
 	return &gen.DeleteSMTPRelayNoContent{XTraceID: api.TraceID(ctx)}, nil
@@ -149,7 +146,7 @@ func (h *Handler) DeleteSMTPRelay(ctx context.Context, params gen.DeleteSMTPRela
 // are read only by the edge agents, one delivery at a time.
 func toAPI(row db.SmtpRelay) gen.SMTPRelay {
 	return gen.SMTPRelay{
-		ID: uuid.UUID(row.ID), TenantID: uuid.UUID(row.TenantID), RelayRef: row.RelayRef,
+		ID: row.ID, TenantID: row.TenantID, RelayRef: row.RelayRef,
 		DisplayName: row.DisplayName, IsActive: row.IsActive != nil && *row.IsActive,
 		CredentialsPresent: row.SecretPresent,
 	}

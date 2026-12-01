@@ -10,7 +10,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/google/uuid"
+	"uuid"
+
 	ravenio "github.com/synqronlabs/raven/io"
 	"github.com/synqronlabs/raven/mail"
 	ravenserver "github.com/synqronlabs/raven/server"
@@ -62,7 +63,7 @@ type reservation interface {
 }
 
 func (s *session) newSubmissionRun(headerBytes int64) (*submissionRun, context.Context) {
-	transactionRef := uuid.NewString()
+	transactionRef := uuid.New().String()
 	s.transactionRef = transactionRef
 	s.dataSuccessResponse = ""
 	ctx, span := s.startSpan(

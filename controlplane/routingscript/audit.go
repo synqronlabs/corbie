@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/google/uuid"
+	"uuid"
 
 	"corbie.sh/identity"
 	db "corbie.sh/store/postgres/gen"

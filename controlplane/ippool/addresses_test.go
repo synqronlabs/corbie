@@ -6,7 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/google/uuid"
+	"uuid"
+
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/stretchr/testify/assert"
@@ -39,7 +40,7 @@ func TestCreateAddressRefusesAnAddressInAnotherPool(t *testing.T) {
 	other := uuid.New()
 	store := &fakeStore{
 		pool:    db.IpPool{Status: poolStatusActive},
-		address: db.IpAddress{ID: uuid.New(), IpAddress: netip.MustParseAddr("203.0.113.10"), PoolID: pgtype.UUID{Bytes: other, Valid: true}},
+		address: db.IpAddress{ID: uuid.New(), IpAddress: netip.MustParseAddr("203.0.113.10"), PoolID: &other},
 	}
 	svc := newService(t, store)
 	_, err := svc.CreateAddress(context.Background(), uuid.New(), AddressInput{Address: "203.0.113.10"})
@@ -60,7 +61,7 @@ func TestCreateAddressPlacesAnAgentReportedAddress(t *testing.T) {
 	require.NotNil(t, store.assigned)
 	assert.Equal(t, addressID, store.assigned.ID)
 	assert.Equal(t, poolID, store.assigned.PoolID)
-	assert.True(t, created.PoolID.Valid)
+	assert.NotNil(t, created.PoolID)
 }
 
 func TestCreateAddressRegistersANewAddressWithoutAnAgent(t *testing.T) {
@@ -75,7 +76,7 @@ func TestCreateAddressRegistersANewAddressWithoutAnAgent(t *testing.T) {
 	_, err := svc.CreateAddress(context.Background(), poolID, AddressInput{Address: "203.0.113.11"})
 	require.NoError(t, err)
 	require.NotNil(t, store.reported)
-	assert.False(t, store.reported.AgentID.Valid, "an operator-created address has no agent until one reports it")
+	assert.Nil(t, store.reported.AgentID, "an operator-created address has no agent until one reports it")
 	assert.Equal(t, netip.MustParseAddr("203.0.113.11"), store.reported.IpAddress)
 	require.NotNil(t, store.assigned)
 }
@@ -107,7 +108,8 @@ func TestSetAddressStatusGatesActivationOnReportedFacts(t *testing.T) {
 	require.ErrorIs(t, err, ErrAddressActivationGate, "an address with no agent, PTR, or check cannot become active")
 
 	ptr := "mail.example.test"
-	store.address.AgentID = pgtype.UUID{Bytes: uuid.New(), Valid: true}
+	agentID := uuid.New()
+	store.address.AgentID = &agentID
 	store.address.PtrHostname = &ptr
 	store.address.FcrdnsCheckedAt = pgtype.Timestamptz{Time: time.Now(), Valid: true}
 	store.address.Status = addressStatusActive
@@ -191,7 +193,7 @@ func TestListAddressesBindsTheCursorToThePool(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, store.addressParams)
 	assert.True(t, store.addressParams.HasCursor)
-	assert.Equal(t, pgtype.UUID{Bytes: poolID, Valid: true}, store.addressParams.PoolID)
+	assert.Equal(t, &poolID, store.addressParams.PoolID)
 }
 
 func TestListUnassignedReturnsReportedAddressesNoPoolHolds(t *testing.T) {
@@ -200,5 +202,5 @@ func TestListUnassignedReturnsReportedAddressesNoPoolHolds(t *testing.T) {
 	rows, err := svc.ListUnassigned(context.Background())
 	require.NoError(t, err)
 	require.Len(t, rows, 1)
-	assert.False(t, rows[0].PoolID.Valid)
+	assert.Nil(t, rows[0].PoolID)
 }

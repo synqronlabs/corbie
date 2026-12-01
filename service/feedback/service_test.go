@@ -12,7 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/google/uuid"
+	"uuid"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -76,8 +77,8 @@ func TestNewDefaultsToGuardedOneClickHTTPClient(t *testing.T) {
 
 func TestSignalInputFromProtoRejectsOutOfRangeSMTPStatusCode(t *testing.T) {
 	_, _, err := signalInputFromProto(&events.FeedbackSignal{
-		SignalId:         uuid.NewString(),
-		TenantId:         uuid.NewString(),
+		SignalId:         uuid.New().String(),
+		TenantId:         uuid.New().String(),
 		OccurredAtUnixMs: time.Now().UnixMilli(),
 		SignalType:       events.FeedbackSignalType_FEEDBACK_SIGNAL_TYPE_SPAM_COMPLAINT,
 		StreamType:       "transactional",

@@ -11,7 +11,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/google/uuid"
+	"uuid"
+
 	"github.com/synqronlabs/raven/mail"
 	ravenserver "github.com/synqronlabs/raven/server"
 	"go.opentelemetry.io/otel/attribute"
@@ -78,7 +79,7 @@ type dataRun struct {
 
 // newDataRun starts the transaction span and the run state.
 func (s *session) newDataRun(headerBytes int64) (*dataRun, context.Context) {
-	transactionRef := uuid.NewString()
+	transactionRef := uuid.New().String()
 	s.transactionRef = transactionRef
 	s.dataSuccessResponse = ""
 	ctx, span := s.startSpan(

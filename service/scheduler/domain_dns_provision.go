@@ -7,9 +7,9 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/google/uuid"
+	"uuid"
+
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/nats-io/nats.go/jetstream"
 
 	"corbie.sh/config"
@@ -219,7 +219,7 @@ func (d *domainDNSProvisionDriver) enqueueDNSVerification(ctx context.Context, d
 	}
 
 	_, err = d.queries.EnqueueWorkflowJob(ctx, db.EnqueueWorkflowJobParams{
-		TenantID:      pgtype.UUID{Bytes: domain.TenantID, Valid: true},
+		TenantID:      &domain.TenantID,
 		JobType:       reconcile.JobTypeDomainDNSVerify,
 		Payload:       payload,
 		ResourceType:  stringPtr(reconcile.ResourceTypeDomain),

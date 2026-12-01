@@ -20,7 +20,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/google/uuid"
+	"uuid"
+
 	"github.com/hashicorp/golang-lru/v2/expirable"
 
 	"corbie.sh/httpguard"
@@ -322,7 +323,7 @@ func (c *Client) call(ctx context.Context, caller *caller, request policy.HTTPRe
 	} else {
 		httpRequest.Header.Set(ListenerHeader, caller.listenerID.String())
 		httpRequest.Header.Set(RevisionHeader, caller.revisionID.String())
-		if err := Sign(httpRequest, request.Body, uuid.NewString(), endpoint.SigningKID, endpoint.Secret, c.now()); err != nil {
+		if err := Sign(httpRequest, request.Body, uuid.New().String(), endpoint.SigningKID, endpoint.Secret, c.now()); err != nil {
 			return policy.HTTPResponse{Err: "request could not be signed"}
 		}
 	}

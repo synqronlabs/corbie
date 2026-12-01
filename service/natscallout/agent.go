@@ -7,9 +7,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"uuid"
 
-	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/nats-io/jwt/v2"
 	"github.com/nats-io/nkeys"
 
@@ -30,7 +29,7 @@ var ErrUnknownAgent = errors.New("nats auth callout: unknown edge agent")
 // AgentStore reads what an agent's grant is computed from. *db.Queries implements it.
 type AgentStore interface {
 	ListActiveEdgeAgentsByCredential(ctx context.Context, credentialRef *string) ([]db.ListActiveEdgeAgentsByCredentialRow, error)
-	ListEdgeAgentPoolIDs(ctx context.Context, agentID pgtype.UUID) ([]uuid.UUID, error)
+	ListEdgeAgentPoolIDs(ctx context.Context, agentID *uuid.UUID) ([]uuid.UUID, error)
 }
 
 // AgentGrant is a verified agent and the pools its IPs are in.
@@ -62,7 +61,7 @@ func verifyAgent(ctx context.Context, store AgentStore, opts jwt.ConnectOptions,
 		return AgentGrant{}, ErrUnknownAgent
 	}
 	agent := agents[0]
-	pools, err := store.ListEdgeAgentPoolIDs(ctx, pgtype.UUID{Bytes: agent.ID, Valid: true})
+	pools, err := store.ListEdgeAgentPoolIDs(ctx, &agent.ID)
 	if err != nil {
 		return AgentGrant{}, fmt.Errorf("list edge agent %s pools: %w", agent.ID, err)
 	}

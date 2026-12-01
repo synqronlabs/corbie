@@ -4,9 +4,8 @@ import (
 	"context"
 	"log/slog"
 	"testing"
-	stduuid "uuid"
+	"uuid"
 
-	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -109,7 +108,7 @@ func TestGetListenerMTARateLimitOverrideNotMTAMapsToUnprocessable(t *testing.T) 
 	ctx := tenant.WithTenant(context.Background(), tenant.Tenant{ID: uuid.New()})
 
 	res, err := handler.GetListenerMTARateLimitOverride(ctx, gen.GetListenerMTARateLimitOverrideParams{
-		Slug: gen.TenantSlug("acme"), ListenerID: stduuid.UUID(listenerID),
+		Slug: gen.TenantSlug("acme"), ListenerID: listenerID,
 	})
 	require.NoError(t, err)
 	unprocessable, ok := res.(*gen.UnprocessableContentHeaders)
@@ -123,7 +122,7 @@ func TestGetListenerMTARateLimitOverrideNotFoundMapsToProblem(t *testing.T) {
 	ctx := tenant.WithTenant(context.Background(), tenant.Tenant{ID: uuid.New()})
 
 	res, err := handler.GetListenerMTARateLimitOverride(ctx, gen.GetListenerMTARateLimitOverrideParams{
-		Slug: gen.TenantSlug("acme"), ListenerID: stduuid.UUID(listenerID),
+		Slug: gen.TenantSlug("acme"), ListenerID: listenerID,
 	})
 	require.NoError(t, err)
 	notFound, ok := res.(*gen.NotFoundHeaders)
@@ -167,5 +166,5 @@ func TestGetTenantMTARateLimitOverrideReturnsDefaults(t *testing.T) {
 	assert.Equal(t, gen.MTARateLimitOverrideEffectiveSourceGuardrail, headers.Response.EffectiveSource)
 	tenantID, ok := headers.Response.TenantID.Get()
 	require.True(t, ok)
-	assert.Equal(t, stduuid.UUID(workspace.ID), tenantID)
+	assert.Equal(t, workspace.ID, tenantID)
 }

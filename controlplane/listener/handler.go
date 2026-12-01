@@ -2,9 +2,6 @@ package listener
 
 import (
 	"context"
-	"uuid"
-
-	googleuuid "github.com/google/uuid"
 
 	"corbie.sh/controlplane/api"
 	"corbie.sh/controlplane/api/gen"
@@ -84,7 +81,7 @@ func (h *Handler) GetListener(ctx context.Context, params gen.GetListenerParams)
 	if err != nil {
 		return api.Fail[gen.GetListenerRes](ctx, h.errs, err), nil
 	}
-	row, err := h.svc.Get(ctx, t, googleuuid.UUID(params.ListenerID))
+	row, err := h.svc.Get(ctx, t, params.ListenerID)
 	if err != nil {
 		return api.Fail[gen.GetListenerRes](ctx, h.errs, err), nil
 	}
@@ -97,7 +94,7 @@ func (h *Handler) UpdateListener(ctx context.Context, req *gen.UpdateListenerReq
 	if err != nil {
 		return api.Fail[gen.UpdateListenerRes](ctx, h.errs, err), nil
 	}
-	row, err := h.svc.UpdateDisplayName(ctx, t, googleuuid.UUID(params.ListenerID), req.DisplayName)
+	row, err := h.svc.UpdateDisplayName(ctx, t, params.ListenerID, req.DisplayName)
 	if err != nil {
 		return api.Fail[gen.UpdateListenerRes](ctx, h.errs, err), nil
 	}
@@ -110,7 +107,7 @@ func (h *Handler) DeleteListener(ctx context.Context, params gen.DeleteListenerP
 	if err != nil {
 		return api.Fail[gen.DeleteListenerRes](ctx, h.errs, err), nil
 	}
-	if err := h.svc.Delete(ctx, t, googleuuid.UUID(params.ListenerID)); err != nil {
+	if err := h.svc.Delete(ctx, t, params.ListenerID); err != nil {
 		return api.Fail[gen.DeleteListenerRes](ctx, h.errs, err), nil
 	}
 	return &gen.DeleteListenerNoContent{XTraceID: api.TraceID(ctx)}, nil
@@ -122,7 +119,7 @@ func (h *Handler) UpdateListenerRspamdScanning(ctx context.Context, req *gen.Upd
 	if err != nil {
 		return api.Fail[gen.UpdateListenerRspamdScanningRes](ctx, h.errs, err), nil
 	}
-	row, err := h.svc.UpdateRspamdScanning(ctx, t, googleuuid.UUID(params.ListenerID), req.Enabled)
+	row, err := h.svc.UpdateRspamdScanning(ctx, t, params.ListenerID, req.Enabled)
 	if err != nil {
 		return api.Fail[gen.UpdateListenerRspamdScanningRes](ctx, h.errs, err), nil
 	}
@@ -135,7 +132,7 @@ func (h *Handler) GetListenerNotifications(ctx context.Context, params gen.GetLi
 	if err != nil {
 		return api.Fail[gen.GetListenerNotificationsRes](ctx, h.errs, err), nil
 	}
-	setting, err := h.svc.Notifications(ctx, t, googleuuid.UUID(params.ListenerID))
+	setting, err := h.svc.Notifications(ctx, t, params.ListenerID)
 	if err != nil {
 		return api.Fail[gen.GetListenerNotificationsRes](ctx, h.errs, err), nil
 	}
@@ -148,7 +145,7 @@ func (h *Handler) UpdateListenerNotifications(ctx context.Context, req *gen.Upda
 	if err != nil {
 		return api.Fail[gen.UpdateListenerNotificationsRes](ctx, h.errs, err), nil
 	}
-	setting, err := h.svc.SetNotifications(ctx, t, googleuuid.UUID(params.ListenerID), req.Enabled)
+	setting, err := h.svc.SetNotifications(ctx, t, params.ListenerID, req.Enabled)
 	if err != nil {
 		return api.Fail[gen.UpdateListenerNotificationsRes](ctx, h.errs, err), nil
 	}
@@ -178,12 +175,12 @@ func listFilter(params gen.ListListenersParams) Filter {
 // toAPI is the listener as the API shows it.
 func (h *Handler) toAPI(row db.Listener) gen.Listener {
 	out := gen.Listener{
-		ID: uuid.UUID(row.ID), TenantID: uuid.UUID(row.TenantID), DisplayName: row.DisplayName,
+		ID: row.ID, TenantID: row.TenantID, DisplayName: row.DisplayName,
 		ListenerType: gen.ListenerType(row.ListenerType), StreamType: gen.ListenerStreamType(row.StreamType),
 		RspamdScanningEnabled: row.RspamdScanningEnabled, ScriptBodyAccess: row.ScriptBodyAccess,
 	}
-	if row.ActiveScriptRevisionID.Valid {
-		out.ActiveScriptRevisionID = gen.NewOptUUID(uuid.UUID(row.ActiveScriptRevisionID.Bytes))
+	if row.ActiveScriptRevisionID != nil {
+		out.ActiveScriptRevisionID = gen.NewOptUUID(*row.ActiveScriptRevisionID)
 	}
 	return out
 }

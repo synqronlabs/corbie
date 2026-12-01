@@ -4,10 +4,10 @@ import (
 	"context"
 	"testing"
 
-	"github.com/google/uuid"
+	"uuid"
+
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
-	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -31,7 +31,7 @@ func activationActor() identity.Principal {
 func activationQueries(t *testing.T, listener db.Listener, target db.ListenerScript, published db.ListenerScript) *fakeQueries {
 	t.Helper()
 	refreshed := listener
-	refreshed.ActiveScriptRevisionID = pgtype.UUID{Bytes: published.ID, Valid: true}
+	refreshed.ActiveScriptRevisionID = &published.ID
 	return &fakeQueries{
 		reloaded:   refreshed,
 		revision:   target,
@@ -67,7 +67,7 @@ func TestPublishActivatesAndMirrorsDependencies(t *testing.T) {
 	require.NotNil(t, q.marked)
 	assert.Equal(t, target.ID, q.marked.ID)
 	require.NotNil(t, q.activated)
-	assert.Equal(t, pgtype.UUID{Bytes: target.ID, Valid: true}, q.activated.ScriptID)
+	assert.Equal(t, &target.ID, q.activated.ScriptID)
 	require.Len(t, q.inserted, 2)
 	assert.Equal(t, "relay:hub", q.inserted[0].Kind+":"+q.inserted[0].Ref)
 	assert.Equal(t, "pool:vip", q.inserted[1].Kind+":"+q.inserted[1].Ref)
@@ -179,7 +179,7 @@ func TestPublishIsIdempotentForTheLiveRevision(t *testing.T) {
 	listener := testListener(mailfacts.ListenerMTA)
 	target := storedRevision(t, listener, 2, statusPublished, activationSource, []byte{1}, policy.Dependencies{})
 	refreshed := listener
-	refreshed.ActiveScriptRevisionID = pgtype.UUID{Bytes: target.ID, Valid: true}
+	refreshed.ActiveScriptRevisionID = &target.ID
 	q := &fakeQueries{reloaded: refreshed, revision: target, activeRows: []db.ListenerScript{target}}
 
 	script, err := activateInTx(context.Background(), q, (&auditLog{}).recorder(), activation{
@@ -203,7 +203,7 @@ func TestRemoveUnpublishesAndKeepsHistory(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []string{"activate", "supersede", "clear"}, q.order)
 	require.NotNil(t, q.activated)
-	assert.False(t, q.activated.ScriptID.Valid, "the active pointer is cleared")
+	assert.Nil(t, q.activated.ScriptID, "the active pointer is cleared")
 	assert.Nil(t, script.Published)
 
 	require.Len(t, events.events, 1)

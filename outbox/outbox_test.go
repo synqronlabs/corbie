@@ -8,7 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/google/uuid"
+	"uuid"
+
 	"github.com/jackc/pgx/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -74,7 +75,7 @@ func TestDispatcherPublishesTaskAndLedger(t *testing.T) {
 	originatedAt := time.Now().UTC()
 	originatedAtUnixMS := originatedAt.UnixMilli()
 	task := &corbiev1.SmtpEgressTask{
-		Metadata: &corbiev1.EgressMetadata{TaskId: taskID.String(), TenantId: uuid.NewString(), ListenerId: uuid.NewString(), AcceptedAtUtc: originatedAt.Unix(), TaskOriginatedAtUnixMs: &originatedAtUnixMS, MailDirection: corbiev1.MailDirection_MAIL_DIRECTION_INBOUND, MailStreamType: corbiev1.MailStreamType_MAIL_STREAM_TYPE_SYSTEM, RoutingDecision: &corbiev1.RoutingDecision{TerminalAction: corbiev1.TerminalActionType_TERMINAL_ACTION_TYPE_LOCAL_DSN}},
+		Metadata: &corbiev1.EgressMetadata{TaskId: taskID.String(), TenantId: uuid.New().String(), ListenerId: uuid.New().String(), AcceptedAtUtc: originatedAt.Unix(), TaskOriginatedAtUnixMs: &originatedAtUnixMS, MailDirection: corbiev1.MailDirection_MAIL_DIRECTION_INBOUND, MailStreamType: corbiev1.MailStreamType_MAIL_STREAM_TYPE_SYSTEM, RoutingDecision: &corbiev1.RoutingDecision{TerminalAction: corbiev1.TerminalActionType_TERMINAL_ACTION_TYPE_LOCAL_DSN}},
 		Payload:  &corbiev1.Payload{SpoolKey: path, SizeBytes: 48, Envelope: &corbiev1.Envelope{MailFrom: "<>", RcptTo: []*corbiev1.Recipient{{Address: "sender@example.net"}}}},
 	}
 	data, err := proto.Marshal(task)
@@ -92,7 +93,7 @@ func TestDispatcherPublishesTaskAndLedger(t *testing.T) {
 }
 
 func TestDispatcherRetriesPublishFailure(t *testing.T) {
-	task := &corbiev1.SmtpEgressTask{Metadata: &corbiev1.EgressMetadata{TaskId: uuid.NewString()}}
+	task := &corbiev1.SmtpEgressTask{Metadata: &corbiev1.EgressMetadata{TaskId: uuid.New().String()}}
 	data, err := proto.Marshal(task)
 	require.NoError(t, err)
 	store := &testStore{row: db.SmtpGeneratedTaskOutbox{ID: uuid.New(), TaskID: uuid.New(), Subject: "smtp.egress.pool.test", TaskPayload: data, AttemptCount: 99}}
@@ -107,7 +108,7 @@ func TestDispatcherRetriesPublishFailure(t *testing.T) {
 }
 
 func TestDispatcherPublishesEventOnlyRow(t *testing.T) {
-	event := &corbiev1.MailEvent{EventId: uuid.NewString()}
+	event := &corbiev1.MailEvent{EventId: uuid.New().String()}
 	eventData, err := proto.Marshal(event)
 	require.NoError(t, err)
 	store := &testStore{row: db.SmtpGeneratedTaskOutbox{
@@ -132,7 +133,7 @@ func TestDispatcherPublishesLedgerBeforeSMTPTask(t *testing.T) {
 		Metadata: &corbiev1.EgressMetadata{TaskId: taskID.String()},
 	})
 	require.NoError(t, err)
-	eventData, err := proto.Marshal(&corbiev1.MailEvent{EventId: uuid.NewString()})
+	eventData, err := proto.Marshal(&corbiev1.MailEvent{EventId: uuid.New().String()})
 	require.NoError(t, err)
 	store := &testStore{row: db.SmtpGeneratedTaskOutbox{
 		ID:                 taskID,

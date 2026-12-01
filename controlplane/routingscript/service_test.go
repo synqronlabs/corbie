@@ -4,8 +4,8 @@ import (
 	"context"
 	"testing"
 
-	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgtype"
+	"uuid"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -46,7 +46,7 @@ func TestGetMissingListenerIsNotFound(t *testing.T) {
 func TestGetReturnsThePublishedRevision(t *testing.T) {
 	listener := testListener(mailfacts.ListenerSubmission)
 	revision := storedRevision(t, listener, 2, statusPublished, "function handle(mail, corbie) end", []byte{1}, policy.Dependencies{})
-	listener.ActiveScriptRevisionID = pgtype.UUID{Bytes: revision.ID, Valid: true}
+	listener.ActiveScriptRevisionID = &revision.ID
 	store := &fakeStore{listener: listener, active: revision}
 	svc := &Service{store: store}
 

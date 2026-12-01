@@ -4,7 +4,8 @@ import (
 	"context"
 	"testing"
 
-	"github.com/google/uuid"
+	"uuid"
+
 	"github.com/stretchr/testify/require"
 
 	db "corbie.sh/store/postgres/gen"

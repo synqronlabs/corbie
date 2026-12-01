@@ -4,7 +4,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/google/uuid"
+	"uuid"
+
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
@@ -27,11 +28,11 @@ func NullableString(value string) *string {
 }
 
 // PgUUID is an optional UUID as a nullable column value.
-func PgUUID(value *uuid.UUID) pgtype.UUID {
+func PgUUID(value *uuid.UUID) *uuid.UUID {
 	if value == nil {
-		return pgtype.UUID{}
+		return nil
 	}
-	return pgtype.UUID{Bytes: *value, Valid: true}
+	return value
 }
 
 // PgTimestamp is an optional time as a nullable UTC timestamp column value.

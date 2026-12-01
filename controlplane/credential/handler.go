@@ -2,9 +2,7 @@ package credential
 
 import (
 	"context"
-	stduuid "uuid"
-
-	"github.com/google/uuid"
+	"uuid"
 
 	"corbie.sh/controlplane/api"
 	"corbie.sh/controlplane/api/gen"
@@ -27,7 +25,7 @@ func (h *Handler) ListListenerCredentials(ctx context.Context, params gen.ListLi
 	if err != nil {
 		return api.Fail[gen.ListListenerCredentialsRes](ctx, h.errs, err), nil
 	}
-	listenerID := uuid.UUID(params.ListenerID)
+	listenerID := params.ListenerID
 	page, err := api.ParsePage(params.PageSize.Or(api.DefaultPageSize), params.PageToken.Or(""), pageKey(t, listenerID), 1, false)
 	if err != nil {
 		return api.Fail[gen.ListListenerCredentialsRes](ctx, h.errs, err), nil
@@ -57,7 +55,7 @@ func (h *Handler) CreateListenerCredential(ctx context.Context, params gen.Creat
 	if err != nil {
 		return api.Fail[gen.CreateListenerCredentialRes](ctx, h.errs, err), nil
 	}
-	issued, err := h.svc.Create(ctx, t, uuid.UUID(params.ListenerID))
+	issued, err := h.svc.Create(ctx, t, params.ListenerID)
 	if err != nil {
 		return api.Fail[gen.CreateListenerCredentialRes](ctx, h.errs, err), nil
 	}
@@ -66,7 +64,7 @@ func (h *Handler) CreateListenerCredential(ctx context.Context, params gen.Creat
 		Location: gen.NewOptString("/v1/tenants/" + string(params.Slug) + "/listeners/" + row.ListenerID.String() + "/credentials/" + row.ID.String()),
 		XTraceID: api.TraceID(ctx),
 		Response: gen.IssuedListenerCredential{
-			ID: stduuid.UUID(row.ID), TenantID: stduuid.UUID(row.TenantID), ListenerID: stduuid.UUID(row.ListenerID),
+			ID: row.ID, TenantID: row.TenantID, ListenerID: row.ListenerID,
 			Username: row.Username, Secret: issued.Secret,
 		},
 	}, nil
@@ -78,7 +76,7 @@ func (h *Handler) DeleteListenerCredential(ctx context.Context, params gen.Delet
 	if err != nil {
 		return api.Fail[gen.DeleteListenerCredentialRes](ctx, h.errs, err), nil
 	}
-	if err := h.svc.Delete(ctx, t, uuid.UUID(params.ListenerID), uuid.UUID(params.CredentialID)); err != nil {
+	if err := h.svc.Delete(ctx, t, params.ListenerID, params.CredentialID); err != nil {
 		return api.Fail[gen.DeleteListenerCredentialRes](ctx, h.errs, err), nil
 	}
 	return &gen.DeleteListenerCredentialNoContent{XTraceID: api.TraceID(ctx)}, nil
@@ -92,7 +90,7 @@ func pageKey(t tenant.Tenant, listenerID uuid.UUID) string {
 // toAPI is a credential as the API shows it, without its hash.
 func toAPI(row db.ListenerCredential) gen.ListenerCredential {
 	return gen.ListenerCredential{
-		ID: stduuid.UUID(row.ID), TenantID: stduuid.UUID(row.TenantID),
-		ListenerID: stduuid.UUID(row.ListenerID), Username: row.Username,
+		ID: row.ID, TenantID: row.TenantID,
+		ListenerID: row.ListenerID, Username: row.Username,
 	}
 }

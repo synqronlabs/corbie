@@ -6,7 +6,8 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/google/uuid"
+	"uuid"
+
 	"github.com/nats-io/nats.go"
 	"google.golang.org/protobuf/proto"
 

@@ -12,7 +12,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/google/uuid"
+	"uuid"
+
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 
@@ -85,7 +86,7 @@ func (s *Service) Create(ctx context.Context, t tenant.Tenant, inviter identity.
 	err = s.tx.RunInTx(ctx, func(q db.Querier) error {
 		params := db.CreateInviteParams{TenantID: t.ID, Role: string(role), Email: address, ExpiresAt: s.now().Add(Lifetime).UTC()}
 		if inviter.Kind == identity.Human {
-			params.InvitedBy = pgtype.UUID{Bytes: inviter.UserID, Valid: true}
+			params.InvitedBy = &inviter.UserID
 		}
 		if created, err = q.CreateInvite(ctx, params); err != nil {
 			return fmt.Errorf("invite: create: %w", err)
@@ -116,7 +117,7 @@ func queueMail(ctx context.Context, q db.Querier, t tenant.Tenant, inv db.Worksp
 	}
 	resourceType, resourceID, slug := ResourceType, inv.ID.String(), t.Slug
 	if _, err := q.EnqueueSystemMailJob(ctx, db.EnqueueSystemMailJobParams{
-		Kind: MailKind, DedupeKey: ResourceType + ":" + resourceID, TenantID: pgtype.UUID{Bytes: t.ID, Valid: true},
+		Kind: MailKind, DedupeKey: ResourceType + ":" + resourceID, TenantID: &t.ID,
 		TenantSlug: &slug, Recipient: inv.Email, Payload: payload, ResourceType: &resourceType, ResourceID: &resourceID,
 		MaxAttempts: mailAttempts,
 	}); err != nil && !errors.Is(err, pgx.ErrNoRows) {

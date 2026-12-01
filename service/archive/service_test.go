@@ -14,8 +14,9 @@ import (
 	"testing"
 	"time"
 
+	"uuid"
+
 	smithy "github.com/aws/smithy-go"
-	"github.com/google/uuid"
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
 	"github.com/stretchr/testify/assert"
@@ -269,13 +270,13 @@ func newTestTask(t *testing.T, stored *spooltest.Spool, acceptedAt time.Time) *e
 	require.NoError(t, err)
 	return &events.S3EgressTask{
 		Metadata: &events.EgressMetadata{
-			TaskId:         uuid.NewString(),
+			TaskId:         uuid.New().String(),
 			TenantId:       tenantID.String(),
-			ListenerId:     uuid.NewString(),
+			ListenerId:     uuid.New().String(),
 			AcceptedAtUtc:  acceptedAt.UTC().Unix(),
 			MailDirection:  events.MailDirection_MAIL_DIRECTION_INBOUND,
 			MailStreamType: events.MailStreamType_MAIL_STREAM_TYPE_TRANSACTIONAL,
-			MessageRef:     uuid.NewString(),
+			MessageRef:     uuid.New().String(),
 		},
 		Payload: &events.Payload{
 			SizeBytes: object.Size,

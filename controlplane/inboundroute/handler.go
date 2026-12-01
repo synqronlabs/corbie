@@ -2,9 +2,6 @@ package inboundroute
 
 import (
 	"context"
-	stduuid "uuid"
-
-	"github.com/google/uuid"
 
 	"corbie.sh/controlplane/api"
 	"corbie.sh/controlplane/api/gen"
@@ -28,7 +25,7 @@ func (h *Handler) CreateInboundRoute(ctx context.Context, req *gen.CreateInbound
 		return api.Fail[gen.CreateInboundRouteRes](ctx, h.errs, err), nil
 	}
 	route, err := h.svc.Create(ctx, t, CreateInput{
-		ListenerID: uuid.UUID(req.MtaListenerID), DomainName: req.DomainName,
+		ListenerID: req.MtaListenerID, DomainName: req.DomainName,
 		OnboardDomainIfMissing: req.OnboardDomainIfMissing.Or(false),
 	})
 	if err != nil {
@@ -82,7 +79,7 @@ func (h *Handler) GetInboundRoute(ctx context.Context, params gen.GetInboundRout
 	if err != nil {
 		return api.Fail[gen.GetInboundRouteRes](ctx, h.errs, err), nil
 	}
-	route, err := h.svc.Get(ctx, t, uuid.UUID(params.RouteID))
+	route, err := h.svc.Get(ctx, t, params.RouteID)
 	if err != nil {
 		return api.Fail[gen.GetInboundRouteRes](ctx, h.errs, err), nil
 	}
@@ -95,8 +92,8 @@ func (h *Handler) UpdateInboundRoute(ctx context.Context, req *gen.UpdateInbound
 	if err != nil {
 		return api.Fail[gen.UpdateInboundRouteRes](ctx, h.errs, err), nil
 	}
-	route, err := h.svc.Update(ctx, t, uuid.UUID(params.RouteID), UpdateInput{
-		ListenerID: uuid.UUID(req.MtaListenerID), DomainName: req.DomainName,
+	route, err := h.svc.Update(ctx, t, params.RouteID, UpdateInput{
+		ListenerID: req.MtaListenerID, DomainName: req.DomainName,
 	})
 	if err != nil {
 		return api.Fail[gen.UpdateInboundRouteRes](ctx, h.errs, err), nil
@@ -110,7 +107,7 @@ func (h *Handler) DeleteInboundRoute(ctx context.Context, params gen.DeleteInbou
 	if err != nil {
 		return api.Fail[gen.DeleteInboundRouteRes](ctx, h.errs, err), nil
 	}
-	if err := h.svc.Delete(ctx, t, uuid.UUID(params.RouteID)); err != nil {
+	if err := h.svc.Delete(ctx, t, params.RouteID); err != nil {
 		return api.Fail[gen.DeleteInboundRouteRes](ctx, h.errs, err), nil
 	}
 	return &gen.DeleteInboundRouteNoContent{XTraceID: api.TraceID(ctx)}, nil
@@ -124,7 +121,7 @@ func listFilter(params gen.ListInboundRoutesParams) (Filter, error) {
 		f.Search = &q
 	}
 	if id, ok := params.MtaListenerID.Get(); ok {
-		listenerID := uuid.UUID(id)
+		listenerID := id
 		f.MTAListenerID = &listenerID
 	}
 	if name, ok := params.DomainName.Get(); ok {
@@ -148,7 +145,7 @@ func optBool(o gen.OptBool) *bool {
 // toAPI is the route as the API shows it, with the records the workspace needs in its DNS.
 func (h *Handler) toAPI(route db.InboundRoute) gen.InboundRoute {
 	out := gen.InboundRoute{
-		ID: stduuid.UUID(route.ID), TenantID: stduuid.UUID(route.TenantID), MtaListenerID: stduuid.UUID(route.MtaListenerID),
+		ID: route.ID, TenantID: route.TenantID, MtaListenerID: route.MtaListenerID,
 		DomainName: route.DomainName, IsVerified: route.IsVerified != nil && *route.IsVerified,
 		VerificationStatus: gen.InboundRouteVerificationStatus(route.InboundVerificationStatus),
 		TxtVerified:        route.InboundTxtVerified, MxVerified: route.InboundMxVerified,

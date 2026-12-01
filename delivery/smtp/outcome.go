@@ -5,7 +5,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/google/uuid"
+	"uuid"
+
+	"corbie.sh/uuidutil"
 
 	events "corbie.sh/api/proto/gen/corbie/v1"
 )
@@ -36,7 +38,7 @@ type Attempt struct {
 
 // OutcomeID returns the stable ID of a task's attempt.
 func OutcomeID(taskID string, attempt uint32) string {
-	return uuid.NewSHA1(outcomeNamespace, []byte(taskID+"/"+strconv.FormatUint(uint64(attempt), 10))).String()
+	return uuidutil.NewSHA1(outcomeNamespace, []byte(taskID+"/"+strconv.FormatUint(uint64(attempt), 10))).String()
 }
 
 // NewOutcome returns the outcome of an attempt whose result is result. delivery is the delivery

@@ -6,10 +6,10 @@ import (
 	"net/netip"
 	"testing"
 
-	"github.com/google/uuid"
+	"uuid"
+
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
-	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/nats-io/nats.go/jetstream"
 	"github.com/stretchr/testify/require"
 
@@ -101,7 +101,7 @@ func (f *fakeStore) ReconcileIPPool(_ context.Context, arg db.ReconcileIPPoolPar
 }
 
 func (f *fakeStore) DeleteIPPool(context.Context, uuid.UUID) (uuid.UUID, error) {
-	return uuid.Nil, f.deleteErr
+	return uuid.Nil(), f.deleteErr
 }
 
 func (f *fakeStore) ListDedicatedIPLeasesByPool(context.Context, uuid.UUID) ([]db.DedicatedIpLease, error) {
@@ -126,7 +126,7 @@ func (f *fakeStore) ListIPAddressesByPool(_ context.Context, arg db.ListIPAddres
 	return f.addresses, f.addressListErr
 }
 
-func (f *fakeStore) ListIPAddressesByAgent(context.Context, pgtype.UUID) ([]db.IpAddress, error) {
+func (f *fakeStore) ListIPAddressesByAgent(context.Context, *uuid.UUID) ([]db.IpAddress, error) {
 	return f.agentAddresses, nil
 }
 
@@ -152,7 +152,7 @@ func (f *fakeStore) UpdateIPAddressStatus(_ context.Context, arg db.UpdateIPAddr
 }
 
 func (f *fakeStore) DeleteIPAddress(context.Context, uuid.UUID) (uuid.UUID, error) {
-	return uuid.Nil, f.deleteAddrErr
+	return uuid.Nil(), f.deleteAddrErr
 }
 
 func (f *fakeStore) GetTenantBySlug(context.Context, string) (db.Tenant, error) {
@@ -168,7 +168,7 @@ func (f *fakeStore) LockDedicatedPoolTenantsForIPAddressAssign(context.Context, 
 }
 
 func (f *fakeStore) LockIPPoolForIPAddressAssign(context.Context, uuid.UUID) (uuid.UUID, error) {
-	return uuid.Nil, f.lockErr
+	return uuid.Nil(), f.lockErr
 }
 
 func (f *fakeStore) DeriveDedicatedIPLeaseRef(context.Context, db.DeriveDedicatedIPLeaseRefParams) (string, error) {
@@ -210,7 +210,7 @@ func (f *fakeStore) AssignIPAddress(_ context.Context, arg db.AssignIPAddressPar
 		return db.IpAddress{}, f.assignErr
 	}
 	assigned := f.address
-	assigned.PoolID = pgtype.UUID{Bytes: arg.PoolID, Valid: true}
+	assigned.PoolID = &arg.PoolID
 	assigned.WarmupStartedAt = arg.WarmupStartedAt
 	return assigned, nil
 }
@@ -229,7 +229,7 @@ func (f *fakeStore) GetTenantQuotaUsage(context.Context, uuid.UUID) (db.GetTenan
 	return f.usage, f.usageErr
 }
 
-func (f *fakeStore) CountIPAddressesByPool(context.Context, pgtype.UUID) (int64, error) {
+func (f *fakeStore) CountIPAddressesByPool(context.Context, *uuid.UUID) (int64, error) {
 	return f.count, f.countErr
 }
 
@@ -238,6 +238,8 @@ func (f *fakeStore) CountIPAddressesByPool(context.Context, pgtype.UUID) (int64,
 type directTx struct{ q db.Querier }
 
 func (d directTx) RunInTx(_ context.Context, fn func(db.Querier) error) error { return fn(d.q) }
+
+func ptr[T any](v T) *T { return &v }
 
 func newService(t *testing.T, store Store) *Service {
 	t.Helper()

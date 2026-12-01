@@ -6,8 +6,9 @@ import (
 	"strings"
 	"time"
 
+	"uuid"
+
 	chdriver "github.com/ClickHouse/clickhouse-go/v2/lib/driver"
-	"github.com/google/uuid"
 
 	"corbie.sh/config"
 	chconn "corbie.sh/store/clickhouse"
@@ -92,7 +93,7 @@ func (s *Store) validateQuery(tenantID uuid.UUID, start, end time.Time) error {
 	if s == nil || s.conn == nil {
 		return fmt.Errorf("clickhouse analytics is not configured")
 	}
-	if tenantID == uuid.Nil {
+	if tenantID == uuid.Nil() {
 		return fmt.Errorf("tenant_id is required")
 	}
 	if start.IsZero() || end.IsZero() || !start.Before(end) {

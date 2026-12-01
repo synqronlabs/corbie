@@ -3,9 +3,6 @@ package apitoken
 import (
 	"context"
 	"errors"
-	stduuid "uuid"
-
-	"github.com/google/uuid"
 
 	"corbie.sh/controlplane/api"
 	"corbie.sh/controlplane/api/gen"
@@ -92,7 +89,7 @@ func (h *Handler) RevokeAPIToken(ctx context.Context, params gen.RevokeAPITokenP
 	if !ok {
 		return api.Fail[gen.RevokeAPITokenRes](ctx, h.errs, errNoPrincipal), nil
 	}
-	if err := h.svc.Revoke(ctx, t, actor, uuid.UUID(params.TokenID)); err != nil {
+	if err := h.svc.Revoke(ctx, t, actor, params.TokenID); err != nil {
 		return api.Fail[gen.RevokeAPITokenRes](ctx, h.errs, err), nil
 	}
 	return &gen.RevokeAPITokenNoContent{XTraceID: api.TraceID(ctx)}, nil
@@ -100,9 +97,9 @@ func (h *Handler) RevokeAPIToken(ctx context.Context, params gen.RevokeAPITokenP
 
 // toAPI is a token as the API shows it, without its value.
 func toAPI(row db.ApiToken) gen.APIToken {
-	out := gen.APIToken{ID: stduuid.UUID(row.ID), Name: row.Name, Scopes: row.Scopes, CreatedAt: row.CreatedAt.UTC()}
-	if row.CreatedBy.Valid {
-		out.CreatedBy = gen.NewOptUUID(stduuid.UUID(row.CreatedBy.Bytes))
+	out := gen.APIToken{ID: row.ID, Name: row.Name, Scopes: row.Scopes, CreatedAt: row.CreatedAt.UTC()}
+	if row.CreatedBy != nil {
+		out.CreatedBy = gen.NewOptUUID(*row.CreatedBy)
 	}
 	if row.ExpiresAt.Valid {
 		out.ExpiresAt = gen.NewOptDateTime(row.ExpiresAt.Time.UTC())

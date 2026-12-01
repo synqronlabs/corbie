@@ -16,7 +16,8 @@ import (
 	"corbie.sh/accept"
 	routingruntime "corbie.sh/routing/runtime"
 
-	"github.com/google/uuid"
+	"uuid"
+
 	"github.com/synqronlabs/raven/mail"
 	ravenserver "github.com/synqronlabs/raven/server"
 	"github.com/synqronlabs/raven/spf"
@@ -458,7 +459,7 @@ type backend struct {
 
 // NewSession implements the NewSession control-plane operation for the calling tenant.
 func (b *backend) NewSession(conn *ravenserver.Conn) (ravenserver.Session, error) {
-	sessionID := uuid.NewString()
+	sessionID := uuid.New().String()
 	logger := b.logger.With(
 		"session_id", sessionID,
 		"remote_ip", telemetry.HostFromAddr(remoteAddr(conn)),
@@ -813,16 +814,16 @@ func (s *session) dataFailureLogFields(reason string, cause error, headerBytes, 
 			continue
 		}
 		if tenantID != recipientTenantID {
-			tenantID = uuid.Nil
+			tenantID = uuid.Nil()
 		}
 		if listenerID != recipientListenerID {
-			listenerID = uuid.Nil
+			listenerID = uuid.Nil()
 		}
 	}
-	if tenantID != uuid.Nil {
+	if tenantID != uuid.Nil() {
 		fields = append(fields, "tenant_id", tenantID.String())
 	}
-	if listenerID != uuid.Nil {
+	if listenerID != uuid.Nil() {
 		fields = append(fields, "listener_id", listenerID.String())
 	}
 	return fields
@@ -1371,7 +1372,7 @@ func (s *session) Logout() error {
 }
 
 func (s *session) checkTenantSuspension(ctx context.Context, tenantID uuid.UUID) error {
-	if s.tenantState == nil || tenantID == uuid.Nil {
+	if s.tenantState == nil || tenantID == uuid.Nil() {
 		return nil
 	}
 	holds, err := s.tenantState.GetTenantHolds(ctx, tenantID)

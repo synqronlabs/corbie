@@ -6,7 +6,7 @@ import (
 	"net/url"
 	"strconv"
 
-	"github.com/google/uuid"
+	"uuid"
 
 	"corbie.sh/controlplane/api"
 	"corbie.sh/controlplane/tenant"
@@ -81,11 +81,11 @@ func (s *Service) List(ctx context.Context, t tenant.Tenant, f Filter, page api.
 // at either end. A token whose ID is not a UUID is one this list could not have issued.
 func cursor(page api.Page) (string, uuid.UUID, error) {
 	if !page.HasCursor() {
-		return "", uuid.Nil, nil
+		return "", uuid.Nil(), nil
 	}
 	id, err := uuid.Parse(page.Cursor[1])
 	if err != nil {
-		return "", uuid.Nil, api.ErrInvalidPageToken
+		return "", uuid.Nil(), api.ErrInvalidPageToken
 	}
 	return page.Cursor[0], id, nil
 }

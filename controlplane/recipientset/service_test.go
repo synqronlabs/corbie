@@ -5,10 +5,10 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/google/uuid"
+	"uuid"
+
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
-	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -144,7 +144,7 @@ type fakeWrite struct {
 }
 
 func (f *fakeWrite) LockTenantForRecipientSetMutation(context.Context, uuid.UUID) (uuid.UUID, error) {
-	return uuid.Nil, f.lockErr
+	return uuid.Nil(), f.lockErr
 }
 
 func (f *fakeWrite) GetRecipientSetByRef(context.Context, db.GetRecipientSetByRefParams) (db.RecipientSet, error) {
@@ -177,7 +177,7 @@ func (f *fakeWrite) CountListenerCredentialsByListener(context.Context, uuid.UUI
 	return 0, nil
 }
 
-func (f *fakeWrite) CountIPAddressesByPool(context.Context, pgtype.UUID) (int64, error) {
+func (f *fakeWrite) CountIPAddressesByPool(context.Context, *uuid.UUID) (int64, error) {
 	return 0, nil
 }
 

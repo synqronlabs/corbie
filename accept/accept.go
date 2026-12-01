@@ -18,7 +18,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/google/uuid"
+	"uuid"
+
 	"google.golang.org/protobuf/proto"
 
 	corbiev1 "corbie.sh/api/proto/gen/corbie/v1"
@@ -169,7 +170,7 @@ func (a *Acceptor) Publish(ctx context.Context, prepared *Prepared) error {
 
 func validate(msg Message, tasks []*Task) error {
 	switch {
-	case msg.TenantID == uuid.Nil || msg.MessageID == uuid.Nil || msg.AcceptedAt.IsZero():
+	case msg.TenantID == uuid.Nil() || msg.MessageID == uuid.Nil() || msg.AcceptedAt.IsZero():
 		return errors.New("accept: a message needs its tenant, message ID, and acceptance time")
 	case msg.Path == "":
 		return errors.New("accept: a message needs its scratch file")

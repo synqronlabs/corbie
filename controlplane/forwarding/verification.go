@@ -8,7 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/google/uuid"
+	"uuid"
+
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 
@@ -88,7 +89,7 @@ func (s *Service) Confirm(ctx context.Context, token string) (bool, error) {
 			return fmt.Errorf("forwarding: consume verification token: %w", err)
 		}
 		if _, err := q.VerifySMTPForwardDestinationByEmail(ctx, db.VerifySMTPForwardDestinationByEmailParams{
-			ID: destinationID, TenantID: uuid.UUID(job.TenantID.Bytes),
+			ID: destinationID, TenantID: *job.TenantID,
 		}); err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
 				// The destination was deleted or verified already.
@@ -115,7 +116,7 @@ func (s *Service) confirmable(job db.SystemMailJob) bool {
 	if job.Kind != mailKind || job.ResourceType == nil || *job.ResourceType != resourceType {
 		return false
 	}
-	return job.TenantID.Valid && job.ResourceID != nil
+	return job.TenantID != nil && job.ResourceID != nil
 }
 
 // PlatformVerify marks a pending destination verified through the platform override, recording the
@@ -168,7 +169,7 @@ func (s *Service) PlatformVerify(ctx context.Context, p identity.Principal, slug
 // checkLimit refuses a verification request once the workspace has queued its window's messages.
 func (s *Service) checkLimit(ctx context.Context, q db.Querier, tenantID uuid.UUID) error {
 	count, err := q.CountRecentSystemMailJobsByTenant(ctx, db.CountRecentSystemMailJobsByTenantParams{
-		TenantID: pgtype.UUID{Bytes: tenantID, Valid: true}, Kind: mailKind,
+		TenantID: &tenantID, Kind: mailKind,
 		CreatedAfter: s.now().UTC().Add(-verificationWindow),
 	})
 	if err != nil {
@@ -207,7 +208,7 @@ func (s *Service) enqueue(ctx context.Context, q db.Querier, t tenant.Tenant, de
 	available := s.now().UTC()
 	if _, err := q.EnqueueSystemMailJob(ctx, db.EnqueueSystemMailJobParams{
 		Kind: mailKind, DedupeKey: dedupeKey,
-		TenantID: pgtype.UUID{Bytes: t.ID, Valid: true}, TenantSlug: &slug,
+		TenantID: &t.ID, TenantSlug: &slug,
 		Recipient: destination.EmailAddress, Payload: payload,
 		ResourceType: &kind, ResourceID: &id, MaxAttempts: mailAttempts,
 		AvailableAt: pgtype.Timestamptz{Time: available, Valid: true},

@@ -6,7 +6,8 @@ import (
 	"math"
 	"time"
 
-	"github.com/google/uuid"
+	"uuid"
+
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/nats-io/nats.go/jetstream"
@@ -288,7 +289,7 @@ func (s *Service) currentReputationState(ctx context.Context, tenantID uuid.UUID
 
 type reputationEventInput struct {
 	TenantID              uuid.UUID
-	ListenerID            pgtype.UUID
+	ListenerID            *uuid.UUID
 	SourceEventID         uuid.UUID
 	SourceType            string
 	SignalType            string
@@ -299,7 +300,7 @@ type reputationEventInput struct {
 }
 
 func (s *Service) recordReputationEvent(ctx context.Context, input reputationEventInput) error {
-	if input.TenantID == uuid.Nil || input.SourceEventID == uuid.Nil {
+	if input.TenantID == uuid.Nil() || input.SourceEventID == uuid.Nil() {
 		return nil
 	}
 	if input.OccurredAt.IsZero() {

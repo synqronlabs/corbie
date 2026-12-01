@@ -5,7 +5,8 @@ import (
 	"encoding/json"
 	"testing"
 
-	"github.com/google/uuid"
+	"uuid"
+
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/stretchr/testify/assert"
@@ -81,7 +82,7 @@ func TestCreateQueuesTheVerificationMail(t *testing.T) {
 	assert.Equal(t, mailKind, store.enqueueParams.Kind)
 	assert.Equal(t, "forwarding_destination_verification:"+store.created.ID.String(), store.enqueueParams.DedupeKey)
 	assert.Equal(t, "ops@partner.test", store.enqueueParams.Recipient)
-	assert.Equal(t, tenantID, uuid.UUID(store.enqueueParams.TenantID.Bytes))
+	assert.Equal(t, tenantID, *store.enqueueParams.TenantID)
 	require.NotNil(t, store.enqueueParams.ResourceType)
 	assert.Equal(t, resourceType, *store.enqueueParams.ResourceType)
 	require.NotNil(t, store.enqueueParams.ResourceID)

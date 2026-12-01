@@ -3,9 +3,6 @@ package member
 import (
 	"context"
 	"errors"
-	stduuid "uuid"
-
-	"github.com/google/uuid"
 
 	"corbie.sh/controlplane/api"
 	"corbie.sh/controlplane/api/gen"
@@ -62,7 +59,7 @@ func (h *Handler) ReplaceMember(ctx context.Context, req *gen.ReplaceMemberReque
 	if err != nil {
 		return api.Fail[gen.ReplaceMemberRes](ctx, h.errs, err), nil
 	}
-	m, err := h.svc.ReplaceRole(ctx, t, actor, uuid.UUID(params.UserID), identity.Role(req.Role))
+	m, err := h.svc.ReplaceRole(ctx, t, actor, params.UserID, identity.Role(req.Role))
 	if err != nil {
 		return api.Fail[gen.ReplaceMemberRes](ctx, h.errs, err), nil
 	}
@@ -75,7 +72,7 @@ func (h *Handler) DeleteMember(ctx context.Context, params gen.DeleteMemberParam
 	if err != nil {
 		return api.Fail[gen.DeleteMemberRes](ctx, h.errs, err), nil
 	}
-	if err := h.svc.Remove(ctx, t, actor, uuid.UUID(params.UserID)); err != nil {
+	if err := h.svc.Remove(ctx, t, actor, params.UserID); err != nil {
 		return api.Fail[gen.DeleteMemberRes](ctx, h.errs, err), nil
 	}
 	return &gen.DeleteMemberNoContent{XTraceID: api.TraceID(ctx)}, nil
@@ -96,7 +93,7 @@ func caller(ctx context.Context) (tenant.Tenant, identity.Principal, error) {
 
 // toAPI is a member as the API shows it.
 func toAPI(m Member) gen.Member {
-	out := gen.Member{UserID: stduuid.UUID(m.UserID), DisplayName: m.DisplayName, Role: gen.MemberRole(m.Role), JoinedAt: m.JoinedAt.UTC()}
+	out := gen.Member{UserID: m.UserID, DisplayName: m.DisplayName, Role: gen.MemberRole(m.Role), JoinedAt: m.JoinedAt.UTC()}
 	if m.Email != nil {
 		out.Email = gen.NewOptString(*m.Email)
 	}

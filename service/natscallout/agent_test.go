@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgtype"
+	"uuid"
+
 	"github.com/nats-io/jwt/v2"
 	"github.com/nats-io/nkeys"
 	"github.com/stretchr/testify/assert"
@@ -30,7 +30,7 @@ func (r *agentRows) ListActiveEdgeAgentsByCredential(_ context.Context, ref *str
 	return r.agents, r.err
 }
 
-func (r *agentRows) ListEdgeAgentPoolIDs(context.Context, pgtype.UUID) ([]uuid.UUID, error) {
+func (r *agentRows) ListEdgeAgentPoolIDs(context.Context, *uuid.UUID) ([]uuid.UUID, error) {
 	return r.pools, nil
 }
 

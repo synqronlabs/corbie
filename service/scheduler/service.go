@@ -14,7 +14,8 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/google/uuid"
+	"uuid"
+
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/nats-io/nats.go/jetstream"
@@ -680,12 +681,12 @@ func stopConsumers(consumers []jetstream.ConsumeContext) {
 	}
 }
 
-func uuidToPG(id *uuid.UUID) pgtype.UUID {
+func uuidToPG(id *uuid.UUID) *uuid.UUID {
 	if id == nil {
-		return pgtype.UUID{}
+		return nil
 	}
 
-	return pgtype.UUID{Bytes: *id, Valid: true}
+	return id
 }
 
 func stringPtr(value string) *string {

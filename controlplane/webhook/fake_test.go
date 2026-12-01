@@ -7,7 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/google/uuid"
+	"uuid"
+
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/stretchr/testify/require"
 
@@ -49,7 +50,7 @@ type fakeStore struct {
 
 func (f *fakeStore) LockTenantForWebhookEndpointCreate(_ context.Context, id uuid.UUID) (uuid.UUID, error) {
 	if f.lockErr != nil {
-		return uuid.Nil, f.lockErr
+		return uuid.Nil(), f.lockErr
 	}
 	return id, nil
 }

@@ -6,7 +6,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/google/uuid"
+	"uuid"
+
 	"github.com/jackc/pgx/v5"
 
 	"corbie.sh/mail/mailaddr"
@@ -56,7 +57,7 @@ func (s *session) resolveVerifiedSendingDomain(ctx context.Context, domain strin
 	if s.rules == nil {
 		return db.Domain{}, fmt.Errorf("%w: smtp submission domain store is nil", errSendingDomainLookup)
 	}
-	if s.tenantID == uuid.Nil {
+	if s.tenantID == uuid.Nil() {
 		return db.Domain{}, fmt.Errorf("%w: smtp submission tenant is not resolved", errSendingDomainLookup)
 	}
 
@@ -82,7 +83,7 @@ func (s *session) resolveVerifiedSendingDomain(ctx context.Context, domain strin
 		}
 
 		if isVerifiedSendingDomain(resolvedDomain) {
-			if resolvedDomain.ID == uuid.Nil {
+			if resolvedDomain.ID == uuid.Nil() {
 				// In-memory legacy fixtures predate explicit domain grants. A
 				// persisted domain always has a non-zero primary key.
 				return resolvedDomain, nil
@@ -100,7 +101,7 @@ func (s *session) resolveVerifiedSendingDomain(ctx context.Context, domain strin
 }
 
 func (s *session) authorizeSendingDomain(ctx context.Context, domain db.Domain, requestedDomain string) error {
-	if s.listener.ID == uuid.Nil {
+	if s.listener.ID == uuid.Nil() {
 		return fmt.Errorf("%w: submission listener is not resolved", errSendingDomainLookup)
 	}
 	grants, err := s.rules.ListSubmissionListenerDomainGrants(ctx, s.listener.ID)

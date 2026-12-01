@@ -11,7 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/google/uuid"
+	"uuid"
+
 	"github.com/stretchr/testify/require"
 	ravenserver "github.com/synqronlabs/raven/server"
 

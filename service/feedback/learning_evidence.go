@@ -7,8 +7,9 @@ import (
 	"fmt"
 	"strings"
 
+	"uuid"
+
 	chdriver "github.com/ClickHouse/clickhouse-go/v2/lib/driver"
-	"github.com/google/uuid"
 
 	"corbie.sh/config"
 	chconn "corbie.sh/store/clickhouse"
@@ -102,7 +103,7 @@ func (s *clickHouseLearningEvidenceStore) FindLearningEvidence(ctx context.Conte
 	if s == nil || s.conn == nil {
 		return learningEvidence{}, false, fmt.Errorf("learning evidence store is not configured")
 	}
-	if query.TenantID == uuid.Nil {
+	if query.TenantID == uuid.Nil() {
 		return learningEvidence{}, false, fmt.Errorf("learning evidence tenant_id is required")
 	}
 	if query.Hash == [32]byte{} {

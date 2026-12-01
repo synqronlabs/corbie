@@ -12,9 +12,8 @@ import (
 	"fmt"
 	"log/slog"
 	"time"
+	"uuid"
 
-	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/nats-io/nats.go"
 	"google.golang.org/protobuf/proto"
 
@@ -85,7 +84,7 @@ func (b *Broker) Answer(ctx context.Context, agentID uuid.UUID, req *events.Rela
 		return refuse(relaygrant.RefusalNotAuthorized)
 	}
 	auth, err := b.store.AuthorizeRelayCredentialFetch(ctx, db.AuthorizeRelayCredentialFetchParams{
-		AgentID: agentID, PoolID: pgtype.UUID{Bytes: poolID, Valid: true}, TenantID: grant.TenantID,
+		AgentID: agentID, PoolID: &poolID, TenantID: grant.TenantID,
 	})
 	if err != nil {
 		log.ErrorContext(ctx, "authorize relay credential request", "error", err)

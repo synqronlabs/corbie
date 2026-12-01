@@ -2,9 +2,6 @@ package ippool
 
 import (
 	"context"
-	stduuid "uuid"
-
-	"github.com/google/uuid"
 
 	"corbie.sh/controlplane/api"
 	"corbie.sh/controlplane/api/gen"
@@ -77,7 +74,7 @@ func (h *Handler) CreateEdgeAgent(ctx context.Context, req *gen.CreateEdgeAgentR
 
 // GetEdgeAgent returns an agent's stored state.
 func (h *Handler) GetEdgeAgent(ctx context.Context, params gen.GetEdgeAgentParams) (gen.GetEdgeAgentRes, error) {
-	agent, err := h.agents.Status(ctx, uuid.UUID(params.AgentID))
+	agent, err := h.agents.Status(ctx, params.AgentID)
 	if err != nil {
 		return api.Fail[gen.GetEdgeAgentRes](ctx, h.errs, err), nil
 	}
@@ -86,7 +83,7 @@ func (h *Handler) GetEdgeAgent(ctx context.Context, params gen.GetEdgeAgentParam
 
 // RevokeEdgeAgent ends an agent's admission.
 func (h *Handler) RevokeEdgeAgent(ctx context.Context, params gen.RevokeEdgeAgentParams) (gen.RevokeEdgeAgentRes, error) {
-	if err := h.agents.Revoke(ctx, uuid.UUID(params.AgentID)); err != nil {
+	if err := h.agents.Revoke(ctx, params.AgentID); err != nil {
 		return api.Fail[gen.RevokeEdgeAgentRes](ctx, h.errs, err), nil
 	}
 	return &gen.RevokeEdgeAgentNoContent{XTraceID: api.TraceID(ctx)}, nil
@@ -101,7 +98,7 @@ func (h *Handler) EnrollEdgeAgent(ctx context.Context, req *gen.EnrollEdgeAgentR
 	return &gen.EdgeAgentCredentialHeaders{
 		XTraceID: api.TraceID(ctx),
 		Response: gen.EdgeAgentCredential{
-			AgentID:  stduuid.UUID(credential.AgentID),
+			AgentID:  credential.AgentID,
 			NkeySeed: credential.Seed,
 		},
 	}, nil
@@ -109,14 +106,14 @@ func (h *Handler) EnrollEdgeAgent(ctx context.Context, req *gen.EnrollEdgeAgentR
 
 // RotateEdgeAgentCredential replaces an active agent's credential.
 func (h *Handler) RotateEdgeAgentCredential(ctx context.Context, params gen.RotateEdgeAgentCredentialParams) (gen.RotateEdgeAgentCredentialRes, error) {
-	credential, err := h.agents.Rotate(ctx, uuid.UUID(params.AgentID))
+	credential, err := h.agents.Rotate(ctx, params.AgentID)
 	if err != nil {
 		return api.Fail[gen.RotateEdgeAgentCredentialRes](ctx, h.errs, err), nil
 	}
 	return &gen.EdgeAgentCredentialHeaders{
 		XTraceID: api.TraceID(ctx),
 		Response: gen.EdgeAgentCredential{
-			AgentID:  stduuid.UUID(credential.AgentID),
+			AgentID:  credential.AgentID,
 			NkeySeed: credential.Seed,
 		},
 	}, nil
@@ -124,7 +121,7 @@ func (h *Handler) RotateEdgeAgentCredential(ctx context.Context, params gen.Rota
 
 // RemoveIPAddressFromPool clears a paused address's pool before its agent is revoked.
 func (h *Handler) RemoveIPAddressFromPool(ctx context.Context, params gen.RemoveIPAddressFromPoolParams) (gen.RemoveIPAddressFromPoolRes, error) {
-	if _, err := h.svc.RemoveAddressFromPool(ctx, uuid.UUID(params.PoolID), uuid.UUID(params.IPAddressID)); err != nil {
+	if _, err := h.svc.RemoveAddressFromPool(ctx, params.PoolID, params.IPAddressID); err != nil {
 		return api.Fail[gen.RemoveIPAddressFromPoolRes](ctx, h.errs, err), nil
 	}
 	return &gen.RemoveIPAddressFromPoolNoContent{XTraceID: api.TraceID(ctx)}, nil
@@ -180,7 +177,7 @@ func (h *Handler) CreateIPPool(ctx context.Context, req *gen.CreateIPPoolRequest
 
 // GetIPPool returns a pool.
 func (h *Handler) GetIPPool(ctx context.Context, params gen.GetIPPoolParams) (gen.GetIPPoolRes, error) {
-	pool, err := h.svc.GetPool(ctx, uuid.UUID(params.PoolID))
+	pool, err := h.svc.GetPool(ctx, params.PoolID)
 	if err != nil {
 		return api.Fail[gen.GetIPPoolRes](ctx, h.errs, err), nil
 	}
@@ -193,7 +190,7 @@ func (h *Handler) GetIPPool(ctx context.Context, params gen.GetIPPoolParams) (ge
 
 // ReconcileIPPool moves a pool to the declared lifecycle state.
 func (h *Handler) ReconcileIPPool(ctx context.Context, req *gen.ReconcileIPPoolRequest, params gen.ReconcileIPPoolParams) (gen.ReconcileIPPoolRes, error) {
-	pool, err := h.svc.ReconcilePool(ctx, uuid.UUID(params.PoolID), PoolInput{
+	pool, err := h.svc.ReconcilePool(ctx, params.PoolID, PoolInput{
 		Name: req.Name, PoolType: string(req.PoolType), StreamType: string(req.StreamType), Status: string(req.Status),
 	})
 	if err != nil {
@@ -208,7 +205,7 @@ func (h *Handler) ReconcileIPPool(ctx context.Context, req *gen.ReconcileIPPoolR
 
 // DeleteIPPool removes a drained pool.
 func (h *Handler) DeleteIPPool(ctx context.Context, params gen.DeleteIPPoolParams) (gen.DeleteIPPoolRes, error) {
-	if err := h.svc.DeletePool(ctx, uuid.UUID(params.PoolID)); err != nil {
+	if err := h.svc.DeletePool(ctx, params.PoolID); err != nil {
 		return api.Fail[gen.DeleteIPPoolRes](ctx, h.errs, err), nil
 	}
 	return &gen.DeleteIPPoolNoContent{XTraceID: api.TraceID(ctx)}, nil
@@ -216,7 +213,7 @@ func (h *Handler) DeleteIPPool(ctx context.Context, params gen.DeleteIPPoolParam
 
 // ListIPAddresses returns one page of a pool's addresses.
 func (h *Handler) ListIPAddresses(ctx context.Context, params gen.ListIPAddressesParams) (gen.ListIPAddressesRes, error) {
-	poolID := uuid.UUID(params.PoolID)
+	poolID := params.PoolID
 	page, err := api.ParsePage(params.PageSize.Or(api.DefaultPageSize), params.PageToken.Or(""), poolID.String(), 1, false)
 	if err != nil {
 		return api.Fail[gen.ListIPAddressesRes](ctx, h.errs, err), nil
@@ -242,7 +239,7 @@ func (h *Handler) ListIPAddresses(ctx context.Context, params gen.ListIPAddresse
 
 // CreateIPAddress places an address in a pool.
 func (h *Handler) CreateIPAddress(ctx context.Context, req *gen.CreateIPAddressRequest, params gen.CreateIPAddressParams) (gen.CreateIPAddressRes, error) {
-	address, err := h.svc.CreateAddress(ctx, uuid.UUID(params.PoolID), addressInput(req))
+	address, err := h.svc.CreateAddress(ctx, params.PoolID, addressInput(req))
 	if err != nil {
 		return api.Fail[gen.CreateIPAddressRes](ctx, h.errs, err), nil
 	}
@@ -255,7 +252,7 @@ func (h *Handler) CreateIPAddress(ctx context.Context, req *gen.CreateIPAddressR
 
 // GetIPAddress returns a pool's address.
 func (h *Handler) GetIPAddress(ctx context.Context, params gen.GetIPAddressParams) (gen.GetIPAddressRes, error) {
-	address, err := h.svc.GetAddress(ctx, uuid.UUID(params.PoolID), uuid.UUID(params.IPAddressID))
+	address, err := h.svc.GetAddress(ctx, params.PoolID, params.IPAddressID)
 	if err != nil {
 		return api.Fail[gen.GetIPAddressRes](ctx, h.errs, err), nil
 	}
@@ -264,7 +261,7 @@ func (h *Handler) GetIPAddress(ctx context.Context, params gen.GetIPAddressParam
 
 // DeleteIPAddress removes an address that is not sending.
 func (h *Handler) DeleteIPAddress(ctx context.Context, params gen.DeleteIPAddressParams) (gen.DeleteIPAddressRes, error) {
-	if err := h.svc.DeleteAddress(ctx, uuid.UUID(params.PoolID), uuid.UUID(params.IPAddressID)); err != nil {
+	if err := h.svc.DeleteAddress(ctx, params.PoolID, params.IPAddressID); err != nil {
 		return api.Fail[gen.DeleteIPAddressRes](ctx, h.errs, err), nil
 	}
 	return &gen.DeleteIPAddressNoContent{XTraceID: api.TraceID(ctx)}, nil
@@ -272,7 +269,7 @@ func (h *Handler) DeleteIPAddress(ctx context.Context, params gen.DeleteIPAddres
 
 // UpdateIPAddressStatus activates or pauses an address.
 func (h *Handler) UpdateIPAddressStatus(ctx context.Context, req *gen.UpdateIPAddressStatusRequest, params gen.UpdateIPAddressStatusParams) (gen.UpdateIPAddressStatusRes, error) {
-	address, err := h.svc.SetAddressStatus(ctx, uuid.UUID(params.PoolID), uuid.UUID(params.IPAddressID), string(req.Status))
+	address, err := h.svc.SetAddressStatus(ctx, params.PoolID, params.IPAddressID, string(req.Status))
 	if err != nil {
 		return api.Fail[gen.UpdateIPAddressStatusRes](ctx, h.errs, err), nil
 	}
@@ -282,7 +279,7 @@ func (h *Handler) UpdateIPAddressStatus(ctx context.Context, req *gen.UpdateIPAd
 // UpdateIPAddressReputationScore answers the contract's removed reputation-score operation: an IP's
 // reputation is measured from delivery outcomes, so there is no stored score to set.
 func (h *Handler) UpdateIPAddressReputationScore(ctx context.Context, _ *gen.UpdateIPAddressReputationScoreRequest, params gen.UpdateIPAddressReputationScoreParams) (gen.UpdateIPAddressReputationScoreRes, error) {
-	err := h.svc.SetAddressReputation(ctx, uuid.UUID(params.PoolID), uuid.UUID(params.IPAddressID))
+	err := h.svc.SetAddressReputation(ctx, params.PoolID, params.IPAddressID)
 	return api.Fail[gen.UpdateIPAddressReputationScoreRes](ctx, h.errs, err), nil
 }
 
@@ -316,7 +313,7 @@ func (h *Handler) ListDedicatedIPLeases(ctx context.Context, params gen.ListDedi
 // CreateDedicatedIPLease gives a workspace a pool of its own.
 func (h *Handler) CreateDedicatedIPLease(ctx context.Context, req *gen.CreateDedicatedIPLeaseRequest) (gen.CreateDedicatedIPLeaseRes, error) {
 	lease, err := h.svc.CreateLease(ctx, LeaseInput{
-		TenantSlug: string(req.TenantSlug), PoolID: uuid.UUID(req.PoolID), Ref: req.Ref.Or(""),
+		TenantSlug: string(req.TenantSlug), PoolID: req.PoolID, Ref: req.Ref.Or(""),
 	})
 	if err != nil {
 		return api.Fail[gen.CreateDedicatedIPLeaseRes](ctx, h.errs, err), nil
@@ -330,7 +327,7 @@ func (h *Handler) CreateDedicatedIPLease(ctx context.Context, req *gen.CreateDed
 
 // GetDedicatedIPLease returns a workspace's lease of a pool.
 func (h *Handler) GetDedicatedIPLease(ctx context.Context, params gen.GetDedicatedIPLeaseParams) (gen.GetDedicatedIPLeaseRes, error) {
-	lease, err := h.svc.GetLease(ctx, string(params.TenantSlug), uuid.UUID(params.PoolID))
+	lease, err := h.svc.GetLease(ctx, string(params.TenantSlug), params.PoolID)
 	if err != nil {
 		return api.Fail[gen.GetDedicatedIPLeaseRes](ctx, h.errs, err), nil
 	}
@@ -339,7 +336,7 @@ func (h *Handler) GetDedicatedIPLease(ctx context.Context, params gen.GetDedicat
 
 // DeleteDedicatedIPLease ends a lease once its pool is draining.
 func (h *Handler) DeleteDedicatedIPLease(ctx context.Context, params gen.DeleteDedicatedIPLeaseParams) (gen.DeleteDedicatedIPLeaseRes, error) {
-	if err := h.svc.DeleteLease(ctx, string(params.TenantSlug), uuid.UUID(params.PoolID)); err != nil {
+	if err := h.svc.DeleteLease(ctx, string(params.TenantSlug), params.PoolID); err != nil {
 		return api.Fail[gen.DeleteDedicatedIPLeaseRes](ctx, h.errs, err), nil
 	}
 	return &gen.DeleteDedicatedIPLeaseNoContent{XTraceID: api.TraceID(ctx)}, nil
@@ -376,7 +373,7 @@ func (h *Handler) toAPIPool(ctx context.Context, pool db.IpPool) (gen.IPPool, er
 		return gen.IPPool{}, err
 	}
 	return gen.IPPool{
-		ID:         stduuid.UUID(pool.ID),
+		ID:         pool.ID,
 		Name:       pool.Name,
 		PoolType:   gen.IPPoolPoolType(poolType),
 		StreamType: gen.IPPoolStreamType(pool.StreamType),
@@ -389,12 +386,12 @@ func (h *Handler) toAPIPool(ctx context.Context, pool db.IpPool) (gen.IPPool, er
 // the fields the contract still requires carry zero.
 func toAPIAddress(address db.IpAddress) gen.IPAddress {
 	out := gen.IPAddress{
-		ID:        stduuid.UUID(address.ID),
+		ID:        address.ID,
 		IPAddress: address.IpAddress.String(),
 		Status:    gen.IPAddressStatus(address.Status),
 	}
-	if address.PoolID.Valid {
-		out.PoolID = stduuid.UUID(address.PoolID.Bytes)
+	if address.PoolID != nil {
+		out.PoolID = *address.PoolID
 	}
 	if address.WarmupStartedAt.Valid {
 		out.WarmupStartedAt.SetTo(address.WarmupStartedAt.Time.UTC())
@@ -408,7 +405,7 @@ func toAPIAddress(address db.IpAddress) gen.IPAddress {
 // part of this view: both are shown once, by the operation that mints them.
 func toAPIAgent(agent db.EdgeAgent) gen.EdgeAgent {
 	out := gen.EdgeAgent{
-		ID:               stduuid.UUID(agent.ID),
+		ID:               agent.ID,
 		Name:             agent.Name,
 		Status:           gen.EdgeAgentStatus(agent.Status),
 		ConfigGeneration: agent.ConfigGeneration,
@@ -430,9 +427,9 @@ func toAPIAgent(agent db.EdgeAgent) gen.EdgeAgent {
 // toAPILease is a dedicated lease as the API shows it.
 func toAPILease(lease Lease) gen.DedicatedIPLease {
 	return gen.DedicatedIPLease{
-		TenantID:   stduuid.UUID(lease.TenantID),
+		TenantID:   lease.TenantID,
 		TenantSlug: gen.TenantSlug(lease.TenantSlug),
-		PoolID:     stduuid.UUID(lease.PoolID),
+		PoolID:     lease.PoolID,
 		Ref:        lease.Ref,
 	}
 }

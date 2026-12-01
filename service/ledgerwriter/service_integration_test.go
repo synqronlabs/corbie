@@ -11,8 +11,9 @@ import (
 	"testing"
 	"time"
 
+	"uuid"
+
 	"github.com/ClickHouse/clickhouse-go/v2"
-	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/testcontainers/testcontainers-go"
@@ -42,7 +43,7 @@ func TestIntegrationLedgerWriterPersistsMailEvent(t *testing.T) {
 		StreamName:           messaging.MailLedgerStreamName,
 		Subject:              messaging.MailLedgerSubject,
 		SubjectWildcard:      messaging.MailLedgerSubjectWildcard,
-		ConsumerName:         "test-ledger-writer-" + uuid.NewString(),
+		ConsumerName:         "test-ledger-writer-" + uuid.New().String(),
 		BatchSize:            10,
 		FlushIntervalMS:      100,
 		AckWaitSeconds:       5,
@@ -112,11 +113,11 @@ func TestIntegrationLedgerWriterPersistsMailEvent(t *testing.T) {
 	}, 10*time.Second, 200*time.Millisecond)
 
 	originatedAt := time.Now().UTC().Add(-time.Minute).UnixMilli()
-	batchID := uuid.NewString()
+	batchID := uuid.New().String()
 	batchEvents := make([]*ledger.MailEvent, 0, 2)
 	for range 2 {
 		batchEvents = append(batchEvents, &ledger.MailEvent{
-			EventId:                uuid.NewString(),
+			EventId:                uuid.New().String(),
 			OccurredAtUnixMs:       time.Now().UTC().UnixMilli(),
 			SchemaVersion:          schemaVersion,
 			EventType:              ledger.MailEventType_MAIL_EVENT_TYPE_EGRESS_TASK_CREATED,
@@ -126,7 +127,7 @@ func TestIntegrationLedgerWriterPersistsMailEvent(t *testing.T) {
 			Direction:              ledger.MailDirection_MAIL_DIRECTION_OUTBOUND,
 			StreamType:             ledger.MailStreamType_MAIL_STREAM_TYPE_TRANSACTIONAL,
 			DeliveryChannel:        ledger.MailDeliveryChannel_MAIL_DELIVERY_CHANNEL_SMTP,
-			TaskId:                 uuid.NewString(),
+			TaskId:                 uuid.New().String(),
 			TaskOriginatedAtUnixMs: &originatedAt,
 			TaskClass:              ledger.MailTaskClass_MAIL_TASK_CLASS_CUSTOMER_ACTION,
 		})
@@ -149,7 +150,7 @@ WHERE event_id IN (?, ?)
 
 	require.NoError(t, nc.JetStream().DeleteConsumer(ctx, cfg.StreamName, cfg.ConsumerName))
 	recoveredEvent := proto.Clone(event).(*ledger.MailEvent)
-	recoveredEvent.EventId = uuid.NewString()
+	recoveredEvent.EventId = uuid.New().String()
 	recoveredEvent.OccurredAtUnixMs = time.Now().UTC().UnixMilli()
 	require.NoError(t, nc.Publish(ctx, cfg.Subject, recoveredEvent, messaging.WithMessageID(recoveredEvent.GetEventId())))
 	require.Eventually(t, func() bool {
@@ -175,7 +176,7 @@ WHERE event_id IN (?, ?)
 	duplicate, err := mapMailEvent(event)
 	require.NoError(t, err)
 	otherEvent := proto.Clone(event).(*ledger.MailEvent)
-	otherEvent.EventId = uuid.NewString()
+	otherEvent.EventId = uuid.New().String()
 	other, err := mapMailEvent(otherEvent)
 	require.NoError(t, err)
 	require.NoError(t, writer.InsertMailEvents(ctx, []mailEventRow{duplicate, other}))

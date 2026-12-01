@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/google/uuid"
+	"uuid"
 
 	"corbie.sh/secrets"
 	db "corbie.sh/store/postgres/gen"

@@ -14,7 +14,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/google/uuid"
+	"uuid"
+
 	"github.com/jackc/pgx/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -126,7 +127,7 @@ func newSignFixture(t *testing.T, withFeedback bool) *signFixture {
 func (f *signFixture) task(policy corbiev1.SmtpSigningPolicy, stream corbiev1.MailStreamType) *corbiev1.SmtpEgressTask {
 	return &corbiev1.SmtpEgressTask{
 		Metadata: &corbiev1.EgressMetadata{
-			TenantId: f.tenantID.String(), ListenerId: uuid.NewString(), TaskId: uuid.NewString(),
+			TenantId: f.tenantID.String(), ListenerId: uuid.New().String(), TaskId: uuid.New().String(),
 			MailStreamType: stream,
 		},
 		Payload: &corbiev1.Payload{Envelope: &corbiev1.Envelope{

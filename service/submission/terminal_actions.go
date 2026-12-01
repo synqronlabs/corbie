@@ -4,7 +4,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/google/uuid"
+	"uuid"
+
 	ravenserver "github.com/synqronlabs/raven/server"
 
 	events "corbie.sh/api/proto/gen/corbie/v1"
@@ -80,7 +81,7 @@ func resolveTerminalAction(decision routingDecision) (terminalActionResult, erro
 			terminalActionType: events.TerminalActionType_TERMINAL_ACTION_TYPE_SMARTHOST_RELAY,
 			relayRef:           relayRef,
 		}
-		if poolID != uuid.Nil {
+		if poolID != uuid.Nil() {
 			delivery.poolID = poolID.String()
 		}
 		return terminalActionResult{

@@ -3,7 +3,6 @@ package suppression
 import (
 	"context"
 	"net/url"
-	stduuid "uuid"
 
 	"corbie.sh/controlplane/api"
 	"corbie.sh/controlplane/api/gen"
@@ -204,7 +203,7 @@ func tenantFilter(params gen.ListTenantSuppressionsParams) Filter {
 // feedback and is system-managed.
 func toTenantAPI(row db.TenantSuppressionList) gen.TenantSuppression {
 	out := gen.TenantSuppression{
-		TenantID:              stduuid.UUID(row.TenantID),
+		TenantID:              row.TenantID,
 		EmailAddress:          row.EmailAddress,
 		CanonicalEmailAddress: row.CanonicalEmailAddress,
 		SystemManaged:         gen.NewOptBool(row.Source != nil),

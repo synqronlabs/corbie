@@ -4,7 +4,8 @@ import (
 	"context"
 	"testing"
 
-	"github.com/google/uuid"
+	"uuid"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -54,8 +55,8 @@ func TestListCombinesEveryFilterWithAnd(t *testing.T) {
 	assert.Nil(t, store.listed)
 	assert.Equal(t, workspace.ID, store.listedFiltered.TenantID)
 	assert.Equal(t, "%inbound%", *store.listedFiltered.SearchPattern, "search is a case-insensitive pattern")
-	assert.Equal(t, listenerID, uuid.UUID(store.listedFiltered.MtaListenerID.Bytes))
-	assert.True(t, store.listedFiltered.MtaListenerID.Valid)
+	assert.Equal(t, listenerID, *store.listedFiltered.MtaListenerID)
+	assert.NotNil(t, store.listedFiltered.MtaListenerID)
 	assert.Equal(t, "inbound.example.test", *store.listedFiltered.DomainName)
 	assert.True(t, *store.listedFiltered.IsVerified)
 	assert.Equal(t, int32(11), store.listedFiltered.Limit)

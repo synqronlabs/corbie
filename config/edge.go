@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/google/uuid"
+	"uuid"
 )
 
 // Edge configures an edge agent, `corbie edge`, which runs on a machine that holds sending IPs
@@ -69,7 +69,7 @@ func edgeDefaults() map[string]any {
 // ResolveEdge validates the edge section.
 func ResolveEdge(cfg Edge) (Edge, error) {
 	cfg.AgentID = strings.TrimSpace(cfg.AgentID)
-	if id, err := uuid.Parse(cfg.AgentID); err != nil || id == uuid.Nil {
+	if id, err := uuid.Parse(cfg.AgentID); err != nil || id == uuid.Nil() {
 		return cfg, fmt.Errorf("edge.agent_id must be the agent's UUID")
 	}
 	for name, path := range map[string]*string{"edge.data_dir": &cfg.DataDir, "edge.nats.seed_file": &cfg.NATS.SeedFile} {

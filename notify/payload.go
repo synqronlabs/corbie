@@ -14,7 +14,8 @@ import (
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
-	"github.com/google/uuid"
+
+	"corbie.sh/uuidutil"
 
 	events "corbie.sh/api/proto/gen/corbie/v1"
 	"corbie.sh/config"
@@ -284,7 +285,7 @@ func (b *Builder) rawEmailAccess(task *events.AcceptedMessage, headers mail.Head
 	expires := now.UTC().Add(b.cfg.TokenTTL)
 	// Keep the token ID stable for identical task/attempt timestamps so a
 	// retried producer serializes the same payload bytes.
-	tokenID := uuid.NewSHA1(uuid.NameSpaceURL, []byte(fmt.Sprintf("%s:%d:%d", metadata.GetTaskId(), attempt, now.UTC().Unix()))).String()
+	tokenID := uuidutil.NewSHA1(uuidutil.NameSpaceURL, []byte(fmt.Sprintf("%s:%d:%d", metadata.GetTaskId(), attempt, now.UTC().Unix()))).String()
 	parsedURL, err := url.Parse(b.cfg.RawMessageURL)
 	if err != nil {
 		return RawEmail{}, fmt.Errorf("mail notification raw message URL is invalid: %w", err)

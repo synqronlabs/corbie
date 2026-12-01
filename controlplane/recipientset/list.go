@@ -6,7 +6,7 @@ import (
 	"net/url"
 	"time"
 
-	"github.com/google/uuid"
+	"uuid"
 
 	"corbie.sh/controlplane/api"
 	"corbie.sh/controlplane/tenant"

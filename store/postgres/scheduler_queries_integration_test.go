@@ -7,7 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/google/uuid"
+	"uuid"
+
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -27,7 +28,7 @@ func TestIntegrationWorkflowJobsRunForActiveAndClosingWorkspaces(t *testing.T) {
 	enqueue := func(tenant *uuid.UUID, key string) db.WorkflowJob {
 		params := db.EnqueueWorkflowJobParams{JobType: "domain_dns_verify", DedupeKey: &key}
 		if tenant != nil {
-			params.TenantID = pgtype.UUID{Bytes: *tenant, Valid: true}
+			params.TenantID = &*tenant
 		}
 		job, err := q.EnqueueWorkflowJob(ctx, params)
 		require.NoError(t, err)
@@ -57,7 +58,7 @@ func TestIntegrationWorkflowJobsRunForActiveAndClosingWorkspaces(t *testing.T) {
 	require.Error(t, err, "a stale attempt cannot complete the job")
 
 	entry, err := q.CreateAuditLog(ctx, db.CreateAuditLogParams{
-		TenantID: pgtype.UUID{Bytes: active, Valid: true}, ActorID: "scheduler", ActorKind: "system",
+		TenantID: &active, ActorID: "scheduler", ActorKind: "system",
 		Action: "domain.verify", ResourceType: "domain", Status: "success", Details: []byte(`{}`),
 	})
 	require.NoError(t, err)

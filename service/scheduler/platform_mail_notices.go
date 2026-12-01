@@ -8,7 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/google/uuid"
+	"uuid"
+
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 
@@ -142,7 +143,7 @@ func (n domainNotice) enqueue(ctx context.Context, q db.Querier, tenantID uuid.U
 	if _, err := q.EnqueueSystemMailJob(ctx, db.EnqueueSystemMailJobParams{
 		Kind:         string(n.kind),
 		DedupeKey:    n.dedupeKey + ":" + owner.UserID.String(),
-		TenantID:     pgtype.UUID{Bytes: tenantID, Valid: true},
+		TenantID:     &tenantID,
 		Recipient:    address,
 		Payload:      n.payload,
 		ResourceType: &resourceType,

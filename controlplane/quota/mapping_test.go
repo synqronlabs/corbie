@@ -4,7 +4,8 @@ import (
 	"encoding/json"
 	"testing"
 
-	"github.com/google/uuid"
+	"uuid"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -68,13 +69,13 @@ func TestToUsageAPIMapsScopedHighWatermarks(t *testing.T) {
 	credentialScope, ok := response.ListenerCredentialsPerListener.Get()
 	require.True(t, ok)
 	assert.EqualValues(t, 2, credentialScope.Usage)
-	assert.Equal(t, listenerID, uuid.UUID(credentialScope.ListenerID))
+	assert.Equal(t, listenerID, credentialScope.ListenerID)
 	assert.Equal(t, "Inbound support", credentialScope.ListenerDisplayName)
 
 	setScope, ok := response.RecipientSetMembersPerSet.Get()
 	require.True(t, ok)
 	assert.EqualValues(t, 42, setScope.Usage)
-	assert.Equal(t, setID, uuid.UUID(setScope.RecipientSetID))
+	assert.Equal(t, setID, setScope.RecipientSetID)
 	assert.Equal(t, "vip-list", setScope.SetRef)
 
 	_, ok = response.ScriptRevisionsPerListener.Get()

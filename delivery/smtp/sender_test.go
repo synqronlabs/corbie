@@ -10,7 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/google/uuid"
+	"uuid"
+
 	"github.com/nats-io/nats.go/jetstream"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -180,13 +181,13 @@ func newDeliverFixture(t *testing.T) *deliverFixture {
 
 func (f *deliverFixture) task(t *testing.T) *events.SmtpEgressTask {
 	t.Helper()
-	tenantID := uuid.NewString()
-	key := tenantID + "/2027-01-05/" + uuid.NewString()
+	tenantID := uuid.New().String()
+	key := tenantID + "/2027-01-05/" + uuid.New().String()
 	f.spool[key] = []byte(testMessage)
 	sum := sha256.Sum256([]byte(testMessage))
 	return &events.SmtpEgressTask{
 		Metadata: &events.EgressMetadata{
-			TaskId: uuid.NewString(), TenantId: tenantID, ListenerId: uuid.NewString(), AcceptedAtUtc: time.Now().Unix(),
+			TaskId: uuid.New().String(), TenantId: tenantID, ListenerId: uuid.New().String(), AcceptedAtUtc: time.Now().Unix(),
 		},
 		Payload: &events.Payload{
 			SpoolKey: key, SizeBytes: int64(len(testMessage)), Sha256: sum[:],

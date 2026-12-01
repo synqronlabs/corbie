@@ -8,7 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/google/uuid"
+	"uuid"
+
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/stretchr/testify/mock"
@@ -63,7 +64,7 @@ func systemMailTestJob(t *testing.T, attempts int32) db.SystemMailJob {
 		ID:           uuid.MustParse("01a15880-4788-70da-ab78-5abaad04457d"),
 		Kind:         string(systemmail.KindWorkspaceInvite),
 		DedupeKey:    "workspace_invite:01a15880-4788-70da-ab78-5abaad044570",
-		TenantID:     pgtype.UUID{Bytes: uuid.MustParse("01a15880-4788-70da-ab78-5abaad044571"), Valid: true},
+		TenantID:     ptr(uuid.MustParse("01a15880-4788-70da-ab78-5abaad044571")),
 		Recipient:    "invitee@example.test",
 		Payload:      payload,
 		Status:       "sending",
@@ -75,8 +76,10 @@ func systemMailTestJob(t *testing.T, attempts int32) db.SystemMailJob {
 // expectSystemMailLeaseRenewal registers the ownership re-check that precedes
 // every delivery.
 func expectSystemMailLeaseRenewal(queries *mocks.MockQuerier) {
-	queries.EXPECT().RenewSystemMailJobLease(mock.Anything, mock.Anything).Return(uuid.Nil, nil).Once()
+	queries.EXPECT().RenewSystemMailJobLease(mock.Anything, mock.Anything).Return(uuid.Nil(), nil).Once()
 }
+
+func ptr[T any](v T) *T { return &v }
 
 func TestSystemMailQueueSendsAndCompletes(t *testing.T) {
 	transport := &recordingTransport{}
@@ -288,7 +291,7 @@ func TestSystemMailQueueStopsWhenLeaseIsLostBeforeDelivery(t *testing.T) {
 
 	queries.EXPECT().ClaimNextSystemMailJob(mock.Anything, mock.Anything).Return(job, nil).Once()
 	queries.EXPECT().SetSystemMailJobToken(mock.Anything, mock.Anything).Return(job, nil).Once()
-	queries.EXPECT().RenewSystemMailJobLease(mock.Anything, mock.Anything).Return(uuid.Nil, pgx.ErrNoRows).Once()
+	queries.EXPECT().RenewSystemMailJobLease(mock.Anything, mock.Anything).Return(uuid.Nil(), pgx.ErrNoRows).Once()
 
 	require.True(t, service.processNextSystemMailJob(context.Background()))
 	require.Empty(t, transport.deliveries, "a job reclaimed by another worker must not be delivered twice")
@@ -380,7 +383,7 @@ func TestSystemMailTerminalForwardingFailureNotifiesTheOwner(t *testing.T) {
 	var notices []db.EnqueueSystemMailJobParams
 	queries.EXPECT().ClaimNextSystemMailJob(mock.Anything, mock.Anything).Return(job, nil).Once()
 	queries.EXPECT().SetSystemMailJobToken(mock.Anything, mock.Anything).Return(job, nil).Once()
-	queries.EXPECT().RenewSystemMailJobLease(mock.Anything, mock.Anything).Return(uuid.Nil, nil).Once()
+	queries.EXPECT().RenewSystemMailJobLease(mock.Anything, mock.Anything).Return(uuid.Nil(), nil).Once()
 	queries.EXPECT().FailSystemMailJob(mock.Anything, mock.Anything).Return(job, nil).Once()
 	queries.EXPECT().ListActiveWorkspaceOwnerEmails(mock.Anything, mock.Anything).Return(owners, nil).Once()
 	queries.EXPECT().EnqueueSystemMailJob(mock.Anything, mock.Anything).RunAndReturn(

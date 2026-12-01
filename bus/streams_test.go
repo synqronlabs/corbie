@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/google/uuid"
+	"uuid"
 
 	"github.com/nats-io/nats.go/jetstream"
 	"github.com/stretchr/testify/assert"
@@ -445,7 +445,7 @@ func TestCheckStreamCompatibilityMirrorDrift(t *testing.T) {
 func TestEdgeKeysMatchTheAgentPermissionFilters(t *testing.T) {
 	agentID, tenantID := uuid.New(), uuid.New()
 	assert.True(t, subjectMatches("agents."+agentID.String()+".>", AgentConfigKey(agentID)))
-	assert.False(t, subjectMatches("agents."+uuid.NewString()+".>", AgentConfigKey(agentID)), "an agent's filter excludes another agent's entry")
+	assert.False(t, subjectMatches("agents."+uuid.New().String()+".>", AgentConfigKey(agentID)), "an agent's filter excludes another agent's entry")
 	assert.True(t, subjectMatches("holds.>", HoldKey(tenantID)))
 	assert.True(t, subjectMatches(OutcomesSubjectWildcard, OutcomeSubject(agentID)))
 	assert.True(t, subjectMatches(EdgeReportsSubjectPrefix+">", EdgeReportSubject(agentID)))
@@ -464,7 +464,7 @@ func TestRelayCredentialsSubjectNamesItsAgent(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, agentID, got)
 
-	for _, subject := range []string{"relay.credentials.", "relay.credentials.edge-1", "outcomes." + agentID.String(), "relay.credentials." + uuid.Nil.String()} {
+	for _, subject := range []string{"relay.credentials.", "relay.credentials.edge-1", "outcomes." + agentID.String(), "relay.credentials." + uuid.Nil().String()} {
 		_, err := RelayCredentialsAgent(subject)
 		assert.Error(t, err, subject)
 	}

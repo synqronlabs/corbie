@@ -22,7 +22,8 @@ import (
 	mailpolicy "corbie.sh/routing/policy"
 	"corbie.sh/routing/runtime/routingtest"
 
-	"github.com/google/uuid"
+	"uuid"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
@@ -1906,7 +1907,7 @@ func newDataTestSession(tb testing.TB, routes inboundRouteResolver, recipients .
 		logger:             slog.New(slog.DiscardHandler),
 		tracer:             otel.Tracer("smtp-mta-test"),
 		ctx:                context.Background(),
-		sessionID:          uuid.NewString(),
+		sessionID:          uuid.New().String(),
 		scratchDir:         tb.TempDir(),
 		routes:             routes,
 		publisher:          newMTADataPathPublisher(tb),

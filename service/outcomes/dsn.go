@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/google/uuid"
+	"uuid"
 
 	"corbie.sh/accept"
 	events "corbie.sh/api/proto/gen/corbie/v1"

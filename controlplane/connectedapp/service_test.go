@@ -6,7 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/google/uuid"
+	"uuid"
+
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/stretchr/testify/assert"
@@ -153,7 +154,7 @@ func TestAppTokensRefuseRevokedOrMismatchedTokens(t *testing.T) {
 		wantErr error
 	}{
 		{"revoked", revoked, "owner", plain, identity.ErrUnauthenticated},
-		{"wrong installation", active, "owner", tokenID.String() + ":" + uuid.NewString(), identity.ErrUnauthenticated},
+		{"wrong installation", active, "owner", tokenID.String() + ":" + uuid.New().String(), identity.ErrUnauthenticated},
 		{"undecryptable", active, "owner", "", identity.ErrUnauthenticated},
 		{"member removed", active, "", plain, identity.ErrUnauthenticated},
 	} {

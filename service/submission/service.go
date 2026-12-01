@@ -17,7 +17,8 @@ import (
 	"corbie.sh/accept"
 	routingruntime "corbie.sh/routing/runtime"
 
-	"github.com/google/uuid"
+	"uuid"
+
 	"github.com/hashicorp/golang-lru/v2/expirable"
 	"github.com/synqronlabs/raven/mail"
 	"github.com/synqronlabs/raven/sasl"
@@ -501,7 +502,7 @@ func (b *backend) connectionState(conn *ravenserver.Conn) *connectionAuthState {
 
 // NewSession implements the NewSession control-plane operation for the calling tenant.
 func (b *backend) NewSession(conn *ravenserver.Conn) (ravenserver.Session, error) {
-	sessionID := uuid.NewString()
+	sessionID := uuid.New().String()
 	logger := b.logger.With(
 		"session_id", sessionID,
 	)
@@ -835,10 +836,10 @@ func (s *session) Logout() error {
 			attribute.Bool("corbie.smtp.authenticated", s.conn.Authenticated()),
 			attribute.Int("corbie.smtp.accepted_messages", s.acceptedMessages),
 		)
-		if s.tenantID != uuid.Nil {
+		if s.tenantID != uuid.Nil() {
 			s.span.SetAttributes(attribute.String("corbie.smtp.tenant_id", s.tenantID.String()))
 		}
-		if s.listener.ID != uuid.Nil {
+		if s.listener.ID != uuid.Nil() {
 			s.span.SetAttributes(
 				attribute.String("corbie.smtp.listener_id", s.listener.ID.String()),
 				attribute.String("corbie.smtp.listener_type", s.listener.ListenerType),
@@ -903,14 +904,14 @@ func (s *session) hasVerifiedBinding() bool {
 }
 
 func validAuthBinding(binding authResult) bool {
-	return binding.tenantID != uuid.Nil &&
-		binding.listener.ID != uuid.Nil &&
+	return binding.tenantID != uuid.Nil() &&
+		binding.listener.ID != uuid.Nil() &&
 		binding.listener.TenantID == binding.tenantID &&
 		binding.listener.ListenerType == listenerType
 }
 
 func (s *session) checkOutboundAbusePause(ctx context.Context) error {
-	if s.abuseControls == nil || s.tenantID == uuid.Nil {
+	if s.abuseControls == nil || s.tenantID == uuid.Nil() {
 		if !s.stateChecksRequired {
 			return nil
 		}
@@ -957,7 +958,7 @@ func (s *session) checkOutboundAbusePause(ctx context.Context) error {
 }
 
 func (s *session) checkTenantSuspension(ctx context.Context) error {
-	if s.tenantState == nil || s.tenantID == uuid.Nil {
+	if s.tenantState == nil || s.tenantID == uuid.Nil() {
 		return nil
 	}
 	suspended, err := s.tenantState.IsTenantSuspended(ctx, s.tenantID)
@@ -1171,10 +1172,10 @@ func (s *session) verifyCredentials(mechanism string, creds *sasl.Credentials) (
 		return reject("missing_connection_state", errors.New("smtp connection authentication state is unavailable"), smtpSourceAuthError())
 	}
 	s.connectionState.store(resolvedAuth)
-	if s.tenantID != uuid.Nil {
+	if s.tenantID != uuid.Nil() {
 		s.logger = s.logger.With("tenant_id", s.tenantID.String())
 	}
-	if s.listener.ID != uuid.Nil {
+	if s.listener.ID != uuid.Nil() {
 		s.logger = s.logger.With(
 			"listener_id", s.listener.ID.String(),
 			"listener_type", s.listener.ListenerType,
@@ -1237,10 +1238,10 @@ func (s *session) startSpanFromContext(parent context.Context, name string, attr
 		attribute.Bool("corbie.smtp.tls_active", s.conn != nil && s.conn.TLS() != nil),
 		attribute.Bool("corbie.smtp.authenticated", authenticated),
 	}
-	if s.tenantID != uuid.Nil {
+	if s.tenantID != uuid.Nil() {
 		baseAttrs = append(baseAttrs, attribute.String("corbie.smtp.tenant_id", s.tenantID.String()))
 	}
-	if s.listener.ID != uuid.Nil {
+	if s.listener.ID != uuid.Nil() {
 		baseAttrs = append(baseAttrs,
 			attribute.String("corbie.smtp.listener_id", s.listener.ID.String()),
 			attribute.String("corbie.smtp.listener_type", s.listener.ListenerType),

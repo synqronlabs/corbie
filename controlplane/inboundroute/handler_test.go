@@ -5,9 +5,8 @@ import (
 	"log/slog"
 	"testing"
 	"time"
-	stduuid "uuid"
+	"uuid"
 
-	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -71,9 +70,9 @@ func TestInboundRouteToAPIMapsTheStoredRow(t *testing.T) {
 
 	out := NewHandler(newTestService(t, &fakeStore{}), nil).toAPI(route)
 
-	assert.Equal(t, stduuid.UUID(route.ID), out.ID)
-	assert.Equal(t, stduuid.UUID(route.TenantID), out.TenantID)
-	assert.Equal(t, stduuid.UUID(route.MtaListenerID), out.MtaListenerID)
+	assert.Equal(t, route.ID, out.ID)
+	assert.Equal(t, route.TenantID, out.TenantID)
+	assert.Equal(t, route.MtaListenerID, out.MtaListenerID)
 	assert.True(t, out.IsVerified)
 	assert.Equal(t, gen.InboundRouteVerificationStatusVerified, out.VerificationStatus)
 	assert.Equal(t, "inb-vtoken", out.VerificationToken)
@@ -103,7 +102,7 @@ func TestListFilterNormalizesTheDomainName(t *testing.T) {
 func TestListFilterCarriesTheListenerAndVerificationFilters(t *testing.T) {
 	listenerID := uuid.New()
 	params := gen.ListInboundRoutesParams{}
-	params.MtaListenerID = gen.NewOptUUID(stduuid.UUID(listenerID))
+	params.MtaListenerID = gen.NewOptUUID(listenerID)
 	params.IsVerified = gen.NewOptBool(false)
 	params.Q = gen.NewOptString("inbound")
 

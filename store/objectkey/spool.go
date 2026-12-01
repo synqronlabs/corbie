@@ -5,7 +5,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/google/uuid"
+	"uuid"
 )
 
 // spoolDayLayout is the day segment of a spool key, in UTC.
@@ -21,7 +21,7 @@ func SpoolKey(tenantID uuid.UUID, acceptedAt time.Time, messageID uuid.UUID) str
 // SpoolKeyTenant returns the workspace a spool key belongs to, the key's first segment.
 func SpoolKeyTenant(key string) (uuid.UUID, error) {
 	if err := ValidateSpoolKey(key); err != nil {
-		return uuid.Nil, err
+		return uuid.Nil(), err
 	}
 	tenant, _, _ := strings.Cut(key, "/")
 	return uuid.MustParse(tenant), nil
@@ -35,7 +35,7 @@ func ValidateSpoolKey(key string) error {
 	}
 	for i, part := range []string{parts[0], parts[2]} {
 		id, err := uuid.Parse(part)
-		if err != nil || id.String() != part || id == uuid.Nil {
+		if err != nil || id.String() != part || id == uuid.Nil() {
 			return fmt.Errorf("spool key %q: %s must be a lowercase, non-nil UUID", key, [2]string{"tenant_id", "message_id"}[i])
 		}
 	}

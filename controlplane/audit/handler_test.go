@@ -6,7 +6,8 @@ import (
 	"testing"
 	"time"
 
-	googleuuid "github.com/google/uuid"
+	"uuid"
+
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -20,9 +21,9 @@ import (
 
 func TestAuditToAPI(t *testing.T) {
 	created := time.Date(2026, time.March, 1, 12, 0, 0, 123456789, time.UTC)
-	tenantID, resourceID := googleuuid.New(), "example.test"
+	tenantID, resourceID := uuid.New(), "example.test"
 	row := db.AuditLog{
-		ID: googleuuid.New(), TenantID: pgtype.UUID{Bytes: tenantID, Valid: true},
+		ID: uuid.New(), TenantID: &tenantID,
 		ActorID: "user:6f0f", ActorKind: identity.AuditHuman, Action: "domain.create",
 		ResourceType: "domain", ResourceID: &resourceID, Status: auditSuccess,
 		Details:   []byte(`{"http_status":201,"method":"POST"}`),
@@ -48,7 +49,7 @@ func TestAuditToAPI(t *testing.T) {
 }
 
 func TestAuditToAPIWithoutOptionalFields(t *testing.T) {
-	got := auditToAPI(db.AuditLog{ID: googleuuid.New(), ActorKind: identity.AuditSystem, Status: auditFailure})
+	got := auditToAPI(db.AuditLog{ID: uuid.New(), ActorKind: identity.AuditSystem, Status: auditFailure})
 
 	assert.False(t, got.TenantID.Set)
 	assert.False(t, got.ResourceID.Set)
@@ -66,13 +67,13 @@ func TestAuditDetailsFallBackToAnEmptyObject(t *testing.T) {
 
 func TestOutcomeToAPI(t *testing.T) {
 	created := time.Date(2026, time.March, 1, 12, 0, 0, 0, time.UTC)
-	revision := googleuuid.New()
+	revision := uuid.New()
 	row := db.MtaRecipientOutcome{
-		ID: googleuuid.New(), ListenerID: googleuuid.New(), MessageRef: "message-ref",
+		ID: uuid.New(), ListenerID: uuid.New(), MessageRef: "message-ref",
 		RecipientOrdinal: 2, RecipientDomain: "example.test", UsedListenerDefault: true,
 		TerminalAction: "REJECT", Disposition: "mixed_suppressed", SmtpStatusCode: 550,
 		EnhancedStatusCode: "5.7.1", AuditReason: "policy", CreatedAt: created,
-		ScriptRevisionID: pgtype.UUID{Bytes: revision, Valid: true},
+		ScriptRevisionID: &revision,
 	}
 
 	got := outcomeToAPI(row)
@@ -94,14 +95,14 @@ func TestOutcomeToAPI(t *testing.T) {
 }
 
 func TestOutcomeToAPIWithoutAScriptRevision(t *testing.T) {
-	got := outcomeToAPI(db.MtaRecipientOutcome{ID: googleuuid.New(), CreatedAt: time.Now()})
+	got := outcomeToAPI(db.MtaRecipientOutcome{ID: uuid.New(), CreatedAt: time.Now()})
 	assert.False(t, got.ScriptRevisionID.Set)
 }
 
 func TestSearchToAPI(t *testing.T) {
-	parent := googleuuid.New().String()
+	parent := uuid.New().String()
 	got := searchToAPI(db.SearchTenantResourcesRow{
-		ResourceType: "listener_credential", ResourceID: googleuuid.New().String(),
+		ResourceType: "listener_credential", ResourceID: uuid.New().String(),
 		ParentResourceID: &parent, Label: "submission", Reference: "submission",
 		Description: "Listener credential",
 	})
@@ -132,7 +133,7 @@ func searchContext(workspace tenant.Tenant, principal identity.Principal) contex
 func TestSearchHandlerNarrowsTypesToTheAllowList(t *testing.T) {
 	store := &fakeStore{}
 	handler := newTestHandler(t, store)
-	workspace := tenant.Tenant{ID: googleuuid.New()}
+	workspace := tenant.Tenant{ID: uuid.New()}
 	principal := identity.Principal{Scopes: identity.Scopes(identity.RoleOperator)}
 
 	res, err := handler.SearchTenantResources(searchContext(workspace, principal), gen.SearchTenantResourcesParams{
@@ -155,7 +156,7 @@ func TestSearchHandlerNarrowsTypesToTheAllowList(t *testing.T) {
 func TestSearchHandlerOmitsTypesTheCallerCannotRead(t *testing.T) {
 	store := &fakeStore{}
 	handler := newTestHandler(t, store)
-	workspace := tenant.Tenant{ID: googleuuid.New()}
+	workspace := tenant.Tenant{ID: uuid.New()}
 	principal := identity.Principal{Scopes: []string{"listeners.read"}}
 
 	res, err := handler.SearchTenantResources(searchContext(workspace, principal), gen.SearchTenantResourcesParams{
@@ -174,7 +175,7 @@ func TestSearchHandlerOmitsTypesTheCallerCannotRead(t *testing.T) {
 func TestSearchHandlerSkipsTheQueryWithNoAllowedTypes(t *testing.T) {
 	store := &fakeStore{}
 	handler := newTestHandler(t, store)
-	workspace := tenant.Tenant{ID: googleuuid.New()}
+	workspace := tenant.Tenant{ID: uuid.New()}
 	principal := identity.Principal{Scopes: []string{"listeners.read"}}
 
 	res, err := handler.SearchTenantResources(searchContext(workspace, principal), gen.SearchTenantResourcesParams{
@@ -191,7 +192,7 @@ func TestSearchHandlerSkipsTheQueryWithNoAllowedTypes(t *testing.T) {
 
 func TestSearchHandlerWithoutAPrincipalIsForbidden(t *testing.T) {
 	handler := newTestHandler(t, &fakeStore{})
-	workspace := tenant.Tenant{ID: googleuuid.New()}
+	workspace := tenant.Tenant{ID: uuid.New()}
 
 	res, err := handler.SearchTenantResources(tenant.WithTenant(context.Background(), workspace), gen.SearchTenantResourcesParams{Q: "example"})
 	require.NoError(t, err)
@@ -203,7 +204,7 @@ func TestSearchHandlerWithoutAPrincipalIsForbidden(t *testing.T) {
 
 func TestSearchHandlerRefusesAShortQuery(t *testing.T) {
 	handler := newTestHandler(t, &fakeStore{})
-	workspace := tenant.Tenant{ID: googleuuid.New()}
+	workspace := tenant.Tenant{ID: uuid.New()}
 	principal := identity.Principal{Scopes: identity.Scopes(identity.RoleOwner)}
 
 	res, err := handler.SearchTenantResources(searchContext(workspace, principal), gen.SearchTenantResourcesParams{Q: "   "})
@@ -217,12 +218,12 @@ func TestSearchHandlerRefusesAShortQuery(t *testing.T) {
 func TestListAuditLogHandlerPaginates(t *testing.T) {
 	created := time.Date(2026, time.March, 1, 12, 0, 0, 0, time.UTC)
 	store := &fakeStore{auditRows: []db.AuditLog{
-		{ID: googleuuid.New(), ActorKind: identity.AuditHuman, Status: auditSuccess, CreatedAt: pgtype.Timestamptz{Time: created, Valid: true}},
-		{ID: googleuuid.New(), ActorKind: identity.AuditSystem, Status: auditFailure, CreatedAt: pgtype.Timestamptz{Time: created.Add(-time.Minute), Valid: true}},
-		{ID: googleuuid.New(), ActorKind: identity.AuditHuman, Status: auditSuccess, CreatedAt: pgtype.Timestamptz{Time: created.Add(-2 * time.Minute), Valid: true}},
+		{ID: uuid.New(), ActorKind: identity.AuditHuman, Status: auditSuccess, CreatedAt: pgtype.Timestamptz{Time: created, Valid: true}},
+		{ID: uuid.New(), ActorKind: identity.AuditSystem, Status: auditFailure, CreatedAt: pgtype.Timestamptz{Time: created.Add(-time.Minute), Valid: true}},
+		{ID: uuid.New(), ActorKind: identity.AuditHuman, Status: auditSuccess, CreatedAt: pgtype.Timestamptz{Time: created.Add(-2 * time.Minute), Valid: true}},
 	}}
 	handler := newTestHandler(t, store)
-	workspace := tenant.Tenant{ID: googleuuid.New()}
+	workspace := tenant.Tenant{ID: uuid.New()}
 
 	res, err := handler.ListAuditLog(tenant.WithTenant(context.Background(), workspace), gen.ListAuditLogParams{PageSize: gen.NewOptInt(2)})
 	require.NoError(t, err)
@@ -242,12 +243,12 @@ func TestListAuditLogHandlerPaginates(t *testing.T) {
 func TestListInboundRoutingOutcomesHandlerPaginates(t *testing.T) {
 	created := time.Date(2026, time.March, 1, 12, 0, 0, 0, time.UTC)
 	store := &fakeStore{outcomeRows: []db.MtaRecipientOutcome{
-		{ID: googleuuid.New(), ListenerID: googleuuid.New(), CreatedAt: created},
-		{ID: googleuuid.New(), ListenerID: googleuuid.New(), CreatedAt: created.Add(-time.Minute)},
-		{ID: googleuuid.New(), ListenerID: googleuuid.New(), CreatedAt: created.Add(-2 * time.Minute)},
+		{ID: uuid.New(), ListenerID: uuid.New(), CreatedAt: created},
+		{ID: uuid.New(), ListenerID: uuid.New(), CreatedAt: created.Add(-time.Minute)},
+		{ID: uuid.New(), ListenerID: uuid.New(), CreatedAt: created.Add(-2 * time.Minute)},
 	}}
 	handler := newTestHandler(t, store)
-	workspace := tenant.Tenant{ID: googleuuid.New()}
+	workspace := tenant.Tenant{ID: uuid.New()}
 
 	res, err := handler.ListInboundRoutingOutcomes(tenant.WithTenant(context.Background(), workspace), gen.ListInboundRoutingOutcomesParams{PageSize: gen.NewOptInt(2)})
 	require.NoError(t, err)

@@ -5,9 +5,9 @@ import (
 	"errors"
 	"net/netip"
 
-	"github.com/google/uuid"
+	"uuid"
+
 	"github.com/jackc/pgx/v5/pgconn"
-	"github.com/jackc/pgx/v5/pgtype"
 
 	"corbie.sh/controlplane/api"
 	db "corbie.sh/store/postgres/gen"
@@ -26,7 +26,7 @@ type Store interface {
 	GetIPAddressByAddress(ctx context.Context, ipAddress netip.Addr) (db.IpAddress, error)
 	GetIPAddressByPool(ctx context.Context, arg db.GetIPAddressByPoolParams) (db.IpAddress, error)
 	ListIPAddressesByPool(ctx context.Context, arg db.ListIPAddressesByPoolParams) ([]db.IpAddress, error)
-	ListIPAddressesByAgent(ctx context.Context, agentID pgtype.UUID) ([]db.IpAddress, error)
+	ListIPAddressesByAgent(ctx context.Context, agentID *uuid.UUID) ([]db.IpAddress, error)
 	ListUnassignedIPAddresses(ctx context.Context) ([]db.IpAddress, error)
 	UpdateIPAddressStatus(ctx context.Context, arg db.UpdateIPAddressStatusParams) (db.IpAddress, error)
 	ClearIPAddressPool(ctx context.Context, arg db.ClearIPAddressPoolParams) (db.IpAddress, error)

@@ -8,7 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/google/uuid"
+	"uuid"
+
 	"github.com/synqronlabs/raven/mail"
 
 	"corbie.sh/controlplane/tenant"
@@ -123,7 +124,7 @@ func simulationFacts(listener db.Listener, tenantSlug string, fixture Simulation
 	facts := &mailfacts.Facts{
 		ListenerID: listener.ID, ListenerType: listener.ListenerType, ListenerStream: listener.StreamType,
 		ListenerDisplayName: listener.DisplayName, TenantID: listener.TenantID, TenantSlug: tenantSlug,
-		MessageRef: "simulation-" + uuid.NewString(), HeaderBytes: headerBytes, BodyType: "7BIT",
+		MessageRef: "simulation-" + uuid.New().String(), HeaderBytes: headerBytes, BodyType: "7BIT",
 		MailFrom: simulationMailFrom(fixture.MailFrom), RcptTo: rcptTo, Headers: headers,
 		ReceivedAt: simulationReceivedAt(fixture.ReceivedAt),
 		Session: mailfacts.Session{

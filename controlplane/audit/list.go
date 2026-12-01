@@ -6,7 +6,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/google/uuid"
+	"uuid"
+
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"corbie.sh/controlplane/api"
@@ -70,7 +71,7 @@ func parseAuditPage(t tenant.Tenant, f Filter, size int, token string) (api.Page
 // parseInboundPage reads an inbound routing outcome list's page for the workspace and listener. A
 // nil listener is no filter.
 func parseInboundPage(t tenant.Tenant, listenerID *uuid.UUID, size int, token string) (api.Page, error) {
-	id := uuid.Nil
+	id := uuid.Nil()
 	if listenerID != nil {
 		id = *listenerID
 	}
@@ -117,22 +118,22 @@ func auditRowCursor(row db.AuditLog) []string {
 
 // parseOutcomeCursor reads an inbound routing outcome list's cursor: the creation time and ID the
 // page continues before. Both are null when the page starts at the newest row.
-func parseOutcomeCursor(page api.Page) (pgtype.Timestamptz, pgtype.UUID, error) {
+func parseOutcomeCursor(page api.Page) (pgtype.Timestamptz, *uuid.UUID, error) {
 	if !page.HasCursor() {
-		return pgtype.Timestamptz{}, pgtype.UUID{}, nil
+		return pgtype.Timestamptz{}, nil, nil
 	}
 	if len(page.Cursor) < 2 {
-		return pgtype.Timestamptz{}, pgtype.UUID{}, api.ErrInvalidPageToken
+		return pgtype.Timestamptz{}, nil, api.ErrInvalidPageToken
 	}
 	createdAt, err := time.Parse(time.RFC3339Nano, page.Cursor[0])
 	if err != nil {
-		return pgtype.Timestamptz{}, pgtype.UUID{}, api.ErrInvalidPageToken
+		return pgtype.Timestamptz{}, nil, api.ErrInvalidPageToken
 	}
 	id, err := uuid.Parse(page.Cursor[1])
 	if err != nil {
-		return pgtype.Timestamptz{}, pgtype.UUID{}, api.ErrInvalidPageToken
+		return pgtype.Timestamptz{}, nil, api.ErrInvalidPageToken
 	}
-	return pgtype.Timestamptz{Time: createdAt, Valid: true}, pgtype.UUID{Bytes: id, Valid: true}, nil
+	return pgtype.Timestamptz{Time: createdAt, Valid: true}, &id, nil
 }
 
 // outcomeRowCursor is an inbound routing outcome's sort key: its creation time and ID.
@@ -144,14 +145,14 @@ func outcomeRowCursor(row db.MtaRecipientOutcome) []string {
 // after.
 func parsePoolCursor(page api.Page) (string, uuid.UUID, error) {
 	if !page.HasCursor() {
-		return "", uuid.Nil, nil
+		return "", uuid.Nil(), nil
 	}
 	if len(page.Cursor) < 2 {
-		return "", uuid.Nil, api.ErrInvalidPageToken
+		return "", uuid.Nil(), api.ErrInvalidPageToken
 	}
 	id, err := uuid.Parse(page.Cursor[1])
 	if err != nil {
-		return "", uuid.Nil, api.ErrInvalidPageToken
+		return "", uuid.Nil(), api.ErrInvalidPageToken
 	}
 	return page.Cursor[0], id, nil
 }

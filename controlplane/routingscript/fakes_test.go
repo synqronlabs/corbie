@@ -7,7 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/google/uuid"
+	"uuid"
+
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/stretchr/testify/require"
@@ -214,7 +215,7 @@ func (f *fakeQueries) CountRecipientSetMembers(context.Context, uuid.UUID) (int6
 	return 0, nil
 }
 
-func (f *fakeQueries) CountIPAddressesByPool(context.Context, pgtype.UUID) (int64, error) {
+func (f *fakeQueries) CountIPAddressesByPool(context.Context, *uuid.UUID) (int64, error) {
 	return 0, nil
 }
 

@@ -4,8 +4,7 @@ import (
 	"context"
 	"encoding/json"
 
-	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgtype"
+	"uuid"
 
 	db "corbie.sh/store/postgres/gen"
 )
@@ -25,9 +24,9 @@ func recordSystemAudit(ctx context.Context, queries db.Querier, record auditReco
 		return err
 	}
 
-	var tenantID pgtype.UUID
+	var tenantID *uuid.UUID
 	if record.TenantID != nil {
-		tenantID = pgtype.UUID{Bytes: *record.TenantID, Valid: true}
+		tenantID = record.TenantID
 	}
 
 	_, err = queries.CreateAuditLog(ctx, db.CreateAuditLogParams{

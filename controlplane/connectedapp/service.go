@@ -9,7 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/google/uuid"
+	"uuid"
+
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/zitadel/oidc/v3/pkg/op"
@@ -337,7 +338,7 @@ func (s *Service) RegisterClient(ctx context.Context, clientID, displayName, hom
 	}
 	clientID = strings.TrimSpace(clientID)
 	if clientID == "" {
-		clientID = "app_" + uuid.NewString()
+		clientID = "app_" + uuid.New().String()
 	}
 	if !clientIDPattern.MatchString(clientID) {
 		return db.AppClient{}, api.Invalid("client_id may contain letters, digits, dots, dashes, and underscores",

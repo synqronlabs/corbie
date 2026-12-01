@@ -13,7 +13,8 @@ import (
 
 	"corbie.sh/config"
 
-	"github.com/google/uuid"
+	"uuid"
+
 	"github.com/hashicorp/golang-lru/v2/expirable"
 	"github.com/jackc/pgx/v5"
 	"go.opentelemetry.io/otel"
@@ -308,7 +309,7 @@ func RoutingDecisionProto(outcome *policy.Outcome, terminal events.TerminalActio
 		return decision
 	}
 	decision.UsedListenerDefault = outcome.DefaultApplied
-	if outcome.RevisionID != uuid.Nil {
+	if outcome.RevisionID != uuid.Nil() {
 		id := outcome.RevisionID.String()
 		decision.ScriptRevisionId = &id
 		decision.ScriptRevision = outcome.Revision

@@ -7,7 +7,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/google/uuid"
+	"uuid"
+
 	"github.com/hashicorp/golang-lru/v2/expirable"
 
 	events "corbie.sh/api/proto/gen/corbie/v1"
@@ -76,7 +77,7 @@ func (s *session) reportScriptFaults(ctx context.Context, contexts []recipientCo
 	}
 	for _, recipientContext := range contexts {
 		outcome := recipientContext.decision.Outcome
-		if outcome == nil || outcome.Fault == nil || outcome.RevisionID == uuid.Nil {
+		if outcome == nil || outcome.Fault == nil || outcome.RevisionID == uuid.Nil() {
 			continue
 		}
 		admitted, suppressed := s.faultReports.admit(outcome.RevisionID, occurredAt)

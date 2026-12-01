@@ -26,7 +26,7 @@ import (
 	"reflect"
 	"time"
 
-	"github.com/google/uuid"
+	"uuid"
 )
 
 // Kind names one transactional email kind. The value is also the template

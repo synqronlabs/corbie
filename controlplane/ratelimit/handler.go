@@ -4,8 +4,6 @@ import (
 	"context"
 	"uuid"
 
-	googleuuid "github.com/google/uuid"
-
 	"corbie.sh/controlplane/api"
 	"corbie.sh/controlplane/api/gen"
 	"corbie.sh/controlplane/tenant"
@@ -92,7 +90,7 @@ func (h *Handler) GetListenerMTARateLimitOverride(ctx context.Context, params ge
 	if err != nil {
 		return api.Fail[gen.GetListenerMTARateLimitOverrideRes](ctx, h.errs, err), nil
 	}
-	view, err := h.svc.ListenerOverride(ctx, t, googleuuid.UUID(params.ListenerID))
+	view, err := h.svc.ListenerOverride(ctx, t, params.ListenerID)
 	if err != nil {
 		return api.Fail[gen.GetListenerMTARateLimitOverrideRes](ctx, h.errs, err), nil
 	}
@@ -105,7 +103,7 @@ func (h *Handler) PutListenerMTARateLimitOverride(ctx context.Context, req *gen.
 	if err != nil {
 		return api.Fail[gen.PutListenerMTARateLimitOverrideRes](ctx, h.errs, err), nil
 	}
-	view, err := h.svc.SetListenerOverride(ctx, t, googleuuid.UUID(params.ListenerID), mtaPolicy(req))
+	view, err := h.svc.SetListenerOverride(ctx, t, params.ListenerID, mtaPolicy(req))
 	if err != nil {
 		return api.Fail[gen.PutListenerMTARateLimitOverrideRes](ctx, h.errs, err), nil
 	}
@@ -118,7 +116,7 @@ func (h *Handler) DeleteListenerMTARateLimitOverride(ctx context.Context, params
 	if err != nil {
 		return api.Fail[gen.DeleteListenerMTARateLimitOverrideRes](ctx, h.errs, err), nil
 	}
-	if err := h.svc.DeleteListenerOverride(ctx, t, googleuuid.UUID(params.ListenerID)); err != nil {
+	if err := h.svc.DeleteListenerOverride(ctx, t, params.ListenerID); err != nil {
 		return api.Fail[gen.DeleteListenerMTARateLimitOverrideRes](ctx, h.errs, err), nil
 	}
 	return &gen.DeleteListenerMTARateLimitOverrideNoContent{XTraceID: api.TraceID(ctx)}, nil
@@ -211,11 +209,11 @@ func toAPI(view Override) gen.MTARateLimitOverride {
 		Scope: gen.MTARateLimitOverrideScope(view.Scope), Inherited: toAPIPolicy(view.Inherited),
 		Effective: toAPIPolicy(view.Effective), EffectiveSource: gen.MTARateLimitOverrideEffectiveSource(view.Source),
 	}
-	if view.TenantID != googleuuid.Nil {
-		out.TenantID = gen.NewOptUUID(uuid.UUID(view.TenantID))
+	if view.TenantID != uuid.Nil() {
+		out.TenantID = gen.NewOptUUID(view.TenantID)
 	}
-	if view.ListenerID != googleuuid.Nil {
-		out.ListenerID = gen.NewOptUUID(uuid.UUID(view.ListenerID))
+	if view.ListenerID != uuid.Nil() {
+		out.ListenerID = gen.NewOptUUID(view.ListenerID)
 	}
 	if view.Override == nil {
 		out.Override.SetToNull()
@@ -248,7 +246,7 @@ func toAPIOperation(operation Operation) gen.ControlPlaneOperationRateLimit {
 // toAPITenantOperation is a workspace's effective operation rate limit as the API shows it.
 func toAPITenantOperation(view TenantOperation) gen.TenantControlPlaneOperationRateLimit {
 	out := gen.TenantControlPlaneOperationRateLimit{
-		TenantID: uuid.UUID(view.TenantID), TenantSlug: view.TenantSlug, OperationID: view.OperationID,
+		TenantID: view.TenantID, TenantSlug: view.TenantSlug, OperationID: view.OperationID,
 		Inherited: toAPIRequestPolicy(view.Inherited), Effective: toAPIRequestPolicy(view.Effective),
 		EffectiveSource: gen.TenantControlPlaneOperationRateLimitEffectiveSource(view.Source),
 	}

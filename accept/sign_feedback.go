@@ -6,10 +6,9 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"uuid"
 
-	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgtype"
 
 	corbiev1 "corbie.sh/api/proto/gen/corbie/v1"
 	"corbie.sh/mail/feedbackreport"
@@ -254,7 +253,7 @@ func normalizeMailbox(value string) string {
 func parseUUID(value string) uuid.UUID {
 	parsed, err := uuid.Parse(strings.TrimSpace(value))
 	if err != nil {
-		return uuid.Nil
+		return uuid.Nil()
 	}
 	return parsed
 }
@@ -271,11 +270,11 @@ func parseUUIDs(values ...string) ([]uuid.UUID, error) {
 	return out, nil
 }
 
-func pgUUID(value uuid.UUID) pgtype.UUID {
-	if value == uuid.Nil {
-		return pgtype.UUID{}
+func pgUUID(value uuid.UUID) *uuid.UUID {
+	if value == uuid.Nil() {
+		return nil
 	}
-	return pgtype.UUID{Bytes: value, Valid: true}
+	return &value
 }
 
 func optionalString(value string) *string {

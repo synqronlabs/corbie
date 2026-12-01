@@ -5,7 +5,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/google/uuid"
+	"uuid"
+
 	"github.com/synqronlabs/raven/mail"
 	ravenserver "github.com/synqronlabs/raven/server"
 
@@ -82,7 +83,7 @@ func resolveSMTPDelivery(decision routingDecision) (*smtpDelivery, error) {
 			terminalActionType: events.TerminalActionType_TERMINAL_ACTION_TYPE_RELAY,
 			relayRef:           relayRef,
 		}
-		if poolID != uuid.Nil {
+		if poolID != uuid.Nil() {
 			delivery.poolID = poolID.String()
 		}
 		return delivery, nil
@@ -447,10 +448,10 @@ func toEgressDeliveryByMode(mode ravenserver.DeliveryByMode) (events.DeliveryByM
 }
 
 func (input mtaTaskInput) validate() error {
-	if input.recipient.route.TenantID == uuid.Nil {
+	if input.recipient.route.TenantID == uuid.Nil() {
 		return fmt.Errorf("smtp mta tenant id is not resolved")
 	}
-	if input.listener.ID == uuid.Nil {
+	if input.listener.ID == uuid.Nil() {
 		return fmt.Errorf("smtp mta listener id is not resolved")
 	}
 	if input.acceptedAt.IsZero() {

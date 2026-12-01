@@ -19,7 +19,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/google/uuid"
+	"uuid"
+
 	"github.com/jackc/pgx/v5"
 	ravendns "github.com/synqronlabs/raven/dns"
 	"google.golang.org/protobuf/proto"

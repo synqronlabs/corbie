@@ -6,7 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/google/uuid"
+	"uuid"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -146,12 +147,12 @@ func TestListInboundOutcomesScopesByWorkspaceListenerAndCursor(t *testing.T) {
 	args := store.outcomeArgs
 	require.NotNil(t, args)
 	assert.Equal(t, workspace.ID, args.TenantID)
-	assert.True(t, args.ListenerID.Valid)
-	assert.Equal(t, listenerID, uuid.UUID(args.ListenerID.Bytes))
+	assert.NotNil(t, args.ListenerID)
+	assert.Equal(t, listenerID, *args.ListenerID)
 	assert.True(t, args.BeforeCreatedAt.Valid)
 	assert.Equal(t, created, args.BeforeCreatedAt.Time)
-	assert.True(t, args.BeforeID.Valid)
-	assert.Equal(t, id, uuid.UUID(args.BeforeID.Bytes))
+	assert.NotNil(t, args.BeforeID)
+	assert.Equal(t, id, *args.BeforeID)
 	assert.Equal(t, int32(11), args.PageSize)
 }
 

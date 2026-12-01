@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/google/uuid"
+	"uuid"
 
 	"corbie.sh/quota"
 	db "corbie.sh/store/postgres/gen"

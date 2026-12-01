@@ -4,10 +4,8 @@ import (
 	"context"
 	"log/slog"
 	"testing"
-	stduuid "uuid"
+	"uuid"
 
-	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -34,7 +32,7 @@ func tenantContext(t *testing.T) context.Context {
 func TestGetListenerScriptHandlerMapsAMissingListener(t *testing.T) {
 	handler := testHandler(t, &Service{store: &fakeStore{listenerErr: errNoRows}})
 
-	res, err := handler.GetListenerScript(tenantContext(t), gen.GetListenerScriptParams{ListenerID: stduuid.UUID(uuid.New())})
+	res, err := handler.GetListenerScript(tenantContext(t), gen.GetListenerScriptParams{ListenerID: uuid.New()})
 	require.NoError(t, err)
 	problem, ok := res.(*gen.NotFoundHeaders)
 	require.Truef(t, ok, "response = %T", res)
@@ -44,10 +42,10 @@ func TestGetListenerScriptHandlerMapsAMissingListener(t *testing.T) {
 func TestGetListenerScriptHandlerRendersThePublishedRevision(t *testing.T) {
 	listener := testListener(mailfacts.ListenerSubmission)
 	revision := storedRevision(t, listener, 2, statusPublished, "source", []byte{1}, policy.Dependencies{})
-	listener.ActiveScriptRevisionID = pgtype.UUID{Bytes: revision.ID, Valid: true}
+	listener.ActiveScriptRevisionID = &revision.ID
 	handler := testHandler(t, &Service{store: &fakeStore{listener: listener, active: revision}})
 
-	res, err := handler.GetListenerScript(tenantContext(t), gen.GetListenerScriptParams{ListenerID: stduuid.UUID(listener.ID)})
+	res, err := handler.GetListenerScript(tenantContext(t), gen.GetListenerScriptParams{ListenerID: listener.ID})
 	require.NoError(t, err)
 	ok, isOK := res.(*gen.ListenerScriptHeaders)
 	require.Truef(t, isOK, "response = %T", res)
@@ -61,7 +59,7 @@ func TestBodyAccessHandlerMapsTheListenerTypeRefusal(t *testing.T) {
 
 	res, err := handler.UpdateListenerScriptBodyAccess(tenantContext(t),
 		&gen.UpdateListenerScriptBodyAccessRequest{Enabled: true},
-		gen.UpdateListenerScriptBodyAccessParams{ListenerID: stduuid.UUID(listener.ID)})
+		gen.UpdateListenerScriptBodyAccessParams{ListenerID: listener.ID})
 	require.NoError(t, err)
 	problem, ok := res.(*gen.UnprocessableContentHeaders)
 	require.Truef(t, ok, "response = %T", res)
@@ -73,7 +71,7 @@ func TestCreateListenerScriptHandlerRefusesAnUnresolvedPrincipal(t *testing.T) {
 
 	res, err := handler.CreateListenerScriptRevision(tenantContext(t),
 		&gen.CreateScriptRevisionRequest{Source: "function handle(mail, corbie)\nend"},
-		gen.CreateListenerScriptRevisionParams{ListenerID: stduuid.UUID(uuid.New())})
+		gen.CreateListenerScriptRevisionParams{ListenerID: uuid.New()})
 	require.NoError(t, err)
 	_, ok := res.(*gen.InternalServerErrorHeaders)
 	require.Truef(t, ok, "response = %T", res)
@@ -102,7 +100,7 @@ end`
 		}),
 	}
 	res, err := handler.SimulateListenerScriptRevision(ctx, req,
-		gen.SimulateListenerScriptRevisionParams{ListenerID: stduuid.UUID(listener.ID), Revision: 1})
+		gen.SimulateListenerScriptRevisionParams{ListenerID: listener.ID, Revision: 1})
 	require.NoError(t, err)
 	result, ok := res.(*gen.ScriptSimulationResultHeaders)
 	require.Truef(t, ok, "response = %T", res)

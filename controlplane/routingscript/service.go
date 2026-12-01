@@ -5,7 +5,8 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/google/uuid"
+	"uuid"
+
 	"github.com/jackc/pgx/v5"
 
 	"corbie.sh/controlplane/api"
@@ -185,7 +186,7 @@ func (s *Service) SetBodyAccess(ctx context.Context, t tenant.Tenant, listenerID
 // listener has an active pointer.
 func scriptResponse(ctx context.Context, q scriptReader, tenantID uuid.UUID, listener db.Listener) (Script, error) {
 	script := Script{Listener: listener}
-	if !listener.ActiveScriptRevisionID.Valid {
+	if listener.ActiveScriptRevisionID == nil {
 		return script, nil
 	}
 	row, err := q.GetActiveListenerScriptByTenant(ctx, db.GetActiveListenerScriptByTenantParams{ListenerID: listener.ID, TenantID: tenantID})

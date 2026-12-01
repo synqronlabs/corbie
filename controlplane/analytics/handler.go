@@ -3,8 +3,6 @@ package analytics
 import (
 	"context"
 
-	googleuuid "github.com/google/uuid"
-
 	"corbie.sh/controlplane/api"
 	"corbie.sh/controlplane/api/gen"
 	"corbie.sh/controlplane/tenant"
@@ -158,7 +156,7 @@ func (h *Handler) GetMailAnalyticsListenerOverview(ctx context.Context, params g
 		return api.Fail[gen.GetMailAnalyticsListenerOverviewRes](ctx, h.errs, err), nil
 	}
 	result, err := h.svc.ListenerOverview(ctx, t, ListenerInput{
-		Start: params.StartAt, End: params.EndAt, ListenerID: googleuuid.UUID(params.ListenerID),
+		Start: params.StartAt, End: params.EndAt, ListenerID: params.ListenerID,
 	})
 	if err != nil {
 		return api.Fail[gen.GetMailAnalyticsListenerOverviewRes](ctx, h.errs, err), nil

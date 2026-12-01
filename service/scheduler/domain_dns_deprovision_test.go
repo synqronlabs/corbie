@@ -7,7 +7,8 @@ import (
 	"log/slog"
 	"testing"
 
-	"github.com/google/uuid"
+	"uuid"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
@@ -63,8 +64,8 @@ func TestDomainDNSDeprovisionDriverProcessJobDeletesExternalState(t *testing.T) 
 	keyStore := &fakeDomainKeyCleanupStore{}
 
 	queries.EXPECT().CreateAuditLog(mock.Anything, mock.MatchedBy(func(arg db.CreateAuditLogParams) bool {
-		return arg.TenantID.Valid &&
-			arg.TenantID.Bytes == tenantID &&
+		return arg.TenantID != nil &&
+			*arg.TenantID == tenantID &&
 			arg.ActorID == "scheduler" &&
 			arg.ActorKind == "system" &&
 			arg.Action == "domain.dns.deprovision" &&

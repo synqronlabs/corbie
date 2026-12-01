@@ -2,7 +2,6 @@ package routingscript
 
 import (
 	"slices"
-	"uuid"
 
 	"corbie.sh/controlplane/api/gen"
 	"corbie.sh/routing/policy"
@@ -12,7 +11,7 @@ import (
 // scriptToAPI renders a listener's script state as the API shows it.
 func scriptToAPI(script Script) (gen.ListenerScript, error) {
 	out := gen.ListenerScript{
-		ListenerID: uuid.UUID(script.Listener.ID), ListenerType: gen.ListenerType(script.Listener.ListenerType),
+		ListenerID: script.Listener.ID, ListenerType: gen.ListenerType(script.Listener.ListenerType),
 		BodyAccess: script.Listener.ScriptBodyAccess,
 	}
 	if script.Published == nil {
@@ -37,7 +36,7 @@ func revisionToAPI(row db.ListenerScript) (gen.ScriptRevision, error) {
 		return gen.ScriptRevision{}, err
 	}
 	out := gen.ScriptRevision{
-		ID: uuid.UUID(row.ID), ListenerID: uuid.UUID(row.ListenerID), Revision: row.Revision,
+		ID: row.ID, ListenerID: row.ListenerID, Revision: row.Revision,
 		Status: gen.ScriptRevisionStatus(row.Status), Publishable: publishable(row), Source: row.Source,
 		SourceSHA256: row.SourceSha256, SchemaVersion: row.SchemaVersion,
 		Dependencies: dependenciesToAPI(dependencies), Diagnostics: diagnostics,
@@ -50,7 +49,7 @@ func revisionToAPI(row db.ListenerScript) (gen.ScriptRevision, error) {
 // summaryToAPI renders one revision without its source or diagnostics.
 func summaryToAPI(row db.ListenerScript) gen.ScriptRevisionSummary {
 	out := gen.ScriptRevisionSummary{
-		ID: uuid.UUID(row.ID), ListenerID: uuid.UUID(row.ListenerID), Revision: row.Revision,
+		ID: row.ID, ListenerID: row.ListenerID, Revision: row.Revision,
 		Status: gen.ScriptRevisionStatus(row.Status), Publishable: publishable(row),
 		SourceSHA256: row.SourceSha256, SchemaVersion: row.SchemaVersion,
 		CreatedBy: row.CreatedBy, CreatedAt: row.CreatedAt,

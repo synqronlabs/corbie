@@ -12,7 +12,7 @@ import (
 
 	"corbie.sh/mail/autoreplytmpl"
 
-	"github.com/google/uuid"
+	"uuid"
 
 	"corbie.sh/mail/mailaddr"
 	"corbie.sh/store/objectkey"
@@ -223,11 +223,11 @@ func DefaultObjectPayload(raw []byte) []byte {
 func ValidateDeliverDedicatedPayload(payload DeliverDedicatedPayload) (uuid.UUID, error) {
 	poolID := strings.TrimSpace(payload.PoolID)
 	if poolID == "" {
-		return uuid.Nil, fmt.Errorf("pool_id is required")
+		return uuid.Nil(), fmt.Errorf("pool_id is required")
 	}
 	parsedPoolID, err := uuid.Parse(poolID)
 	if err != nil {
-		return uuid.Nil, fmt.Errorf("pool_id must be a valid UUID")
+		return uuid.Nil(), fmt.Errorf("pool_id must be a valid UUID")
 	}
 	return parsedPoolID, nil
 }
@@ -236,11 +236,11 @@ func ValidateDeliverDedicatedPayload(payload DeliverDedicatedPayload) (uuid.UUID
 func ValidateSmarthostRelayPayload(payload SmarthostRelayPayload) (string, uuid.UUID, error) {
 	relayRef := strings.TrimSpace(payload.RelayRef)
 	if relayRef == "" {
-		return "", uuid.Nil, fmt.Errorf("relay_ref is required")
+		return "", uuid.Nil(), fmt.Errorf("relay_ref is required")
 	}
 	poolID, err := parseOptionalRelayPoolID(payload.PoolID)
 	if err != nil {
-		return "", uuid.Nil, err
+		return "", uuid.Nil(), err
 	}
 	return relayRef, poolID, nil
 }
@@ -249,11 +249,11 @@ func ValidateSmarthostRelayPayload(payload SmarthostRelayPayload) (string, uuid.
 func ValidateSMTPRelayPayload(payload SMTPRelayPayload) (string, uuid.UUID, error) {
 	relayRef := strings.TrimSpace(payload.RelayRef)
 	if relayRef == "" {
-		return "", uuid.Nil, fmt.Errorf("relay_ref is required")
+		return "", uuid.Nil(), fmt.Errorf("relay_ref is required")
 	}
 	poolID, err := parseOptionalRelayPoolID(payload.PoolID)
 	if err != nil {
-		return "", uuid.Nil, err
+		return "", uuid.Nil(), err
 	}
 	return relayRef, poolID, nil
 }
@@ -261,11 +261,11 @@ func ValidateSMTPRelayPayload(payload SMTPRelayPayload) (string, uuid.UUID, erro
 func parseOptionalRelayPoolID(value string) (uuid.UUID, error) {
 	trimmedValue := strings.TrimSpace(value)
 	if trimmedValue == "" {
-		return uuid.Nil, nil
+		return uuid.Nil(), nil
 	}
 	parsedPoolID, err := uuid.Parse(trimmedValue)
 	if err != nil {
-		return uuid.Nil, fmt.Errorf("pool_id must be a valid UUID")
+		return uuid.Nil(), fmt.Errorf("pool_id must be a valid UUID")
 	}
 	return parsedPoolID, nil
 }

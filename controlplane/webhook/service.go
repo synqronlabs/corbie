@@ -9,7 +9,8 @@ import (
 	"net/netip"
 	"time"
 
-	"github.com/google/uuid"
+	"uuid"
+
 	"github.com/jackc/pgx/v5"
 
 	"corbie.sh/controlplane/api"

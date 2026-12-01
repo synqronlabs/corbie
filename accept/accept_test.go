@@ -7,7 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/google/uuid"
+	"uuid"
+
 	"github.com/nats-io/nats.go/jetstream"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -154,7 +155,7 @@ func (f *fixture) acceptor(t *testing.T) *accept.Acceptor {
 
 func (f *fixture) metadata() *corbiev1.EgressMetadata {
 	return &corbiev1.EgressMetadata{
-		TaskId: uuid.NewString(), TenantId: f.tenant.String(), ListenerId: uuid.NewString(),
+		TaskId: uuid.New().String(), TenantId: f.tenant.String(), ListenerId: uuid.New().String(),
 		AcceptedAtUtc: f.message.AcceptedAt.Unix(), MessageRef: "ref-1",
 	}
 }
@@ -270,7 +271,7 @@ func TestAcceptRejectsMalformedInput(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	foreign := f.storeTask()
-	foreign.Message.GetMetadata().TenantId = uuid.NewString()
+	foreign.Message.GetMetadata().TenantId = uuid.New().String()
 	both := f.outboundTask("r@example.net")
 	both.Subject = bus.S3EgressSubject
 	neither := f.storeTask()

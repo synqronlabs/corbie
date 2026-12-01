@@ -4,9 +4,6 @@ import (
 	"context"
 	"errors"
 	"time"
-	stduuid "uuid"
-
-	"github.com/google/uuid"
 
 	"corbie.sh/controlplane/api"
 	"corbie.sh/controlplane/api/gen"
@@ -82,7 +79,7 @@ func (h *Handler) RevokeInvite(ctx context.Context, params gen.RevokeInviteParam
 	if err != nil {
 		return api.Fail[gen.RevokeInviteRes](ctx, h.errs, err), nil
 	}
-	if err := h.svc.Revoke(ctx, t, p, uuid.UUID(params.InviteID)); err != nil {
+	if err := h.svc.Revoke(ctx, t, p, params.InviteID); err != nil {
 		return api.Fail[gen.RevokeInviteRes](ctx, h.errs, err), nil
 	}
 	return &gen.RevokeInviteNoContent{XTraceID: api.TraceID(ctx)}, nil
@@ -94,11 +91,11 @@ func (h *Handler) ConfirmInvite(ctx context.Context, params gen.ConfirmInvitePar
 	if err != nil {
 		return api.Fail[gen.ConfirmInviteRes](ctx, h.errs, err), nil
 	}
-	m, err := h.svc.Confirm(ctx, t, p, uuid.UUID(params.InviteID))
+	m, err := h.svc.Confirm(ctx, t, p, params.InviteID)
 	if err != nil {
 		return api.Fail[gen.ConfirmInviteRes](ctx, h.errs, err), nil
 	}
-	member := gen.Member{UserID: stduuid.UUID(m.UserID), DisplayName: m.DisplayName, Role: gen.MemberRole(m.Role), JoinedAt: m.CreatedAt.UTC()}
+	member := gen.Member{UserID: m.UserID, DisplayName: m.DisplayName, Role: gen.MemberRole(m.Role), JoinedAt: m.CreatedAt.UTC()}
 	if m.Email != nil {
 		member.Email = gen.NewOptString(*m.Email)
 	}
@@ -121,7 +118,7 @@ func (h *Handler) AcceptInvite(ctx context.Context, params gen.AcceptInviteParam
 	}
 	return &gen.InviteAcceptanceHeaders{XTraceID: api.TraceID(ctx), Response: gen.InviteAcceptance{
 		Status:     status,
-		Membership: gen.Membership{TenantID: stduuid.UUID(accepted.TenantID), Slug: gen.TenantSlug(accepted.Slug), Role: gen.MemberRole(accepted.Role)},
+		Membership: gen.Membership{TenantID: accepted.TenantID, Slug: gen.TenantSlug(accepted.Slug), Role: gen.MemberRole(accepted.Role)},
 	}}, nil
 }
 
@@ -140,11 +137,11 @@ func caller(ctx context.Context) (tenant.Tenant, identity.Principal, error) {
 // toAPI is an invite as the API shows it, without any token.
 func toAPI(inv db.WorkspaceInvite, now time.Time) gen.Invite {
 	out := gen.Invite{
-		ID: stduuid.UUID(inv.ID), Email: inv.Email, Role: gen.MemberRole(inv.Role), Status: gen.InviteStatus(Status(inv, now)),
+		ID: inv.ID, Email: inv.Email, Role: gen.MemberRole(inv.Role), Status: gen.InviteStatus(Status(inv, now)),
 		ExpiresAt: inv.ExpiresAt.UTC(), CreatedAt: inv.CreatedAt.UTC(),
 	}
-	if inv.AcceptedBy.Valid {
-		out.AcceptedBy = gen.NewOptUUID(stduuid.UUID(inv.AcceptedBy.Bytes))
+	if inv.AcceptedBy != nil {
+		out.AcceptedBy = gen.NewOptUUID(*inv.AcceptedBy)
 	}
 	return out
 }

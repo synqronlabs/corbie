@@ -6,7 +6,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/google/uuid"
+	"uuid"
+
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"corbie.sh/controlplane/api"
@@ -78,7 +79,7 @@ func normalizeGrants(requests []Grant) ([]Grant, error) {
 	seen := make(map[uuid.UUID]struct{}, len(requests))
 	for i, request := range requests {
 		pointer := fmt.Sprintf("/grants/%d", i)
-		if request.DomainID == uuid.Nil {
+		if request.DomainID == uuid.Nil() {
 			return nil, invalidGrant(pointer+"/domain_id", fmt.Sprintf("grants[%d].domain_id must be a valid UUID", i))
 		}
 		if _, repeated := seen[request.DomainID]; repeated {

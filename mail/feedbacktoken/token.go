@@ -11,8 +11,9 @@ import (
 	"strings"
 	"time"
 
+	"uuid"
+
 	"github.com/golang-jwt/jwt/v5"
-	"github.com/google/uuid"
 )
 
 // Claims is embedded in Corbie one-click unsubscribe URLs.
@@ -113,7 +114,7 @@ func (s *Signer) Sign(now time.Time, claims Claims) (string, error) {
 		now = time.Now().UTC()
 	}
 	if strings.TrimSpace(claims.ID) == "" {
-		claims.ID = uuid.NewString()
+		claims.ID = uuid.New().String()
 	}
 	claims.Issuer = s.issuer
 	claims.Audience = jwt.ClaimStrings{s.audience}

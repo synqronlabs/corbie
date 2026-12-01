@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/google/uuid"
+	"uuid"
+
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -201,7 +201,7 @@ func TestIntegrationIdentityQueries(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, members, 1)
 
-	token, err := q.CreateAPIToken(ctx, db.CreateAPITokenParams{TenantID: tenant.ID, Name: "ci", TokenHash: []byte("token-hash"), Scopes: []string{"domains.read"}, CreatedBy: pgtype.UUID{Bytes: user.ID, Valid: true}})
+	token, err := q.CreateAPIToken(ctx, db.CreateAPITokenParams{TenantID: tenant.ID, Name: "ci", TokenHash: []byte("token-hash"), Scopes: []string{"domains.read"}, CreatedBy: &user.ID})
 	require.NoError(t, err)
 	revoked, err := q.RevokeAPIToken(ctx, db.RevokeAPITokenParams{TenantID: tenant.ID, ID: token.ID})
 	require.NoError(t, err)
@@ -219,10 +219,10 @@ func TestIntegrationIdentityQueries(t *testing.T) {
 	})
 	require.NoError(t, err)
 	require.NoError(t, q.MarkInviteAwaitingConfirmation(ctx, db.MarkInviteAwaitingConfirmationParams{
-		ID: invite.ID, AcceptedBy: pgtype.UUID{Bytes: user.ID, Valid: true}, AcceptedIdentityID: pgtype.UUID{Bytes: identity.ID, Valid: true},
+		ID: invite.ID, AcceptedBy: &user.ID, AcceptedIdentityID: &identity.ID,
 	}))
 	locked, err := q.LockInviteByID(ctx, invite.ID)
 	require.NoError(t, err)
 	assert.Equal(t, "pending", locked.Status, "an acceptance awaiting confirmation stays pending")
-	assert.True(t, locked.AcceptedBy.Valid)
+	assert.True(t, locked.AcceptedBy != nil)
 }

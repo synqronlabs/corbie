@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgtype"
+	"uuid"
+
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
 	"github.com/nats-io/nkeys"
@@ -364,9 +364,9 @@ func (s agentStoreFake) ListActiveEdgeAgentsByCredential(_ context.Context, cred
 	return []db.ListActiveEdgeAgentsByCredentialRow{{ID: agent.id, Name: agent.name, ConfigGeneration: 1}}, nil
 }
 
-func (s agentStoreFake) ListEdgeAgentPoolIDs(_ context.Context, agentID pgtype.UUID) ([]uuid.UUID, error) {
+func (s agentStoreFake) ListEdgeAgentPoolIDs(_ context.Context, agentID *uuid.UUID) ([]uuid.UUID, error) {
 	for _, agent := range s {
-		if agent.id == agentID.Bytes {
+		if agent.id == *agentID {
 			return []uuid.UUID{agent.pool}, nil
 		}
 	}

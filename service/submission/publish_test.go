@@ -6,7 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/google/uuid"
+	"uuid"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -48,8 +49,8 @@ func TestSubmissionMessageRefIsStableForClientMessageID(t *testing.T) {
 	tenantID := uuid.New()
 	listenerID := uuid.New()
 
-	first := submissionMessageRef(tenantID, listenerID, "<client@example.test>", uuid.NewString())
-	second := submissionMessageRef(tenantID, listenerID, "<client@example.test>", uuid.NewString())
+	first := submissionMessageRef(tenantID, listenerID, "<client@example.test>", uuid.New().String())
+	second := submissionMessageRef(tenantID, listenerID, "<client@example.test>", uuid.New().String())
 
 	assert.Equal(t, first, second)
 	_, err := uuid.Parse(first)
@@ -57,7 +58,7 @@ func TestSubmissionMessageRefIsStableForClientMessageID(t *testing.T) {
 }
 
 func TestSubmissionMessageRefFallsBackToTransactionReference(t *testing.T) {
-	transactionRef := uuid.NewString()
+	transactionRef := uuid.New().String()
 	assert.Equal(t, transactionRef, submissionMessageRef(uuid.New(), uuid.New(), "", transactionRef))
 }
 
@@ -227,7 +228,7 @@ func (r *staticPublicationPoolResolver) GetDedicatedIPLease(_ context.Context, a
 	if r.leaseErr != nil {
 		return db.DedicatedIpLease{}, r.leaseErr
 	}
-	if r.lease.TenantID == uuid.Nil && r.lease.PoolID == uuid.Nil {
+	if r.lease.TenantID == uuid.Nil() && r.lease.PoolID == uuid.Nil() {
 		return db.DedicatedIpLease{TenantID: arg.TenantID, PoolID: arg.PoolID}, nil
 	}
 	return r.lease, nil

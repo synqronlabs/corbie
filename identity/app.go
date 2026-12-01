@@ -8,7 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/google/uuid"
+	"uuid"
+
 	"github.com/jackc/pgx/v5"
 
 	db "corbie.sh/store/postgres/gen"
@@ -207,19 +208,19 @@ func (a *AppTokens) touch(ctx context.Context, row db.GetAppTokenRow) error {
 func (a *AppTokens) decrypt(token string) (uuid.UUID, uuid.UUID, error) {
 	plaintext, err := a.crypto.Decrypt(token)
 	if err != nil {
-		return uuid.Nil, uuid.Nil, fmt.Errorf("decrypt app token: %w", err)
+		return uuid.Nil(), uuid.Nil(), fmt.Errorf("decrypt app token: %w", err)
 	}
 	tokenPart, installationPart, ok := strings.Cut(plaintext, ":")
 	if !ok {
-		return uuid.Nil, uuid.Nil, errors.New("app token has no installation")
+		return uuid.Nil(), uuid.Nil(), errors.New("app token has no installation")
 	}
 	tokenID, err := uuid.Parse(tokenPart)
 	if err != nil {
-		return uuid.Nil, uuid.Nil, fmt.Errorf("app token id: %w", err)
+		return uuid.Nil(), uuid.Nil(), fmt.Errorf("app token id: %w", err)
 	}
 	installationID, err := uuid.Parse(installationPart)
 	if err != nil {
-		return uuid.Nil, uuid.Nil, fmt.Errorf("app token installation: %w", err)
+		return uuid.Nil(), uuid.Nil(), fmt.Errorf("app token installation: %w", err)
 	}
 	return tokenID, installationID, nil
 }

@@ -10,7 +10,8 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/google/uuid"
+	"uuid"
+
 	"github.com/nats-io/nats.go/jetstream"
 	"google.golang.org/protobuf/proto"
 
@@ -99,7 +100,7 @@ func NewAgent(cfg AgentConfig, js jetstream.JetStream, sender *smtp.Sender, repo
 
 // validateAgentConfig checks the agent's dependencies and bounds.
 func validateAgentConfig(cfg AgentConfig, js jetstream.JetStream, sender *smtp.Sender, reports messaging.Publisher, holds *Holds) error {
-	if cfg.AgentID == uuid.Nil || js == nil || sender == nil || reports == nil || holds == nil {
+	if cfg.AgentID == uuid.Nil() || js == nil || sender == nil || reports == nil || holds == nil {
 		return errors.New("edge: an agent needs its ID, a JetStream context, a sender, a report publisher, and its holds")
 	}
 	if cfg.MaxConcurrent < 1 || cfg.MaxInFlightPerIP < 1 || cfg.FetchWait <= 0 || cfg.TaskTimeout <= 0 || cfg.ReportInterval <= 0 || cfg.CountersInterval <= 0 {

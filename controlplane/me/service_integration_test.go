@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgtype"
+	"uuid"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -45,7 +45,7 @@ func TestIntegrationAWorkspaceIsCreatedWithItsFirstOwner(t *testing.T) {
 	require.ErrorIs(t, err, tenant.ErrSlugTaken)
 
 	jobs, err := q.ListSystemMailJobsForTenant(ctx, db.ListSystemMailJobsForTenantParams{
-		TenantID: pgtype.UUID{Bytes: created.ID, Valid: true}, RowLimit: 10,
+		TenantID: &created.ID, RowLimit: 10,
 	})
 	require.NoError(t, err)
 	require.Len(t, jobs, 1, "creating a workspace queues one welcome message")
@@ -54,7 +54,7 @@ func TestIntegrationAWorkspaceIsCreatedWithItsFirstOwner(t *testing.T) {
 
 	_, err = q.CreateInvite(ctx, db.CreateInviteParams{
 		TenantID: created.ID, Role: "operator", Email: "ada@example.test",
-		InvitedBy: pgtype.UUID{Bytes: user.ID, Valid: true}, ExpiresAt: time.Now().Add(24 * time.Hour),
+		InvitedBy: &user.ID, ExpiresAt: time.Now().Add(24 * time.Hour),
 	})
 	require.NoError(t, err, "an invite addressed to the user's email")
 	_, err = q.CreateInvite(ctx, db.CreateInviteParams{

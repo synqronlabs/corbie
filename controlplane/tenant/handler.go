@@ -3,7 +3,6 @@ package tenant
 import (
 	"context"
 	"errors"
-	stduuid "uuid"
 
 	"corbie.sh/controlplane/api"
 	"corbie.sh/controlplane/api/gen"
@@ -142,7 +141,7 @@ func (h *Handler) DeleteTenantHold(ctx context.Context, params gen.DeleteTenantH
 // ToAPI is the workspace as the API shows it.
 func ToAPI(t Tenant, held Held) gen.Tenant {
 	out := gen.Tenant{
-		ID:        stduuid.UUID(t.ID),
+		ID:        t.ID,
 		Slug:      gen.TenantSlug(t.Slug),
 		Status:    gen.TenantStatus(t.State.String()),
 		CreatedAt: t.CreatedAt,

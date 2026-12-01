@@ -7,7 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/google/uuid"
+	"uuid"
+
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/stretchr/testify/assert"
@@ -109,9 +110,9 @@ func TestPostgresValues(t *testing.T) {
 	assert.Nil(t, NullableString("  "))
 	assert.Equal(t, "x", *NullableString(" x "))
 
-	assert.False(t, PgUUID(nil).Valid)
+	assert.Nil(t, PgUUID(nil))
 	id := uuid.New()
-	assert.Equal(t, pgtype.UUID{Bytes: id, Valid: true}, PgUUID(&id))
+	assert.Equal(t, &id, PgUUID(&id))
 
 	assert.False(t, PgTimestamp(nil).Valid)
 	assert.Equal(t, pgtype.Timestamptz{Time: local.UTC(), Valid: true}, PgTimestamp(&local))

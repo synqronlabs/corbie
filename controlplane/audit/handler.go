@@ -5,8 +5,6 @@ import (
 	"encoding/json"
 	"uuid"
 
-	googleuuid "github.com/google/uuid"
-
 	"corbie.sh/controlplane/api"
 	"corbie.sh/controlplane/api/gen"
 	"corbie.sh/controlplane/tenant"
@@ -164,12 +162,12 @@ func listFilter(params gen.ListAuditLogParams) Filter {
 }
 
 // listenerFilter is the outcome list's listener filter; a missing or zero listener is no filter.
-func listenerFilter(params gen.ListInboundRoutingOutcomesParams) *googleuuid.UUID {
+func listenerFilter(params gen.ListInboundRoutingOutcomesParams) *uuid.UUID {
 	value, ok := params.ListenerID.Get()
 	if !ok || value == uuid.Nil() {
 		return nil
 	}
-	listenerID := googleuuid.UUID(value)
+	listenerID := value
 	return &listenerID
 }
 
@@ -186,13 +184,13 @@ func typeNames(types []gen.TenantSearchResourceType) []string {
 // empty object, preserving mxRaven's fallback for a malformed legacy row.
 func auditToAPI(row db.AuditLog) gen.AuditLog {
 	out := gen.AuditLog{
-		ID: uuid.UUID(row.ID), ActorID: row.ActorID,
+		ID: row.ID, ActorID: row.ActorID,
 		ActorKind: gen.AuditLogActorKind(row.ActorKind), Action: row.Action,
 		ResourceType: row.ResourceType, Status: gen.AuditLogStatus(row.Status),
 		Details: auditDetails(row.Details), CreatedAt: row.CreatedAt.Time.UTC(),
 	}
-	if row.TenantID.Valid {
-		out.TenantID = gen.NewOptNilUUID(uuid.UUID(row.TenantID.Bytes))
+	if row.TenantID != nil {
+		out.TenantID = gen.NewOptNilUUID(*row.TenantID)
 	}
 	if row.ResourceID != nil {
 		out.ResourceID = gen.NewOptNilString(*row.ResourceID)
@@ -216,7 +214,7 @@ func auditDetails(raw []byte) gen.AuditLogDetails {
 // only REJECT, so the response states it rather than trusting a row.
 func outcomeToAPI(row db.MtaRecipientOutcome) gen.InboundRoutingOutcome {
 	out := gen.InboundRoutingOutcome{
-		ID: uuid.UUID(row.ID), ListenerID: uuid.UUID(row.ListenerID),
+		ID: row.ID, ListenerID: row.ListenerID,
 		MessageRef: row.MessageRef, RecipientOrdinal: row.RecipientOrdinal,
 		RecipientDomain: row.RecipientDomain, UsedListenerDefault: row.UsedListenerDefault,
 		TerminalAction: gen.InboundRoutingOutcomeTerminalActionREJECT,
@@ -224,8 +222,8 @@ func outcomeToAPI(row db.MtaRecipientOutcome) gen.InboundRoutingOutcome {
 		SMTPStatusCode: row.SmtpStatusCode, EnhancedStatusCode: row.EnhancedStatusCode,
 		AuditReason: row.AuditReason, CreatedAt: row.CreatedAt.UTC(),
 	}
-	if row.ScriptRevisionID.Valid {
-		out.ScriptRevisionID = gen.NewOptUUID(uuid.UUID(row.ScriptRevisionID.Bytes))
+	if row.ScriptRevisionID != nil {
+		out.ScriptRevisionID = gen.NewOptUUID(*row.ScriptRevisionID)
 	}
 	return out
 }

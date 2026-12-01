@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/google/uuid"
+	"uuid"
 
 	"corbie.sh/mail/mailbody"
 	"corbie.sh/scratchfs"
@@ -146,7 +146,7 @@ func writeRenderedMessageFromFile(spoolRoot, relativePath string, headerBlock []
 func bodyScratchRelativePath(tenantID, listenerID uuid.UUID, submissionMessageID string, now time.Time) string {
 	submissionToken := sanitizeScratchToken(submissionMessageID)
 	if submissionToken == "" {
-		submissionToken = uuid.NewString()
+		submissionToken = uuid.New().String()
 	}
 	timestamp := now.UTC()
 	return fmt.Sprintf(
@@ -173,12 +173,12 @@ func removeScratchFiles(paths []string) {
 func messageScratchRelativePath(tenantID, listenerID uuid.UUID, submissionMessageID, taskMessageID string, now time.Time) string {
 	submissionToken := sanitizeScratchToken(submissionMessageID)
 	if submissionToken == "" {
-		submissionToken = uuid.NewString()
+		submissionToken = uuid.New().String()
 	}
 
 	taskToken := sanitizeScratchToken(taskMessageID)
 	if taskToken == "" {
-		taskToken = uuid.NewString()
+		taskToken = uuid.New().String()
 	}
 
 	timestamp := now.UTC()
@@ -191,7 +191,7 @@ func messageScratchRelativePath(tenantID, listenerID uuid.UUID, submissionMessag
 		timestamp.Day(),
 		submissionToken,
 		taskToken,
-		uuid.NewString(),
+		uuid.New().String(),
 	)
 }
 

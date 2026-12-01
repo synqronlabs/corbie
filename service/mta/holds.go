@@ -7,9 +7,9 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/google/uuid"
+	"uuid"
+
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgtype"
 
 	events "corbie.sh/api/proto/gen/corbie/v1"
 	messaging "corbie.sh/bus"
@@ -107,7 +107,7 @@ func (s *session) notifyInboundStored(ctx context.Context, tenantID uuid.UUID) {
 		_, err := s.tenantState.EnqueueSystemMailJob(ctx, db.EnqueueSystemMailJobParams{
 			Kind:         string(systemmail.KindInboundStored),
 			DedupeKey:    fmt.Sprintf("inbound_stored:%s:%d:%s", tenantID, hold.Since.Time.Unix(), owner.Email),
-			TenantID:     pgtype.UUID{Bytes: tenantID, Valid: true},
+			TenantID:     &tenantID,
 			TenantSlug:   &slug,
 			Recipient:    owner.Email,
 			Payload:      payload,

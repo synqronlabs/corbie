@@ -1,8 +1,6 @@
 package quota
 
 import (
-	stduuid "uuid"
-
 	"corbie.sh/controlplane/api"
 	"corbie.sh/controlplane/api/gen"
 	db "corbie.sh/store/postgres/gen"
@@ -11,7 +9,7 @@ import (
 // toProfileAPI maps a stored profile with its limits.
 func toProfileAPI(row db.GetLimitProfileWithLimitsByRefRow) gen.TenantGuardrailProfile {
 	return gen.TenantGuardrailProfile{
-		ID: stduuid.UUID(row.ProfileID), ProfileRef: row.ProfileRef, DisplayName: row.DisplayName,
+		ID: row.ProfileID, ProfileRef: row.ProfileRef, DisplayName: row.DisplayName,
 		Description: optionalNilString(row.Description), IsActive: row.IsActive, IsDefault: row.IsDefault,
 		Limits: quotaValuesAPI(limitsFromProfileRow(row)),
 	}
@@ -20,7 +18,7 @@ func toProfileAPI(row db.GetLimitProfileWithLimitsByRefRow) gen.TenantGuardrailP
 // toListedProfileAPI maps a profile from a list query.
 func toListedProfileAPI(row db.ListLimitProfilesRow) gen.TenantGuardrailProfile {
 	return gen.TenantGuardrailProfile{
-		ID: stduuid.UUID(row.ProfileID), ProfileRef: row.ProfileRef, DisplayName: row.DisplayName,
+		ID: row.ProfileID, ProfileRef: row.ProfileRef, DisplayName: row.DisplayName,
 		Description: optionalNilString(row.Description), IsActive: row.IsActive, IsDefault: row.IsDefault,
 		Limits: quotaValuesAPI(limitsFromListRow(row)),
 	}
@@ -29,10 +27,10 @@ func toListedProfileAPI(row db.ListLimitProfilesRow) gen.TenantGuardrailProfile 
 // toQuotaAPI maps a workspace's quotas and usage.
 func toQuotaAPI(view View) gen.TenantQuota {
 	return gen.TenantQuota{
-		TenantID:   stduuid.UUID(view.TenantID),
+		TenantID:   view.TenantID,
 		TenantSlug: view.TenantSlug,
 		GuardrailProfile: gen.TenantQuotaGuardrailProfile{
-			ID: stduuid.UUID(view.Effective.ProfileID), ProfileRef: view.Effective.ProfileRef,
+			ID: view.Effective.ProfileID, ProfileRef: view.Effective.ProfileRef,
 			DisplayName: view.Effective.ProfileDisplayName, IsActive: view.Effective.ProfileIsActive,
 		},
 		Effective: toEffectiveAPI(view.Effective),
@@ -44,7 +42,7 @@ func toQuotaAPI(view View) gen.TenantQuota {
 // toOverridesAPI maps a workspace's overrides.
 func toOverridesAPI(overrides Overrides) gen.TenantGuardrailOverrides {
 	return gen.TenantGuardrailOverrides{
-		TenantID:   stduuid.UUID(overrides.TenantID),
+		TenantID:   overrides.TenantID,
 		TenantSlug: overrides.TenantSlug,
 		Overrides:  quotaValuesFromPatchAPI(overrides.Limits),
 	}
@@ -54,7 +52,7 @@ func toOverridesAPI(overrides Overrides) gen.TenantGuardrailOverrides {
 // fields have no stored value and stay unset.
 func toEffectiveAPI(row db.GetEffectiveTenantQuotasRow) gen.EffectiveTenantQuotas {
 	return gen.EffectiveTenantQuotas{
-		ProfileID: stduuid.UUID(row.ProfileID), ProfileRef: row.ProfileRef,
+		ProfileID: row.ProfileID, ProfileRef: row.ProfileRef,
 		ProfileDisplayName: row.ProfileDisplayName, ProfileIsActive: row.ProfileIsActive,
 		MaxSubmissionListeners:               optLimit(row.MaxSubmissionListeners),
 		MaxMtaListeners:                      optLimit(row.MaxMtaListeners),
@@ -125,7 +123,7 @@ func toUsageAPI(row db.GetTenantQuotaUsageRow) gen.TenantQuotaUsage {
 	if scoped, ok := decodeSetScopedUsage(row.RecipientSetMembersPerSet); ok {
 		usage.RecipientSetMembersPerSet = gen.NewOptRecipientSetScopedQuotaUsage(gen.RecipientSetScopedQuotaUsage{
 			Usage:          gen.NonNegativeInt64(scoped.Usage),
-			RecipientSetID: stduuid.UUID(scoped.RecipientSetID),
+			RecipientSetID: scoped.RecipientSetID,
 			SetRef:         scoped.SetRef,
 			DisplayName:    optionalNilString(scoped.DisplayName),
 		})
@@ -137,7 +135,7 @@ func toUsageAPI(row db.GetTenantQuotaUsageRow) gen.TenantQuotaUsage {
 func listenerScopedAPI(scoped listenerScopedQuotaUsage) gen.ListenerScopedQuotaUsage {
 	return gen.ListenerScopedQuotaUsage{
 		Usage:               gen.NonNegativeInt64(scoped.Usage),
-		ListenerID:          stduuid.UUID(scoped.ListenerID),
+		ListenerID:          scoped.ListenerID,
 		ListenerDisplayName: scoped.ListenerDisplayName,
 	}
 }

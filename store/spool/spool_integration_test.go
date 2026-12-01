@@ -15,7 +15,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/google/uuid"
+	"uuid"
+
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
 	"github.com/stretchr/testify/assert"
@@ -110,7 +111,7 @@ func TestIntegrationOpenNeverCreatesTheBucket(t *testing.T) {
 }
 
 func newKey() string {
-	return objectkey.SpoolKey(uuid.Must(uuid.NewV7()), time.Now(), uuid.Must(uuid.NewV7()))
+	return objectkey.SpoolKey(uuid.NewV7(), time.Now(), uuid.NewV7())
 }
 
 // writeMessage writes size pseudo-random bytes to a temporary file and returns its path and digest.

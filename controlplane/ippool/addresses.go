@@ -7,7 +7,8 @@ import (
 	"net/netip"
 	"time"
 
-	"github.com/google/uuid"
+	"uuid"
+
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 
@@ -43,7 +44,7 @@ func (s *Service) CreateAddress(ctx context.Context, poolID uuid.UUID, in Addres
 	switch {
 	case err == nil && placedElsewhere(existing, poolID):
 		return db.IpAddress{}, ErrAddressConflict
-	case err == nil && existing.PoolID.Valid:
+	case err == nil && existing.PoolID != nil:
 		return existing, nil
 	case err == nil:
 		return s.placeExisting(ctx, poolID, existing, in)
@@ -56,7 +57,7 @@ func (s *Service) CreateAddress(ctx context.Context, poolID uuid.UUID, in Addres
 
 // placedElsewhere reports whether the address belongs to a pool other than poolID.
 func placedElsewhere(address db.IpAddress, poolID uuid.UUID) bool {
-	return address.PoolID.Valid && uuid.UUID(address.PoolID.Bytes) != poolID
+	return address.PoolID != nil && *address.PoolID != poolID
 }
 
 // placeExisting moves an agent-reported address that no pool holds yet into the pool.
@@ -127,7 +128,7 @@ func (s *Service) ListAddresses(ctx context.Context, poolID uuid.UUID, page api.
 		return nil, err
 	}
 	params := db.ListIPAddressesByPoolParams{
-		PoolID: pgtype.UUID{Bytes: poolID, Valid: true}, Limit: page.Limit(),
+		PoolID: &poolID, Limit: page.Limit(),
 	}
 	if page.HasCursor() {
 		afterID, err := uuid.Parse(page.Cursor[0])
@@ -156,7 +157,7 @@ func (s *Service) ListUnassigned(ctx context.Context) ([]db.IpAddress, error) {
 // GetAddress returns a pool's address. An address in another pool is not found.
 func (s *Service) GetAddress(ctx context.Context, poolID, addressID uuid.UUID) (db.IpAddress, error) {
 	address, err := s.store.GetIPAddressByPool(ctx, db.GetIPAddressByPoolParams{
-		ID: addressID, PoolID: pgtype.UUID{Bytes: poolID, Valid: true},
+		ID: addressID, PoolID: &poolID,
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return db.IpAddress{}, ErrAddressNotFound
@@ -193,7 +194,7 @@ func (s *Service) RemoveAddressFromPool(ctx context.Context, poolID, addressID u
 		return db.IpAddress{}, err
 	}
 	cleared, err := s.store.ClearIPAddressPool(ctx, db.ClearIPAddressPoolParams{
-		ID: addressID, PoolID: pgtype.UUID{Bytes: poolID, Valid: true},
+		ID: addressID, PoolID: &poolID,
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return db.IpAddress{}, ErrAddressStateConflict
@@ -243,7 +244,7 @@ func (s *Service) SetAddressStatus(ctx context.Context, poolID, addressID uuid.U
 
 // activationGate reports why an address cannot become active yet.
 func activationGate(address db.IpAddress) error {
-	if !address.AgentID.Valid || address.PtrHostname == nil || *address.PtrHostname == "" || !address.FcrdnsCheckedAt.Valid {
+	if address.AgentID == nil || address.PtrHostname == nil || *address.PtrHostname == "" || !address.FcrdnsCheckedAt.Valid {
 		return ErrAddressActivationGate
 	}
 	return nil

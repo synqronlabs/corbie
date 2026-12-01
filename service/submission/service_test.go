@@ -8,7 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/google/uuid"
+	"uuid"
+
 	"github.com/jackc/pgx/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -1076,7 +1077,7 @@ func assertSubmissionMessageID(t *testing.T, value string) {
 	require.Len(t, parts, 2)
 	parsedUUID, err := uuid.Parse(parts[0])
 	require.NoError(t, err)
-	assert.Equal(t, uuid.Version(7), parsedUUID.Version())
+	assert.Equal(t, byte(7), parsedUUID[6]>>4)
 	assert.Equal(t, "submit.example.test", parts[1])
 }
 

@@ -5,7 +5,8 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/google/uuid"
+	"uuid"
+
 	"golang.org/x/time/rate"
 
 	"corbie.sh/config"
@@ -95,7 +96,7 @@ func (l *learningLimiter) allowPreAuth(key string) bool {
 }
 
 func (l *learningLimiter) allowTenant(tenantID uuid.UUID) bool {
-	if l == nil || tenantID == uuid.Nil {
+	if l == nil || tenantID == uuid.Nil() {
 		return true
 	}
 	return l.allow(l.tenant, tenantID.String(), l.tenantRate, l.tenantBurst)

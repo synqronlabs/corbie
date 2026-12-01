@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/go-jose/go-jose/v4"
-	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/zitadel/oidc/v3/pkg/oidc"
 	"github.com/zitadel/oidc/v3/pkg/op"
@@ -122,7 +121,7 @@ func (s *Storage) GetDeviceAuthorizatonState(ctx context.Context, clientID, devi
 	switch authorization.Status {
 	case "approved", "consumed":
 		state.Done = true
-		state.Subject = uuid.UUID(authorization.InstallationID.Bytes).String()
+		state.Subject = authorization.InstallationID.String()
 		state.Scopes = authorization.GrantedScopes
 		if authorization.ApprovedAt.Valid {
 			state.AuthTime = authorization.ApprovedAt.Time

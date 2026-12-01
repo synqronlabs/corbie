@@ -8,7 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/google/uuid"
+	"uuid"
+
 	"github.com/synqronlabs/raven/mail"
 	"go.opentelemetry.io/otel/attribute"
 
@@ -158,7 +159,7 @@ func (d routingDecision) traceAttributes() []attribute.KeyValue {
 		attribute.String("corbie.smtp.routing_terminal_action", d.TerminalAction),
 		attribute.Bool("corbie.smtp.routing_used_listener_default", d.UsedListenerDefault),
 	}
-	if d.Outcome != nil && d.Outcome.RevisionID != uuid.Nil {
+	if d.Outcome != nil && d.Outcome.RevisionID != uuid.Nil() {
 		attrs = append(attrs, attribute.Int64("corbie.smtp.routing_script_revision", int64(d.Outcome.Revision)))
 	}
 	if d.Outcome != nil && d.Outcome.Fault != nil {

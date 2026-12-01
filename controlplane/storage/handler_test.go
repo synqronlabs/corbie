@@ -6,7 +6,6 @@ import (
 	"testing"
 	"uuid"
 
-	googleuuid "github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -39,7 +38,7 @@ func newTestHandler(t *testing.T, store *fakeStore, secretStore *fakeSecrets) *H
 func TestCreateStorageIntegrationAnswersWithItsLocation(t *testing.T) {
 	store := newFakeStore()
 	handler := newTestHandler(t, store, &fakeSecrets{})
-	ctx := tenant.WithTenant(context.Background(), tenant.Tenant{ID: googleuuid.New()})
+	ctx := tenant.WithTenant(context.Background(), tenant.Tenant{ID: uuid.New()})
 
 	res, err := handler.CreateStorageIntegration(ctx, &gen.CreateStorageIntegrationRequest{
 		StorageRef: "archive", DisplayName: "Archive", AccessKey: "access", SecretKey: "secret",
@@ -58,7 +57,7 @@ func TestCreateStorageIntegrationAnswersWithItsLocation(t *testing.T) {
 
 func TestCreateStorageIntegrationAnswersValidationWithAProblem(t *testing.T) {
 	handler := newTestHandler(t, newFakeStore(), &fakeSecrets{})
-	ctx := tenant.WithTenant(context.Background(), tenant.Tenant{ID: googleuuid.New()})
+	ctx := tenant.WithTenant(context.Background(), tenant.Tenant{ID: uuid.New()})
 
 	res, err := handler.CreateStorageIntegration(ctx, &gen.CreateStorageIntegrationRequest{
 		StorageRef: "archive", DisplayName: "Archive", AccessKey: "access", SecretKey: "secret",
@@ -77,7 +76,7 @@ func TestGetStorageIntegrationMapsAMissingRowToNotFound(t *testing.T) {
 	store := newFakeStore()
 	store.getErr = pgx.ErrNoRows
 	handler := newTestHandler(t, store, &fakeSecrets{})
-	ctx := tenant.WithTenant(context.Background(), tenant.Tenant{ID: googleuuid.New()})
+	ctx := tenant.WithTenant(context.Background(), tenant.Tenant{ID: uuid.New()})
 
 	res, err := handler.GetStorageIntegration(ctx, gen.GetStorageIntegrationParams{IntegrationID: uuid.New()})
 	require.NoError(t, err)

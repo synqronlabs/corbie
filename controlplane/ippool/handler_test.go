@@ -3,11 +3,9 @@ package ippool
 import (
 	"context"
 	"testing"
-	stduuid "uuid"
+	"uuid"
 
-	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -17,7 +15,7 @@ import (
 
 func TestGetIPPoolNotFoundMapsTo404(t *testing.T) {
 	handler := NewHandler(newService(t, &fakeStore{poolErr: pgx.ErrNoRows}), nil, newErrors(t))
-	res, err := handler.GetIPPool(context.Background(), gen.GetIPPoolParams{PoolID: stduuid.UUID(uuid.New())})
+	res, err := handler.GetIPPool(context.Background(), gen.GetIPPoolParams{PoolID: uuid.New()})
 	require.NoError(t, err)
 	notFound, ok := res.(*gen.NotFoundHeaders)
 	require.True(t, ok, "got %T", res)
@@ -47,12 +45,12 @@ func TestListIPAddressesKeepsStoredStatesTheContractOmits(t *testing.T) {
 		pool: db.IpPool{ID: poolID, Status: poolStatusActive},
 		addresses: []db.IpAddress{{
 			ID: uuid.New(), IpAddress: mustAddr("203.0.113.20"), Status: addressStatusProvisioning,
-			PoolID: pgtype.UUID{Bytes: poolID, Valid: true},
+			PoolID: &poolID,
 		}},
 	}
 	handler := NewHandler(newService(t, store), nil, newErrors(t))
 
-	res, err := handler.ListIPAddresses(context.Background(), gen.ListIPAddressesParams{PoolID: stduuid.UUID(poolID)})
+	res, err := handler.ListIPAddresses(context.Background(), gen.ListIPAddressesParams{PoolID: poolID})
 	require.NoError(t, err)
 	ok, isOK := res.(*gen.ListIPAddressesOKHeaders)
 	require.True(t, isOK, "got %T", res)
@@ -68,7 +66,7 @@ func TestUpdateIPAddressReputationScoreMapsTo422(t *testing.T) {
 
 	res, err := handler.UpdateIPAddressReputationScore(context.Background(),
 		&gen.UpdateIPAddressReputationScoreRequest{ReputationScore: 90},
-		gen.UpdateIPAddressReputationScoreParams{PoolID: stduuid.UUID(poolID), IPAddressID: stduuid.UUID(addressID)},
+		gen.UpdateIPAddressReputationScoreParams{PoolID: poolID, IPAddressID: addressID},
 	)
 	require.NoError(t, err)
 	unprocessable, ok := res.(*gen.UnprocessableContentHeaders)
@@ -86,7 +84,7 @@ func TestCreateDedicatedIPLeaseReturns201WithLocation(t *testing.T) {
 	handler := NewHandler(newService(t, store), nil, newErrors(t))
 
 	res, err := handler.CreateDedicatedIPLease(context.Background(), &gen.CreateDedicatedIPLeaseRequest{
-		TenantSlug: gen.TenantSlug("acme"), PoolID: stduuid.UUID(poolID),
+		TenantSlug: gen.TenantSlug("acme"), PoolID: poolID,
 	})
 	require.NoError(t, err)
 	created, ok := res.(*gen.DedicatedIPLeaseHeaders)
@@ -101,7 +99,7 @@ func TestGetDedicatedIPLeaseNotFoundMapsTo404(t *testing.T) {
 	handler := NewHandler(newService(t, store), nil, newErrors(t))
 
 	res, err := handler.GetDedicatedIPLease(context.Background(), gen.GetDedicatedIPLeaseParams{
-		TenantSlug: gen.TenantSlug("acme"), PoolID: stduuid.UUID(uuid.New()),
+		TenantSlug: gen.TenantSlug("acme"), PoolID: uuid.New(),
 	})
 	require.NoError(t, err)
 	notFound, ok := res.(*gen.NotFoundHeaders)

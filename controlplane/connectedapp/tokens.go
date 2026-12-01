@@ -7,9 +7,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/google/uuid"
+	"uuid"
+
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgtype"
 
 	"corbie.sh/identity"
 	db "corbie.sh/store/postgres/gen"
@@ -41,7 +41,7 @@ func (s *Service) ExchangeDeviceCode(ctx context.Context, clientID, deviceCode s
 		return Tokens{}, err
 	}
 
-	installationID := uuid.UUID(row.AppDeviceAuthorization.InstallationID.Bytes)
+	installationID := *row.AppDeviceAuthorization.InstallationID
 	installation, err := s.store.GetInstallationByID(ctx, installationID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Tokens{}, ErrInvalidGrant
@@ -85,7 +85,7 @@ func deviceStateError(row db.GetDeviceAuthorizationByDeviceCodeRow, now time.Tim
 	case "consumed":
 		return ErrInvalidGrant
 	case "approved":
-		if !row.AppDeviceAuthorization.InstallationID.Valid {
+		if row.AppDeviceAuthorization.InstallationID == nil {
 			return ErrInvalidGrant
 		}
 		return nil
@@ -202,7 +202,7 @@ func (s *Service) revokeAccessToken(ctx context.Context, clientID, token string)
 func (s *Service) issue(ctx context.Context, q db.Querier, installationID uuid.UUID) (Tokens, uuid.UUID, error) {
 	refreshToken, refreshHash, err := identity.NewToken(identity.TokenPrefixAppRefresh)
 	if err != nil {
-		return Tokens{}, uuid.Nil, fmt.Errorf("connectedapp: mint refresh token: %w", err)
+		return Tokens{}, uuid.Nil(), fmt.Errorf("connectedapp: mint refresh token: %w", err)
 	}
 	now := s.now()
 	row, err := q.CreateAppToken(ctx, db.CreateAppTokenParams{
@@ -212,11 +212,11 @@ func (s *Service) issue(ctx context.Context, q db.Querier, installationID uuid.U
 		RefreshExpiresAt: now.Add(RefreshTokenLifetime),
 	})
 	if err != nil {
-		return Tokens{}, uuid.Nil, fmt.Errorf("connectedapp: store token: %w", err)
+		return Tokens{}, uuid.Nil(), fmt.Errorf("connectedapp: store token: %w", err)
 	}
 	accessToken, err := s.crypto.Encrypt(row.ID.String() + ":" + installationID.String())
 	if err != nil {
-		return Tokens{}, uuid.Nil, fmt.Errorf("connectedapp: encrypt access token: %w", err)
+		return Tokens{}, uuid.Nil(), fmt.Errorf("connectedapp: encrypt access token: %w", err)
 	}
 	return Tokens{
 		AccessToken:  accessToken,
@@ -236,9 +236,9 @@ func (s *Service) revokeInstallation(ctx context.Context, tenantID, installation
 	})
 }
 
-func pgtypeUUID(id uuid.UUID) pgtype.UUID {
-	if id == uuid.Nil {
-		return pgtype.UUID{}
+func pgtypeUUID(id uuid.UUID) *uuid.UUID {
+	if id == uuid.Nil() {
+		return nil
 	}
-	return pgtype.UUID{Bytes: id, Valid: true}
+	return &id
 }

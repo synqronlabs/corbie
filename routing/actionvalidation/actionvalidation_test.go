@@ -3,7 +3,8 @@ package actionvalidation
 import (
 	"testing"
 
-	"github.com/google/uuid"
+	"uuid"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -51,7 +52,7 @@ func TestValidateRelayPayloadOptionalPool(t *testing.T) {
 	relayRef, parsedPoolID, err := ValidateSmarthostRelayPayload(SmarthostRelayPayload{RelayRef: " default "})
 	require.NoError(t, err)
 	assert.Equal(t, "default", relayRef)
-	assert.Equal(t, uuid.Nil, parsedPoolID)
+	assert.Equal(t, uuid.Nil(), parsedPoolID)
 
 	relayRef, parsedPoolID, err = ValidateSMTPRelayPayload(SMTPRelayPayload{RelayRef: "internal", PoolID: poolID.String()})
 	require.NoError(t, err)

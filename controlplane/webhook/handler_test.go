@@ -3,7 +3,6 @@ package webhook
 import (
 	"context"
 	"testing"
-	stduuid "uuid"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/stretchr/testify/assert"
@@ -19,7 +18,7 @@ func TestHandlerMapsAMissingEndpointToNotFound(t *testing.T) {
 	h := NewHandler(f.svc, errorsTable(t))
 	ctx := tenant.WithTenant(context.Background(), f.tenant)
 
-	res, err := h.GetWebhookEndpoint(ctx, gen.GetWebhookEndpointParams{EndpointID: stduuid.UUID(f.store.row.ID)})
+	res, err := h.GetWebhookEndpoint(ctx, gen.GetWebhookEndpointParams{EndpointID: f.store.row.ID})
 	require.NoError(t, err)
 	notFound, ok := res.(*gen.NotFoundHeaders)
 	require.Truef(t, ok, "response = %T", res)
@@ -34,7 +33,7 @@ func TestHandlerMapsAReferencedDeactivationToConflict(t *testing.T) {
 	ctx := tenant.WithTenant(context.Background(), f.tenant)
 
 	res, err := h.SetWebhookEndpointActive(ctx, &gen.SetIntegrationActiveRequest{IsActive: false},
-		gen.SetWebhookEndpointActiveParams{Slug: "acme", EndpointID: stduuid.UUID(f.store.row.ID)})
+		gen.SetWebhookEndpointActiveParams{Slug: "acme", EndpointID: f.store.row.ID})
 	require.NoError(t, err)
 	conflict, ok := res.(*gen.ConflictHeaders)
 	require.Truef(t, ok, "response = %T", res)
@@ -47,7 +46,7 @@ func TestHandlerNeverReturnsTheSecretFromGet(t *testing.T) {
 	h := NewHandler(f.svc, errorsTable(t))
 	ctx := tenant.WithTenant(context.Background(), f.tenant)
 
-	res, err := h.GetWebhookEndpoint(ctx, gen.GetWebhookEndpointParams{EndpointID: stduuid.UUID(f.store.row.ID)})
+	res, err := h.GetWebhookEndpoint(ctx, gen.GetWebhookEndpointParams{EndpointID: f.store.row.ID})
 	require.NoError(t, err)
 	found, ok := res.(*gen.WebhookEndpointHeaders)
 	require.Truef(t, ok, "response = %T", res)
@@ -62,7 +61,7 @@ func TestHandlerReportsAnInvalidCredentialAsUnprocessable(t *testing.T) {
 
 	res, err := h.SetWebhookEndpointCredential(ctx,
 		&gen.SetWebhookEndpointCredentialRequest{Header: gen.NewOptString("Cookie"), Value: "a=b"},
-		gen.SetWebhookEndpointCredentialParams{Slug: "acme", EndpointID: stduuid.UUID(f.store.row.ID)})
+		gen.SetWebhookEndpointCredentialParams{Slug: "acme", EndpointID: f.store.row.ID})
 	require.NoError(t, err)
 	unprocessable, ok := res.(*gen.UnprocessableContentHeaders)
 	require.Truef(t, ok, "response = %T", res)

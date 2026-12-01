@@ -7,7 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/google/uuid"
+	"uuid"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -154,7 +155,7 @@ func TestOverviewRejectsAnInvalidIntervalBeforeQuerying(t *testing.T) {
 
 	_, err := svc.Overview(context.Background(), tenant.Tenant{ID: uuid.New()}, IntervalInput{Start: start, End: start.Add(90 * time.Minute)})
 	require.ErrorIs(t, err, ErrInvalidInterval)
-	assert.Equal(t, uuid.Nil, queryer.tenantSeen, "an invalid interval never reaches the ledger")
+	assert.Equal(t, uuid.Nil(), queryer.tenantSeen, "an invalid interval never reaches the ledger")
 }
 
 func TestBreakdownRanksAndReportsTheRemainder(t *testing.T) {

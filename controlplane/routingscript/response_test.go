@@ -5,7 +5,6 @@ import (
 	"log/slog"
 	"testing"
 	"time"
-	stduuid "uuid"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -27,7 +26,7 @@ func TestRevisionToAPIRendersManifestAndDiagnostics(t *testing.T) {
 
 	out, err := revisionToAPI(row)
 	require.NoError(t, err)
-	assert.Equal(t, stduuid.UUID(row.ID), out.ID)
+	assert.Equal(t, row.ID, out.ID)
 	assert.Equal(t, gen.ScriptRevisionStatusPublished, out.Status)
 	assert.True(t, out.Publishable)
 	assert.Equal(t, []string{"hub"}, out.Dependencies.Relay)

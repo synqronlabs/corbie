@@ -11,7 +11,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/google/uuid"
+	"uuid"
+
 	"github.com/synqronlabs/raven/arc"
 	"github.com/synqronlabs/raven/dkim"
 	"go.opentelemetry.io/otel"

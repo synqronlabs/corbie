@@ -10,7 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/google/uuid"
+	"uuid"
+
 	"github.com/stretchr/testify/require"
 
 	events "corbie.sh/api/proto/gen/corbie/v1"
@@ -40,7 +41,7 @@ func TestSubmissionAcceptanceNotificationHasNoRawEmailAndHonorsSetting(t *testin
 	require.NoError(t, os.WriteFile(spoolPath, []byte(message), 0o600))
 	digest := sha256.Sum256([]byte(message))
 	copied := &scratchCopy{root: root, path: spoolPath, object: spool.Object{Key: "tenants/t/messages/m", Size: int64(len(message))}}
-	tenantID, listenerID := uuid.NewString(), uuid.NewString()
+	tenantID, listenerID := uuid.New().String(), uuid.New().String()
 	acceptedAt := time.Date(2026, 10, 13, 12, 0, 0, 0, time.UTC)
 	task := &events.SmtpEgressTask{
 		Metadata: &events.EgressMetadata{

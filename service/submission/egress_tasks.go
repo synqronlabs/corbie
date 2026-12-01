@@ -7,7 +7,8 @@ import (
 
 	routingruntime "corbie.sh/routing/runtime"
 
-	"github.com/google/uuid"
+	"uuid"
+
 	ravenserver "github.com/synqronlabs/raven/server"
 
 	events "corbie.sh/api/proto/gen/corbie/v1"
@@ -39,10 +40,10 @@ func buildEgressTasks(input egressTaskInput, delivery *smtpDelivery) ([]*events.
 	if delivery == nil {
 		return nil, fmt.Errorf("submission smtp delivery is nil")
 	}
-	if input.tenantID == uuid.Nil {
+	if input.tenantID == uuid.Nil() {
 		return nil, fmt.Errorf("submission tenant id is not resolved")
 	}
-	if input.listenerID == uuid.Nil {
+	if input.listenerID == uuid.Nil() {
 		return nil, fmt.Errorf("submission listener id is not resolved")
 	}
 	if input.acceptedAt.IsZero() {

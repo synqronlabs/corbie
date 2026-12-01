@@ -15,7 +15,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/google/uuid"
+	"uuid"
+
 	"github.com/hashicorp/golang-lru/v2/expirable"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -25,6 +26,8 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 	"google.golang.org/protobuf/proto"
+
+	"corbie.sh/uuidutil"
 
 	events "corbie.sh/api/proto/gen/corbie/v1"
 	messaging "corbie.sh/bus"
@@ -747,11 +750,11 @@ func (s *Service) publishFeedbackLedger(ctx context.Context, row db.FeedbackSign
 	s.publishLedger(ctx, event)
 }
 
-func (s *Service) publishSuppressionLedger(ctx context.Context, tenantID uuid.UUID, listenerID pgtype.UUID, row db.FeedbackSignal, scope, reason string, count uint64) {
+func (s *Service) publishSuppressionLedger(ctx context.Context, tenantID uuid.UUID, listenerID *uuid.UUID, row db.FeedbackSignal, scope, reason string, count uint64) {
 	event := s.baseLedgerEvent(row, events.MailEventType_MAIL_EVENT_TYPE_SUPPRESSION_APPLIED)
 	event.TenantId = tenantID.String()
-	if listenerID.Valid {
-		event.ListenerId = uuid.UUID(listenerID.Bytes).String()
+	if listenerID != nil {
+		event.ListenerId = listenerID.String()
 	}
 	event.FeedbackSignalType = row.SignalType
 	event.SuppressionScope = scope
@@ -802,26 +805,26 @@ func deterministicUUID(parts ...string) uuid.UUID {
 		_, _ = hash.Write([]byte(trimmed))
 		_, _ = hash.Write([]byte{0})
 	}
-	return uuid.NewSHA1(eventIDNamespace, hash.Sum(nil))
+	return uuidutil.NewSHA1(eventIDNamespace, hash.Sum(nil))
 }
 
 func parseOptionalUUID(raw string) uuid.UUID {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
-		return uuid.Nil
+		return uuid.Nil()
 	}
 	parsed, err := uuid.Parse(raw)
 	if err != nil {
-		return uuid.Nil
+		return uuid.Nil()
 	}
 	return parsed
 }
 
-func pgUUID(value uuid.UUID) pgtype.UUID {
-	if value == uuid.Nil {
-		return pgtype.UUID{}
+func pgUUID(value uuid.UUID) *uuid.UUID {
+	if value == uuid.Nil() {
+		return nil
 	}
-	return pgtype.UUID{Bytes: value, Valid: true}
+	return &value
 }
 
 func pgTime(value time.Time) pgtype.Timestamptz {
@@ -854,18 +857,18 @@ func normalizeMailbox(value string) string {
 	return normalized
 }
 
-func listenerIDString(value pgtype.UUID) string {
-	if !value.Valid {
+func listenerIDString(value *uuid.UUID) string {
+	if value == nil {
 		return ""
 	}
-	return uuid.UUID(value.Bytes).String()
+	return value.String()
 }
 
-func uuidString(value pgtype.UUID) string {
-	if !value.Valid {
+func uuidString(value *uuid.UUID) string {
+	if value == nil {
 		return ""
 	}
-	return uuid.UUID(value.Bytes).String()
+	return value.String()
 }
 
 func valueString(value *string) string {

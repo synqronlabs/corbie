@@ -3,7 +3,7 @@ package identity
 import (
 	"context"
 
-	"github.com/google/uuid"
+	"uuid"
 )
 
 // Kind is what a principal is.

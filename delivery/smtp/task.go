@@ -6,7 +6,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/google/uuid"
+	"uuid"
+
 	ravenmail "github.com/synqronlabs/raven/mail"
 
 	events "corbie.sh/api/proto/gen/corbie/v1"

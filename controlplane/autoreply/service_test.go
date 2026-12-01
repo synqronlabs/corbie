@@ -5,9 +5,9 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/google/uuid"
+	"uuid"
+
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -44,7 +44,7 @@ type fakeStore struct {
 }
 
 func (f *fakeStore) LockTenantForAutoReplyTemplateCreate(context.Context, uuid.UUID) (uuid.UUID, error) {
-	return uuid.Nil, nil
+	return uuid.Nil(), nil
 }
 
 func (f *fakeStore) CreateAutoReplyTemplate(_ context.Context, arg db.CreateAutoReplyTemplateParams) (db.AutoReplyTemplate, error) {
@@ -197,7 +197,7 @@ func (quotaStub) CountRecipientSetMembers(context.Context, uuid.UUID) (int64, er
 	return 0, nil
 }
 
-func (quotaStub) CountIPAddressesByPool(context.Context, pgtype.UUID) (int64, error) {
+func (quotaStub) CountIPAddressesByPool(context.Context, *uuid.UUID) (int64, error) {
 	return 0, nil
 }
 

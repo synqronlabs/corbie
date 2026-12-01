@@ -3,9 +3,6 @@ package forwarding
 import (
 	"context"
 	"errors"
-	"uuid"
-
-	googleuuid "github.com/google/uuid"
 
 	"corbie.sh/controlplane/api"
 	"corbie.sh/controlplane/api/gen"
@@ -85,7 +82,7 @@ func (h *Handler) GetSMTPForwardDestination(ctx context.Context, params gen.GetS
 	if err != nil {
 		return api.Fail[gen.GetSMTPForwardDestinationRes](ctx, h.errs, err), nil
 	}
-	destination, err := h.svc.Get(ctx, t, googleuuid.UUID(params.DestinationID))
+	destination, err := h.svc.Get(ctx, t, params.DestinationID)
 	if err != nil {
 		return api.Fail[gen.GetSMTPForwardDestinationRes](ctx, h.errs, err), nil
 	}
@@ -112,7 +109,7 @@ func (h *Handler) DeleteSMTPForwardDestination(ctx context.Context, params gen.D
 	if err != nil {
 		return api.Fail[gen.DeleteSMTPForwardDestinationRes](ctx, h.errs, err), nil
 	}
-	if err := h.svc.Delete(ctx, t, googleuuid.UUID(params.DestinationID)); err != nil {
+	if err := h.svc.Delete(ctx, t, params.DestinationID); err != nil {
 		return api.Fail[gen.DeleteSMTPForwardDestinationRes](ctx, h.errs, err), nil
 	}
 	return &gen.DeleteSMTPForwardDestinationNoContent{XTraceID: api.TraceID(ctx)}, nil
@@ -125,7 +122,7 @@ func (h *Handler) SendSMTPForwardDestinationVerification(ctx context.Context, pa
 	if err != nil {
 		return api.Fail[gen.SendSMTPForwardDestinationVerificationRes](ctx, h.errs, err), nil
 	}
-	destination, err := h.svc.SendVerification(ctx, t, googleuuid.UUID(params.DestinationID))
+	destination, err := h.svc.SendVerification(ctx, t, params.DestinationID)
 	if err != nil {
 		return withRetryAfter(api.Fail[gen.SendSMTPForwardDestinationVerificationRes](ctx, h.errs, err), err), nil
 	}
@@ -152,7 +149,7 @@ func (h *Handler) PlatformVerifySMTPForwardDestination(ctx context.Context, req 
 	if !ok {
 		return api.Fail[gen.PlatformVerifySMTPForwardDestinationRes](ctx, h.errs, ErrPlatformAdminRequired), nil
 	}
-	destination, err := h.svc.PlatformVerify(ctx, p, string(params.Slug), googleuuid.UUID(params.DestinationID), req.Reason)
+	destination, err := h.svc.PlatformVerify(ctx, p, string(params.Slug), params.DestinationID, req.Reason)
 	if err != nil {
 		return api.Fail[gen.PlatformVerifySMTPForwardDestinationRes](ctx, h.errs, err), nil
 	}
@@ -192,7 +189,7 @@ func toAPI(destination Destination) gen.SMTPForwardDestination {
 		method.SetTo(gen.SMTPForwardDestinationVerificationMethod(*destination.VerificationMethod))
 	}
 	out := gen.SMTPForwardDestination{
-		ID: uuid.UUID(destination.ID), TenantID: uuid.UUID(destination.TenantID),
+		ID: destination.ID, TenantID: destination.TenantID,
 		DestinationRef: destination.DestinationRef, DisplayName: destination.DisplayName,
 		EmailAddress:       destination.EmailAddress,
 		VerificationStatus: gen.SMTPForwardDestinationVerificationStatus(destination.VerificationStatus),

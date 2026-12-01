@@ -7,9 +7,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/google/uuid"
+	"uuid"
+
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgtype"
 
 	"corbie.sh/controlplane/tenant"
 	"corbie.sh/identity"
@@ -115,24 +115,24 @@ func (s *Service) consume(ctx context.Context, q db.Querier, hash []byte) (db.Wo
 func spend(ctx context.Context, q db.Querier, hash []byte) (db.SystemMailJob, uuid.UUID, error) {
 	job, err := q.GetSystemMailJobByTokenHash(ctx, hash)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return db.SystemMailJob{}, uuid.Nil, ErrNotFound
+		return db.SystemMailJob{}, uuid.Nil(), ErrNotFound
 	}
 	if err != nil {
-		return db.SystemMailJob{}, uuid.Nil, fmt.Errorf("invite: read token: %w", err)
+		return db.SystemMailJob{}, uuid.Nil(), fmt.Errorf("invite: read token: %w", err)
 	}
 	if job.ResourceType == nil || *job.ResourceType != ResourceType || job.ResourceID == nil {
-		return db.SystemMailJob{}, uuid.Nil, ErrNotFound
+		return db.SystemMailJob{}, uuid.Nil(), ErrNotFound
 	}
 	inviteID, err := uuid.Parse(*job.ResourceID)
 	if err != nil {
-		return db.SystemMailJob{}, uuid.Nil, ErrNotFound
+		return db.SystemMailJob{}, uuid.Nil(), ErrNotFound
 	}
 	_, err = q.ConsumeSystemMailJobToken(ctx, db.ConsumeSystemMailJobTokenParams{ID: job.ID, TokenHash: hash})
 	if errors.Is(err, pgx.ErrNoRows) {
-		return db.SystemMailJob{}, uuid.Nil, ErrNotFound
+		return db.SystemMailJob{}, uuid.Nil(), ErrNotFound
 	}
 	if err != nil {
-		return db.SystemMailJob{}, uuid.Nil, fmt.Errorf("invite: consume token: %w", err)
+		return db.SystemMailJob{}, uuid.Nil(), fmt.Errorf("invite: consume token: %w", err)
 	}
 	return job, inviteID, nil
 }
@@ -140,7 +140,7 @@ func spend(ctx context.Context, q db.Querier, hash []byte) (db.SystemMailJob, uu
 // acceptable reports whether the invite, named by the job, may still be accepted: it is the job's
 // workspace's, pending, not already accepted by someone, and not expired.
 func (s *Service) acceptable(inv db.WorkspaceInvite, job db.SystemMailJob) bool {
-	return inv.TenantID == uuid.UUID(job.TenantID.Bytes) && inv.Status == "pending" && !inv.AcceptedBy.Valid &&
+	return inv.TenantID == *job.TenantID && inv.Status == "pending" && inv.AcceptedBy == nil &&
 		s.now().Before(inv.ExpiresAt)
 }
 
@@ -159,14 +159,14 @@ func (s *Service) Confirm(ctx context.Context, t tenant.Tenant, confirmer identi
 		if err != nil {
 			return fmt.Errorf("invite: lock: %w", err)
 		}
-		if inv.Status != "pending" || !inv.AcceptedBy.Valid {
+		if inv.Status != "pending" || inv.AcceptedBy == nil {
 			return ErrNotAwaiting
 		}
 		if identity.Role(inv.Role) == identity.RoleOwner && !isOwner(confirmer) {
 			return ErrOwnerOnly
 		}
-		userID := uuid.UUID(inv.AcceptedBy.Bytes)
-		accepted := acceptance(inv.ID, userID, uuid.UUID(inv.AcceptedIdentityID.Bytes))
+		userID := *inv.AcceptedBy
+		accepted := acceptance(inv.ID, userID, *inv.AcceptedIdentityID)
 		if err := join(ctx, q, inv, userID, accepted); err != nil {
 			return err
 		}
@@ -174,7 +174,7 @@ func (s *Service) Confirm(ctx context.Context, t tenant.Tenant, confirmer identi
 		if err := identity.RecordAudit(ctx, q, identity.AuditEvent{
 			TenantID: &t.ID, ActorID: actorID, ActorKind: actorKind,
 			Action: "invite.confirm", ResourceType: "workspace_invite", ResourceID: inv.ID.String(), Status: "success",
-			Details: map[string]any{"member_id": userID.String(), "identity_id": uuid.UUID(inv.AcceptedIdentityID.Bytes).String(), "role": inv.Role},
+			Details: map[string]any{"member_id": userID.String(), "identity_id": inv.AcceptedIdentityID.String(), "role": inv.Role},
 		}); err != nil {
 			return err
 		}
@@ -197,7 +197,7 @@ func join(ctx context.Context, q db.Querier, inv db.WorkspaceInvite, userID uuid
 
 func acceptance(inviteID, userID, identityID uuid.UUID) db.MarkInviteAcceptedParams {
 	return db.MarkInviteAcceptedParams{
-		ID: inviteID, AcceptedBy: pgtype.UUID{Bytes: userID, Valid: true}, AcceptedIdentityID: pgtype.UUID{Bytes: identityID, Valid: true},
+		ID: inviteID, AcceptedBy: &userID, AcceptedIdentityID: &identityID,
 	}
 }
 
@@ -206,7 +206,7 @@ func Status(inv db.WorkspaceInvite, now time.Time) string {
 	switch {
 	case inv.Status != "pending":
 		return inv.Status
-	case inv.AcceptedBy.Valid:
+	case inv.AcceptedBy != nil:
 		return "awaiting_confirmation"
 	case !now.Before(inv.ExpiresAt):
 		return "expired"

@@ -14,7 +14,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/google/uuid"
+	"uuid"
+
 	"google.golang.org/protobuf/proto"
 
 	"corbie.sh/accept"

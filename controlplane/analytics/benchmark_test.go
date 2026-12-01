@@ -10,9 +10,10 @@ import (
 	"testing"
 	"time"
 
+	"uuid"
+
 	"github.com/ClickHouse/clickhouse-go/v2"
 	chdriver "github.com/ClickHouse/clickhouse-go/v2/lib/driver"
-	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 )
 
@@ -25,13 +26,13 @@ type analyticsBenchmarkConn struct {
 }
 
 func (c *analyticsBenchmarkConn) Query(ctx context.Context, query string, args ...any) (chdriver.Rows, error) {
-	queryID := uuid.NewString()
+	queryID := uuid.New().String()
 	c.record(queryID)
 	return c.conn.Query(clickhouse.Context(ctx, clickhouse.WithQueryID(queryID)), query, args...)
 }
 
 func (c *analyticsBenchmarkConn) QueryRow(ctx context.Context, query string, args ...any) chdriver.Row {
-	queryID := uuid.NewString()
+	queryID := uuid.New().String()
 	c.record(queryID)
 	return c.conn.QueryRow(clickhouse.Context(ctx, clickhouse.WithQueryID(queryID)), query, args...)
 }

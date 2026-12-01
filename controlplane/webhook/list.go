@@ -5,7 +5,8 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/google/uuid"
+	"uuid"
+
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"corbie.sh/controlplane/api"
@@ -50,15 +51,15 @@ func (s *Service) List(ctx context.Context, t tenant.Tenant, page api.Page) ([]d
 // continues from, or the zero values when it starts at either end.
 func pageCursor(page api.Page) (pgtype.Timestamptz, uuid.UUID, error) {
 	if !page.HasCursor() {
-		return pgtype.Timestamptz{}, uuid.Nil, nil
+		return pgtype.Timestamptz{}, uuid.Nil(), nil
 	}
 	createdAt, err := time.Parse(time.RFC3339Nano, page.Cursor[0])
 	if err != nil {
-		return pgtype.Timestamptz{}, uuid.Nil, api.ErrInvalidPageToken
+		return pgtype.Timestamptz{}, uuid.Nil(), api.ErrInvalidPageToken
 	}
 	id, err := uuid.Parse(page.Cursor[1])
 	if err != nil {
-		return pgtype.Timestamptz{}, uuid.Nil, api.ErrInvalidPageToken
+		return pgtype.Timestamptz{}, uuid.Nil(), api.ErrInvalidPageToken
 	}
 	return pgtype.Timestamptz{Time: createdAt, Valid: true}, id, nil
 }

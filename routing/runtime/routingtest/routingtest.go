@@ -8,7 +8,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/google/uuid"
+	"uuid"
 
 	"corbie.sh/routing/luabox"
 	"corbie.sh/routing/policy"

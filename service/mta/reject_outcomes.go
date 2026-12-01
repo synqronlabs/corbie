@@ -7,8 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgtype"
+	"uuid"
 
 	ledger "corbie.sh/api/proto/gen/corbie/v1"
 	mailledger "corbie.sh/ledger"
@@ -46,9 +45,9 @@ func (s *session) persistRejectOutcomes(ctx context.Context, contexts []recipien
 		if err != nil {
 			return fmt.Errorf("parse reject outcome id: %w", err)
 		}
-		var revisionID pgtype.UUID
-		if id := recipientContext.decision.scriptRevisionID(); id != uuid.Nil {
-			revisionID = pgtype.UUID{Bytes: id, Valid: true}
+		var revisionID *uuid.UUID
+		if id := recipientContext.decision.scriptRevisionID(); id != uuid.Nil() {
+			revisionID = &id
 		}
 		_, err = s.routes.UpsertMTARecipientOutcome(ctx, db.UpsertMTARecipientOutcomeParams{
 			ID:                  id,

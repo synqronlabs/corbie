@@ -3,9 +3,6 @@ package connectedapp
 import (
 	"context"
 	"errors"
-	stduuid "uuid"
-
-	"github.com/google/uuid"
 
 	"corbie.sh/controlplane/api"
 	"corbie.sh/controlplane/api/gen"
@@ -43,7 +40,7 @@ func (h *Handler) GetConnectedAppVerification(ctx context.Context, params gen.Ge
 	}
 	workspaces := make([]gen.Membership, len(verification.Workspaces))
 	for i, workspace := range verification.Workspaces {
-		workspaces[i] = gen.Membership{TenantID: stduuid.UUID(workspace.ID), Slug: gen.TenantSlug(workspace.Slug), Role: gen.MemberRole(workspace.Role)}
+		workspaces[i] = gen.Membership{TenantID: workspace.ID, Slug: gen.TenantSlug(workspace.Slug), Role: gen.MemberRole(workspace.Role)}
 	}
 	return &gen.ConnectedAppVerificationHeaders{
 		XTraceID: api.TraceID(ctx),
@@ -101,7 +98,7 @@ func (h *Handler) RevokeConnectedApp(ctx context.Context, params gen.RevokeConne
 	if !ok {
 		return api.Fail[gen.RevokeConnectedAppRes](ctx, h.errs, errNoPrincipal), nil
 	}
-	if err := h.svc.RevokeInstallation(ctx, t, actor, uuid.UUID(params.InstallationID)); err != nil {
+	if err := h.svc.RevokeInstallation(ctx, t, actor, params.InstallationID); err != nil {
 		return api.Fail[gen.RevokeConnectedAppRes](ctx, h.errs, err), nil
 	}
 	return &gen.RevokeConnectedAppNoContent{XTraceID: api.TraceID(ctx)}, nil
@@ -109,7 +106,7 @@ func (h *Handler) RevokeConnectedApp(ctx context.Context, params gen.RevokeConne
 
 func toAPI(installation Installation) gen.ConnectedAppInstallation {
 	out := gen.ConnectedAppInstallation{
-		ID:         stduuid.UUID(installation.ID),
+		ID:         installation.ID,
 		AppName:    installation.AppName,
 		ClientID:   installation.ClientID,
 		Scopes:     installation.Scopes,

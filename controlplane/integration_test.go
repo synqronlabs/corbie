@@ -7,7 +7,8 @@ import (
 	"log/slog"
 	"testing"
 
-	"github.com/google/uuid"
+	"uuid"
+
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -221,7 +222,7 @@ func TestIntegrationAuditListIsTenantScoped(t *testing.T) {
 	rows, err := svc.ListAudit(ctx, acme, audit.Filter{}, page)
 	require.NoError(t, err)
 	require.Len(t, rows, 1)
-	assert.Equal(t, acme.ID, uuid.UUID(rows[0].TenantID.Bytes))
+	assert.Equal(t, acme.ID, *rows[0].TenantID)
 }
 
 func TestIntegrationSuppressionCreateAndTenantScope(t *testing.T) {

@@ -5,7 +5,8 @@ import (
 	"log/slog"
 	"testing"
 
-	"github.com/google/uuid"
+	"uuid"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -36,7 +37,7 @@ func TestGetTenantQuotasUsesResolvedTenant(t *testing.T) {
 	require.NoError(t, err)
 	got, ok := res.(*gen.TenantQuotaHeaders)
 	require.True(t, ok)
-	assert.Equal(t, tenantID, uuid.UUID(got.Response.TenantID))
+	assert.Equal(t, tenantID, got.Response.TenantID)
 	assert.Equal(t, "acme", got.Response.TenantSlug)
 	assert.EqualValues(t, 3, got.Response.Usage.Domains)
 	assert.True(t, got.Response.OverLimit["max_domains"])
@@ -55,7 +56,7 @@ func TestListProfilesMapsPage(t *testing.T) {
 	got, ok := res.(*gen.ListTenantGuardrailProfilesOKHeaders)
 	require.True(t, ok)
 	require.Len(t, got.Response, 1)
-	assert.Equal(t, profileID, uuid.UUID(got.Response[0].ID))
+	assert.Equal(t, profileID, got.Response[0].ID)
 	assert.Equal(t, "standard", got.Response[0].ProfileRef)
 	domains, ok := got.Response[0].Limits.MaxDomains.Get()
 	require.True(t, ok)
@@ -89,7 +90,7 @@ func TestPutOverridesMapsStoredValues(t *testing.T) {
 	require.NoError(t, err)
 	got, ok := res.(*gen.TenantGuardrailOverridesHeaders)
 	require.True(t, ok)
-	assert.Equal(t, tenantID, uuid.UUID(got.Response.TenantID))
+	assert.Equal(t, tenantID, got.Response.TenantID)
 	domains, ok := got.Response.Overrides.MaxDomains.Get()
 	require.True(t, ok)
 	assert.EqualValues(t, 5, domains)

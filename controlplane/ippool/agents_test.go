@@ -8,7 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/google/uuid"
+	"uuid"
+
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/stretchr/testify/assert"
@@ -98,7 +99,7 @@ func (f *fakeAgents) BumpEdgeAgentGeneration(context.Context, uuid.UUID) (db.Edg
 	return f.bumped, f.bumpErr
 }
 
-func (f *fakeAgents) ListEdgeAgentPoolIDs(context.Context, pgtype.UUID) ([]uuid.UUID, error) {
+func (f *fakeAgents) ListEdgeAgentPoolIDs(context.Context, *uuid.UUID) ([]uuid.UUID, error) {
 	if len(f.poolIDs) == 0 {
 		return nil, nil
 	}
@@ -107,7 +108,7 @@ func (f *fakeAgents) ListEdgeAgentPoolIDs(context.Context, pgtype.UUID) ([]uuid.
 	return f.poolIDs[index], nil
 }
 
-func (f *fakeAgents) ListIPAddressesByAgent(context.Context, pgtype.UUID) ([]db.IpAddress, error) {
+func (f *fakeAgents) ListIPAddressesByAgent(context.Context, *uuid.UUID) ([]db.IpAddress, error) {
 	return f.addresses, nil
 }
 
@@ -340,7 +341,7 @@ func TestReportRefusesAnAddressAnotherAgentHolds(t *testing.T) {
 	store := &fakeAgents{
 		agent:           db.EdgeAgent{ID: agentID, Status: agentStatusActive, ConfigGeneration: 1},
 		reportedAgent:   db.EdgeAgent{ID: agentID, Status: agentStatusActive, ConfigGeneration: 1},
-		existingAddress: db.IpAddress{AgentID: pgtype.UUID{Bytes: uuid.New(), Valid: true}},
+		existingAddress: db.IpAddress{AgentID: ptr(uuid.New())},
 		poolIDs:         [][]uuid.UUID{{}},
 	}
 	svc := newAgentService(t, store, &fakePublisher{}, fakeCredentials{})

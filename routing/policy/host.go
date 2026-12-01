@@ -14,7 +14,7 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/google/uuid"
+	"uuid"
 
 	"corbie.sh/mail/mailaddr"
 	"corbie.sh/mail/mailfacts"

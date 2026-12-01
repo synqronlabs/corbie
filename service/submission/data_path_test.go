@@ -21,7 +21,8 @@ import (
 	"corbie.sh/accept"
 	"corbie.sh/routing/runtime/routingtest"
 
-	"github.com/google/uuid"
+	"uuid"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
@@ -72,7 +73,7 @@ func TestSessionDataRejectsWhenEgressTaskBuildFails(t *testing.T) {
 		tracer:     tracer,
 		ctx:        ctx,
 		span:       span,
-		sessionID:  uuid.NewString(),
+		sessionID:  uuid.New().String(),
 		domain:     "submit.example.test",
 		conn:       conn,
 		scratchDir: spoolRoot,
@@ -178,7 +179,7 @@ func TestSessionDataAddRecipientPublishesExpandedEnvelope(t *testing.T) {
 		tracer:     tracer,
 		ctx:        ctx,
 		span:       span,
-		sessionID:  uuid.NewString(),
+		sessionID:  uuid.New().String(),
 		domain:     "submit.example.test",
 		conn:       conn,
 		scratchDir: spoolRoot,
@@ -286,7 +287,7 @@ func TestSessionDataStoresTheCopyAndClearsScratch(t *testing.T) {
 		tracer:     tracer,
 		ctx:        ctx,
 		span:       span,
-		sessionID:  uuid.NewString(),
+		sessionID:  uuid.New().String(),
 		domain:     "submit.example.test",
 		conn:       conn,
 		scratchDir: scratchDir,
@@ -372,7 +373,7 @@ func TestSessionDataDefersWhenPublishFails(t *testing.T) {
 		tracer:     tracer,
 		ctx:        ctx,
 		span:       span,
-		sessionID:  uuid.NewString(),
+		sessionID:  uuid.New().String(),
 		domain:     "submit.example.test",
 		conn:       conn,
 		scratchDir: spoolRoot,
@@ -447,7 +448,7 @@ func TestSessionDataRejectsWhenTaskMessageIDStampingCreatesInvalidHeaders(t *tes
 		tracer:    tracer,
 		ctx:       ctx,
 		span:      span,
-		sessionID: uuid.NewString(),
+		sessionID: uuid.New().String(),
 		domain:    "bad domain",
 		conn:      conn,
 		rules:     queries,
@@ -535,7 +536,7 @@ func TestSessionDataClassifiesBodyReadFailures(t *testing.T) {
 				tracer:     tracer,
 				ctx:        ctx,
 				span:       span,
-				sessionID:  uuid.NewString(),
+				sessionID:  uuid.New().String(),
 				domain:     "submit.example.test",
 				conn:       conn,
 				scratchDir: t.TempDir(),

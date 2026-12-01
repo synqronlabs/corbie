@@ -8,7 +8,8 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/google/uuid"
+	"uuid"
+
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/nats-io/nats.go/jetstream"
@@ -305,13 +306,13 @@ func (j *Journal) converge(ctx context.Context, pool db.IpPool) (bool, error) {
 // PublishAgentConfig writes an agent's configuration entry, which carries its addresses, their
 // warmup, and the generation that tells the agent to reconnect when its pools change.
 func (j *Journal) PublishAgentConfig(ctx context.Context, agentID uuid.UUID, generation int64) error {
-	if agentID == uuid.Nil {
+	if agentID == uuid.Nil() {
 		return errors.New("ippool: an agent configuration needs an agent ID")
 	}
 	if generation <= 0 {
 		return errors.New("ippool: an agent configuration needs a positive generation")
 	}
-	addresses, err := j.store.ListIPAddressesByAgent(ctx, pgtype.UUID{Bytes: agentID, Valid: true})
+	addresses, err := j.store.ListIPAddressesByAgent(ctx, &agentID)
 	if err != nil {
 		return fmt.Errorf("ippool: list agent %s addresses: %w", agentID, err)
 	}
@@ -349,14 +350,14 @@ func (j *Journal) agentIP(ctx context.Context, address db.IpAddress) (*events.Ag
 		SentToday:     uint64(address.SentToday), // #nosec G115 -- sent_today is a non-negative DB count
 		SentTodayDate: addressDate(address.SentTodayDate),
 	}
-	if address.PoolID.Valid {
-		out.PoolId = uuid.UUID(address.PoolID.Bytes).String()
+	if address.PoolID != nil {
+		out.PoolId = address.PoolID.String()
 	}
 	if address.WarmupStartedAt.Valid {
 		out.WarmupStartedAtUnixMs = address.WarmupStartedAt.Time.UnixMilli()
 	}
-	if address.WarmupScheduleID.Valid {
-		schedule, err := j.warmupSchedule(ctx, uuid.UUID(address.WarmupScheduleID.Bytes))
+	if address.WarmupScheduleID != nil {
+		schedule, err := j.warmupSchedule(ctx, *address.WarmupScheduleID)
 		if err != nil {
 			return nil, err
 		}

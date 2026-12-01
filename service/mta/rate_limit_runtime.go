@@ -7,7 +7,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/google/uuid"
+	"uuid"
+
 	ravenserver "github.com/synqronlabs/raven/server"
 
 	"corbie.sh/config"
@@ -239,7 +240,7 @@ func scopesForRecipients(recipients []acceptedRecipient) []rateLimitScope {
 	}
 	seen := make(map[uuid.UUID]rateLimitScope)
 	for _, recipient := range recipients {
-		if recipient.feedback || recipient.route.MtaListenerID == uuid.Nil || recipient.route.TenantID == uuid.Nil {
+		if recipient.feedback || recipient.route.MtaListenerID == uuid.Nil() || recipient.route.TenantID == uuid.Nil() {
 			continue
 		}
 		seen[recipient.route.MtaListenerID] = rateLimitScope{

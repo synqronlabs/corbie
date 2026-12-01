@@ -4,7 +4,8 @@ import (
 	"context"
 	"testing"
 
-	"github.com/google/uuid"
+	"uuid"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -73,8 +74,8 @@ func TestLearningCorpusUserRequiresTenantAndListener(t *testing.T) {
 	listenerID := uuid.New()
 
 	assert.Equal(t, tenantID.String()+":"+listenerID.String(), LearningCorpusUser(tenantID, listenerID))
-	assert.Empty(t, LearningCorpusUser(uuid.Nil, listenerID))
-	assert.Empty(t, LearningCorpusUser(tenantID, uuid.Nil))
+	assert.Empty(t, LearningCorpusUser(uuid.Nil(), listenerID))
+	assert.Empty(t, LearningCorpusUser(tenantID, uuid.Nil()))
 }
 
 type recordingRspamdLearner struct {

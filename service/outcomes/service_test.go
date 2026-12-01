@@ -9,7 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/google/uuid"
+	"uuid"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/proto"
@@ -65,12 +66,12 @@ func newTestService(t *testing.T, ledger *recordedLedger, notifier *recordedNoti
 }
 
 func testOutcome(result events.DeliveryResult) *events.DeliveryOutcome {
-	taskID := uuid.NewString()
+	taskID := uuid.New().String()
 	return &events.DeliveryOutcome{
 		OutcomeId:        smtp.OutcomeID(taskID, 2),
 		OccurredAtUnixMs: time.Unix(1_800_000_000, 0).UnixMilli(),
 		Metadata: &events.EgressMetadata{
-			TaskId: taskID, TenantId: uuid.NewString(), ListenerId: uuid.NewString(), AcceptedAtUtc: 1_799_999_000,
+			TaskId: taskID, TenantId: uuid.New().String(), ListenerId: uuid.New().String(), AcceptedAtUtc: 1_799_999_000,
 			MailDirection: events.MailDirection_MAIL_DIRECTION_OUTBOUND,
 		},
 		Payload: &events.Payload{

@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/google/uuid"
+	"uuid"
 
 	"corbie.sh/rspamd"
 )
@@ -53,10 +53,10 @@ func (b *RspamdLearningBridge) Learn(ctx context.Context, input LearningInput) e
 	if b == nil || b.client == nil {
 		return fmt.Errorf("rspamd learning bridge is not configured")
 	}
-	if input.TenantID == uuid.Nil {
+	if input.TenantID == uuid.Nil() {
 		return fmt.Errorf("learning tenant_id is required")
 	}
-	if input.ListenerID == uuid.Nil {
+	if input.ListenerID == uuid.Nil() {
 		return fmt.Errorf("learning listener_id is required")
 	}
 	if len(input.RawMIME) == 0 {
@@ -72,7 +72,7 @@ func (b *RspamdLearningBridge) Learn(ctx context.Context, input LearningInput) e
 // LearningCorpusUser derives the per-listener Rspamd corpus name from tenant
 // and listener IDs. Missing IDs yield empty for upstream rejection.
 func LearningCorpusUser(tenantID, listenerID uuid.UUID) string {
-	if tenantID == uuid.Nil || listenerID == uuid.Nil {
+	if tenantID == uuid.Nil() || listenerID == uuid.Nil() {
 		return ""
 	}
 	return tenantID.String() + ":" + listenerID.String()

@@ -10,7 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/google/uuid"
+	"uuid"
+
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
 	"github.com/stretchr/testify/assert"
@@ -85,7 +86,7 @@ func (b *edgeBus) publishTask(t *testing.T, tenantID uuid.UUID) *events.SmtpEgre
 	require.NoError(t, err)
 	task := &events.SmtpEgressTask{
 		Metadata: &events.EgressMetadata{
-			TaskId: uuid.NewString(), TenantId: tenantID.String(), ListenerId: uuid.NewString(), AcceptedAtUtc: time.Now().Unix(),
+			TaskId: uuid.New().String(), TenantId: tenantID.String(), ListenerId: uuid.New().String(), AcceptedAtUtc: time.Now().Unix(),
 		},
 		Payload: &events.Payload{
 			SpoolKey: object.Key, SizeBytes: object.Size, Sha256: object.SHA256,

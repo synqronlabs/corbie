@@ -6,7 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/google/uuid"
+	"uuid"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	ravenmail "github.com/synqronlabs/raven/mail"
@@ -51,9 +52,9 @@ func validTask(t *testing.T, accepted time.Time) *events.SmtpEgressTask {
 	t.Helper()
 	return &events.SmtpEgressTask{
 		Metadata: &events.EgressMetadata{
-			TaskId:        uuid.NewString(),
-			TenantId:      uuid.NewString(),
-			ListenerId:    uuid.NewString(),
+			TaskId:        uuid.New().String(),
+			TenantId:      uuid.New().String(),
+			ListenerId:    uuid.New().String(),
 			AcceptedAtUtc: accepted.Unix(),
 		},
 		Payload: &events.Payload{

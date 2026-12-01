@@ -4,9 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-
-	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgtype"
+	"uuid"
 
 	db "corbie.sh/store/postgres/gen"
 )
@@ -42,9 +40,9 @@ func RecordAudit(ctx context.Context, q db.Querier, event AuditEvent) error {
 		}
 		details = encoded
 	}
-	var tenantID pgtype.UUID
+	var tenantID *uuid.UUID
 	if event.TenantID != nil {
-		tenantID = pgtype.UUID{Bytes: *event.TenantID, Valid: true}
+		tenantID = event.TenantID
 	}
 	var resourceID *string
 	if event.ResourceID != "" {

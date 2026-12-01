@@ -9,9 +9,9 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/google/uuid"
+	"uuid"
+
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgtype"
 
 	"corbie.sh/controlplane/api"
 	"corbie.sh/controlplane/tenant"
@@ -163,7 +163,7 @@ func (s *Service) enqueueWelcome(ctx context.Context, q db.Querier, workspace db
 	_, err = q.EnqueueSystemMailJob(ctx, db.EnqueueSystemMailJobParams{
 		Kind:        string(systemmail.KindWorkspaceWelcome),
 		DedupeKey:   "workspace_welcome:" + workspace.ID.String(),
-		TenantID:    pgtype.UUID{Bytes: workspace.ID, Valid: true},
+		TenantID:    &workspace.ID,
 		TenantSlug:  &slug,
 		Recipient:   *user.Email,
 		Payload:     payload,

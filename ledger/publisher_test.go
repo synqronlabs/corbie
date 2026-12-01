@@ -9,7 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/google/uuid"
+	"uuid"
+
 	"github.com/nats-io/nats.go/jetstream"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -217,18 +218,18 @@ func TestPublishRequiredTreatsDuplicateConflictAsSuccess(t *testing.T) {
 
 func TestPublishAcceptanceBatchRequiredTreatsDuplicateConflictAsSuccess(t *testing.T) {
 	pub := &recordingPublisher{err: duplicateMessageConflictError()}
-	batchID := uuid.NewString()
+	batchID := uuid.New().String()
 
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	err := PublishAcceptanceBatchRequired(ctx, pub, batchID, []AcceptanceInput{{
 		EventType:      corbiev1.MailEventType_MAIL_EVENT_TYPE_MESSAGE_MTA_ACCEPTED,
 		SourceService:  SourceSMTPMTA,
-		TenantID:       uuid.NewString(),
-		ListenerID:     uuid.NewString(),
+		TenantID:       uuid.New().String(),
+		ListenerID:     uuid.New().String(),
 		Direction:      corbiev1.MailDirection_MAIL_DIRECTION_INBOUND,
 		StreamType:     corbiev1.MailStreamType_MAIL_STREAM_TYPE_TRANSACTIONAL,
-		TransactionRef: uuid.NewString(),
+		TransactionRef: uuid.New().String(),
 		Sender:         "sender@sender.test",
 		SizeBytes:      128,
 		OccurredAt:     time.Unix(1700000000, 0).UTC(),
@@ -245,7 +246,7 @@ func duplicateMessageConflictError() error {
 
 func TestPublishAcceptanceBatchUsesStableBatchIdentity(t *testing.T) {
 	pub := &recordingPublisher{}
-	batchID := uuid.NewString()
+	batchID := uuid.New().String()
 	acceptedAt := time.Unix(1700000000, 123000000).UTC()
 	acceptedHash := sha256.Sum256([]byte("Subject: accepted\r\n\r\nbody\r\n"))
 
@@ -254,8 +255,8 @@ func TestPublishAcceptanceBatchUsesStableBatchIdentity(t *testing.T) {
 	err := PublishAcceptanceBatchRequired(ctx, pub, batchID, []AcceptanceInput{{
 		EventType:         corbiev1.MailEventType_MAIL_EVENT_TYPE_MESSAGE_MTA_ACCEPTED,
 		SourceService:     SourceSMTPMTA,
-		TenantID:          uuid.NewString(),
-		ListenerID:        uuid.NewString(),
+		TenantID:          uuid.New().String(),
+		ListenerID:        uuid.New().String(),
 		Direction:         corbiev1.MailDirection_MAIL_DIRECTION_INBOUND,
 		StreamType:        corbiev1.MailStreamType_MAIL_STREAM_TYPE_MARKETING,
 		TransactionRef:    batchID,
@@ -284,11 +285,11 @@ func TestAcceptanceEventRejectsMalformedAcceptedHash(t *testing.T) {
 	_, err := AcceptanceEvent(AcceptanceInput{
 		EventType:         corbiev1.MailEventType_MAIL_EVENT_TYPE_MESSAGE_MTA_ACCEPTED,
 		SourceService:     SourceSMTPMTA,
-		TenantID:          uuid.NewString(),
-		ListenerID:        uuid.NewString(),
+		TenantID:          uuid.New().String(),
+		ListenerID:        uuid.New().String(),
 		Direction:         corbiev1.MailDirection_MAIL_DIRECTION_INBOUND,
 		StreamType:        corbiev1.MailStreamType_MAIL_STREAM_TYPE_TRANSACTIONAL,
-		TransactionRef:    uuid.NewString(),
+		TransactionRef:    uuid.New().String(),
 		OccurredAt:        time.Unix(1700000000, 0),
 		AcceptedEMLSHA256: []byte{0x01, 0x02},
 	})
@@ -297,12 +298,12 @@ func TestAcceptanceEventRejectsMalformedAcceptedHash(t *testing.T) {
 }
 
 func TestAcceptanceBatchIsStableAcrossRebuild(t *testing.T) {
-	batchID := uuid.NewString()
+	batchID := uuid.New().String()
 	input := AcceptanceInput{
 		EventType:      corbiev1.MailEventType_MAIL_EVENT_TYPE_MESSAGE_SUBMISSION_ACCEPTED,
 		SourceService:  SourceSMTPSubmission,
-		TenantID:       uuid.NewString(),
-		ListenerID:     uuid.NewString(),
+		TenantID:       uuid.New().String(),
+		ListenerID:     uuid.New().String(),
 		Direction:      corbiev1.MailDirection_MAIL_DIRECTION_OUTBOUND,
 		StreamType:     corbiev1.MailStreamType_MAIL_STREAM_TYPE_TRANSACTIONAL,
 		TransactionRef: batchID,
@@ -323,11 +324,11 @@ func TestMTAAcceptanceEventCarriesRspamdScanUnit(t *testing.T) {
 	input := AcceptanceInput{
 		EventType:      corbiev1.MailEventType_MAIL_EVENT_TYPE_MESSAGE_MTA_ACCEPTED,
 		SourceService:  SourceSMTPMTA,
-		TenantID:       uuid.NewString(),
-		ListenerID:     uuid.NewString(),
+		TenantID:       uuid.New().String(),
+		ListenerID:     uuid.New().String(),
 		Direction:      corbiev1.MailDirection_MAIL_DIRECTION_INBOUND,
 		StreamType:     corbiev1.MailStreamType_MAIL_STREAM_TYPE_TRANSACTIONAL,
-		TransactionRef: uuid.NewString(),
+		TransactionRef: uuid.New().String(),
 		OccurredAt:     time.Unix(1700000000, 0).UTC(),
 	}
 	unscanned, err := AcceptanceEvent(input)
@@ -366,10 +367,10 @@ func TestDeterministicTaskIDIsStable(t *testing.T) {
 }
 
 func TestForwardingDSNReceivedEventCorrelatesOriginalTask(t *testing.T) {
-	taskID := uuid.NewString()
+	taskID := uuid.New().String()
 	event, err := ForwardingDSNReceivedEvent(
-		uuid.NewString(),
-		uuid.NewString(),
+		uuid.New().String(),
+		uuid.New().String(),
 		taskID,
 		"message-ref",
 		"example.net",
@@ -384,7 +385,7 @@ func TestForwardingDSNReceivedEventCorrelatesOriginalTask(t *testing.T) {
 	assert.Equal(t, taskID, event.GetTaskId())
 	assert.Equal(t, corbiev1.MailEventType_MAIL_EVENT_TYPE_FEEDBACK_DSN_RECEIVED, event.GetEventType())
 
-	suppressed, err := ForwardingDSNReceivedEvent(uuid.NewString(), uuid.NewString(), taskID, "message-ref", "example.net", "unauthenticated", 0, "", []byte("other"), false, time.Now())
+	suppressed, err := ForwardingDSNReceivedEvent(uuid.New().String(), uuid.New().String(), taskID, "message-ref", "example.net", "unauthenticated", 0, "", []byte("other"), false, time.Now())
 	require.NoError(t, err)
 	assert.Equal(t, corbiev1.MailEventType_MAIL_EVENT_TYPE_FORWARDING_DSN_SUPPRESSED, suppressed.GetEventType())
 }
@@ -392,9 +393,9 @@ func TestForwardingDSNReceivedEventCorrelatesOriginalTask(t *testing.T) {
 func ledgerTestTask(spoolPath string) *corbiev1.SmtpEgressTask {
 	return &corbiev1.SmtpEgressTask{
 		Metadata: &corbiev1.EgressMetadata{
-			TaskId:          uuid.NewString(),
-			TenantId:        uuid.NewString(),
-			ListenerId:      uuid.NewString(),
+			TaskId:          uuid.New().String(),
+			TenantId:        uuid.New().String(),
+			ListenerId:      uuid.New().String(),
 			AcceptedAtUtc:   1700000000,
 			MailDirection:   corbiev1.MailDirection_MAIL_DIRECTION_INBOUND,
 			MailStreamType:  corbiev1.MailStreamType_MAIL_STREAM_TYPE_TRANSACTIONAL,

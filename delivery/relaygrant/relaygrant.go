@@ -13,7 +13,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/google/uuid"
+	"uuid"
+
 	"google.golang.org/protobuf/proto"
 
 	events "corbie.sh/api/proto/gen/corbie/v1"
@@ -73,7 +74,7 @@ func NewSigner(ring Keys) (*Signer, error) {
 
 // Sign returns the signed grant.
 func (s *Signer) Sign(grant Grant) (*events.SignedRelayGrant, error) {
-	if grant.TenantID == uuid.Nil || strings.TrimSpace(grant.RelayRef) == "" || strings.TrimSpace(grant.TaskID) == "" || grant.Expires.IsZero() {
+	if grant.TenantID == uuid.Nil() || strings.TrimSpace(grant.RelayRef) == "" || strings.TrimSpace(grant.TaskID) == "" || grant.Expires.IsZero() {
 		return nil, errors.New("relaygrant: a grant needs a tenant, a relay, a task, and an expiry")
 	}
 	encoded, err := proto.Marshal(&events.RelayGrant{

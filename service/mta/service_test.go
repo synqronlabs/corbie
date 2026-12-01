@@ -11,7 +11,8 @@ import (
 
 	"corbie.sh/routing/runtime/routingtest"
 
-	"github.com/google/uuid"
+	"uuid"
+
 	"github.com/jackc/pgx/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -221,7 +222,7 @@ func TestResolveRecipientContextsUsesProvidedParentContext(t *testing.T) {
 		logger:    slog.New(slog.DiscardHandler),
 		tracer:    provider.Tracer("smtp-mta-test"),
 		ctx:       context.Background(),
-		sessionID: uuid.NewString(),
+		sessionID: uuid.New().String(),
 		domain:    "mx.example.test",
 		routes:    routes,
 		evaluator: routingtest.Default{},
@@ -446,7 +447,7 @@ func newTestSession(routes inboundRouteResolver) *session {
 		logger:    slog.New(slog.DiscardHandler),
 		tracer:    otel.Tracer("smtp-mta-test"),
 		ctx:       context.Background(),
-		sessionID: uuid.NewString(),
+		sessionID: uuid.New().String(),
 		routes:    routes,
 		bodyType:  ravenserver.Body7Bit,
 	}
@@ -491,7 +492,7 @@ func TestResolveRecipientContextsStartsRoutingBudgetAfterScanning(t *testing.T) 
 		logger:    slog.New(slog.DiscardHandler),
 		tracer:    sdktrace.NewTracerProvider().Tracer("smtp-mta-test"),
 		ctx:       context.Background(),
-		sessionID: uuid.NewString(),
+		sessionID: uuid.New().String(),
 		domain:    "mx.example.test",
 		routes:    routes,
 		verdicts:  scanner,

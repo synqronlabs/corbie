@@ -7,7 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -44,7 +43,7 @@ func TestIntegrationTokensAreScopedShownOnceAndRevocable(t *testing.T) {
 	assert.Equal(t, "ci", row.Name)
 	assert.Equal(t, []string{"domains.read", "listeners.read"}, row.Scopes)
 	assert.Equal(t, identity.HashToken(token), row.TokenHash, "only the hash is stored")
-	assert.Equal(t, user.ID, uuid.UUID(row.CreatedBy.Bytes))
+	assert.Equal(t, user.ID, *row.CreatedBy)
 	stored, err := q.GetAPITokenByHash(ctx, identity.HashToken(token))
 	require.NoError(t, err)
 	assert.Equal(t, row.ID, stored.ID)
