@@ -39,6 +39,10 @@ const KindWorkspaceDeletionRequested Kind = "workspace_deletion_requested"
 // KindWorkspaceDeleted reports a completed workspace deletion.
 const KindWorkspaceDeleted Kind = "workspace_deleted"
 
+// KindInboundStored tells a workspace's owners that an outbound hold means inbound mail is stored
+// and not forwarded.
+const KindInboundStored Kind = "inbound_stored"
+
 // KindWorkspaceSuspended reports an operator suspension of a workspace.
 const KindWorkspaceSuspended Kind = "workspace_suspended"
 

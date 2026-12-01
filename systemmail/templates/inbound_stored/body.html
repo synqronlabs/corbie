@@ -1,0 +1,10 @@
+{{define "subject"}}Inbound mail for {{.WorkspaceName}} is being stored{{end}}
+{{define "preheader"}}Sending is paused, so incoming mail is kept rather than forwarded. Nothing is lost.{{end}}
+{{define "content"}}
+{{template "status" .Status}}
+<h1 class="mrx-heading" style="margin:0 0 16px 0;font-family:'IBM Plex Sans',-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:20px;line-height:28px;font-weight:600;color:#25272d;">{{.WorkspaceName}} is storing inbound mail</h1>
+<p style="margin:0 0 16px 0;font-family:'IBM Plex Sans',-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:24px;color:#4d545a;">Corbie paused outbound sending for {{.WorkspaceName}} on {{.HeldSince}}. While sending is paused, incoming mail is still accepted and stored, but it is not forwarded to your inbox or to any other destination.</p>
+{{with .Note}}{{template "callout" .}}{{end}}
+<p style="margin:0 0 16px 0;font-family:'IBM Plex Sans',-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:24px;color:#4d545a;">Nothing is lost. The stored messages stay in the workspace, and forwarding resumes when sending does. This notice is sent once for each pause, not for every message.</p>
+{{with .CTA}}{{template "button" .}}{{end}}
+{{end}}

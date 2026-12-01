@@ -40,6 +40,15 @@ func fixtures() map[Kind]any {
 			},
 			WorkspaceName: "atlas",
 		},
+		KindInboundStored: InboundStoredMessage{
+			Base: Base{
+				SupportEmail: fixtureSupport,
+				SiteURL:      fixtureSite,
+				DashboardURL: fixtureHost + "/workspaces/atlas",
+			},
+			WorkspaceName: "atlas",
+			HeldSince:     "2 December 2026",
+		},
 		KindWorkspaceDeletionRequested: WorkspaceDeletionRequestedMessage{
 			Base: Base{
 				SupportEmail: fixtureSupport,

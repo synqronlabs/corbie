@@ -14,6 +14,9 @@ import (
 	"github.com/google/uuid"
 	"github.com/synqronlabs/raven/arc"
 	"github.com/synqronlabs/raven/dkim"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
+	otelmetric "go.opentelemetry.io/otel/metric"
 
 	ravenmail "github.com/synqronlabs/raven/mail"
 
@@ -62,12 +65,13 @@ type SignerConfig struct {
 // platform DSN signature (platform DSN), or only the feedback headers (passthrough). Other tasks
 // carry no per-recipient headers.
 type MailSigner struct {
-	store    SignerStore
-	keys     DKIMKeys
-	srs      SenderRewriter
-	feedback *feedbacktoken.Signer
-	grants   *relaygrant.Signer
-	platform platformIdentity
+	store           SignerStore
+	keys            DKIMKeys
+	srs             SenderRewriter
+	feedback        *feedbacktoken.Signer
+	grants          *relaygrant.Signer
+	platform        platformIdentity
+	signingFailures otelmetric.Int64Counter
 }
 
 // platformIdentity is the platform's own signing identity, for ARC and for the DSNs it generates.
@@ -90,7 +94,17 @@ func NewMailSigner(cfg SignerConfig) (*MailSigner, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &MailSigner{store: cfg.Store, keys: cfg.Keys, srs: cfg.SRS, feedback: cfg.Feedback, grants: cfg.RelayGrants, platform: platform}, nil
+	failures, err := otel.Meter("corbie.sh/accept").Int64Counter(
+		"corbie.accept.dkim_sign_failures_total",
+		otelmetric.WithDescription("Workspace DKIM signing failures by domain; repeated failures for one domain mean its key or Vault read is broken."),
+	)
+	if err != nil {
+		return nil, fmt.Errorf("accept: create DKIM failure counter: %w", err)
+	}
+	return &MailSigner{
+		store: cfg.Store, keys: cfg.Keys, srs: cfg.SRS, feedback: cfg.Feedback,
+		grants: cfg.RelayGrants, platform: platform, signingFailures: failures,
+	}, nil
 }
 
 func newPlatformIdentity(forwarding config.SMTPForwarding) (platformIdentity, error) {
@@ -213,14 +227,25 @@ func (s *MailSigner) headerBlock(ctx context.Context, task *corbiev1.SmtpEgressT
 
 // signDKIM signs with the workspace's active DKIM key for the task's signing domain: its explicit
 // one for generated mail with a null reverse path, otherwise the reverse path's domain.
-func (s *MailSigner) signDKIM(ctx context.Context, task *corbiev1.SmtpEgressTask, message signedMessage) (string, error) {
-	tenantID, err := uuid.Parse(task.GetMetadata().GetTenantId())
-	if err != nil {
-		return "", fmt.Errorf("parse tenant ID for DKIM: %w", err)
-	}
+func (s *MailSigner) signDKIM(ctx context.Context, task *corbiev1.SmtpEgressTask, message signedMessage) (_ string, err error) {
 	domainName := normalizeDomain(task.GetStandardSigningDomain())
 	if domainName == "" {
 		domainName = envelopeDomain(task.GetPayload().GetEnvelope().GetMailFrom())
+	}
+	defer func() {
+		if err == nil {
+			return
+		}
+		if s.signingFailures != nil {
+			s.signingFailures.Add(ctx, 1, otelmetric.WithAttributes(
+				attribute.String("domain", domainName),
+				attribute.String("signing_policy", task.GetSigningPolicy().String()),
+			))
+		}
+	}()
+	tenantID, err := uuid.Parse(task.GetMetadata().GetTenantId())
+	if err != nil {
+		return "", fmt.Errorf("parse tenant ID for DKIM: %w", err)
 	}
 	if domainName == "" {
 		return "", errors.New("no sender domain for DKIM")

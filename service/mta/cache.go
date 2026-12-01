@@ -60,6 +60,11 @@ type recipientSetSnapshotResolver interface {
 
 type tenantSuspensionStore interface {
 	GetTenantHolds(context.Context, uuid.UUID) (db.GetTenantHoldsRow, error)
+	// The once-per-hold owner notice: when the outbound hold began, who owns the workspace, and
+	// the queue the notice goes on.
+	GetTenantOutboundHoldSince(context.Context, uuid.UUID) (db.GetTenantOutboundHoldSinceRow, error)
+	ListActiveWorkspaceOwnerEmails(context.Context, uuid.UUID) ([]db.ListActiveWorkspaceOwnerEmailsRow, error)
+	EnqueueSystemMailJob(context.Context, db.EnqueueSystemMailJobParams) (db.SystemMailJob, error)
 }
 
 type cachedInboundRouteResolver struct {

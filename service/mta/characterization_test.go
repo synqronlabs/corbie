@@ -238,6 +238,18 @@ func (s *charStore) GetTenantHolds(context.Context, uuid.UUID) (db.GetTenantHold
 	return s.holds, nil
 }
 
+func (s *charStore) GetTenantOutboundHoldSince(context.Context, uuid.UUID) (db.GetTenantOutboundHoldSinceRow, error) {
+	return db.GetTenantOutboundHoldSinceRow{}, pgx.ErrNoRows
+}
+
+func (s *charStore) ListActiveWorkspaceOwnerEmails(context.Context, uuid.UUID) ([]db.ListActiveWorkspaceOwnerEmailsRow, error) {
+	return nil, nil
+}
+
+func (s *charStore) EnqueueSystemMailJob(context.Context, db.EnqueueSystemMailJobParams) (db.SystemMailJob, error) {
+	return db.SystemMailJob{}, nil
+}
+
 func (s *charStore) GetTenantFeature(context.Context, db.GetTenantFeatureParams) (bool, error) {
 	return false, nil
 }

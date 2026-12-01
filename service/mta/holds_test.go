@@ -2,11 +2,14 @@ package mta
 
 import (
 	"context"
+	"log/slog"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
@@ -17,6 +20,7 @@ import (
 	"corbie.sh/routing/runtime/routingtest"
 	db "corbie.sh/store/postgres/gen"
 	dbmocks "corbie.sh/store/postgres/gen/mocks"
+	"corbie.sh/systemmail"
 )
 
 type staticHolds struct {
@@ -25,6 +29,18 @@ type staticHolds struct {
 
 func (h staticHolds) GetTenantHolds(context.Context, uuid.UUID) (db.GetTenantHoldsRow, error) {
 	return h.holds, nil
+}
+
+func (h staticHolds) GetTenantOutboundHoldSince(context.Context, uuid.UUID) (db.GetTenantOutboundHoldSinceRow, error) {
+	return db.GetTenantOutboundHoldSinceRow{}, nil
+}
+
+func (h staticHolds) ListActiveWorkspaceOwnerEmails(context.Context, uuid.UUID) ([]db.ListActiveWorkspaceOwnerEmailsRow, error) {
+	return nil, nil
+}
+
+func (h staticHolds) EnqueueSystemMailJob(context.Context, db.EnqueueSystemMailJobParams) (db.SystemMailJob, error) {
+	return db.SystemMailJob{}, nil
 }
 
 // recordingPublisher keeps every message it is asked to publish.
@@ -83,4 +99,47 @@ end`, nil)
 		events.MailEventType_MAIL_EVENT_TYPE_EGRESS_TASK_CREATED,
 		events.MailEventType_MAIL_EVENT_TYPE_EGRESS_DELIVERY_SUPPRESSED,
 	}, types)
+}
+
+// notifyingHolds records the notices the outbound-hold producer queues.
+type notifyingHolds struct {
+	owners   []db.ListActiveWorkspaceOwnerEmailsRow
+	enqueued []db.EnqueueSystemMailJobParams
+}
+
+func (h *notifyingHolds) GetTenantHolds(context.Context, uuid.UUID) (db.GetTenantHoldsRow, error) {
+	return db.GetTenantHoldsRow{Outbound: true}, nil
+}
+
+func (h *notifyingHolds) GetTenantOutboundHoldSince(context.Context, uuid.UUID) (db.GetTenantOutboundHoldSinceRow, error) {
+	return db.GetTenantOutboundHoldSinceRow{Slug: "atlas", Since: pgtype.Timestamptz{Time: time.Unix(1767225600, 0), Valid: true}}, nil
+}
+
+func (h *notifyingHolds) ListActiveWorkspaceOwnerEmails(context.Context, uuid.UUID) ([]db.ListActiveWorkspaceOwnerEmailsRow, error) {
+	return h.owners, nil
+}
+
+func (h *notifyingHolds) EnqueueSystemMailJob(_ context.Context, arg db.EnqueueSystemMailJobParams) (db.SystemMailJob, error) {
+	h.enqueued = append(h.enqueued, arg)
+	return db.SystemMailJob{}, nil
+}
+
+func TestOutboundHoldQueuesOneInboundStoredNoticePerOwner(t *testing.T) {
+	tenantID := uuid.New()
+	holds := &notifyingHolds{owners: []db.ListActiveWorkspaceOwnerEmailsRow{
+		{UserID: uuid.New(), Email: "owner-a@example.test"},
+		{UserID: uuid.New(), Email: "owner-b@example.test"},
+	}}
+	session := &session{logger: slog.New(slog.DiscardHandler), tenantState: holds}
+
+	session.notifyInboundStored(t.Context(), tenantID)
+
+	require.Len(t, holds.enqueued, 2)
+	for _, job := range holds.enqueued {
+		assert.Equal(t, string(systemmail.KindInboundStored), job.Kind)
+		assert.Contains(t, job.DedupeKey, "inbound_stored:"+tenantID.String())
+		assert.Contains(t, job.DedupeKey, job.Recipient)
+		assert.Equal(t, "tenant", *job.ResourceType)
+		assert.Contains(t, string(job.Payload), "atlas")
+	}
 }

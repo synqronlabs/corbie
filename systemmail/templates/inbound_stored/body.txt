@@ -1,0 +1,19 @@
+{{.WorkspaceName}} is storing inbound mail
+
+Corbie paused outbound sending for {{.WorkspaceName}} on {{.HeldSince}}. While
+sending is paused, incoming mail is still accepted and stored, but it is not
+forwarded to your inbox or to any other destination.
+{{if .Note.Body}}
+{{.Note.Title}}{{if .Note.Title}}: {{end}}{{.Note.Body}}
+{{end}}
+Nothing is lost. The stored messages stay in the workspace, and forwarding
+resumes when sending does. This notice is sent once for each pause, not for
+every message.
+{{if .CTA}}
+{{.CTA.Label}}:
+{{.CTA.URL}}
+{{end}}
+--
+This is a service notice about your Corbie account. It is not marketing.
+Questions? Email {{.SupportEmail}}.
+Sent by Corbie.

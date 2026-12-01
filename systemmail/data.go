@@ -132,6 +132,15 @@ type WorkspaceDeletedMessage struct {
 	DeletedOn     string `json:"deleted_on"`
 }
 
+// InboundStoredMessage tells a workspace's owners that inbound mail is being kept rather than
+// forwarded while an outbound hold stops its sending. The scheduler fills Base at send time, so a
+// producer stores only the workspace and when the hold began.
+type InboundStoredMessage struct {
+	Base
+	WorkspaceName string `json:"workspace_name"`
+	HeldSince     string `json:"held_since"`
+}
+
 // WorkspaceSuspendedMessage reports an operator suspension and the reason given
 // for it.
 //
@@ -272,6 +281,7 @@ func coreKinds() map[Kind]Registration {
 		KindWorkspaceWelcome:                        {Message: reflect.TypeFor[WorkspaceWelcomeMessage]()},
 		KindWorkspaceDeletionRequested:              {Message: reflect.TypeFor[WorkspaceDeletionRequestedMessage](), WithoutDashboard: true},
 		KindWorkspaceDeleted:                        {Message: reflect.TypeFor[WorkspaceDeletedMessage](), WithoutDashboard: true},
+		KindInboundStored:                           {Message: reflect.TypeFor[InboundStoredMessage]()},
 		KindWorkspaceSuspended:                      {Message: reflect.TypeFor[WorkspaceSuspendedMessage]()},
 		KindWorkspaceSuspensionLifted:               {Message: reflect.TypeFor[WorkspaceSuspensionLiftedMessage]()},
 		KindOutboundPaused:                          {Message: reflect.TypeFor[OutboundPausedMessage]()},

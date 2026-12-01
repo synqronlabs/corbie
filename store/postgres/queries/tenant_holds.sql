@@ -12,6 +12,15 @@ SELECT
         WHERE holds.tenant_id = sqlc.arg('tenant_id') AND holds.scope = 'outbound'
     ) AS outbound;
 
+-- name: GetTenantOutboundHoldSince :one
+-- When the workspace's current outbound-hold state began, for the once-per-hold owner notice.
+-- An outbound hold is one state however many owners set it, so the earliest set_at is its start.
+SELECT tenants.slug, min(holds.set_at)::timestamptz AS since
+FROM tenant_holds AS holds
+JOIN tenants ON tenants.id = holds.tenant_id
+WHERE holds.tenant_id = $1 AND holds.scope = 'outbound'
+GROUP BY tenants.slug;
+
 -- name: TenantAccessHeldBySlug :one
 -- Whether the workspace named by slug is under an access hold, for the control plane's hold
 -- middleware, which runs before controlplane/tenant resolves the workspace. An unknown slug is not

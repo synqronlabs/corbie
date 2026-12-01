@@ -40,6 +40,7 @@ var systemMailKinds = map[systemmail.Kind]systemMailKind{
 	systemmail.KindForwardingDestinationVerificationFailed: {
 		render: renderForwardingDestinationVerificationFailed,
 	},
+	systemmail.KindInboundStored:              {render: renderInboundStored},
 	systemmail.KindWorkspaceWelcome:           renderStoredNotice[systemmail.WorkspaceWelcomeMessage](systemmail.KindWorkspaceWelcome),
 	systemmail.KindWorkspaceDeletionRequested: renderStoredNotice[systemmail.WorkspaceDeletionRequestedMessage](systemmail.KindWorkspaceDeletionRequested),
 	systemmail.KindWorkspaceDeleted:           renderStoredNotice[systemmail.WorkspaceDeletedMessage](systemmail.KindWorkspaceDeleted),
@@ -67,6 +68,21 @@ func renderStoredNotice[T any](kind systemmail.Kind) systemMailKind {
 			return s.catalog.Render(kind, *message)
 		},
 	}
+}
+
+// renderInboundStored fills the shared envelope from platform settings, so the producer stores only
+// the workspace and the hold's start rather than a copy of every link.
+func renderInboundStored(s *Service, job db.SystemMailJob, _ string) (systemmail.Message, error) {
+	var message systemmail.InboundStoredMessage
+	if err := json.Unmarshal(job.Payload, &message); err != nil {
+		return systemmail.Message{}, fmt.Errorf("decode %s payload: %w", systemmail.KindInboundStored, err)
+	}
+	message.Base = systemmail.Base{
+		SupportEmail: s.platformMail.SupportAddress,
+		DashboardURL: s.platformMail.DashboardBaseURL,
+		SiteURL:      s.platformMail.SiteBaseURL,
+	}
+	return s.catalog.Render(systemmail.KindInboundStored, message)
 }
 
 // inviteTokenExpiry reads the invite's own expiry from the queued payload, so a
