@@ -98,18 +98,6 @@ func TestOutcomeToAPIWithoutAScriptRevision(t *testing.T) {
 	assert.False(t, got.ScriptRevisionID.Set)
 }
 
-func TestPoolToAPI(t *testing.T) {
-	id := googleuuid.New()
-	got := poolToAPI(db.ListDedicatedIPPoolsByTenantRow{
-		ID: id, Name: "Dedicated outbound", StreamType: "transactional", Ref: "dedicated-outbound",
-	})
-
-	assert.Equal(t, id.String(), got.ID.String())
-	assert.Equal(t, "Dedicated outbound", got.Name)
-	assert.Equal(t, gen.TenantDedicatedIPPoolStreamTypeTransactional, got.StreamType)
-	assert.Equal(t, "dedicated-outbound", got.Ref)
-}
-
 func TestSearchToAPI(t *testing.T) {
 	parent := googleuuid.New().String()
 	got := searchToAPI(db.SearchTenantResourcesRow{
@@ -271,27 +259,4 @@ func TestListInboundRoutingOutcomesHandlerPaginates(t *testing.T) {
 	require.NotNil(t, store.outcomeArgs)
 	assert.Equal(t, workspace.ID, store.outcomeArgs.TenantID)
 	assert.Equal(t, int32(3), store.outcomeArgs.PageSize)
-}
-
-func TestListTenantDedicatedIPPoolsHandlerMaps(t *testing.T) {
-	poolID := googleuuid.New()
-	store := &fakeStore{poolRows: []db.ListDedicatedIPPoolsByTenantRow{
-		{ID: poolID, Name: "Dedicated outbound", StreamType: "marketing", Ref: "dedicated-outbound"},
-	}}
-	handler := newTestHandler(t, store)
-	workspace := tenant.Tenant{ID: googleuuid.New()}
-
-	res, err := handler.ListTenantDedicatedIPPools(tenant.WithTenant(context.Background(), workspace), gen.ListTenantDedicatedIPPoolsParams{})
-	require.NoError(t, err)
-
-	ok, isOK := res.(*gen.ListTenantDedicatedIPPoolsOKHeaders)
-	require.True(t, isOK)
-	require.Len(t, ok.Response, 1)
-	assert.Equal(t, poolID.String(), ok.Response[0].ID.String())
-	assert.Equal(t, "Dedicated outbound", ok.Response[0].Name)
-	assert.Equal(t, gen.TenantDedicatedIPPoolStreamTypeMarketing, ok.Response[0].StreamType)
-	assert.Equal(t, "dedicated-outbound", ok.Response[0].Ref)
-	assert.False(t, ok.XNextPageToken.Set)
-	require.NotNil(t, store.poolArgs)
-	assert.Equal(t, workspace.ID, store.poolArgs.TenantID)
 }

@@ -2,12 +2,12 @@ package analytics
 
 import (
 	"context"
+	"errors"
 	"fmt"
-	"net"
-	"strings"
 	"time"
 
 	"corbie.sh/controlplane/tenant"
+	"corbie.sh/dnsname"
 )
 
 // DomainInput is the domain-lifecycle operation's request.
@@ -128,46 +128,15 @@ func validateDomainStatuses(statuses []DomainFailureStatus) error {
 	return nil
 }
 
-// normalizeRecipientDomain lowercases a recipient domain filter and drops its trailing dot. The
-// filter must be a public DNS name, never a wildcard or an address.
+// normalizeRecipientDomain lowercases a recipient domain filter and drops its trailing dot.
 func normalizeRecipientDomain(value string) (string, error) {
-	name := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(value)), ".")
-	switch {
-	case name == "":
-		return "", fmt.Errorf("%w: recipient_domain is required", ErrInvalidRecipientDomain)
-	case name == "localhost", net.ParseIP(name) != nil:
-		return "", fmt.Errorf("%w: recipient_domain must be a public DNS name", ErrInvalidRecipientDomain)
-	case strings.Contains(name, "*"):
-		return "", fmt.Errorf("%w: recipient_domain must not be a wildcard", ErrInvalidRecipientDomain)
-	case len(name) > 253:
-		return "", fmt.Errorf("%w: recipient_domain must be 253 characters or fewer", ErrInvalidRecipientDomain)
-	}
-	labels := strings.Split(name, ".")
-	if len(labels) < 2 {
-		return "", fmt.Errorf("%w: recipient_domain must contain at least two labels", ErrInvalidRecipientDomain)
-	}
-	for _, label := range labels {
-		if problem := labelProblem(label); problem != "" {
-			return "", fmt.Errorf("%w: %s", ErrInvalidRecipientDomain, problem)
+	name, err := dnsname.Normalize("recipient_domain", value)
+	if err != nil {
+		var invalid *dnsname.Error
+		if errors.As(err, &invalid) {
+			return "", fmt.Errorf("%w: %s", ErrInvalidRecipientDomain, invalid.Detail)
 		}
+		return "", err
 	}
 	return name, nil
-}
-
-// labelProblem says what is wrong with one label of a domain name, or nothing.
-func labelProblem(label string) string {
-	switch {
-	case label == "":
-		return "recipient_domain must not contain empty labels"
-	case len(label) > 63:
-		return "recipient_domain labels must be 63 characters or fewer"
-	case label[0] == '-' || label[len(label)-1] == '-':
-		return "recipient_domain labels must not start or end with '-'"
-	}
-	for _, r := range label {
-		if (r < 'a' || r > 'z') && (r < '0' || r > '9') && r != '-' {
-			return "recipient_domain labels may only contain letters, digits, and '-'"
-		}
-	}
-	return ""
 }

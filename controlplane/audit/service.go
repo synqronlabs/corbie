@@ -20,7 +20,6 @@ type Store interface {
 	ListAuditLogByTenantReverse(ctx context.Context, arg db.ListAuditLogByTenantReverseParams) ([]db.AuditLog, error)
 	ListFilteredAuditLogByTenantReverse(ctx context.Context, arg db.ListFilteredAuditLogByTenantReverseParams) ([]db.AuditLog, error)
 	ListMTARecipientOutcomesByTenant(ctx context.Context, arg db.ListMTARecipientOutcomesByTenantParams) ([]db.MtaRecipientOutcome, error)
-	ListDedicatedIPPoolsByTenant(ctx context.Context, arg db.ListDedicatedIPPoolsByTenantParams) ([]db.ListDedicatedIPPoolsByTenantRow, error)
 	SearchTenantResources(ctx context.Context, arg db.SearchTenantResourcesParams) ([]db.SearchTenantResourcesRow, error)
 }
 
@@ -104,23 +103,6 @@ func (s *Service) ListInboundOutcomes(ctx context.Context, t tenant.Tenant, list
 	})
 	if err != nil {
 		return nil, fmt.Errorf("audit: list inbound routing outcomes: %w", err)
-	}
-	return rows, nil
-}
-
-// ListDedicatedIPPools returns one page of the active dedicated IP pools leased to the workspace,
-// in case-insensitive name order: page.Limit rows, for api.Paginate.
-func (s *Service) ListDedicatedIPPools(ctx context.Context, t tenant.Tenant, page api.Page) ([]db.ListDedicatedIPPoolsByTenantRow, error) {
-	afterName, afterID, err := parsePoolCursor(page)
-	if err != nil {
-		return nil, err
-	}
-	rows, err := s.store.ListDedicatedIPPoolsByTenant(ctx, db.ListDedicatedIPPoolsByTenantParams{
-		TenantID: t.ID, HasCursor: page.HasCursor(),
-		AfterName: afterName, AfterID: afterID, Limit: page.Limit(),
-	})
-	if err != nil {
-		return nil, fmt.Errorf("audit: list dedicated IP pools: %w", err)
 	}
 	return rows, nil
 }

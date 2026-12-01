@@ -48,21 +48,21 @@ func (a *controlPlaneApp) openIdentity(cfg config.ControlPlaneIdentity, platform
 	if opts.SignIn, err = a.openSignIn(cfg, store.KeyPrefix, tx, sessions); err != nil {
 		return err
 	}
-	if opts.Members, err = member.NewService(queries, tx); err != nil {
+	if opts.Members, err = member.NewService(member.Options{Store: queries, Tx: tx}); err != nil {
 		return err
 	}
-	if opts.Invites, err = invite.NewService(queries, tx, nil); err != nil {
+	if opts.Invites, err = invite.NewService(invite.Options{Store: queries, Tx: tx}); err != nil {
 		return err
 	}
-	if opts.APITokens, err = apitoken.NewService(queries, tx, nil); err != nil {
+	if opts.APITokens, err = apitoken.NewService(apitoken.Options{Store: queries, Tx: tx}); err != nil {
 		return err
 	}
-	if opts.Me, err = me.NewService(queries, tx, me.MailSettings{
+	if opts.Me, err = me.NewService(me.Options{Store: queries, Tx: tx, Mail: me.MailSettings{
 		Enabled:          platformMail.Enabled,
 		SupportAddress:   platformMail.SupportAddress,
 		SiteBaseURL:      platformMail.SiteBaseURL,
 		DashboardBaseURL: platformMail.DashboardBaseURL,
-	}); err != nil {
+	}}); err != nil {
 		return err
 	}
 	var apps *identity.AppTokens

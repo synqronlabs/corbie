@@ -42,7 +42,7 @@ func TestIntegrationAMailedInviteIsAcceptedEndToEnd(t *testing.T) {
 	require.NoError(t, err)
 	owner.Role = identity.RoleOwner
 
-	invites, err := invite.NewService(queries, tx, time.Now)
+	invites, err := invite.NewService(invite.Options{Store: queries, Tx: tx, Now: time.Now})
 	require.NoError(t, err)
 	created, err := invites.Create(ctx, workspace, owner, "bob@example.com", identity.RoleOperator)
 	require.NoError(t, err)

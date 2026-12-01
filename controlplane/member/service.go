@@ -30,12 +30,18 @@ type Service struct {
 	tx    api.TxRunner
 }
 
+// Options are what a Service is built from. Both are required.
+type Options struct {
+	Store Store
+	Tx    api.TxRunner
+}
+
 // NewService checks the dependencies and returns the Service.
-func NewService(store Store, tx api.TxRunner) (*Service, error) {
-	if store == nil || tx == nil {
+func NewService(opts Options) (*Service, error) {
+	if opts.Store == nil || opts.Tx == nil {
 		return nil, errors.New("member: store and transactions are required")
 	}
-	return &Service{store: store, tx: tx}, nil
+	return &Service{store: opts.Store, tx: opts.Tx}, nil
 }
 
 // Member is a workspace member.

@@ -137,7 +137,7 @@ func openConnectedAppService(ctx context.Context) (*connectedapp.Service, func()
 		return nil, nil, err
 	}
 	// Only the client catalog is touched here; token encryption is the server's.
-	svc, err := connectedapp.NewService(db.New(pool), tx, noEncryption{}, nil)
+	svc, err := connectedapp.NewService(connectedapp.Options{Store: db.New(pool), Tx: tx, Crypto: noEncryption{}})
 	if err != nil {
 		pool.Close()
 		return nil, nil, err

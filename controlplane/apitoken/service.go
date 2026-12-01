@@ -44,15 +44,23 @@ type Service struct {
 	now   func() time.Time
 }
 
-// NewService checks the dependencies and returns the Service; now defaults to time.Now.
-func NewService(store Store, tx api.TxRunner, now func() time.Time) (*Service, error) {
-	if store == nil || tx == nil {
+// Options are what a Service is built from. Store and Tx are required.
+type Options struct {
+	Store Store
+	Tx    api.TxRunner
+	Now   func() time.Time
+}
+
+// NewService checks the dependencies and returns the Service.
+func NewService(opts Options) (*Service, error) {
+	if opts.Store == nil || opts.Tx == nil {
 		return nil, errors.New("apitoken: store and transactions are required")
 	}
+	now := opts.Now
 	if now == nil {
 		now = time.Now
 	}
-	return &Service{store: store, tx: tx, now: now}, nil
+	return &Service{store: opts.Store, tx: opts.Tx, now: now}, nil
 }
 
 // Request is a new token's name, scopes, and optional expiry.

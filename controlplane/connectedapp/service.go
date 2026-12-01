@@ -70,16 +70,24 @@ type Service struct {
 	now    func() time.Time
 }
 
-// NewService checks the dependencies and returns the Service; now defaults to
-// time.Now.
-func NewService(store Store, tx api.TxRunner, crypto op.Crypto, now func() time.Time) (*Service, error) {
-	if store == nil || tx == nil || crypto == nil {
+// Options are what a Service is built from. Store, Tx, and Crypto are required.
+type Options struct {
+	Store  Store
+	Tx     api.TxRunner
+	Crypto op.Crypto
+	Now    func() time.Time
+}
+
+// NewService checks the dependencies and returns the Service.
+func NewService(opts Options) (*Service, error) {
+	if opts.Store == nil || opts.Tx == nil || opts.Crypto == nil {
 		return nil, errors.New("connectedapp: store, transactions, and token encryption are required")
 	}
+	now := opts.Now
 	if now == nil {
 		now = time.Now
 	}
-	return &Service{store: store, tx: tx, crypto: crypto, now: now}, nil
+	return &Service{store: opts.Store, tx: opts.Tx, crypto: opts.Crypto, now: now}, nil
 }
 
 // Verification is what the consent page shows for one user code.

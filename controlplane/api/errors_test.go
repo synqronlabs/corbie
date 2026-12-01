@@ -43,6 +43,14 @@ func tracedContext(t *testing.T) (context.Context, string) {
 	return trace.ContextWithSpanContext(context.Background(), sc), traceID.String()
 }
 
+func TestAMappedErrorCanCarryItsOwnDetail(t *testing.T) {
+	e := newTestErrors(t, &bytes.Buffer{})
+	f := e.failure(context.Background(), WithDetail(errDomainNotFound, "domain %q is not onboarded", "mail.example.com"))
+	assert.Equal(t, http.StatusNotFound, f.status)
+	assert.Equal(t, "domain_not_found", f.problem.Code)
+	assert.Equal(t, "domain \"mail.example.com\" is not onboarded", f.problem.Detail.Value)
+}
+
 func TestNewProblemCarriesTypeTitleAndTrace(t *testing.T) {
 	ctx, traceID := tracedContext(t)
 	problem := NewProblem(ctx, http.StatusConflict, "domain_already_claimed", "  claimed  ")

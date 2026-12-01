@@ -39,7 +39,7 @@ func newFixture(t *testing.T) fixture {
 	require.NoError(t, err)
 	now := time.Now()
 	f := fixture{q: q, pool: pool, now: &now}
-	f.svc, err = invite.NewService(q, tx, func() time.Time { return *f.now })
+	f.svc, err = invite.NewService(invite.Options{Store: q, Tx: tx, Now: func() time.Time { return *f.now }})
 	require.NoError(t, err)
 	row, err := q.CreateTenant(ctx, "acme")
 	require.NoError(t, err)

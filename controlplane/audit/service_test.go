@@ -26,10 +26,6 @@ type fakeStore struct {
 	outcomeRows []db.MtaRecipientOutcome
 	outcomeErr  error
 
-	poolArgs *db.ListDedicatedIPPoolsByTenantParams
-	poolRows []db.ListDedicatedIPPoolsByTenantRow
-	poolErr  error
-
 	searchArgs  *db.SearchTenantResourcesParams
 	searchRows  []db.SearchTenantResourcesRow
 	searchErr   error
@@ -59,11 +55,6 @@ func (f *fakeStore) ListFilteredAuditLogByTenantReverse(_ context.Context, arg d
 func (f *fakeStore) ListMTARecipientOutcomesByTenant(_ context.Context, arg db.ListMTARecipientOutcomesByTenantParams) ([]db.MtaRecipientOutcome, error) {
 	f.outcomeArgs = &arg
 	return f.outcomeRows, f.outcomeErr
-}
-
-func (f *fakeStore) ListDedicatedIPPoolsByTenant(_ context.Context, arg db.ListDedicatedIPPoolsByTenantParams) ([]db.ListDedicatedIPPoolsByTenantRow, error) {
-	f.poolArgs = &arg
-	return f.poolRows, f.poolErr
 }
 
 func (f *fakeStore) SearchTenantResources(_ context.Context, arg db.SearchTenantResourcesParams) ([]db.SearchTenantResourcesRow, error) {
@@ -162,26 +153,6 @@ func TestListInboundOutcomesScopesByWorkspaceListenerAndCursor(t *testing.T) {
 	assert.True(t, args.BeforeID.Valid)
 	assert.Equal(t, id, uuid.UUID(args.BeforeID.Bytes))
 	assert.Equal(t, int32(11), args.PageSize)
-}
-
-func TestListDedicatedIPPoolsScopesByWorkspaceAndCursor(t *testing.T) {
-	store := &fakeStore{}
-	svc := newTestService(t, store)
-	workspace := tenant.Tenant{ID: uuid.New()}
-	id := uuid.New()
-
-	_, err := svc.ListDedicatedIPPools(context.Background(), workspace, api.Page{Size: 10})
-	require.NoError(t, err)
-	require.NotNil(t, store.poolArgs)
-	assert.Equal(t, workspace.ID, store.poolArgs.TenantID)
-	assert.False(t, store.poolArgs.HasCursor)
-
-	_, err = svc.ListDedicatedIPPools(context.Background(), workspace, api.Page{Size: 10, Cursor: []string{"Pool B", id.String()}})
-	require.NoError(t, err)
-	assert.True(t, store.poolArgs.HasCursor)
-	assert.Equal(t, "Pool B", store.poolArgs.AfterName)
-	assert.Equal(t, id, store.poolArgs.AfterID)
-	assert.Equal(t, int32(11), store.poolArgs.Limit)
 }
 
 func TestSearchScopesByWorkspaceAndNormalizesTheQuery(t *testing.T) {

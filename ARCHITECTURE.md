@@ -131,6 +131,7 @@ store/
 bus/               NATS JetStream publish and consume, callout key material
 secrets/           OpenBao-backed stores (Vault API): workspace resource secrets, DKIM keys
 dns/               CoreDNS etcd record projection
+dnsname/           public DNS-name validation shared by domains, inbound routes, and analytics
 ratelimit/         token, concurrency, and pending reservations (memory and Valkey)
 quota/             workspace resource limits and usage, checked by every resource create
 credentials/       listener credential hashing (Argon2id, bcrypt)

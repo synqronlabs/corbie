@@ -56,7 +56,7 @@ func newFixture(t *testing.T) fixture {
 		key[i] = byte(i)
 	}
 	crypto := op.NewAES256GCMCrypto(key, "test")
-	svc, err := connectedapp.NewService(queries, tx, crypto, nil)
+	svc, err := connectedapp.NewService(connectedapp.Options{Store: queries, Tx: tx, Crypto: crypto})
 	require.NoError(t, err)
 	storage, err := connectedapp.NewStorage(queries, nil)
 	require.NoError(t, err)

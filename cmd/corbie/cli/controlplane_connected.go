@@ -44,7 +44,7 @@ func (a *controlPlaneApp) openConnectedApps(cfg config.ControlPlaneConnectedApps
 	if err != nil {
 		return nil, err
 	}
-	svc, err := connectedapp.NewService(queries, tx, crypto, nil)
+	svc, err := connectedapp.NewService(connectedapp.Options{Store: queries, Tx: tx, Crypto: crypto})
 	if err != nil {
 		return nil, fmt.Errorf("build connected-app resource: %w", err)
 	}

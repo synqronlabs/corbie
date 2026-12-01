@@ -47,12 +47,19 @@ type Service struct {
 	mail  MailSettings
 }
 
+// Options are what a Service is built from. Store and Tx are required.
+type Options struct {
+	Store Store
+	Tx    api.TxRunner
+	Mail  MailSettings
+}
+
 // NewService checks the dependencies and returns the Service.
-func NewService(store Store, tx api.TxRunner, mail MailSettings) (*Service, error) {
-	if store == nil || tx == nil {
+func NewService(opts Options) (*Service, error) {
+	if opts.Store == nil || opts.Tx == nil {
 		return nil, errors.New("me: store and transactions are required")
 	}
-	return &Service{store: store, tx: tx, mail: mail}, nil
+	return &Service{store: opts.Store, tx: opts.Tx, mail: opts.Mail}, nil
 }
 
 // Me is the signed-in person, the workspaces they belong to, and the invites

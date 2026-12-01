@@ -37,6 +37,7 @@ type Store interface {
 	CreateDedicatedIPLease(ctx context.Context, arg db.CreateDedicatedIPLeaseParams) (db.DedicatedIpLease, error)
 	GetDedicatedIPLease(ctx context.Context, arg db.GetDedicatedIPLeaseParams) (db.DedicatedIpLease, error)
 	ListDedicatedIPLeases(ctx context.Context, arg db.ListDedicatedIPLeasesParams) ([]db.ListDedicatedIPLeasesRow, error)
+	ListDedicatedIPPoolsByTenant(ctx context.Context, arg db.ListDedicatedIPPoolsByTenantParams) ([]db.ListDedicatedIPPoolsByTenantRow, error)
 	DeleteDedicatedIPLease(ctx context.Context, arg db.DeleteDedicatedIPLeaseParams) (db.DedicatedIpLease, error)
 }
 

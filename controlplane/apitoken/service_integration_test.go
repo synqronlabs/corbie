@@ -26,7 +26,7 @@ func TestIntegrationTokensAreScopedShownOnceAndRevocable(t *testing.T) {
 	tx, err := api.NewTxRunner(pool)
 	require.NoError(t, err)
 	now := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
-	svc, err := apitoken.NewService(q, tx, func() time.Time { return now })
+	svc, err := apitoken.NewService(apitoken.Options{Store: q, Tx: tx, Now: func() time.Time { return now }})
 	require.NoError(t, err)
 	acmeRow, err := q.CreateTenant(ctx, "acme")
 	require.NoError(t, err)

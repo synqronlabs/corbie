@@ -34,7 +34,9 @@ type fakeStore struct {
 	reconcileErr error
 	deleteErr    error
 
-	leasesByPool []db.DedicatedIpLease
+	leasesByPool   []db.DedicatedIpLease
+	leasedPools    []db.ListDedicatedIPPoolsByTenantRow
+	leasedPoolArgs *db.ListDedicatedIPPoolsByTenantParams
 
 	address          db.IpAddress
 	addressByAddrErr error
@@ -101,6 +103,11 @@ func (f *fakeStore) DeleteIPPool(context.Context, uuid.UUID) (uuid.UUID, error) 
 
 func (f *fakeStore) ListDedicatedIPLeasesByPool(context.Context, uuid.UUID) ([]db.DedicatedIpLease, error) {
 	return f.leasesByPool, nil
+}
+
+func (f *fakeStore) ListDedicatedIPPoolsByTenant(_ context.Context, arg db.ListDedicatedIPPoolsByTenantParams) ([]db.ListDedicatedIPPoolsByTenantRow, error) {
+	f.leasedPoolArgs = &arg
+	return f.leasedPools, nil
 }
 
 func (f *fakeStore) GetIPAddressByAddress(context.Context, netip.Addr) (db.IpAddress, error) {

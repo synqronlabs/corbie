@@ -36,6 +36,30 @@ func (e *requestError) Error() string { return e.detail }
 // Unwrap returns the sentinel the error mapping matches.
 func (e *requestError) Unwrap() error { return ErrInvalidRequest }
 
+// Detailer is an error that carries a caller-visible detail for its mapping. A resource wraps a
+// sentinel with WithDetail when the reason names a value the caller can act on.
+type Detailer interface{ ProblemDetail() string }
+
+// detailedError is a mapped sentinel with a per-occurrence detail.
+type detailedError struct {
+	err    error
+	detail string
+}
+
+// Error implements the error interface.
+func (e *detailedError) Error() string { return e.err.Error() }
+
+// Unwrap returns the sentinel the error mapping matches.
+func (e *detailedError) Unwrap() error { return e.err }
+
+// ProblemDetail returns the detail shown to the caller.
+func (e *detailedError) ProblemDetail() string { return e.detail }
+
+// WithDetail wraps a mapped error with a formatted caller-visible detail.
+func WithDetail(err error, format string, args ...any) error {
+	return &detailedError{err: err, detail: fmt.Sprintf(format, args...)}
+}
+
 // A Mapping names the problem one error becomes. Each resource declares its domain errors in a
 // table of mappings, and the server joins every table into one Errors, so no handler chooses a
 // status (core/ARCHITECTURE.md, "Errors map to HTTP once").
@@ -146,7 +170,12 @@ func (e *Errors) known(ctx context.Context, err error) (failure, bool) {
 	}
 	for _, m := range e.mappings {
 		if errors.Is(err, m.Err) {
-			return failure{status: m.Status, problem: NewProblem(ctx, m.Status, m.Code, m.Detail)}, true
+			detail := m.Detail
+			var detailed Detailer
+			if errors.As(err, &detailed) {
+				detail = detailed.ProblemDetail()
+			}
+			return failure{status: m.Status, problem: NewProblem(ctx, m.Status, m.Code, detail)}, true
 		}
 	}
 	return failure{}, false

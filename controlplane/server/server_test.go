@@ -285,18 +285,18 @@ func newListeners(t *testing.T) *listener.Service {
 func identityOptions(t *testing.T, opts Options) Options {
 	t.Helper()
 	var err error
-	opts.Members, err = member.NewService(struct{ member.Store }{}, noTx{})
+	opts.Members, err = member.NewService(member.Options{Store: struct{ member.Store }{}, Tx: noTx{}})
 	require.NoError(t, err)
-	opts.Invites, err = invite.NewService(struct{ invite.Store }{}, noTx{}, nil)
+	opts.Invites, err = invite.NewService(invite.Options{Store: struct{ invite.Store }{}, Tx: noTx{}})
 	require.NoError(t, err)
-	opts.APITokens, err = apitoken.NewService(struct{ apitoken.Store }{}, noTx{}, nil)
+	opts.APITokens, err = apitoken.NewService(apitoken.Options{Store: struct{ apitoken.Store }{}, Tx: noTx{}})
 	require.NoError(t, err)
-	opts.Me, err = me.NewService(struct{ me.Store }{}, noTx{}, me.MailSettings{})
+	opts.Me, err = me.NewService(me.Options{Store: struct{ me.Store }{}, Tx: noTx{}})
 	require.NoError(t, err)
 	opts.SignIn, err = signin.NewFlow(nil, []string{"https://app.example.com/"}, struct{ signin.Store }{},
 		struct{ signin.Users }{}, struct{ signin.Sessions }{}, slog.New(slog.DiscardHandler))
 	require.NoError(t, err)
-	opts.ConnectedApps, err = connectedapp.NewService(struct{ connectedapp.Store }{}, noTx{}, op.NewAES256GCMCrypto([32]byte{}, "test"), nil)
+	opts.ConnectedApps, err = connectedapp.NewService(connectedapp.Options{Store: struct{ connectedapp.Store }{}, Tx: noTx{}, Crypto: op.NewAES256GCMCrypto([32]byte{}, "test")})
 	require.NoError(t, err)
 	return opts
 }

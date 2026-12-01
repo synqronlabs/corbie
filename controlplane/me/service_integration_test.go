@@ -26,12 +26,12 @@ func TestIntegrationAWorkspaceIsCreatedWithItsFirstOwner(t *testing.T) {
 	q := db.New(pool)
 	tx, err := api.NewTxRunner(pool)
 	require.NoError(t, err)
-	svc, err := me.NewService(q, tx, me.MailSettings{
+	svc, err := me.NewService(me.Options{Store: q, Tx: tx, Mail: me.MailSettings{
 		Enabled:          true,
 		SupportAddress:   "support@example.test",
 		SiteBaseURL:      "https://site.example.test",
 		DashboardBaseURL: "https://app.example.test",
-	})
+	}})
 	require.NoError(t, err)
 	email := "ada@example.test"
 	user, err := q.CreateUser(ctx, db.CreateUserParams{DisplayName: "Ada", Email: &email})

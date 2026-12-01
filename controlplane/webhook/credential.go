@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"corbie.sh/controlplane/api"
 	"corbie.sh/controlplane/tenant"
 	"corbie.sh/routing/httpcall"
 	db "corbie.sh/store/postgres/gen"
@@ -117,7 +118,7 @@ func credentialHeader(name, value string) (string, error) {
 		header = defaultCredentialHeader
 	}
 	if err := httpcall.ValidateCredentialHeader(header, value); err != nil {
-		return "", fmt.Errorf("%w: %w", ErrInvalidCredential, err)
+		return "", api.WithDetail(fmt.Errorf("%w: %w", ErrInvalidCredential, err), "%s", err.Error())
 	}
 	return header, nil
 }

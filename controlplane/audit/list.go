@@ -19,7 +19,6 @@ import (
 const (
 	auditPagePrefix   = "audit/"
 	inboundPagePrefix = "inbound-outcomes/"
-	poolPagePrefix    = "dedicated-ippools/"
 	searchPagePrefix  = "resource-search/"
 )
 
@@ -76,11 +75,6 @@ func parseInboundPage(t tenant.Tenant, listenerID *uuid.UUID, size int, token st
 		id = *listenerID
 	}
 	return api.ParsePage(size, token, inboundPagePrefix+t.ID.String()+"?listener_id="+id.String(), 2, false)
-}
-
-// parsePoolPage reads a dedicated IP pool list's page for the workspace.
-func parsePoolPage(t tenant.Tenant, size int, token string) (api.Page, error) {
-	return api.ParsePage(size, token, poolPagePrefix+t.ID.String(), 2, false)
 }
 
 // parseSearchPage reads a resource search's page for the workspace, query, and allow-listed types.
@@ -160,11 +154,6 @@ func parsePoolCursor(page api.Page) (string, uuid.UUID, error) {
 		return "", uuid.Nil, api.ErrInvalidPageToken
 	}
 	return page.Cursor[0], id, nil
-}
-
-// poolRowCursor is a dedicated IP pool's sort key: its name and ID.
-func poolRowCursor(row db.ListDedicatedIPPoolsByTenantRow) []string {
-	return []string{row.Name, row.ID.String()}
 }
 
 // searchPosition is a search result's place in the list: its relevance rank and tie-breakers.

@@ -76,8 +76,6 @@ func TestNonNavigablePagesRejectReverseTokens(t *testing.T) {
 
 	_, err = parseInboundPage(workspace, nil, 2, tokens.Previous)
 	require.ErrorIs(t, err, api.ErrInvalidPageToken)
-	_, err = parsePoolPage(workspace, 2, tokens.Previous)
-	require.ErrorIs(t, err, api.ErrInvalidPageToken)
 	_, err = parseSearchPage(workspace, "example", []string{"domain"}, 2, tokens.Previous)
 	require.ErrorIs(t, err, api.ErrInvalidPageToken)
 }

@@ -32,7 +32,7 @@ func newFixture(t *testing.T) fixture {
 	tx, err := api.NewTxRunner(pool)
 	require.NoError(t, err)
 	q := db.New(pool)
-	svc, err := member.NewService(q, tx)
+	svc, err := member.NewService(member.Options{Store: q, Tx: tx})
 	require.NoError(t, err)
 	row, err := q.CreateTenant(context.Background(), "acme")
 	require.NoError(t, err)

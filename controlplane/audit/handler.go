@@ -90,36 +90,6 @@ func (h *Handler) ListInboundRoutingOutcomes(ctx context.Context, params gen.Lis
 	return res, nil
 }
 
-// ListTenantDedicatedIPPools returns one page of the active dedicated IP pools leased to the
-// workspace.
-func (h *Handler) ListTenantDedicatedIPPools(ctx context.Context, params gen.ListTenantDedicatedIPPoolsParams) (gen.ListTenantDedicatedIPPoolsRes, error) {
-	t, err := tenant.Current(ctx)
-	if err != nil {
-		return api.Fail[gen.ListTenantDedicatedIPPoolsRes](ctx, h.errs, err), nil
-	}
-	page, err := parsePoolPage(t, params.PageSize.Or(api.DefaultPageSize), params.PageToken.Or(""))
-	if err != nil {
-		return api.Fail[gen.ListTenantDedicatedIPPoolsRes](ctx, h.errs, err), nil
-	}
-	rows, err := h.svc.ListDedicatedIPPools(ctx, t, page)
-	if err != nil {
-		return api.Fail[gen.ListTenantDedicatedIPPoolsRes](ctx, h.errs, err), nil
-	}
-	rows, tokens, err := api.Paginate(rows, page, poolRowCursor)
-	if err != nil {
-		return api.Fail[gen.ListTenantDedicatedIPPoolsRes](ctx, h.errs, err), nil
-	}
-	out := make([]gen.TenantDedicatedIPPool, len(rows))
-	for i, row := range rows {
-		out[i] = poolToAPI(row)
-	}
-	res := &gen.ListTenantDedicatedIPPoolsOKHeaders{XTraceID: api.TraceID(ctx), Response: out}
-	if tokens.Next != "" {
-		res.XNextPageToken = gen.NewOptString(tokens.Next)
-	}
-	return res, nil
-}
-
 // SearchTenantResources searches the workspace's resources the caller may read.
 func (h *Handler) SearchTenantResources(ctx context.Context, params gen.SearchTenantResourcesParams) (gen.SearchTenantResourcesRes, error) {
 	t, err := tenant.Current(ctx)
@@ -258,14 +228,6 @@ func outcomeToAPI(row db.MtaRecipientOutcome) gen.InboundRoutingOutcome {
 		out.ScriptRevisionID = gen.NewOptUUID(uuid.UUID(row.ScriptRevisionID.Bytes))
 	}
 	return out
-}
-
-// poolToAPI is a leased dedicated IP pool as the API shows it.
-func poolToAPI(row db.ListDedicatedIPPoolsByTenantRow) gen.TenantDedicatedIPPool {
-	return gen.TenantDedicatedIPPool{
-		ID: uuid.UUID(row.ID), Name: row.Name,
-		StreamType: gen.TenantDedicatedIPPoolStreamType(row.StreamType), Ref: row.Ref,
-	}
 }
 
 // searchToAPI is a search result as the API shows it.

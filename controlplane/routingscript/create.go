@@ -2,10 +2,12 @@ package routingscript
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/google/uuid"
 
+	"corbie.sh/controlplane/api"
 	"corbie.sh/controlplane/tenant"
 	"corbie.sh/identity"
 	"corbie.sh/quota"
@@ -53,8 +55,10 @@ func createInTx(ctx context.Context, q writeQueries, d draft) (db.ListenerScript
 		return db.ListenerScript{}, fmt.Errorf("routingscript: build quota enforcer: %w", err)
 	}
 	if err := enforcer.CheckScriptRevisionCreate(ctx, d.tenantID, len(d.source)); err != nil {
-		if quota.IsExceeded(err) {
-			return db.ListenerScript{}, ErrSourceQuotaExceeded
+		var exceeded *quota.Error
+		if errors.As(err, &exceeded) {
+			return db.ListenerScript{}, api.WithDetail(ErrSourceQuotaExceeded,
+				"source is %d bytes; this workspace allows %d bytes", len(d.source), exceeded.Limit)
 		}
 		return db.ListenerScript{}, fmt.Errorf("routingscript: check source quota: %w", err)
 	}
