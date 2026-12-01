@@ -64,7 +64,7 @@ type expectedUser struct {
 	grants    []string
 }
 
-const authSecret = "clickhouse-auth"
+const authSecret = "clickhouse-auth" //nolint:gosec // G101: a Secret name, not a credential.
 
 var expectedUsers = map[string]expectedUser{
 	"corbie": {
@@ -90,7 +90,7 @@ var expectedUsers = map[string]expectedUser{
 			"GRANT SELECT ON default.mail_events",
 		},
 	},
-	"smtp_feedback": {
+	"smtp_feedback": { //nolint:gosec // G101: a Secret key name, not a credential.
 		env: "SMTP_FEEDBACK_CLICKHOUSE_PASSWORD", secretKey: "smtp-feedback-password",
 		grants: []string{
 			"GRANT SHOW TABLES ON default.*",

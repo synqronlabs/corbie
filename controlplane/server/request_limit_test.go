@@ -17,13 +17,13 @@ func TestLimitEndpointRefusesPastTheBurst(t *testing.T) {
 		w.WriteHeader(http.StatusNoContent)
 	}))
 
-	first := httptest.NewRequest(http.MethodPost, "/oauth/device_authorization", nil)
+	first := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/oauth/device_authorization", nil)
 	first.RemoteAddr = "192.0.2.10:1234"
 	firstResponse := httptest.NewRecorder()
 	handler.ServeHTTP(firstResponse, first)
 	require.Equal(t, http.StatusNoContent, firstResponse.Code)
 
-	second := httptest.NewRequest(http.MethodPost, "/oauth/device_authorization", nil)
+	second := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/oauth/device_authorization", nil)
 	second.RemoteAddr = "192.0.2.10:5678"
 	secondResponse := httptest.NewRecorder()
 	handler.ServeHTTP(secondResponse, second)
@@ -31,7 +31,7 @@ func TestLimitEndpointRefusesPastTheBurst(t *testing.T) {
 	assert.Equal(t, "application/problem+json", secondResponse.Header().Get("Content-Type"))
 	assert.NotEmpty(t, secondResponse.Header().Get("Retry-After"))
 
-	other := httptest.NewRequest(http.MethodPost, "/oauth/device_authorization", nil)
+	other := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/oauth/device_authorization", nil)
 	other.RemoteAddr = "192.0.2.11:1234"
 	otherResponse := httptest.NewRecorder()
 	handler.ServeHTTP(otherResponse, other)
@@ -39,7 +39,7 @@ func TestLimitEndpointRefusesPastTheBurst(t *testing.T) {
 }
 
 func TestClientAddressPrefersTheForwardedAddress(t *testing.T) {
-	request := httptest.NewRequest(http.MethodGet, "/", nil)
+	request := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil)
 	request.RemoteAddr = "10.0.0.2:1234"
 	request.Header.Set("X-Forwarded-For", "203.0.113.7, 10.0.0.1")
 	assert.Equal(t, "203.0.113.7", clientAddress(request))

@@ -26,9 +26,9 @@ func TestParsePolicy(t *testing.T) {
 
 func TestParsePolicyRefusesAnUnknownVersionOrMode(t *testing.T) {
 	_, err := parsePolicy([]byte("version: STSv2\nmode: enforce\nmx: mx.example.test\nmax_age: 60\n"))
-	assert.Error(t, err)
+	require.Error(t, err)
 	_, err = parsePolicy([]byte("version: STSv1\nmode: sometimes\nmx: mx.example.test\nmax_age: 60\n"))
-	assert.Error(t, err)
+	require.Error(t, err)
 }
 
 func TestVerifyMatchesDANEEE(t *testing.T) {
@@ -44,10 +44,10 @@ func TestVerifyMatchesDANEEE(t *testing.T) {
 func TestVerifyRefusesAMismatchAndUnsupportedUsage(t *testing.T) {
 	state := peerState(t)
 	records := []Record{{Usage: 3, Selector: 1, Matching: 1, Certificate: []byte("wrong")}}
-	assert.ErrorIs(t, Verify(records, state), ErrNoMatchingTLSA)
+	require.ErrorIs(t, Verify(records, state), ErrNoMatchingTLSA)
 
 	records = []Record{{Usage: 2, Selector: 1, Matching: 1, Certificate: []byte("trust anchor")}}
-	assert.ErrorIs(t, Verify(records, state), ErrUnsupportedTLSA)
+	require.ErrorIs(t, Verify(records, state), ErrUnsupportedTLSA)
 	assert.False(t, NeedsInsecureSkipVerify(records))
 }
 

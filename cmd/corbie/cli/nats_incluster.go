@@ -21,7 +21,7 @@ const (
 	natsCredentialsSecret = "nats-client-credentials" //nolint:gosec // G101: a Secret name.
 	// natsCASecretName holds only the runtime CA. Both NATS tiers and every service mount it, so
 	// none of them needs the hub's private key (nats-server-tls) to verify the hub.
-	natsCASecretName = "nats-ca" //nolint:gosec // G101: a Secret name.
+	natsCASecretName = "nats-ca"
 	// natsJobCAFile is where the job mounts the hub certificate's ca.crt.
 	natsJobCAFile = "/etc/nats/ca.crt"
 )
