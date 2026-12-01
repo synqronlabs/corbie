@@ -22,6 +22,7 @@ import (
 	"corbie.sh/bus"
 	"corbie.sh/controlplane/api/gen"
 	"corbie.sh/controlplane/apitoken"
+	"corbie.sh/controlplane/autoreply"
 	"corbie.sh/controlplane/connectedapp"
 	"corbie.sh/controlplane/deliverability"
 	"corbie.sh/controlplane/domain"
@@ -126,6 +127,13 @@ func newDomains(t *testing.T) *domain.Service {
 	return svc
 }
 
+func newAutoReply(t *testing.T) *autoreply.Service {
+	t.Helper()
+	svc, err := autoreply.NewService(struct{ autoreply.Store }{}, noTx{})
+	require.NoError(t, err)
+	return svc
+}
+
 func newDeliverability(t *testing.T) *deliverability.Service {
 	t.Helper()
 	svc, err := deliverability.NewService(deliverability.Options{Store: struct{ deliverability.Store }{}})
@@ -177,7 +185,7 @@ func newTestHandlerWith(t *testing.T, w *workspaces, h *holds, security gen.Secu
 	t.Helper()
 	handler, err := New(identityOptions(t, Options{
 		Logger: slog.New(slog.DiscardHandler), Holds: h, Tenants: newTenants(t, w), Domains: newDomains(t),
-		Listeners: newListeners(t), Deliverability: newDeliverability(t), Security: security, Mounts: mounts,
+		Listeners: newListeners(t), Deliverability: newDeliverability(t), AutoReply: newAutoReply(t), Security: security, Mounts: mounts,
 	}))
 	require.NoError(t, err)
 	return handler

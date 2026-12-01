@@ -14,6 +14,7 @@ import (
 	"corbie.sh/controlplane/api"
 	"corbie.sh/controlplane/api/gen"
 	"corbie.sh/controlplane/apitoken"
+	"corbie.sh/controlplane/autoreply"
 	"corbie.sh/controlplane/connectedapp"
 	"corbie.sh/controlplane/deliverability"
 	"corbie.sh/controlplane/domain"
@@ -54,6 +55,8 @@ type Options struct {
 	Listeners *listener.Service
 	// Deliverability answers the measured-reputation operations.
 	Deliverability *deliverability.Service
+	// AutoReply answers the auto-reply template operations.
+	AutoReply *autoreply.Service
 	// Members, APITokens, Me, and SignIn answer the identity operations.
 	Members       *member.Service
 	Invites       *invite.Service
@@ -79,6 +82,7 @@ type handler struct {
 	*domainAPI
 	*listenerAPI
 	*deliverabilityAPI
+	*autoReplyAPI
 	*memberAPI
 	*inviteAPI
 	*apitokenAPI
@@ -95,6 +99,7 @@ type (
 	domainAPI         = domain.Handler
 	listenerAPI       = listener.Handler
 	deliverabilityAPI = deliverability.Handler
+	autoReplyAPI      = autoreply.Handler
 	memberAPI         = member.Handler
 	inviteAPI         = invite.Handler
 	apitokenAPI       = apitoken.Handler
@@ -105,7 +110,7 @@ type (
 
 // resourceErrors are the tables the server joins into the one mapping, beside the caller's.
 var resourceErrors = [][]api.Mapping{
-	errorTable, api.IdentityErrors, tenant.Errors, domain.Errors, listener.Errors, member.Errors, invite.Errors,
+	errorTable, api.IdentityErrors, tenant.Errors, domain.Errors, listener.Errors, autoreply.Errors, member.Errors, invite.Errors,
 	apitoken.Errors, signin.Errors, connectedapp.Errors,
 }
 
@@ -120,6 +125,7 @@ func compose(opts Options, problems *api.Errors) (handler, error) {
 		domainAPI:         domain.NewHandler(opts.Domains, problems),
 		listenerAPI:       listener.NewHandler(opts.Listeners, problems),
 		deliverabilityAPI: deliverability.NewHandler(opts.Deliverability, problems),
+		autoReplyAPI:      autoreply.NewHandler(opts.AutoReply, problems),
 		memberAPI:         member.NewHandler(opts.Members, problems),
 		inviteAPI:         invite.NewHandler(opts.Invites, problems),
 		apitokenAPI:       apitoken.NewHandler(opts.APITokens, problems),
@@ -131,7 +137,7 @@ func compose(opts Options, problems *api.Errors) (handler, error) {
 
 // required reports whether every dependency is set.
 func (opts Options) required() bool {
-	return opts.Logger != nil && opts.Holds != nil && opts.Tenants != nil && opts.Domains != nil && opts.Listeners != nil && opts.Deliverability != nil &&
+	return opts.Logger != nil && opts.Holds != nil && opts.Tenants != nil && opts.Domains != nil && opts.Listeners != nil && opts.Deliverability != nil && opts.AutoReply != nil &&
 		opts.Members != nil && opts.Invites != nil && opts.APITokens != nil && opts.Me != nil &&
 		opts.SignIn != nil && opts.ConnectedApps != nil
 }

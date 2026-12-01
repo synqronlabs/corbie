@@ -17,6 +17,7 @@ import (
 	"corbie.sh/bus"
 	"corbie.sh/config"
 	"corbie.sh/controlplane/api"
+	"corbie.sh/controlplane/autoreply"
 	"corbie.sh/controlplane/deliverability"
 	"corbie.sh/controlplane/domain"
 	"corbie.sh/controlplane/listener"
@@ -178,13 +179,17 @@ func (a *controlPlaneApp) openAPI(ctx context.Context, boot *config.Bootstrap, e
 	if err != nil {
 		return err
 	}
+	autoReplySvc, err := a.openAutoReply()
+	if err != nil {
+		return err
+	}
 	deliverabilitySvc, err := deliverability.NewService(deliverability.Options{Store: db.New(a.pool), Logger: a.logger})
 	if err != nil {
 		return fmt.Errorf("build deliverability resource: %w", err)
 	}
 	opts := server.Options{
 		Logger: a.logger, Holds: db.New(a.pool), Tenants: tenants, Domains: domains,
-		Listeners: listeners, Deliverability: deliverabilitySvc,
+		Listeners: listeners, Deliverability: deliverabilitySvc, AutoReply: autoReplySvc,
 	}
 	crypto, err := a.openConnectedApps(controlPlane.ConnectedApps, controlPlane.Identity.PublicURL, env, &opts)
 	if err != nil {
@@ -251,6 +256,19 @@ func (a *controlPlaneApp) openDomains(boot *config.Bootstrap, etcdCfg config.Etc
 		return nil, fmt.Errorf("build domain resource: %w", err)
 	}
 	return domains, nil
+}
+
+// openAutoReply builds the auto-reply template resource.
+func (a *controlPlaneApp) openAutoReply() (*autoreply.Service, error) {
+	tx, err := api.NewTxRunner(a.pool)
+	if err != nil {
+		return nil, err
+	}
+	svc, err := autoreply.NewService(db.New(a.pool), tx)
+	if err != nil {
+		return nil, fmt.Errorf("build auto-reply template resource: %w", err)
+	}
+	return svc, nil
 }
 
 // openListeners builds the listener resource and its client notification consumers.
