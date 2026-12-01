@@ -220,6 +220,20 @@ func TestTenantOperationsUseTheWorkspaceAndCanonicalAddress(t *testing.T) {
 	assert.Equal(t, "johndoe@gmail.com", store.getTenantParams[0].CanonicalEmailAddress)
 }
 
+func TestUpdateTenantMapsNoRowsToNotFound(t *testing.T) {
+	svc := newTestService(t, newFakeStore())
+
+	_, err := svc.UpdateTenant(context.Background(), tenant.Tenant{ID: uuid.New()}, "user@example.test", nil)
+	require.ErrorIs(t, err, ErrNotFound)
+}
+
+func TestDeleteTenantMapsNoRowsToNotFound(t *testing.T) {
+	svc := newTestService(t, newFakeStore())
+
+	err := svc.DeleteTenant(context.Background(), tenant.Tenant{ID: uuid.New()}, "user@example.test")
+	require.ErrorIs(t, err, ErrNotFound)
+}
+
 func TestUpdateTenantRejectsSystemManaged(t *testing.T) {
 	source := "one_click_unsubscribe"
 	store := newFakeStore()
@@ -306,7 +320,25 @@ func TestGetGlobalMapsNoRowsToNotFound(t *testing.T) {
 	svc := newTestService(t, newFakeStore())
 
 	_, err := svc.GetGlobal(context.Background(), "user@example.test")
-	assert.ErrorIs(t, err, ErrGlobalNotFound)
+	require.ErrorIs(t, err, ErrGlobalNotFound)
+}
+
+func TestUpdateGlobalMapsNoRowsToNotFound(t *testing.T) {
+	store := newFakeStore()
+	store.updateGlobalErr = pgx.ErrNoRows
+	svc := newTestService(t, store)
+
+	_, err := svc.UpdateGlobal(context.Background(), "user@example.test", nil)
+	require.ErrorIs(t, err, ErrGlobalNotFound)
+}
+
+func TestDeleteGlobalMapsNoRowsToNotFound(t *testing.T) {
+	store := newFakeStore()
+	store.deleteGlobalErr = pgx.ErrNoRows
+	svc := newTestService(t, store)
+
+	err := svc.DeleteGlobal(context.Background(), "user@example.test")
+	require.ErrorIs(t, err, ErrGlobalNotFound)
 }
 
 func TestGlobalOperationsNeverTouchTenantRows(t *testing.T) {

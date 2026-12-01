@@ -25,6 +25,7 @@ import (
 	"corbie.sh/controlplane/me"
 	"corbie.sh/controlplane/member"
 	"corbie.sh/controlplane/signin"
+	"corbie.sh/controlplane/suppression"
 	"corbie.sh/controlplane/tenant"
 	idsignin "corbie.sh/identity/signin"
 	"corbie.sh/telemetry/probes"
@@ -63,6 +64,8 @@ type Options struct {
 	Credentials *credential.Service
 	// InboundRoutes answers the inbound-route operations.
 	InboundRoutes *inboundroute.Service
+	// Suppressions answers the suppression operations.
+	Suppressions *suppression.Service
 	// Members, APITokens, Me, and SignIn answer the identity operations.
 	Members       *member.Service
 	Invites       *invite.Service
@@ -91,6 +94,7 @@ type handler struct {
 	*autoReplyAPI
 	*credentialAPI
 	*inboundRouteAPI
+	*suppressionAPI
 	*memberAPI
 	*inviteAPI
 	*apitokenAPI
@@ -110,6 +114,7 @@ type (
 	autoReplyAPI      = autoreply.Handler
 	credentialAPI     = credential.Handler
 	inboundRouteAPI   = inboundroute.Handler
+	suppressionAPI    = suppression.Handler
 	memberAPI         = member.Handler
 	inviteAPI         = invite.Handler
 	apitokenAPI       = apitoken.Handler
@@ -147,7 +152,7 @@ func compose(opts Options, problems *api.Errors) (handler, error) {
 
 // required reports whether every dependency is set.
 func (opts Options) required() bool {
-	return opts.Logger != nil && opts.Holds != nil && opts.Tenants != nil && opts.Domains != nil && opts.Listeners != nil && opts.Deliverability != nil && opts.AutoReply != nil && opts.Credentials != nil && opts.InboundRoutes != nil &&
+	return opts.Logger != nil && opts.Holds != nil && opts.Tenants != nil && opts.Domains != nil && opts.Listeners != nil && opts.Deliverability != nil && opts.AutoReply != nil && opts.Credentials != nil && opts.InboundRoutes != nil && opts.Suppressions != nil &&
 		opts.Members != nil && opts.Invites != nil && opts.APITokens != nil && opts.Me != nil &&
 		opts.SignIn != nil && opts.ConnectedApps != nil
 }

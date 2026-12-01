@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
 	"corbie.sh/controlplane/api"
@@ -107,27 +106,6 @@ func createTenant(ctx context.Context, q db.Querier, params db.CreateManualTenan
 		return db.TenantSuppressionList{}, fmt.Errorf("suppression: insert: %w", err)
 	}
 	return created, nil
-}
-
-// checkQuota refuses a manual suppression when the workspace is at its manual suppression limit. A
-// negative limit is unlimited. The quota enforcer every resource will share is not ported yet, so
-// the one query pair the rule needs lives here.
-func checkQuota(ctx context.Context, q db.Querier, tenantID uuid.UUID) error {
-	quotas, err := q.GetEffectiveTenantQuotas(ctx, tenantID)
-	if err != nil {
-		return fmt.Errorf("suppression: read quota: %w", err)
-	}
-	if quotas.MaxManualTenantSuppressions < 0 {
-		return nil
-	}
-	usage, err := q.GetTenantQuotaUsage(ctx, tenantID)
-	if err != nil {
-		return fmt.Errorf("suppression: read quota usage: %w", err)
-	}
-	if usage.ManualTenantSuppressions >= int64(quotas.MaxManualTenantSuppressions) {
-		return ErrQuotaExceeded
-	}
-	return nil
 }
 
 // GetTenant returns the workspace's suppression for an address, in any provider-equivalent form.

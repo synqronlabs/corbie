@@ -32,6 +32,7 @@ import (
 	"corbie.sh/controlplane/listener"
 	"corbie.sh/controlplane/me"
 	"corbie.sh/controlplane/member"
+	"corbie.sh/controlplane/suppression"
 	"corbie.sh/controlplane/tenant"
 	"corbie.sh/dns"
 	"corbie.sh/identity/signin"
@@ -130,6 +131,13 @@ func newDomains(t *testing.T) *domain.Service {
 	return svc
 }
 
+func newSuppressions(t *testing.T) *suppression.Service {
+	t.Helper()
+	svc, err := suppression.NewService(suppression.Options{Store: struct{ suppression.Store }{}, Tx: noTx{}})
+	require.NoError(t, err)
+	return svc
+}
+
 func newInboundRoutes(t *testing.T) *inboundroute.Service {
 	t.Helper()
 	svc, err := inboundroute.NewService(inboundroute.Options{
@@ -205,7 +213,7 @@ func newTestHandlerWith(t *testing.T, w *workspaces, h *holds, security gen.Secu
 	t.Helper()
 	handler, err := New(identityOptions(t, Options{
 		Logger: slog.New(slog.DiscardHandler), Holds: h, Tenants: newTenants(t, w), Domains: newDomains(t),
-		Listeners: newListeners(t), Deliverability: newDeliverability(t), AutoReply: newAutoReply(t), Credentials: newCredentials(t), InboundRoutes: newInboundRoutes(t), Security: security, Mounts: mounts,
+		Listeners: newListeners(t), Deliverability: newDeliverability(t), AutoReply: newAutoReply(t), Credentials: newCredentials(t), InboundRoutes: newInboundRoutes(t), Suppressions: newSuppressions(t), Security: security, Mounts: mounts,
 	}))
 	require.NoError(t, err)
 	return handler
