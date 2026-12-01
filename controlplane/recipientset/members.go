@@ -94,7 +94,7 @@ func (s *Service) BatchDeleteMembers(ctx context.Context, t tenant.Tenant, ref s
 	if err != nil {
 		return BatchResult{}, err
 	}
-	if _, err := s.Get(ctx, t, ref); err != nil {
+	if _, err := s.get(ctx, t, ref); err != nil {
 		return BatchResult{}, err
 	}
 	addresses, requested, err := normalizeMemberBatch(raw)

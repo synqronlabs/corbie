@@ -221,8 +221,8 @@ func listFilter(params gen.ListRecipientSetsParams) Filter {
 }
 
 // memberFilter is the member list's query parameters as a MemberFilter. The contract parses the
-// timestamps; the order between them is this resource's rule, and mxRaven answered it as a bad
-// request, which is the only failure status the operation declares for it.
+// timestamps; the order between them is this resource's rule, and the operation declares no
+// validation failure, so an inverted range answers mxRaven's 400 invalid_request.
 func memberFilter(params gen.ListRecipientSetMembersParams) (MemberFilter, error) {
 	var f MemberFilter
 	if q, ok := params.Q.Get(); ok {

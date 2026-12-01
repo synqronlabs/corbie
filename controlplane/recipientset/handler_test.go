@@ -72,6 +72,9 @@ func TestAddRecipientSetMemberAnswersConflict(t *testing.T) {
 	assert.Equal(t, "recipient_set_member_already_exists", conflict.Response.Code)
 }
 
+// TestListRecipientSetMembersAnswersAnInvertedRangeAsBadRequest carries mxRaven's
+// TestParseRecipientMemberTimeRange; parsing an RFC 3339 timestamp is now the contract's job, so
+// only the order between the two is this resource's rule.
 func TestListRecipientSetMembersAnswersAnInvertedRangeAsBadRequest(t *testing.T) {
 	workspace := tenant.Tenant{ID: uuid.New(), Slug: "acme"}
 	handler := newTestHandler(t, newTestService(t, &fakeStore{}))

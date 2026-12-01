@@ -47,6 +47,8 @@ func TestAddMembersInTxRefusesARepeatedSingleAddOnInsert(t *testing.T) {
 	require.ErrorIs(t, err, ErrMemberExists, "the insert's conflict handling is authoritative")
 }
 
+// TestAddMembersInTxChecksTheWorkspaceMemberLimit carries mxRaven's
+// TestTenantQuotaEnforcerChecksRecipientSetMemberLimits: the workspace total is checked first.
 func TestAddMembersInTxChecksTheWorkspaceMemberLimit(t *testing.T) {
 	q := &fakeWrite{
 		set:    db.RecipientSet{ID: uuid.New(), SetRef: "priority"},
@@ -58,6 +60,8 @@ func TestAddMembersInTxChecksTheWorkspaceMemberLimit(t *testing.T) {
 	assert.Nil(t, q.addParams)
 }
 
+// TestAddMembersInTxChecksThePerSetLimit carries the per-set half of mxRaven's
+// TestTenantQuotaEnforcerChecksRecipientSetMemberLimits.
 func TestAddMembersInTxChecksThePerSetLimit(t *testing.T) {
 	q := &fakeWrite{
 		set:    db.RecipientSet{ID: uuid.New(), SetRef: "priority"},

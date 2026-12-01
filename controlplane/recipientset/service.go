@@ -157,6 +157,11 @@ func (s *Service) Get(ctx context.Context, t tenant.Tenant, ref string) (db.Reci
 	if err != nil {
 		return db.RecipientSet{}, err
 	}
+	return s.get(ctx, t, ref)
+}
+
+// get reads a set whose reference is already normalized.
+func (s *Service) get(ctx context.Context, t tenant.Tenant, ref string) (db.RecipientSet, error) {
 	set, err := s.store.GetRecipientSetByRef(ctx, db.GetRecipientSetByRefParams{TenantID: t.ID, SetRef: ref})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return db.RecipientSet{}, ErrNotFound

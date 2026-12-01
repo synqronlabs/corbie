@@ -245,6 +245,8 @@ func TestCreateInTxRefusesAnExistingReference(t *testing.T) {
 	assert.Nil(t, q.createParams, "nothing is inserted for a reference the workspace already uses")
 }
 
+// TestCreateInTxChecksTheSetLimitBeforeInserting carries mxRaven's
+// TestTenantQuotaEnforcerRejectsRecipientSetAtLimit: a create at the limit is refused.
 func TestCreateInTxChecksTheSetLimitBeforeInserting(t *testing.T) {
 	workspace := tenant.Tenant{ID: uuid.New()}
 	q := &fakeWrite{
