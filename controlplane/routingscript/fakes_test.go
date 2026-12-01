@@ -202,6 +202,26 @@ func (f *fakeQueries) GetEffectiveTenantQuotas(context.Context, uuid.UUID) (db.G
 	return f.quotas, f.quotasErr
 }
 
+func (f *fakeQueries) GetTenantQuotaUsage(context.Context, uuid.UUID) (db.GetTenantQuotaUsageRow, error) {
+	return db.GetTenantQuotaUsageRow{}, nil
+}
+
+func (f *fakeQueries) CountListenerCredentialsByListener(context.Context, uuid.UUID) (int64, error) {
+	return 0, nil
+}
+
+func (f *fakeQueries) CountRecipientSetMembers(context.Context, uuid.UUID) (int64, error) {
+	return 0, nil
+}
+
+func (f *fakeQueries) CountIPAddressesByPool(context.Context, pgtype.UUID) (int64, error) {
+	return 0, nil
+}
+
+func (f *fakeQueries) ListDedicatedIPLeasesByPool(context.Context, uuid.UUID) ([]db.DedicatedIpLease, error) {
+	return nil, nil
+}
+
 func (f *fakeQueries) LockListenerForScriptMutation(context.Context, db.LockListenerForScriptMutationParams) (db.Listener, error) {
 	return f.reloaded, f.lockErr
 }

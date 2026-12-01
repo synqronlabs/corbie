@@ -11,6 +11,7 @@ import (
 	"corbie.sh/controlplane/api"
 	"corbie.sh/controlplane/tenant"
 	"corbie.sh/mail/mailfacts"
+	"corbie.sh/quota"
 	"corbie.sh/routing/luabox"
 	"corbie.sh/routing/policy"
 	db "corbie.sh/store/postgres/gen"
@@ -31,7 +32,7 @@ type Store interface {
 // where the listener row is locked.
 type writeQueries interface {
 	resolverQueries
-	GetEffectiveTenantQuotas(ctx context.Context, tenantID uuid.UUID) (db.GetEffectiveTenantQuotasRow, error)
+	quota.Queries
 	LockListenerForScriptMutation(ctx context.Context, arg db.LockListenerForScriptMutationParams) (db.Listener, error)
 	GetListenerByTenant(ctx context.Context, arg db.GetListenerByTenantParams) (db.Listener, error)
 	GetListenerScriptRevisionByTenant(ctx context.Context, arg db.GetListenerScriptRevisionByTenantParams) (db.ListenerScript, error)

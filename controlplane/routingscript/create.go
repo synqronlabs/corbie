@@ -8,6 +8,7 @@ import (
 
 	"corbie.sh/controlplane/tenant"
 	"corbie.sh/identity"
+	"corbie.sh/quota"
 	"corbie.sh/routing/luabox"
 	"corbie.sh/routing/policy"
 	db "corbie.sh/store/postgres/gen"
@@ -47,12 +48,19 @@ type draft struct {
 // createInTx numbers and stores a draft under the listener's lock, so concurrent saves cannot
 // take the same revision number, then prunes the history beyond the workspace's retention cap.
 func createInTx(ctx context.Context, q writeQueries, d draft) (db.ListenerScript, error) {
-	quotas, err := q.GetEffectiveTenantQuotas(ctx, d.tenantID)
+	enforcer, err := quota.New(q)
 	if err != nil {
-		return db.ListenerScript{}, fmt.Errorf("routingscript: read quotas: %w", err)
+		return db.ListenerScript{}, fmt.Errorf("routingscript: build quota enforcer: %w", err)
 	}
-	if err := checkSourceQuota(quotas.MaxScriptSourceBytes, len(d.source)); err != nil {
-		return db.ListenerScript{}, err
+	if err := enforcer.CheckScriptRevisionCreate(ctx, d.tenantID, len(d.source)); err != nil {
+		if quota.IsExceeded(err) {
+			return db.ListenerScript{}, ErrSourceQuotaExceeded
+		}
+		return db.ListenerScript{}, fmt.Errorf("routingscript: check source quota: %w", err)
+	}
+	keep, err := enforcer.ScriptRevisionRetention(ctx, d.tenantID)
+	if err != nil {
+		return db.ListenerScript{}, fmt.Errorf("routingscript: read revision retention: %w", err)
 	}
 	locked, err := q.LockListenerForScriptMutation(ctx, db.LockListenerForScriptMutationParams{ID: d.listener.ID, TenantID: d.tenantID})
 	if err != nil {
@@ -78,19 +86,10 @@ func createInTx(ctx context.Context, q writeQueries, d draft) (db.ListenerScript
 	if err != nil {
 		return db.ListenerScript{}, fmt.Errorf("routingscript: insert revision: %w", err)
 	}
-	if keep := quotas.MaxScriptRevisionsPerListener; keep > 0 {
+	if keep > 0 {
 		if _, err := q.PruneListenerScriptRevisions(ctx, db.PruneListenerScriptRevisionsParams{ListenerID: locked.ID, KeepCount: keep}); err != nil {
 			return db.ListenerScript{}, fmt.Errorf("routingscript: prune revisions: %w", err)
 		}
 	}
 	return created, nil
-}
-
-// checkSourceQuota applies the workspace's source cap, which can only tighten the sandbox's own
-// 128 KiB limit. A negative limit is unlimited, which is the default profile's value.
-func checkSourceQuota(limit int32, sourceBytes int) error {
-	if limit < 0 || int64(sourceBytes) <= int64(limit) {
-		return nil
-	}
-	return fmt.Errorf("%w: source %d bytes, limit %d", ErrSourceQuotaExceeded, sourceBytes, limit)
 }
