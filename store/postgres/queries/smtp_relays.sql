@@ -1,8 +1,3 @@
--- name: CreateSMTPRelay :one
-INSERT INTO smtp_relays (tenant_id, relay_ref, display_name, vault_path)
-VALUES ($1, $2, $3, $4)
-RETURNING *;
-
 -- name: GetSMTPRelay :one
 SELECT * FROM smtp_relays
 WHERE id = $1;
@@ -26,13 +21,6 @@ WHERE tenant_id = $1 AND relay_ref = $2;
 
 -- name: ListSMTPRelaysByTenant :many
 SELECT * FROM smtp_relays
-WHERE tenant_id = $1
-ORDER BY id
-LIMIT sqlc.arg('limit')
-OFFSET sqlc.arg('offset');
-
--- name: ListSMTPRelaysByTenantV2 :many
-SELECT * FROM smtp_relays
 WHERE tenant_id = sqlc.arg('tenant_id')
   AND (
       NOT sqlc.arg('has_cursor')::boolean
@@ -42,7 +30,7 @@ WHERE tenant_id = sqlc.arg('tenant_id')
 ORDER BY lower(display_name), id
 LIMIT sqlc.arg('limit');
 
--- name: ListSMTPRelaysByTenantV2Reverse :many
+-- name: ListSMTPRelaysByTenantReverse :many
 SELECT * FROM smtp_relays
 WHERE tenant_id = sqlc.arg('tenant_id')
   AND (
@@ -53,7 +41,7 @@ WHERE tenant_id = sqlc.arg('tenant_id')
 ORDER BY lower(display_name) DESC, id DESC
 LIMIT sqlc.arg('limit');
 
--- name: CreateSMTPRelayV2 :one
+-- name: CreateSMTPRelay :one
 INSERT INTO smtp_relays (id, tenant_id, relay_ref, display_name, vault_path, is_active, secret_present)
 VALUES (sqlc.arg('id'), sqlc.arg('tenant_id'), sqlc.arg('relay_ref'), sqlc.arg('display_name'), sqlc.arg('vault_path'), FALSE, FALSE)
 RETURNING *;

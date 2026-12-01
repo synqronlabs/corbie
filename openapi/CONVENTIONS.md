@@ -38,7 +38,7 @@ exception in its OpenAPI description and the related migration documentation.
 - List ordering must be deterministic and include a unique tie-breaker. The
   operation description declares its default ordering.
 - Filters are typed, allow-listed query parameters declared by each operation.
-  V2 does not define a free-form filter expression.
+  The API does not define a free-form filter expression.
 - Sorting is added only where a use case requires it. Each operation then
   declares an allow-list of sort fields and directions; arbitrary database
   column names are never accepted.
@@ -56,7 +56,7 @@ exception in its OpenAPI description and the related migration documentation.
   semantics. Server-owned fields are not accepted in mutation bodies.
 - PATCH is not a default operation. A resource that needs partial updates
   must first define its media type and null/clear semantics in this document.
-- V2 does not currently promise generic `Idempotency-Key` replay. An operation
+- The API does not currently promise generic `Idempotency-Key` replay. An operation
   with naturally idempotent storage or an operation-specific deduplication key
   documents that guarantee explicitly. Clients must not automatically retry a
   non-idempotent request after an uncertain outcome.

@@ -17,25 +17,19 @@ WHERE canonical_email_address = $1;
 
 -- name: ListGlobalSuppressions :many
 SELECT * FROM global_suppression_list
-ORDER BY added_at DESC, email_address DESC
-LIMIT sqlc.arg('limit')
-OFFSET sqlc.arg('offset');
-
--- name: ListGlobalSuppressionsV2 :many
-SELECT * FROM global_suppression_list
 WHERE NOT sqlc.arg('has_cursor')::boolean
    OR added_at < sqlc.arg('after_added_at')::timestamptz
    OR (added_at = sqlc.arg('after_added_at')::timestamptz AND email_address < sqlc.arg('after_email_address')::text)
 ORDER BY added_at DESC, email_address DESC
 LIMIT sqlc.arg('limit');
 
--- name: UpdateGlobalSuppressionV2 :one
+-- name: UpdateGlobalSuppression :one
 UPDATE global_suppression_list
 SET reason = sqlc.narg('reason')::text, updated_at = CURRENT_TIMESTAMP
 WHERE canonical_email_address = sqlc.arg('canonical_email_address')::text
 RETURNING *;
 
--- name: DeleteGlobalSuppressionV2 :one
+-- name: DeleteGlobalSuppression :one
 DELETE FROM global_suppression_list
 WHERE canonical_email_address = sqlc.arg('canonical_email_address')::text
 RETURNING *;
@@ -64,25 +58,6 @@ SELECT * FROM tenant_suppression_list
 WHERE tenant_id = $1 AND canonical_email_address = $2;
 
 -- name: ListTenantSuppressions :many
-SELECT * FROM tenant_suppression_list
-WHERE tenant_id = $1
-ORDER BY added_at DESC, email_address DESC
-LIMIT sqlc.arg('limit')
-OFFSET sqlc.arg('offset');
-
--- name: ListFilteredTenantSuppressions :many
-SELECT * FROM tenant_suppression_list
-WHERE tenant_id = sqlc.arg('tenant_id')
-  AND (
-      sqlc.narg('search_pattern')::text IS NULL
-      OR lower(email_address) LIKE sqlc.narg('search_pattern')::text ESCAPE '\'
-  )
-  AND (sqlc.narg('reason')::text IS NULL OR reason = sqlc.narg('reason')::text)
-ORDER BY added_at DESC, email_address DESC
-LIMIT sqlc.arg('limit')
-OFFSET sqlc.arg('offset');
-
--- name: ListTenantSuppressionsV2 :many
 SELECT *
 FROM tenant_suppression_list
 WHERE tenant_id = sqlc.arg('tenant_id')
@@ -97,7 +72,7 @@ WHERE tenant_id = sqlc.arg('tenant_id')
 ORDER BY added_at DESC, email_address DESC
 LIMIT sqlc.arg('limit');
 
--- name: ListTenantSuppressionsV2Reverse :many
+-- name: ListTenantSuppressionsReverse :many
 SELECT * FROM tenant_suppression_list
 WHERE tenant_id = sqlc.arg('tenant_id')
   AND (
@@ -108,7 +83,7 @@ WHERE tenant_id = sqlc.arg('tenant_id')
 ORDER BY added_at ASC, email_address ASC
 LIMIT sqlc.arg('limit');
 
--- name: ListFilteredTenantSuppressionsV2 :many
+-- name: ListFilteredTenantSuppressions :many
 SELECT *
 FROM tenant_suppression_list
 WHERE tenant_id = sqlc.arg('tenant_id')
@@ -131,7 +106,7 @@ WHERE tenant_id = sqlc.arg('tenant_id')
 ORDER BY added_at DESC, email_address DESC
 LIMIT sqlc.arg('limit');
 
--- name: ListFilteredTenantSuppressionsV2Reverse :many
+-- name: ListFilteredTenantSuppressionsReverse :many
 SELECT * FROM tenant_suppression_list
 WHERE tenant_id = sqlc.arg('tenant_id')
   AND (sqlc.narg('search_pattern')::text IS NULL OR lower(email_address) LIKE sqlc.narg('search_pattern')::text ESCAPE '\')
@@ -150,7 +125,7 @@ FROM tenants
 WHERE id = $1
 FOR UPDATE;
 
--- name: UpdateTenantSuppressionV2 :one
+-- name: UpdateTenantSuppression :one
 UPDATE tenant_suppression_list
 SET reason = sqlc.narg('reason')::text,
     updated_at = now()
@@ -159,17 +134,10 @@ WHERE tenant_id = sqlc.arg('tenant_id')
   AND source IS NULL
 RETURNING *;
 
--- name: DeleteTenantSuppressionV2 :one
+-- name: DeleteTenantSuppression :one
 DELETE FROM tenant_suppression_list
 WHERE tenant_id = sqlc.arg('tenant_id')
   AND canonical_email_address = sqlc.arg('canonical_email_address')::text
-  AND source IS NULL
-RETURNING *;
-
--- name: DeleteTenantSuppression :one
-DELETE FROM tenant_suppression_list
-WHERE tenant_id = $1
-  AND canonical_email_address = $2
   AND source IS NULL
 RETURNING *;
 

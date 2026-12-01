@@ -58,7 +58,7 @@ func (h *Handler) ListDomainListenerGrants(ctx context.Context, params gen.ListD
 	if err != nil {
 		return api.Fail[gen.ListDomainListenerGrantsRes](ctx, h.errs, err), nil
 	}
-	rows, tokens, err := api.Paginate(rows, page, func(r db.ListDomainSubmissionListenerGrantsV2Row) []string {
+	rows, tokens, err := api.Paginate(rows, page, func(r db.ListDomainSubmissionListenerGrantsRow) []string {
 		return []string{r.ListenerDisplayName, r.ListenerID.String()}
 	})
 	if err != nil {

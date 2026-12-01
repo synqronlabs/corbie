@@ -7,7 +7,7 @@ parser:
   allow_cross_type_constraints: false
 
 generator:
-  # V2 declares every expected Problem response explicitly. A catch-all default
+  # The API declares every expected Problem response explicitly. A catch-all default
   # response would weaken the contract and is not used for ogen error reduction.
   convenient_errors: off
   features:

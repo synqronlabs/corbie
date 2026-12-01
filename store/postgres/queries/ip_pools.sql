@@ -70,12 +70,6 @@ SELECT * FROM ip_pools
 WHERE name = $1;
 
 -- name: ListIPPools :many
-SELECT * FROM ip_pools
-ORDER BY name, id
-LIMIT sqlc.arg('limit')
-OFFSET sqlc.arg('offset');
-
--- name: ListIPPoolsV2 :many
 SELECT * FROM ip_pools AS pools
 WHERE NOT sqlc.arg('has_cursor')::boolean
    OR lower(pools.name) > lower(sqlc.arg('after_name')::text)

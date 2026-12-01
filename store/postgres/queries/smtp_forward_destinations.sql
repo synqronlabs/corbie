@@ -39,7 +39,7 @@ WHERE tenant_id = sqlc.arg('tenant_id')
   AND destination_ref = sqlc.arg('destination_ref')
   AND verification_status = 'verified';
 
--- name: ListSMTPForwardDestinationsByTenantV2 :many
+-- name: ListSMTPForwardDestinationsByTenant :many
 SELECT
     destination.*,
     COALESCE(job.status, 'unavailable')::text AS delivery_status,
@@ -65,7 +65,7 @@ WHERE destination.tenant_id = sqlc.arg('tenant_id')
 ORDER BY lower(destination.destination_ref), destination.id
 LIMIT sqlc.arg('limit');
 
--- name: ListSMTPForwardDestinationsByTenantV2Reverse :many
+-- name: ListSMTPForwardDestinationsByTenantReverse :many
 SELECT
     destination.*,
     COALESCE(job.status, 'unavailable')::text AS delivery_status,

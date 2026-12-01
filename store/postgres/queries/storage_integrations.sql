@@ -1,8 +1,3 @@
--- name: CreateStorageIntegration :one
-INSERT INTO storage_integrations (tenant_id, storage_ref, display_name, vault_path)
-VALUES ($1, $2, $3, $4)
-RETURNING *;
-
 -- name: GetStorageIntegration :one
 SELECT * FROM storage_integrations
 WHERE id = $1;
@@ -26,13 +21,6 @@ WHERE tenant_id = $1 AND storage_ref = $2;
 
 -- name: ListStorageIntegrationsByTenant :many
 SELECT * FROM storage_integrations
-WHERE tenant_id = $1
-ORDER BY id
-LIMIT sqlc.arg('limit')
-OFFSET sqlc.arg('offset');
-
--- name: ListStorageIntegrationsByTenantV2 :many
-SELECT * FROM storage_integrations
 WHERE tenant_id = sqlc.arg('tenant_id')
   AND (
       NOT sqlc.arg('has_cursor')::boolean
@@ -42,7 +30,7 @@ WHERE tenant_id = sqlc.arg('tenant_id')
 ORDER BY lower(display_name), id
 LIMIT sqlc.arg('limit');
 
--- name: ListStorageIntegrationsByTenantV2Reverse :many
+-- name: ListStorageIntegrationsByTenantReverse :many
 SELECT * FROM storage_integrations
 WHERE tenant_id = sqlc.arg('tenant_id')
   AND (
@@ -53,7 +41,7 @@ WHERE tenant_id = sqlc.arg('tenant_id')
 ORDER BY lower(display_name) DESC, id DESC
 LIMIT sqlc.arg('limit');
 
--- name: CreateStorageIntegrationV2 :one
+-- name: CreateStorageIntegration :one
 INSERT INTO storage_integrations (id, tenant_id, storage_ref, display_name, vault_path, is_active, secret_present)
 VALUES (sqlc.arg('id'), sqlc.arg('tenant_id'), sqlc.arg('storage_ref'), sqlc.arg('display_name'), sqlc.arg('vault_path'), FALSE, FALSE)
 RETURNING *;

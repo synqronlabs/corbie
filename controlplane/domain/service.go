@@ -29,12 +29,12 @@ const tokenAttempts = 5
 // Store is what the domain operations read outside a transaction. *db.Queries implements it.
 type Store interface {
 	GetDomainByTenant(ctx context.Context, arg db.GetDomainByTenantParams) (db.Domain, error)
-	ListFilteredDomainsByTenantV2(ctx context.Context, arg db.ListFilteredDomainsByTenantV2Params) ([]db.Domain, error)
+	ListFilteredDomainsByTenant(ctx context.Context, arg db.ListFilteredDomainsByTenantParams) ([]db.Domain, error)
 	UpdateDomainDMARCReportAddressByTenant(ctx context.Context, arg db.UpdateDomainDMARCReportAddressByTenantParams) (db.Domain, error)
 	EnqueueWorkflowJob(ctx context.Context, arg db.EnqueueWorkflowJobParams) (db.WorkflowJob, error)
 	GetListenerByTenant(ctx context.Context, arg db.GetListenerByTenantParams) (db.Listener, error)
 	ListSubmissionListenerDomainGrants(ctx context.Context, listenerID uuid.UUID) ([]db.ListSubmissionListenerDomainGrantsRow, error)
-	ListDomainSubmissionListenerGrantsV2(ctx context.Context, arg db.ListDomainSubmissionListenerGrantsV2Params) ([]db.ListDomainSubmissionListenerGrantsV2Row, error)
+	ListDomainSubmissionListenerGrants(ctx context.Context, arg db.ListDomainSubmissionListenerGrantsParams) ([]db.ListDomainSubmissionListenerGrantsRow, error)
 }
 
 // KeyStore keeps a domain's DKIM private keys. *secrets.VaultDomainKeyStore implements it.

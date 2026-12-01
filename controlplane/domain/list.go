@@ -56,7 +56,7 @@ func ParsePage(t tenant.Tenant, f Filter, size int, token string) (api.Page, err
 // api.Paginate; the cursor is the name and the ID. Search is a q parameter, turned into a pattern
 // here.
 func (s *Service) List(ctx context.Context, t tenant.Tenant, f Filter, page api.Page) ([]db.Domain, error) {
-	params := db.ListFilteredDomainsByTenantV2Params{
+	params := db.ListFilteredDomainsByTenantParams{
 		TenantID: t.ID, Status: f.Status, SpfVerified: f.SPFVerified, DkimVerified: f.DKIMVerified,
 		DmarcVerified: f.DMARCVerified, SendingEnabled: f.SendingEnabled, Limit: page.Limit(),
 	}
@@ -74,7 +74,7 @@ func (s *Service) List(ctx context.Context, t tenant.Tenant, f Filter, page api.
 		}
 		params.HasCursor, params.AfterDomainName, params.AfterID = true, page.Cursor[0], afterID
 	}
-	domains, err := s.store.ListFilteredDomainsByTenantV2(ctx, params)
+	domains, err := s.store.ListFilteredDomainsByTenant(ctx, params)
 	if err != nil {
 		return nil, fmt.Errorf("domain: list: %w", err)
 	}

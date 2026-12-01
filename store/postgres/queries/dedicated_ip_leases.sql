@@ -55,20 +55,6 @@ WHERE tenant_id = $1
 ORDER BY assigned_at;
 
 -- name: ListDedicatedIPPoolsByTenant :many
-SELECT
-    pools.id,
-    pools.name,
-    pools.stream_type,
-    leases.ref
-FROM dedicated_ip_leases AS leases
-JOIN ip_pools AS pools ON pools.id = leases.pool_id
-WHERE leases.tenant_id = sqlc.arg('tenant_id')
-  AND pools.status = 'active'
-ORDER BY pools.name, pools.id
-LIMIT sqlc.arg('limit')
-OFFSET sqlc.arg('offset');
-
--- name: ListDedicatedIPPoolsByTenantV2 :many
 SELECT pools.id, pools.name, pools.stream_type, leases.ref
 FROM dedicated_ip_leases AS leases
 JOIN ip_pools AS pools ON pools.id = leases.pool_id
@@ -88,12 +74,6 @@ WHERE pool_id = $1
 ORDER BY assigned_at;
 
 -- name: ListDedicatedIPLeases :many
-SELECT * FROM dedicated_ip_leases
-ORDER BY assigned_at, tenant_id, pool_id
-LIMIT sqlc.arg('limit')
-OFFSET sqlc.arg('offset');
-
--- name: ListDedicatedIPLeasesV2 :many
 SELECT leases.tenant_id, tenants.slug AS tenant_slug, leases.pool_id, leases.ref, leases.assigned_at
 FROM dedicated_ip_leases AS leases
 JOIN tenants ON tenants.id = leases.tenant_id

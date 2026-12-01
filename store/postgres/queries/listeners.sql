@@ -26,13 +26,6 @@ WHERE id = sqlc.arg('id')
 
 -- name: ListListenersByTenant :many
 SELECT * FROM listeners
-WHERE tenant_id = $1
-ORDER BY lower(display_name), id
-LIMIT sqlc.arg('limit')
-OFFSET sqlc.arg('offset');
-
--- name: ListListenersByTenantV2 :many
-SELECT * FROM listeners
 WHERE tenant_id = sqlc.arg('tenant_id')
   AND (
       NOT sqlc.arg('has_cursor')::boolean
@@ -46,30 +39,6 @@ ORDER BY lower(display_name), id
 LIMIT sqlc.arg('limit');
 
 -- name: ListFilteredListenersByTenant :many
-SELECT * FROM listeners
-WHERE tenant_id = sqlc.arg('tenant_id')
-  AND (
-      sqlc.narg('search_pattern')::text IS NULL
-      OR lower(display_name || ' ' || id::text)
-          LIKE sqlc.narg('search_pattern')::text ESCAPE '\'
-  )
-  AND (
-      sqlc.narg('listener_type')::text IS NULL
-      OR listener_type = sqlc.narg('listener_type')::text
-  )
-  AND (
-      sqlc.narg('stream_type')::text IS NULL
-      OR stream_type = sqlc.narg('stream_type')::text
-  )
-  AND (
-      sqlc.narg('rspamd_scanning_enabled')::boolean IS NULL
-      OR rspamd_scanning_enabled = sqlc.narg('rspamd_scanning_enabled')::boolean
-  )
-ORDER BY lower(display_name), id
-LIMIT sqlc.arg('limit')
-OFFSET sqlc.arg('offset');
-
--- name: ListFilteredListenersByTenantV2 :many
 SELECT * FROM listeners
 WHERE tenant_id = sqlc.arg('tenant_id')
   AND (

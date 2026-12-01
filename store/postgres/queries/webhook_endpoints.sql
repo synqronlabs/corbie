@@ -1,9 +1,4 @@
 -- name: CreateWebhookEndpoint :one
-INSERT INTO webhook_endpoints (tenant_id, webhook_ref, display_name, target_url, signing_kid, vault_path)
-VALUES ($1, $2, $3, $4, $5, $6)
-RETURNING *;
-
--- name: CreateWebhookEndpointV2 :one
 INSERT INTO webhook_endpoints (id, tenant_id, webhook_ref, display_name, target_url, signing_kid, vault_path, is_active, secret_present)
 VALUES (sqlc.arg('id'), sqlc.arg('tenant_id'), sqlc.arg('webhook_ref'), sqlc.arg('display_name'), sqlc.arg('target_url'), sqlc.arg('signing_kid'), sqlc.arg('vault_path'), FALSE, FALSE)
 RETURNING *;
@@ -27,12 +22,6 @@ SELECT * FROM webhook_endpoints WHERE tenant_id = $1 AND webhook_ref = $2;
 
 -- name: ListWebhookEndpointsByTenant :many
 SELECT * FROM webhook_endpoints
-WHERE tenant_id = $1
-ORDER BY created_at DESC, id DESC
-LIMIT sqlc.arg('limit') OFFSET sqlc.arg('offset');
-
--- name: ListWebhookEndpointsByTenantV2 :many
-SELECT * FROM webhook_endpoints
 WHERE tenant_id = sqlc.arg('tenant_id')
   AND (
       NOT sqlc.arg('has_cursor')::boolean
@@ -42,7 +31,7 @@ WHERE tenant_id = sqlc.arg('tenant_id')
 ORDER BY created_at DESC, id DESC
 LIMIT sqlc.arg('limit');
 
--- name: ListWebhookEndpointsByTenantV2Reverse :many
+-- name: ListWebhookEndpointsByTenantReverse :many
 SELECT * FROM webhook_endpoints
 WHERE tenant_id = sqlc.arg('tenant_id')
   AND (

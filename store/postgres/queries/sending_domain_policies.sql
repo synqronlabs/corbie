@@ -27,25 +27,6 @@ FROM submission_listener_domain_grants g
 JOIN listeners l ON l.id = g.listener_id
 JOIN domains d ON d.id = g.domain_id
 WHERE g.domain_id = sqlc.arg('domain_id')
-ORDER BY lower(l.display_name), l.id
-LIMIT sqlc.arg('limit')
-OFFSET sqlc.arg('offset');
-
--- name: ListDomainSubmissionListenerGrantsV2 :many
-SELECT
-    g.tenant_id,
-    g.listener_id,
-    g.domain_id,
-    g.subdomain_scope,
-    g.created_at,
-    l.display_name AS listener_display_name,
-    l.listener_type,
-    l.stream_type,
-    d.status AS domain_status
-FROM submission_listener_domain_grants g
-JOIN listeners l ON l.id = g.listener_id
-JOIN domains d ON d.id = g.domain_id
-WHERE g.domain_id = sqlc.arg('domain_id')
   AND g.tenant_id = sqlc.arg('tenant_id')
   AND (
       NOT sqlc.arg('has_cursor')::boolean

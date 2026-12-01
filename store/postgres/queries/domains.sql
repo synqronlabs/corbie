@@ -72,39 +72,6 @@ WHERE verification_token = $1;
 
 -- name: ListDomainsByTenant :many
 SELECT * FROM domains
-WHERE tenant_id = $1
-  AND sending_enabled = TRUE
-ORDER BY id
-LIMIT sqlc.arg('limit')
-OFFSET sqlc.arg('offset');
-
--- name: ListFilteredDomainsByTenant :many
-SELECT * FROM domains
-WHERE tenant_id = sqlc.arg('tenant_id')
-  AND sending_enabled = TRUE
-  AND (
-      sqlc.narg('search_pattern')::text IS NULL
-      OR lower(domain_name) LIKE sqlc.narg('search_pattern')::text ESCAPE '\'
-  )
-  AND (sqlc.narg('status')::text IS NULL OR status = sqlc.narg('status')::text)
-  AND (
-      sqlc.narg('spf_verified')::boolean IS NULL
-      OR spf_verified = sqlc.narg('spf_verified')::boolean
-  )
-  AND (
-      sqlc.narg('dkim_verified')::boolean IS NULL
-      OR dkim_verified = sqlc.narg('dkim_verified')::boolean
-  )
-  AND (
-      sqlc.narg('dmarc_verified')::boolean IS NULL
-      OR dmarc_verified = sqlc.narg('dmarc_verified')::boolean
-  )
-ORDER BY id
-LIMIT sqlc.arg('limit')
-OFFSET sqlc.arg('offset');
-
--- name: ListDomainsByTenantV2 :many
-SELECT * FROM domains
 WHERE tenant_id = sqlc.arg('tenant_id')
   AND (
       NOT sqlc.arg('has_cursor')::boolean
@@ -117,7 +84,7 @@ WHERE tenant_id = sqlc.arg('tenant_id')
 ORDER BY lower(domain_name), id
 LIMIT sqlc.arg('limit');
 
--- name: ListFilteredDomainsByTenantV2 :many
+-- name: ListFilteredDomainsByTenant :many
 SELECT * FROM domains
 WHERE tenant_id = sqlc.arg('tenant_id')
   AND (

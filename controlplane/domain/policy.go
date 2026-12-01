@@ -84,11 +84,11 @@ func lockPolicy(ctx context.Context, q db.Querier, tenantID, listenerID uuid.UUI
 // ListenerGrants returns one page of the submission listeners that may send from the workspace's
 // domain, in listener name order: page.Limit rows, for api.Paginate; the cursor is the listener's
 // display name and ID.
-func (s *Service) ListenerGrants(ctx context.Context, t tenant.Tenant, domainID uuid.UUID, page api.Page) ([]db.ListDomainSubmissionListenerGrantsV2Row, error) {
+func (s *Service) ListenerGrants(ctx context.Context, t tenant.Tenant, domainID uuid.UUID, page api.Page) ([]db.ListDomainSubmissionListenerGrantsRow, error) {
 	if _, err := s.Get(ctx, t, domainID); err != nil {
 		return nil, err
 	}
-	params := db.ListDomainSubmissionListenerGrantsV2Params{DomainID: domainID, TenantID: t.ID, Limit: page.Limit()}
+	params := db.ListDomainSubmissionListenerGrantsParams{DomainID: domainID, TenantID: t.ID, Limit: page.Limit()}
 	if page.HasCursor() {
 		afterID, err := uuid.Parse(page.Cursor[1])
 		if err != nil {
@@ -96,7 +96,7 @@ func (s *Service) ListenerGrants(ctx context.Context, t tenant.Tenant, domainID 
 		}
 		params.HasCursor, params.AfterDisplayName, params.AfterID = true, page.Cursor[0], afterID
 	}
-	rows, err := s.store.ListDomainSubmissionListenerGrantsV2(ctx, params)
+	rows, err := s.store.ListDomainSubmissionListenerGrants(ctx, params)
 	if err != nil {
 		return nil, fmt.Errorf("domain: list listener grants: %w", err)
 	}

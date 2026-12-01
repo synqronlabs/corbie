@@ -79,13 +79,6 @@ SELECT * FROM ip_addresses WHERE id = sqlc.arg('id') AND pool_id = sqlc.arg('poo
 
 -- name: ListIPAddressesByPool :many
 SELECT * FROM ip_addresses
-WHERE pool_id = $1
-ORDER BY id
-LIMIT sqlc.arg('limit')
-OFFSET sqlc.arg('offset');
-
--- name: ListIPAddressesByPoolV2 :many
-SELECT * FROM ip_addresses
 WHERE pool_id = sqlc.arg('pool_id')
   AND (NOT sqlc.arg('has_cursor')::boolean OR id > sqlc.arg('after_id')::uuid)
 ORDER BY id

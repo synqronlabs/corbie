@@ -42,13 +42,6 @@ WHERE k.username = $1;
 
 -- name: ListListenerCredentialsByListener :many
 SELECT * FROM listener_credentials
-WHERE listener_id = $1
-ORDER BY id
-LIMIT sqlc.arg('limit')
-OFFSET sqlc.arg('offset');
-
--- name: ListListenerCredentialsByListenerV2 :many
-SELECT * FROM listener_credentials
 WHERE listener_id = sqlc.arg('listener_id')
   AND tenant_id = sqlc.arg('tenant_id')
   AND (NOT sqlc.arg('has_cursor')::boolean OR id > sqlc.arg('after_id')::uuid)

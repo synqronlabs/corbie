@@ -28,13 +28,6 @@ WHERE tenant_id = $1 AND template_ref = $2;
 
 -- name: ListAutoReplyTemplatesByTenant :many
 SELECT * FROM auto_reply_templates
-WHERE tenant_id = $1
-ORDER BY id
-LIMIT sqlc.arg('limit')
-OFFSET sqlc.arg('offset');
-
--- name: ListAutoReplyTemplatesByTenantV2 :many
-SELECT * FROM auto_reply_templates
 WHERE tenant_id = sqlc.arg('tenant_id')
   AND (
       NOT sqlc.arg('has_cursor')::boolean
@@ -47,7 +40,7 @@ WHERE tenant_id = sqlc.arg('tenant_id')
 ORDER BY lower(template_ref), id
 LIMIT sqlc.arg('limit');
 
--- name: ListAutoReplyTemplatesByTenantV2Reverse :many
+-- name: ListAutoReplyTemplatesByTenantReverse :many
 SELECT * FROM auto_reply_templates
 WHERE tenant_id = sqlc.arg('tenant_id')
   AND (

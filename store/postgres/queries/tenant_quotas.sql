@@ -36,13 +36,6 @@ FROM limit_profiles
 WHERE profile_ref = $1;
 
 -- name: ListLimitProfiles :many
-SELECT *
-FROM limit_profiles
-ORDER BY is_default DESC, profile_ref ASC
-LIMIT sqlc.arg('limit')
-OFFSET sqlc.arg('offset');
-
--- name: ListLimitProfilesV2 :many
 SELECT
     profiles.id AS profile_id,
     profiles.profile_ref,

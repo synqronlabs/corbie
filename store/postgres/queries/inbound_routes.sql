@@ -24,36 +24,6 @@ WHERE route.domain_name = $1
 
 -- name: ListInboundRoutesByTenant :many
 SELECT * FROM inbound_routes
-WHERE tenant_id = $1
-ORDER BY id
-LIMIT sqlc.arg('limit')
-OFFSET sqlc.arg('offset');
-
--- name: ListFilteredInboundRoutesByTenant :many
-SELECT * FROM inbound_routes
-WHERE tenant_id = sqlc.arg('tenant_id')
-  AND (
-      sqlc.narg('search_pattern')::text IS NULL
-      OR lower(domain_name) LIKE sqlc.narg('search_pattern')::text ESCAPE '\'
-  )
-  AND (
-      sqlc.narg('mta_listener_id')::uuid IS NULL
-      OR mta_listener_id = sqlc.narg('mta_listener_id')::uuid
-  )
-  AND (
-      sqlc.narg('domain_name')::text IS NULL
-      OR domain_name = sqlc.narg('domain_name')::text
-  )
-  AND (
-      sqlc.narg('is_verified')::boolean IS NULL
-      OR is_verified = sqlc.narg('is_verified')::boolean
-  )
-ORDER BY id
-LIMIT sqlc.arg('limit')
-OFFSET sqlc.arg('offset');
-
--- name: ListInboundRoutesByTenantV2 :many
-SELECT * FROM inbound_routes
 WHERE tenant_id = sqlc.arg('tenant_id')
   AND (
       NOT sqlc.arg('has_cursor')::boolean
@@ -66,7 +36,7 @@ WHERE tenant_id = sqlc.arg('tenant_id')
 ORDER BY lower(domain_name), id
 LIMIT sqlc.arg('limit');
 
--- name: ListFilteredInboundRoutesByTenantV2 :many
+-- name: ListFilteredInboundRoutesByTenant :many
 SELECT * FROM inbound_routes
 WHERE tenant_id = sqlc.arg('tenant_id')
   AND (
