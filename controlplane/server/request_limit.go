@@ -164,6 +164,9 @@ func writeRateLimited(w http.ResponseWriter, r *http.Request, err error) {
 		w.Header().Set("Retry-After", fmt.Sprintf("%d", seconds))
 	}
 	problem := api.NewProblem(r.Context(), http.StatusTooManyRequests, "rate_limited", "the request rate limit was exceeded")
+	if traceID, ok := api.TraceID(r.Context()).Get(); ok {
+		w.Header().Set("X-Trace-ID", traceID)
+	}
 	w.Header().Set("Content-Type", "application/problem+json")
 	w.WriteHeader(http.StatusTooManyRequests)
 	_ = json.NewEncoder(w).Encode(problem)
