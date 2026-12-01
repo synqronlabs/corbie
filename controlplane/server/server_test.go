@@ -38,12 +38,14 @@ import (
 	"corbie.sh/controlplane/ratelimit"
 	"corbie.sh/controlplane/recipientset"
 	"corbie.sh/controlplane/relay"
+	"corbie.sh/controlplane/routingscript"
 	"corbie.sh/controlplane/storage"
 	"corbie.sh/controlplane/suppression"
 	"corbie.sh/controlplane/tenant"
 	"corbie.sh/controlplane/webhook"
 	"corbie.sh/dns"
 	"corbie.sh/identity/signin"
+	"corbie.sh/routing/luabox"
 	db "corbie.sh/store/postgres/gen"
 )
 
@@ -135,6 +137,16 @@ func newDomains(t *testing.T) *domain.Service {
 		Store: struct{ domain.Store }{}, Tx: noTx{}, Keys: struct{ domain.KeyStore }{}, DNS: struct{ domain.DNSStore }{},
 		Publisher: struct{ bus.Publisher }{}, Logger: slog.New(slog.DiscardHandler),
 	})
+	require.NoError(t, err)
+	return svc
+}
+
+func newRoutingScripts(t *testing.T) *routingscript.Service {
+	t.Helper()
+	engine, err := luabox.NewEngine(t.Context())
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = engine.Close(context.Background()) })
+	svc, err := routingscript.NewService(routingscript.Options{Store: struct{ routingscript.Store }{}, Tx: noTx{}, Engine: engine})
 	require.NoError(t, err)
 	return svc
 }
@@ -286,7 +298,7 @@ func newTestHandlerWith(t *testing.T, w *workspaces, h *holds, security gen.Secu
 	t.Helper()
 	handler, err := New(identityOptions(t, Options{
 		Logger: slog.New(slog.DiscardHandler), Holds: h, Tenants: newTenants(t, w), Domains: newDomains(t),
-		Listeners: newListeners(t), Deliverability: newDeliverability(t), AutoReply: newAutoReply(t), Credentials: newCredentials(t), InboundRoutes: newInboundRoutes(t), Suppressions: newSuppressions(t), RecipientSets: newRecipientSets(t), SMTPRelays: newSMTPRelays(t), Webhooks: newWebhooks(t), Storage: newStorage(t), Forwarding: newForwarding(t), Audit: newAudit(t), RateLimits: newRateLimits(t), Quotas: newQuotas(t), Security: security, Mounts: mounts,
+		Listeners: newListeners(t), Deliverability: newDeliverability(t), AutoReply: newAutoReply(t), Credentials: newCredentials(t), InboundRoutes: newInboundRoutes(t), Suppressions: newSuppressions(t), RecipientSets: newRecipientSets(t), SMTPRelays: newSMTPRelays(t), Webhooks: newWebhooks(t), Storage: newStorage(t), Forwarding: newForwarding(t), Audit: newAudit(t), RateLimits: newRateLimits(t), Quotas: newQuotas(t), RoutingScripts: newRoutingScripts(t), Security: security, Mounts: mounts,
 	}))
 	require.NoError(t, err)
 	return handler

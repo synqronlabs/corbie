@@ -30,6 +30,7 @@ import (
 	"corbie.sh/controlplane/recipientset"
 	"corbie.sh/controlplane/relay"
 	"corbie.sh/controlplane/relaycreds"
+	"corbie.sh/controlplane/routingscript"
 	"corbie.sh/controlplane/server"
 	"corbie.sh/controlplane/storage"
 	"corbie.sh/controlplane/suppression"
@@ -38,6 +39,7 @@ import (
 	"corbie.sh/delivery/smtp"
 	"corbie.sh/dns"
 	"corbie.sh/dns/etcd"
+	"corbie.sh/routing/luabox"
 	"corbie.sh/secrets"
 	"corbie.sh/store/postgres"
 	db "corbie.sh/store/postgres/gen"
@@ -72,6 +74,7 @@ type controlPlaneApp struct {
 	bus       *bus.Client
 	http      *http.Server
 	broker    *relaycreds.Broker
+	engine    *luabox.Engine
 }
 
 func runControlPlane(ctx context.Context, env Env, args []string) error {
@@ -238,13 +241,17 @@ func (a *controlPlaneApp) openAPI(ctx context.Context, boot *config.Bootstrap, e
 	if err != nil {
 		return err
 	}
+	routingScripts, err := a.openRoutingScripts(ctx)
+	if err != nil {
+		return err
+	}
 	deliverabilitySvc, err := deliverability.NewService(deliverability.Options{Store: db.New(a.pool), Logger: a.logger})
 	if err != nil {
 		return fmt.Errorf("build deliverability resource: %w", err)
 	}
 	opts := server.Options{
 		Logger: a.logger, Holds: db.New(a.pool), Tenants: tenants, Domains: domains,
-		Listeners: listeners, Deliverability: deliverabilitySvc, AutoReply: autoReplySvc, Credentials: credentials, InboundRoutes: inboundRoutes, Suppressions: suppressions, RecipientSets: recipientSets, SMTPRelays: relays, Webhooks: webhooks, Storage: storageSvc, Forwarding: forwardingSvc, Audit: auditSvc, RateLimits: rateLimits, Quotas: quotas,
+		Listeners: listeners, Deliverability: deliverabilitySvc, AutoReply: autoReplySvc, Credentials: credentials, InboundRoutes: inboundRoutes, Suppressions: suppressions, RecipientSets: recipientSets, SMTPRelays: relays, Webhooks: webhooks, Storage: storageSvc, Forwarding: forwardingSvc, Audit: auditSvc, RateLimits: rateLimits, Quotas: quotas, RoutingScripts: routingScripts,
 	}
 	crypto, err := a.openConnectedApps(controlPlane.ConnectedApps, controlPlane.Identity.PublicURL, env, &opts)
 	if err != nil {
@@ -311,6 +318,25 @@ func (a *controlPlaneApp) openDomains(boot *config.Bootstrap, etcdCfg config.Etc
 		return nil, fmt.Errorf("build domain resource: %w", err)
 	}
 	return domains, nil
+}
+
+// openRoutingScripts builds the routing-script resource around the one sandbox engine the process
+// uses. A missing guest fails startup rather than every script request.
+func (a *controlPlaneApp) openRoutingScripts(ctx context.Context) (*routingscript.Service, error) {
+	engine, err := luabox.NewEngine(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("open routing-script sandbox: %w", err)
+	}
+	a.engine = engine
+	tx, err := api.NewTxRunner(a.pool)
+	if err != nil {
+		return nil, err
+	}
+	scripts, err := routingscript.NewService(routingscript.Options{Store: db.New(a.pool), Tx: tx, Engine: engine})
+	if err != nil {
+		return nil, fmt.Errorf("build routing-script resource: %w", err)
+	}
+	return scripts, nil
 }
 
 // openQuotas builds the workspace quota and limit-profile resource.
@@ -541,6 +567,11 @@ func (a *controlPlaneApp) serve(ctx context.Context) error {
 
 // close releases what connect opened, newest first.
 func (a *controlPlaneApp) close(ctx context.Context) {
+	if a.engine != nil {
+		if err := a.engine.Close(ctx); err != nil {
+			a.logger.Error("failed to close routing-script sandbox", "err", err)
+		}
+	}
 	if a.bus != nil {
 		a.bus.Close()
 	}
