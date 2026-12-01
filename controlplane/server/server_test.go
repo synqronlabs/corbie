@@ -21,6 +21,7 @@ import (
 
 	"corbie.sh/bus"
 	"corbie.sh/controlplane/analytics"
+	"corbie.sh/controlplane/api"
 	"corbie.sh/controlplane/api/gen"
 	"corbie.sh/controlplane/apitoken"
 	"corbie.sh/controlplane/audit"
@@ -312,14 +313,41 @@ func newTestHandler(t *testing.T, h *holds, security gen.SecurityHandler, mounts
 	return newTestHandlerWith(t, newWorkspaces(), h, security, mounts...)
 }
 
+func testOptions(t *testing.T, w *workspaces, h *holds, security gen.SecurityHandler, mounts ...Mount) Options {
+	t.Helper()
+	return identityOptions(t, Options{
+		Logger: slog.New(slog.DiscardHandler), Holds: h, Tenants: newTenants(t, w), Domains: newDomains(t),
+		Listeners: newListeners(t), Deliverability: newDeliverability(t), AutoReply: newAutoReply(t),
+		Credentials: newCredentials(t), InboundRoutes: newInboundRoutes(t), Suppressions: newSuppressions(t),
+		RecipientSets: newRecipientSets(t), SMTPRelays: newSMTPRelays(t), Webhooks: newWebhooks(t),
+		Storage: newStorage(t), Forwarding: newForwarding(t), Audit: newAudit(t),
+		RateLimits: newRateLimits(t), Quotas: newQuotas(t), RoutingScripts: newRoutingScripts(t),
+		IPPools: newIPPools(t), Analytics: newAnalytics(t), Security: security, Mounts: mounts,
+	})
+}
+
 func newTestHandlerWith(t *testing.T, w *workspaces, h *holds, security gen.SecurityHandler, mounts ...Mount) http.Handler {
 	t.Helper()
-	handler, err := New(identityOptions(t, Options{
-		Logger: slog.New(slog.DiscardHandler), Holds: h, Tenants: newTenants(t, w), Domains: newDomains(t),
-		Listeners: newListeners(t), Deliverability: newDeliverability(t), AutoReply: newAutoReply(t), Credentials: newCredentials(t), InboundRoutes: newInboundRoutes(t), Suppressions: newSuppressions(t), RecipientSets: newRecipientSets(t), SMTPRelays: newSMTPRelays(t), Webhooks: newWebhooks(t), Storage: newStorage(t), Forwarding: newForwarding(t), Audit: newAudit(t), RateLimits: newRateLimits(t), Quotas: newQuotas(t), RoutingScripts: newRoutingScripts(t), IPPools: newIPPools(t), Analytics: newAnalytics(t), Security: security, Mounts: mounts,
-	}))
+	handler, err := New(testOptions(t, w, h, security, mounts...))
 	require.NoError(t, err)
 	return handler
+}
+
+// TestComposeEmbedsEveryResource fails when a resource is added to Options but not to compose,
+// which would leave its operations answering not_implemented.
+func TestComposeEmbedsEveryResource(t *testing.T) {
+	opts := testOptions(t, newWorkspaces(), &holds{}, acceptAll{})
+	problems, err := api.NewErrors(slog.New(slog.DiscardHandler), resourceErrors...)
+	require.NoError(t, err)
+	composed, err := compose(opts, problems)
+	require.NoError(t, err)
+	value := reflect.ValueOf(composed)
+	for i := 0; i < value.NumField(); i++ {
+		field := value.Field(i)
+		if field.Kind() == reflect.Pointer && field.IsNil() {
+			t.Errorf("compose left %s nil", value.Type().Field(i).Name)
+		}
+	}
 }
 
 // serve sends one request with a bearer token and returns the status and the problem code, if any.

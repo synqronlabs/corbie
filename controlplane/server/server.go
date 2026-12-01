@@ -181,8 +181,12 @@ type (
 
 // resourceErrors are the tables the server joins into the one mapping, beside the caller's.
 var resourceErrors = [][]api.Mapping{
-	errorTable, api.IdentityErrors, tenant.Errors, domain.Errors, listener.Errors, autoreply.Errors, member.Errors, invite.Errors,
-	apitoken.Errors, signin.Errors, connectedapp.Errors,
+	errorTable, api.IdentityErrors, tenant.Errors, domain.Errors, listener.Errors,
+	autoreply.Errors, credential.Errors, inboundroute.Errors,
+	suppression.Errors, recipientset.Errors, relay.Errors, webhook.Errors, storage.Errors,
+	forwarding.Errors, audit.Errors, ratelimit.Errors, quota.Errors, routingscript.Errors,
+	ippool.Errors, analytics.Errors, member.Errors, invite.Errors, apitoken.Errors,
+	signin.Errors, connectedapp.Errors,
 }
 
 // compose builds the handler every operation is answered by.
@@ -197,6 +201,20 @@ func compose(opts Options, problems *api.Errors) (handler, error) {
 		listenerAPI:       listener.NewHandler(opts.Listeners, problems),
 		deliverabilityAPI: deliverability.NewHandler(opts.Deliverability, problems),
 		autoReplyAPI:      autoreply.NewHandler(opts.AutoReply, problems),
+		credentialAPI:     credential.NewHandler(opts.Credentials, problems),
+		inboundRouteAPI:   inboundroute.NewHandler(opts.InboundRoutes, problems),
+		suppressionAPI:    suppression.NewHandler(opts.Suppressions, problems),
+		recipientSetAPI:   recipientset.NewHandler(opts.RecipientSets, problems),
+		relayAPI:          relay.NewHandler(opts.SMTPRelays, problems),
+		webhookAPI:        webhook.NewHandler(opts.Webhooks, problems),
+		storageAPI:        storage.NewHandler(opts.Storage, problems),
+		forwardingAPI:     forwarding.NewHandler(opts.Forwarding, problems),
+		auditAPI:          audit.NewHandler(opts.Audit, problems),
+		rateLimitAPI:      ratelimit.NewHandler(opts.RateLimits, problems),
+		quotaAPI:          quota.NewHandler(opts.Quotas, problems),
+		routingScriptAPI:  routingscript.NewHandler(opts.RoutingScripts, problems),
+		ippoolAPI:         ippool.NewHandler(opts.IPPools, problems),
+		analyticsAPI:      analytics.NewHandler(opts.Analytics, problems),
 		memberAPI:         member.NewHandler(opts.Members, problems),
 		inviteAPI:         invite.NewHandler(opts.Invites, problems),
 		apitokenAPI:       apitoken.NewHandler(opts.APITokens, problems),
