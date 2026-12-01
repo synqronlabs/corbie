@@ -332,8 +332,8 @@ func newFixture(t *testing.T) *fixture {
 	workspace := tenant.Tenant{ID: uuid.New(), Slug: "acme"}
 	endpointID := uuid.New()
 	row := db.WebhookEndpoint{
-		ID: endpointID, TenantID: workspace.ID, WebhookRef: "billing", DisplayName: "Billing",
-		TargetUrl: "https://example.com/hooks/billing", SigningKid: "whk_old",
+		ID: endpointID, TenantID: workspace.ID, WebhookRef: "risk", DisplayName: "Risk",
+		TargetUrl: "https://example.com/hooks/risk", SigningKid: "whk_old",
 		VaultPath: signingVersionPath(workspace.ID, endpointID, uuid.New()) + "#v=1",
 		IsActive:  true, SecretPresent: true, CreatedAt: fixtureNow, UpdatedAt: fixtureNow,
 	}
@@ -341,7 +341,7 @@ func newFixture(t *testing.T) *fixture {
 	secrets := newFakeSecrets()
 	svc, err := NewService(Options{
 		Store: store, Tx: fakeTx{store: store}, Secrets: secrets, Resolver: publicResolver(),
-		Now: func() time.Time { return fixtureNow }, Logger: slog.New(slog.DiscardHandler),
+		Now: func() time.Time { return fixtureNow }, Logger: discardLogger(),
 	})
 	require.NoError(t, err)
 	return &fixture{store: store, secrets: secrets, svc: svc, tenant: workspace}
@@ -354,7 +354,7 @@ func newValidationService(t *testing.T, resolver Resolver, allowPrivate bool) *S
 	svc, err := NewService(Options{
 		Store: store, Tx: fakeTx{store: store}, Secrets: newFakeSecrets(), Resolver: resolver,
 		AllowPrivate: allowPrivate, Now: func() time.Time { return fixtureNow },
-		Logger: slog.New(slog.DiscardHandler),
+		Logger: discardLogger(),
 	})
 	require.NoError(t, err)
 	return svc
@@ -366,10 +366,13 @@ func referenceViolation() error {
 	return &pgconn.PgError{Code: foreignKeyViolation, ConstraintName: constraintReferenced}
 }
 
+// discardLogger drops everything, for a Service that has nothing to say.
+func discardLogger() *slog.Logger { return slog.New(slog.DiscardHandler) }
+
 // errorsTable is the resource's error mapping as the server builds it.
 func errorsTable(t *testing.T) *api.Errors {
 	t.Helper()
-	problems, err := api.NewErrors(slog.New(slog.DiscardHandler), Errors)
+	problems, err := api.NewErrors(discardLogger(), Errors)
 	require.NoError(t, err)
 	return problems
 }

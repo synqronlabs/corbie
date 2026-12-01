@@ -29,6 +29,7 @@ import (
 	"corbie.sh/controlplane/server"
 	"corbie.sh/controlplane/suppression"
 	"corbie.sh/controlplane/tenant"
+	"corbie.sh/controlplane/webhook"
 	"corbie.sh/delivery/smtp"
 	"corbie.sh/dns"
 	"corbie.sh/dns/etcd"
@@ -133,7 +134,7 @@ func (a *controlPlaneApp) connect(ctx context.Context, cfg *config.App, boot *co
 	if a.bus, err = bus.Connect(cfg.NATS.ConnectionConfig(cfg.Env)); err != nil {
 		return fmt.Errorf("connect to nats: %w", err)
 	}
-	if err := a.openAPI(ctx, boot, etcdCfg, controlPlane, cfg.Env); err != nil {
+	if err := a.openAPI(ctx, boot, etcdCfg, controlPlane, cfg.Env, cfg.ScriptHTTP.AllowPrivateDestinations); err != nil {
 		return err
 	}
 	return a.openBroker(boot, cfg.Accept.RelayGrants)
@@ -171,7 +172,7 @@ func resolveControlPlaneSecrets(ctx context.Context, provider config.SecretProvi
 }
 
 // openAPI builds the resources, the control-plane handler, and its HTTP server.
-func (a *controlPlaneApp) openAPI(ctx context.Context, boot *config.Bootstrap, etcdCfg config.Etcd, controlPlane config.ControlPlane, env string) error {
+func (a *controlPlaneApp) openAPI(ctx context.Context, boot *config.Bootstrap, etcdCfg config.Etcd, controlPlane config.ControlPlane, env string, allowPrivateHTTP bool) error {
 	tenants, err := a.openTenants(ctx)
 	if err != nil {
 		return err
@@ -208,13 +209,17 @@ func (a *controlPlaneApp) openAPI(ctx context.Context, boot *config.Bootstrap, e
 	if err != nil {
 		return err
 	}
+	webhooks, err := a.openWebhooks(boot, allowPrivateHTTP)
+	if err != nil {
+		return err
+	}
 	deliverabilitySvc, err := deliverability.NewService(deliverability.Options{Store: db.New(a.pool), Logger: a.logger})
 	if err != nil {
 		return fmt.Errorf("build deliverability resource: %w", err)
 	}
 	opts := server.Options{
 		Logger: a.logger, Holds: db.New(a.pool), Tenants: tenants, Domains: domains,
-		Listeners: listeners, Deliverability: deliverabilitySvc, AutoReply: autoReplySvc, Credentials: credentials, InboundRoutes: inboundRoutes, Suppressions: suppressions, RecipientSets: recipientSets, SMTPRelays: relays,
+		Listeners: listeners, Deliverability: deliverabilitySvc, AutoReply: autoReplySvc, Credentials: credentials, InboundRoutes: inboundRoutes, Suppressions: suppressions, RecipientSets: recipientSets, SMTPRelays: relays, Webhooks: webhooks,
 	}
 	crypto, err := a.openConnectedApps(controlPlane.ConnectedApps, controlPlane.Identity.PublicURL, env, &opts)
 	if err != nil {
@@ -281,6 +286,25 @@ func (a *controlPlaneApp) openDomains(boot *config.Bootstrap, etcdCfg config.Etc
 		return nil, fmt.Errorf("build domain resource: %w", err)
 	}
 	return domains, nil
+}
+
+// openWebhooks builds the webhook endpoint resource and its Vault-backed secrets.
+func (a *controlPlaneApp) openWebhooks(boot *config.Bootstrap, allowPrivate bool) (*webhook.Service, error) {
+	store, err := secrets.NewVaultTenantResourceSecretStore(a.vault.Client(), boot.Vault.MountPath)
+	if err != nil {
+		return nil, fmt.Errorf("open webhook secret store: %w", err)
+	}
+	tx, err := api.NewTxRunner(a.pool)
+	if err != nil {
+		return nil, err
+	}
+	svc, err := webhook.NewService(webhook.Options{
+		Store: db.New(a.pool), Tx: tx, Secrets: store, AllowPrivate: allowPrivate, Logger: a.logger,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("build webhook resource: %w", err)
+	}
+	return svc, nil
 }
 
 // openSMTPRelays builds the SMTP relay resource, which keeps each relay's credentials in OpenBao.

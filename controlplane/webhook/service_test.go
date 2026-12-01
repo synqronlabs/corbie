@@ -3,6 +3,7 @@ package webhook
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -18,10 +19,10 @@ func TestGetMapsNoRowsToNotFound(t *testing.T) {
 	f.store.readErr = pgx.ErrNoRows
 
 	_, err := f.svc.Get(context.Background(), f.tenant, uuid.New())
-	assert.ErrorIs(t, err, ErrNotFound)
+	require.ErrorIs(t, err, ErrNotFound)
 
-	_, err = f.svc.GetByRef(context.Background(), f.tenant, "billing")
-	assert.ErrorIs(t, err, ErrNotFound)
+	_, err = f.svc.GetByRef(context.Background(), f.tenant, "risk")
+	require.ErrorIs(t, err, ErrNotFound)
 }
 
 func TestDeleteRefusesAnEndpointAPublishedScriptNames(t *testing.T) {

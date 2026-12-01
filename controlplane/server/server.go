@@ -29,6 +29,7 @@ import (
 	"corbie.sh/controlplane/signin"
 	"corbie.sh/controlplane/suppression"
 	"corbie.sh/controlplane/tenant"
+	"corbie.sh/controlplane/webhook"
 	idsignin "corbie.sh/identity/signin"
 	"corbie.sh/telemetry/probes"
 )
@@ -72,6 +73,8 @@ type Options struct {
 	RecipientSets *recipientset.Service
 	// SMTPRelays answers the SMTP relay operations.
 	SMTPRelays *relay.Service
+	// Webhooks answers the webhook endpoint operations.
+	Webhooks *webhook.Service
 	// Members, APITokens, Me, and SignIn answer the identity operations.
 	Members       *member.Service
 	Invites       *invite.Service
@@ -103,6 +106,7 @@ type handler struct {
 	*suppressionAPI
 	*recipientSetAPI
 	*relayAPI
+	*webhookAPI
 	*memberAPI
 	*inviteAPI
 	*apitokenAPI
@@ -125,6 +129,7 @@ type (
 	suppressionAPI    = suppression.Handler
 	recipientSetAPI   = recipientset.Handler
 	relayAPI          = relay.Handler
+	webhookAPI        = webhook.Handler
 	memberAPI         = member.Handler
 	inviteAPI         = invite.Handler
 	apitokenAPI       = apitoken.Handler
@@ -162,7 +167,7 @@ func compose(opts Options, problems *api.Errors) (handler, error) {
 
 // required reports whether every dependency is set.
 func (opts Options) required() bool {
-	return opts.Logger != nil && opts.Holds != nil && opts.Tenants != nil && opts.Domains != nil && opts.Listeners != nil && opts.Deliverability != nil && opts.AutoReply != nil && opts.Credentials != nil && opts.InboundRoutes != nil && opts.Suppressions != nil && opts.RecipientSets != nil && opts.SMTPRelays != nil &&
+	return opts.Logger != nil && opts.Holds != nil && opts.Tenants != nil && opts.Domains != nil && opts.Listeners != nil && opts.Deliverability != nil && opts.AutoReply != nil && opts.Credentials != nil && opts.InboundRoutes != nil && opts.Suppressions != nil && opts.RecipientSets != nil && opts.SMTPRelays != nil && opts.Webhooks != nil &&
 		opts.Members != nil && opts.Invites != nil && opts.APITokens != nil && opts.Me != nil &&
 		opts.SignIn != nil && opts.ConnectedApps != nil
 }

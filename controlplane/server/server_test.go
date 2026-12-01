@@ -36,6 +36,7 @@ import (
 	"corbie.sh/controlplane/relay"
 	"corbie.sh/controlplane/suppression"
 	"corbie.sh/controlplane/tenant"
+	"corbie.sh/controlplane/webhook"
 	"corbie.sh/dns"
 	"corbie.sh/identity/signin"
 	db "corbie.sh/store/postgres/gen"
@@ -128,6 +129,16 @@ func newDomains(t *testing.T) *domain.Service {
 	svc, err := domain.NewService(domain.Options{
 		Store: struct{ domain.Store }{}, Tx: noTx{}, Keys: struct{ domain.KeyStore }{}, DNS: struct{ domain.DNSStore }{},
 		Publisher: struct{ bus.Publisher }{}, Logger: slog.New(slog.DiscardHandler),
+	})
+	require.NoError(t, err)
+	return svc
+}
+
+func newWebhooks(t *testing.T) *webhook.Service {
+	t.Helper()
+	svc, err := webhook.NewService(webhook.Options{
+		Store: struct{ webhook.Store }{}, Tx: noTx{}, Secrets: struct{ webhook.SecretStore }{},
+		Logger: slog.New(slog.DiscardHandler),
 	})
 	require.NoError(t, err)
 	return svc
@@ -232,7 +243,7 @@ func newTestHandlerWith(t *testing.T, w *workspaces, h *holds, security gen.Secu
 	t.Helper()
 	handler, err := New(identityOptions(t, Options{
 		Logger: slog.New(slog.DiscardHandler), Holds: h, Tenants: newTenants(t, w), Domains: newDomains(t),
-		Listeners: newListeners(t), Deliverability: newDeliverability(t), AutoReply: newAutoReply(t), Credentials: newCredentials(t), InboundRoutes: newInboundRoutes(t), Suppressions: newSuppressions(t), RecipientSets: newRecipientSets(t), SMTPRelays: newSMTPRelays(t), Security: security, Mounts: mounts,
+		Listeners: newListeners(t), Deliverability: newDeliverability(t), AutoReply: newAutoReply(t), Credentials: newCredentials(t), InboundRoutes: newInboundRoutes(t), Suppressions: newSuppressions(t), RecipientSets: newRecipientSets(t), SMTPRelays: newSMTPRelays(t), Webhooks: newWebhooks(t), Security: security, Mounts: mounts,
 	}))
 	require.NoError(t, err)
 	return handler

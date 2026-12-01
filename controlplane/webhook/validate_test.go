@@ -30,7 +30,7 @@ func TestNormalizeTargetURL(t *testing.T) {
 		want         string
 		wantErr      string
 	}{
-		{name: "a public https URL", value: "https://example.com/hooks/billing", resolver: publicResolver(), want: "https://example.com/hooks/billing"},
+		{name: "a public https URL", value: "https://example.com/hooks/risk", resolver: publicResolver(), want: "https://example.com/hooks/risk"},
 		{name: "a public address", value: "https://93.184.216.34/hook", resolver: publicResolver(), want: "https://93.184.216.34/hook"},
 		{name: "a private address", value: "https://10.1.2.3/hook", resolver: publicResolver(), wantErr: "non-public"},
 		{name: "a loopback address", value: "https://127.0.0.1/hook", resolver: publicResolver(), wantErr: "non-public"},
