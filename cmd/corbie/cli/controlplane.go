@@ -17,6 +17,7 @@ import (
 	"corbie.sh/bus"
 	"corbie.sh/config"
 	"corbie.sh/controlplane/api"
+	"corbie.sh/controlplane/deliverability"
 	"corbie.sh/controlplane/domain"
 	"corbie.sh/controlplane/listener"
 	"corbie.sh/controlplane/relaycreds"
@@ -177,7 +178,14 @@ func (a *controlPlaneApp) openAPI(ctx context.Context, boot *config.Bootstrap, e
 	if err != nil {
 		return err
 	}
-	opts := server.Options{Logger: a.logger, Holds: db.New(a.pool), Tenants: tenants, Domains: domains, Listeners: listeners}
+	deliverabilitySvc, err := deliverability.NewService(deliverability.Options{Store: db.New(a.pool), Logger: a.logger})
+	if err != nil {
+		return fmt.Errorf("build deliverability resource: %w", err)
+	}
+	opts := server.Options{
+		Logger: a.logger, Holds: db.New(a.pool), Tenants: tenants, Domains: domains,
+		Listeners: listeners, Deliverability: deliverabilitySvc,
+	}
 	crypto, err := a.openConnectedApps(controlPlane.ConnectedApps, controlPlane.Identity.PublicURL, env, &opts)
 	if err != nil {
 		return fmt.Errorf("open connected apps: %w", err)
