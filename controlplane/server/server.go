@@ -26,6 +26,7 @@ import (
 	"corbie.sh/controlplane/listener"
 	"corbie.sh/controlplane/me"
 	"corbie.sh/controlplane/member"
+	"corbie.sh/controlplane/ratelimit"
 	"corbie.sh/controlplane/recipientset"
 	"corbie.sh/controlplane/relay"
 	"corbie.sh/controlplane/signin"
@@ -85,6 +86,8 @@ type Options struct {
 	// Audit answers the audit log, inbound routing outcome, dedicated IP pool, and resource
 	// search operations.
 	Audit *audit.Service
+	// RateLimits answers the MTA and control-plane rate-limit override operations.
+	RateLimits *ratelimit.Service
 	// Members, APITokens, Me, and SignIn answer the identity operations.
 	Members       *member.Service
 	Invites       *invite.Service
@@ -120,6 +123,7 @@ type handler struct {
 	*storageAPI
 	*forwardingAPI
 	*auditAPI
+	*rateLimitAPI
 	*memberAPI
 	*inviteAPI
 	*apitokenAPI
@@ -146,6 +150,7 @@ type (
 	storageAPI        = storage.Handler
 	forwardingAPI     = forwarding.Handler
 	auditAPI          = audit.Handler
+	rateLimitAPI      = ratelimit.Handler
 	memberAPI         = member.Handler
 	inviteAPI         = invite.Handler
 	apitokenAPI       = apitoken.Handler
@@ -183,7 +188,7 @@ func compose(opts Options, problems *api.Errors) (handler, error) {
 
 // required reports whether every dependency is set.
 func (opts Options) required() bool {
-	return opts.Logger != nil && opts.Holds != nil && opts.Tenants != nil && opts.Domains != nil && opts.Listeners != nil && opts.Deliverability != nil && opts.AutoReply != nil && opts.Credentials != nil && opts.InboundRoutes != nil && opts.Suppressions != nil && opts.RecipientSets != nil && opts.SMTPRelays != nil && opts.Webhooks != nil && opts.Storage != nil && opts.Forwarding != nil && opts.Audit != nil &&
+	return opts.Logger != nil && opts.Holds != nil && opts.Tenants != nil && opts.Domains != nil && opts.Listeners != nil && opts.Deliverability != nil && opts.AutoReply != nil && opts.Credentials != nil && opts.InboundRoutes != nil && opts.Suppressions != nil && opts.RecipientSets != nil && opts.SMTPRelays != nil && opts.Webhooks != nil && opts.Storage != nil && opts.Forwarding != nil && opts.Audit != nil && opts.RateLimits != nil &&
 		opts.Members != nil && opts.Invites != nil && opts.APITokens != nil && opts.Me != nil &&
 		opts.SignIn != nil && opts.ConnectedApps != nil
 }
