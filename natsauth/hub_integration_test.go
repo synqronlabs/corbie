@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
 	"github.com/nats-io/nkeys"
@@ -142,7 +143,11 @@ func TestBootstrapAndSpoolPermissions(t *testing.T) {
 	require.NoError(t, bootstrap.BootstrapBuckets(ctx))
 	require.NoError(t, spool.CreateBucket(ctx, bootstrap.JetStream(), spool.BucketConfig{MaxAge: time.Hour, MaxBytes: 64 << 20, Replicas: 1}))
 
+	poolID := uuid.MustParse("00000000-0000-4000-8000-000000000042")
+	require.NoError(t, bootstrap.EnsurePoolStream(ctx, poolID))
 	writer := connect("mta")
+	_, err = writer.JetStream().Publish(ctx, bus.PoolSubject(poolID), []byte("task"))
+	require.NoError(t, err)
 	read, err := spool.Open(ctx, writer.JetStream())
 	require.NoError(t, err)
 	_, err = read.Put(ctx, "11111111-1111-1111-1111-111111111111/2026-11-30/22222222-2222-2222-2222-222222222222", strings.NewReader("hello"))

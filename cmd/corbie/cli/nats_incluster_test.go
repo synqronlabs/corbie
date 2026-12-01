@@ -22,7 +22,7 @@ func TestOpenBaoPathsCoverEveryServiceAndCallout(t *testing.T) {
 	err = writeOpenBaoPaths(context.Background(), func(_ context.Context, path string, data map[string]any) error {
 		paths[path] = data
 		return nil
-	}, credentials, "nats://nats:4222", "nats://nats-client:4222")
+	}, credentials, "nats://nats:4222", "nats://nats-client-headless:4222")
 	require.NoError(t, err)
 
 	for _, name := range natsauth.ServiceNames() {
@@ -33,7 +33,7 @@ func TestOpenBaoPathsCoverEveryServiceAndCallout(t *testing.T) {
 		assert.Equal(t, "nats://nats:4222", data["url"])
 	}
 	assert.Equal(t, "nats-bootstrap-tier", paths["services/nats/nats_client_tier"]["username"])
-	assert.Equal(t, "nats://nats-client:4222", paths["services/nats/nats_client_tier"]["url"])
+	assert.Equal(t, "nats://nats-client-headless:4222", paths["services/nats/nats_client_tier"]["url"])
 	assert.Equal(t, "nats-control-plane-tier", paths["services/controlplane/nats_client_tier"]["username"])
 	assert.Equal(t, "nats-auth-callout", paths["services/natscallout/nats"]["username"])
 	assert.Equal(t, credentials.AuthCallout, paths["services/natscallout/nats"]["password"])

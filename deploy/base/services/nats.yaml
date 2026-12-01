@@ -73,7 +73,7 @@ spec:
         - name: nats
           image: corbie
           imagePullPolicy: IfNotPresent
-          args: [nats]
+          args: [nats, --tier-url, nats://nats-client-headless:4222]
           env:
             - {name: APP_ENV, value: production}
             - {name: APP_SERVICE_NAME, value: nats}

@@ -19,9 +19,12 @@ type Delivery struct {
 	BDATChunkBytes           int    `koanf:"bdat_chunk_bytes"`
 	// StartTLSOpportunistic starts TLS with STARTTLS when the server offers it, and falls
 	// back to plaintext when the handshake fails (RFC 7435). REQUIRETLS is enforced per message.
-	StartTLSOpportunistic bool               `koanf:"starttls_opportunistic"`
-	Retry                 SMTPEgressRetry    `koanf:"retry"`
-	DestinationDefault    SMTPEgressThrottle `koanf:"destination_default"`
+	StartTLSOpportunistic bool `koanf:"starttls_opportunistic"`
+	// AllowPrivateDestinations lets an edge agent deliver to a local simulation sink. It is
+	// only valid in development; Config.Load rejects it everywhere else.
+	AllowPrivateDestinations bool               `koanf:"allow_private_destinations"`
+	Retry                    SMTPEgressRetry    `koanf:"retry"`
+	DestinationDefault       SMTPEgressThrottle `koanf:"destination_default"`
 }
 
 // deliveryDefaults returns the defaults of a Delivery section at prefix.

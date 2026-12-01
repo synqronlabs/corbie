@@ -207,7 +207,7 @@ func (t *RavenTransport) deliverDirect(ctx context.Context, task *events.SmtpEgr
 	var last DeliveryResult
 	for _, mx := range mxs {
 		host := strings.TrimSuffix(mx.Host, ".")
-		addresses, err := t.resolveMXAddresses(ctx, host, source.BindAddress)
+		addresses, err := t.resolveMXAddresses(ctx, host, source.BindAddress, t.cfg.AllowPrivateDestinations)
 		if err != nil {
 			status := DeliveryStatusFailed
 			reason := ReasonMXAddressFailure
@@ -422,7 +422,7 @@ func (d ravenSMTPDialer) Dial(ctx context.Context) (smtpClient, error) {
 	return nil, lastErr
 }
 
-func (t *RavenTransport) resolveMXAddresses(ctx context.Context, host, bindAddress string) ([]netip.Addr, error) {
+func (t *RavenTransport) resolveMXAddresses(ctx context.Context, host, bindAddress string, allowPrivate bool) ([]netip.Addr, error) {
 	addresses, err := t.resolver.LookupNetIP(ctx, "ip", host)
 	if err != nil {
 		return nil, fmt.Errorf("resolve MX host %q: %w", host, err)
@@ -431,7 +431,7 @@ func (t *RavenTransport) resolveMXAddresses(ctx context.Context, host, bindAddre
 	seen := make(map[netip.Addr]struct{}, len(addresses))
 	for _, address := range addresses {
 		address = address.Unmap()
-		if err := httpguard.ValidatePublicDestinationAddr(address, nil, false, "SMTP MX"); err != nil {
+		if err := httpguard.ValidatePublicDestinationAddr(address, nil, allowPrivate, "SMTP MX"); err != nil {
 			continue
 		}
 		if _, ok := seen[address]; ok {

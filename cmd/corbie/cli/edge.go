@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"flag"
 	"fmt"
@@ -144,17 +145,39 @@ func connectEdge(cfg config.Edge) (*bus.Client, error) {
 		nats.MaxReconnects(-1),
 		nats.ReconnectWait(edgeReconnectWait),
 	}
-	if cfg.NATS.TLSCAFile != "" {
-		options = append(options, nats.RootCAs(cfg.NATS.TLSCAFile))
+	tlsConfig, err := edgeTLSConfig(cfg.NATS)
+	if err != nil {
+		return nil, err
 	}
-	if cfg.NATS.TLSServerName != "" {
-		options = append(options, nats.Secure(&tls.Config{MinVersion: tls.VersionTLS12, ServerName: cfg.NATS.TLSServerName}))
+	if tlsConfig != nil {
+		options = append(options, nats.Secure(tlsConfig))
 	}
 	client, err := bus.New(cfg.NATS.URL, edgeConnectTimeout, options...)
 	if err != nil {
 		return nil, fmt.Errorf("connect to nats: %w", err)
 	}
 	return client, nil
+}
+
+// edgeTLSConfig builds one TLS config with the CA and server name. Passing the CA separately
+// from nats.Secure would discard it: Secure replaces the whole TLS config.
+func edgeTLSConfig(natsCfg config.EdgeNATS) (*tls.Config, error) {
+	if natsCfg.TLSCAFile == "" && natsCfg.TLSServerName == "" {
+		return nil, nil
+	}
+	tlsConfig := &tls.Config{MinVersion: tls.VersionTLS12, ServerName: natsCfg.TLSServerName}
+	if natsCfg.TLSCAFile != "" {
+		pem, err := os.ReadFile(natsCfg.TLSCAFile)
+		if err != nil {
+			return nil, fmt.Errorf("edge.nats.tls_ca_file: %w", err)
+		}
+		pool := x509.NewCertPool()
+		if !pool.AppendCertsFromPEM(pem) {
+			return nil, fmt.Errorf("edge.nats.tls_ca_file %s has no certificates", natsCfg.TLSCAFile)
+		}
+		tlsConfig.RootCAs = pool
+	}
+	return tlsConfig, nil
 }
 
 // runEdgeAgent builds the agent on client and runs it until ctx ends or it must reconnect.

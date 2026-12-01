@@ -34,7 +34,7 @@ func TestResolveMXAddressesAllowsPublicAddresses(t *testing.T) {
 		netip.MustParseAddr("2606:4700:4700::1111"),
 	}}
 
-	addresses, err := transport.resolveMXAddresses(t.Context(), "mx.example.test", "")
+	addresses, err := transport.resolveMXAddresses(t.Context(), "mx.example.test", "", false)
 
 	require.NoError(t, err)
 	assert.Equal(t, []netip.Addr{
@@ -59,7 +59,7 @@ func TestResolveMXAddressesRejectsPrivateOnlyResolution(t *testing.T) {
 		netip.MustParseAddr("::ffff:127.0.0.1"),
 	}}
 
-	addresses, err := transport.resolveMXAddresses(t.Context(), "mx.example.test", "")
+	addresses, err := transport.resolveMXAddresses(t.Context(), "mx.example.test", "", false)
 
 	require.Error(t, err)
 	assert.Empty(t, addresses)
@@ -75,7 +75,7 @@ func TestResolveMXAddressesUsesOnlyPublicAddressesFromMixedResolution(t *testing
 		netip.MustParseAddr("2606:4700:4700::1111"),
 	}}
 
-	addresses, err := transport.resolveMXAddresses(t.Context(), "mx.example.test", "")
+	addresses, err := transport.resolveMXAddresses(t.Context(), "mx.example.test", "", false)
 
 	require.NoError(t, err)
 	assert.Equal(t, []netip.Addr{
@@ -96,7 +96,7 @@ func TestResolveMXAddressesDropsAddressesTheSenderFamilyCannotDial(t *testing.T)
 		netip.MustParseAddr("2606:4700:4700::1001"),
 	}}
 
-	addresses, err := transport.resolveMXAddresses(t.Context(), "mx.example.test", "10.40.0.241")
+	addresses, err := transport.resolveMXAddresses(t.Context(), "mx.example.test", "10.40.0.241", false)
 
 	require.NoError(t, err)
 	assert.Equal(t, []netip.Addr{netip.MustParseAddr("8.8.8.8")}, addresses)
@@ -108,7 +108,7 @@ func TestResolveMXAddressesRejectsAHostWithNoSenderCompatibleAddress(t *testing.
 		netip.MustParseAddr("2606:4700:4700::1111"),
 	}}
 
-	addresses, err := transport.resolveMXAddresses(t.Context(), "mx.example.test", "10.40.0.241")
+	addresses, err := transport.resolveMXAddresses(t.Context(), "mx.example.test", "10.40.0.241", false)
 
 	require.Error(t, err)
 	require.ErrorIs(t, err, errMXNoCompatibleAddresses)
@@ -123,7 +123,7 @@ func TestResolveMXAddressesKeepsIPv6ForAnIPv6Sender(t *testing.T) {
 		netip.MustParseAddr("2606:4700:4700::1111"),
 	}}
 
-	addresses, err := transport.resolveMXAddresses(t.Context(), "mx.example.test", "2001:db8::1")
+	addresses, err := transport.resolveMXAddresses(t.Context(), "mx.example.test", "2001:db8::1", false)
 
 	require.NoError(t, err)
 	assert.Equal(t, []netip.Addr{netip.MustParseAddr("2606:4700:4700::1111")}, addresses)
@@ -295,4 +295,16 @@ func TestDirectMXPoolChangesWhenResolvedAddressSetChanges(t *testing.T) {
 	require.Len(t, dialer.dialers, 2)
 	assert.Equal(t, "8.8.4.4", dialer.dialers[0].Host)
 	assert.Equal(t, "2606:4700:4700::1111", dialer.dialers[1].Host)
+}
+
+func TestResolveMXAddressesAllowsPrivateDestinationsForTheLocalSimulation(t *testing.T) {
+	transport := NewRavenTransport(config.Delivery{AllowPrivateDestinations: true}, nil)
+	transport.resolver = transportTestResolver{addresses: []netip.Addr{
+		netip.MustParseAddr("10.43.0.54"),
+	}}
+
+	addresses, err := transport.resolveMXAddresses(t.Context(), "mx.example.test", "0.0.0.0", true)
+
+	require.NoError(t, err)
+	assert.Equal(t, []netip.Addr{netip.MustParseAddr("10.43.0.54")}, addresses)
 }

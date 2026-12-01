@@ -168,6 +168,9 @@ func Load(ctx context.Context, localFile string) (*App, error) {
 	if cfg.ScriptHTTP.AllowPrivateDestinations && boot.Env != "development" {
 		return nil, fmt.Errorf("config: script_http.allow_private_destinations is only valid in development")
 	}
+	if cfg.Edge.Delivery.AllowPrivateDestinations && boot.Env != "development" {
+		return nil, fmt.Errorf("config: edge.delivery.allow_private_destinations is only valid in development")
+	}
 	return &cfg, nil
 }
 

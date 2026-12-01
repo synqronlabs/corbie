@@ -309,7 +309,7 @@ func serviceUser(name, password string, publish, subscribe []string) user {
 func hubCalloutUser(c Credentials) user {
 	return user{
 		name: "nats-auth-callout", password: c.HubCallout,
-		publish:   []string{"_INBOX.>"},
+		publish:   []string{"_INBOX.>", "$SYS._INBOX.>"},
 		subscribe: []string{"$SYS.REQ.USER.AUTH", InboxPrefix + "nats-auth-callout.>"},
 	}
 }
@@ -377,6 +377,19 @@ func bootstrapPublish(profile bus.StreamProfile) []string {
 	publish = append(publish,
 		"$JS.API.STREAM.CREATE."+stream, "$JS.API.STREAM.UPDATE."+stream,
 		"$JS.API.STREAM.INFO."+stream)
+	// Pool streams are created after the static bootstrap when a pool is added. NATS
+	// permissions cannot match a prefix inside a token, and a pool stream's name is
+	// EGRESS_<uuid>, so this setup identity gets the stream API rather than the exact
+	// pool names. It exists only for the bootstrap job.
+	publish = append(publish,
+		"$JS.API.STREAM.NAMES",
+		"$JS.API.STREAM.CREATE.>", "$JS.API.STREAM.UPDATE.>",
+		"$JS.API.STREAM.INFO.>", "$JS.API.STREAM.DELETE.>",
+		"$JS.API.CONSUMER.CREATE.>", "$JS.API.CONSUMER.INFO.>",
+		"$JS.API.CONSUMER.DELETE.>", "$JS.API.CONSUMER.MSG.NEXT.>")
+	// The bootstrap identity seeds the local edge agent's configuration. It already owns the
+	// streams; this adds only the key-value write the seed needs.
+	publish = append(publish, "$KV."+bus.EdgeAgentsBucket+".>")
 	return publish
 }
 
@@ -384,6 +397,7 @@ func controlPlanePublish() []string {
 	return append(
 		[]string{
 			bus.DNSVerificationSubject, bus.TenantReconciliationSubject,
+			"$JS.API.STREAM.INFO." + bus.ReconciliationStreamName,
 			"$JS.API.STREAM.INFO." + bus.ClientNotifyStreamName,
 			"$JS.API.CONSUMER.CREATE." + bus.ClientNotifyStreamName + ".*." + bus.ClientNotifySubjectWildcard,
 			"$JS.API.CONSUMER.INFO." + bus.ClientNotifyStreamName + ".*",
@@ -405,9 +419,14 @@ func acceptPublish(withFeedback bool) []string {
 		bus.S3EgressSubject,
 		bus.MailLedgerSubject, bus.MailLedgerBatchSubject,
 		"tenant.*.listener.*.events.accepted", "tenant.*.listener.*.events.fault",
+		"$JS.API.STREAM.INFO." + bus.S3EgressStreamName,
+		"$JS.API.STREAM.INFO." + bus.MailLedgerStreamName,
+		"$JS.API.STREAM.INFO." + bus.ClientNotifyStreamName,
+		"$JS.API.STREAM.INFO.>",
 	}
 	if withFeedback {
-		publish = append(publish, bus.SMTPFeedbackRawSubject)
+		publish = append(publish, bus.SMTPFeedbackRawSubject,
+			"$JS.API.STREAM.INFO."+bus.SMTPFeedbackStreamName)
 	}
 	publish = append(publish, objectWriteGrant(spool.Bucket)...)
 	return publish
@@ -417,6 +436,8 @@ func archivePublish() []string {
 	publish := []string{
 		bus.MailLedgerSubject, bus.MailLedgerBatchSubject,
 		"tenant.*.listener.*.events.attempt",
+		"$JS.API.STREAM.INFO." + bus.MailLedgerStreamName,
+		"$JS.API.STREAM.INFO." + bus.ClientNotifyStreamName,
 	}
 	publish = append(publish, objectReadGrant(spool.Bucket)...)
 	return append(publish, consumerWildcardGrant(bus.S3EgressStreamName)...)
@@ -431,6 +452,9 @@ func outcomePublish() []string {
 	publish := []string{
 		bus.SMTPEgressSubjectPrefix + ">", bus.MailLedgerSubject, bus.MailLedgerBatchSubject,
 		"tenant.*.listener.*.events.attempt",
+		"$JS.API.STREAM.INFO." + bus.MailLedgerStreamName,
+		"$JS.API.STREAM.INFO." + bus.ClientNotifyStreamName,
+		"$JS.API.STREAM.INFO.>",
 	}
 	publish = append(publish, objectReadGrant(spool.Bucket)...)
 	return append(publish, consumerGrant(bus.OutcomesStreamName, "outcomes", bus.OutcomesSubjectWildcard)...)
@@ -490,10 +514,7 @@ func orderedReadGrant(stream, filter string) []string {
 }
 
 func kvWriteGrant(bucket string) []string {
-	return []string{
-		"$JS.API.STREAM.INFO.KV_" + bucket,
-		"$KV." + bucket + ".>",
-	}
+	return append(consumerWildcardGrant("KV_"+bucket), "$KV."+bucket+".>")
 }
 
 // SortedSubjects is a stable deduplicated copy for tests and diagnostics.

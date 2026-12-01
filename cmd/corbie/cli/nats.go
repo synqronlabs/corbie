@@ -10,7 +10,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/nats-io/nkeys"
+	"google.golang.org/protobuf/proto"
+
+	events "corbie.sh/api/proto/gen/corbie/v1"
 
 	"corbie.sh/bus"
 	"corbie.sh/bus/natskeys"
@@ -52,9 +56,13 @@ func runNats(ctx context.Context, env Env, args []string) error {
 	hubHost := fs.String("hub-host", natsHubHost, "hub host the client tier dials")
 	caFile := fs.String("ca-file", natsTierCAFile, "CA file the client tier uses for the hub")
 	hubURL := fs.String("hub-url", "nats://nats:4222", "hub URL written to the service credentials")
-	tierURL := fs.String("tier-url", "nats://nats-client:4222", "client tier URL written to the service credentials")
+	tierURL := fs.String("tier-url", "nats://nats-client-headless:4222", "client tier URL written to the service credentials")
 	spoolMaxAge := fs.Duration("spool-max-age", 14*24*time.Hour, "SPOOL object-store retention")
 	spoolMaxBytes := fs.Int64("spool-max-bytes", 2<<30, "SPOOL object-store byte budget")
+	ensurePool := fs.String("ensure-pool", "", "create this pool's egress stream and consumer after bootstrap")
+	edgeAgent := fs.String("edge-agent", "", "seed this edge agent's configuration (with --edge-ip and --edge-pool)")
+	edgeIP := fs.String("edge-ip", "", "the seeded edge agent's public address")
+	edgePool := fs.String("edge-pool", "", "the pool the seeded edge agent's address belongs to")
 	if err := ParseFlags(fs, args); err != nil {
 		return err
 	}
@@ -83,7 +91,8 @@ func runNats(ctx context.Context, env Env, args []string) error {
 	}
 	return runNatsInCluster(ctx, env, natsRunOptions{
 		hubHost: *hubHost, caFile: *caFile, hubURL: *hubURL, tierURL: *tierURL,
-		spoolMaxAge: *spoolMaxAge, spoolMaxBytes: *spoolMaxBytes,
+		spoolMaxAge: *spoolMaxAge, spoolMaxBytes: *spoolMaxBytes, ensurePool: *ensurePool,
+		edgeAgent: *edgeAgent, edgeIP: *edgeIP, edgePool: *edgePool,
 	})
 }
 
@@ -120,6 +129,10 @@ type natsRunOptions struct {
 	tierURL       string
 	spoolMaxAge   time.Duration
 	spoolMaxBytes int64
+	ensurePool    string
+	edgeAgent     string
+	edgeIP        string
+	edgePool      string
 }
 
 func runNatsInCluster(ctx context.Context, env Env, opts natsRunOptions) error {
@@ -138,7 +151,7 @@ func runNatsInCluster(ctx context.Context, env Env, opts natsRunOptions) error {
 	if err := writeKubeSecrets(ctx, d.client, hub, clientAuth, d.credentials); err != nil {
 		return err
 	}
-	return d.bootstrap(ctx, env, opts.spoolMaxAge, opts.spoolMaxBytes)
+	return d.bootstrap(ctx, env, opts)
 }
 
 type natsDeployment struct {
@@ -209,9 +222,41 @@ func renderNATS(profile bus.StreamProfile, credentials natsauth.Credentials, hub
 	return hub.Bytes(), client.Bytes(), nil
 }
 
+func seedEdgeAgent(ctx context.Context, hub *bus.Client, opts natsRunOptions) error {
+	agentID, err := uuid.Parse(opts.edgeAgent)
+	if err != nil {
+		return fmt.Errorf("seed edge agent: %w", err)
+	}
+	poolID, err := uuid.Parse(opts.edgePool)
+	if err != nil {
+		return fmt.Errorf("seed edge pool: %w", err)
+	}
+	if strings.TrimSpace(opts.edgeIP) == "" {
+		return fmt.Errorf("seed edge agent: --edge-ip is required")
+	}
+	payload, err := proto.Marshal(&events.EdgeAgentConfig{
+		AgentId: agentID.String(), Generation: 1,
+		Ips: []*events.AgentIP{{
+			PublicIp: opts.edgeIP, PoolId: poolID.String(),
+			Status: events.AgentIPStatus_AGENT_IP_STATUS_ACTIVE,
+		}},
+	})
+	if err != nil {
+		return fmt.Errorf("seed edge agent: encode: %w", err)
+	}
+	kv, err := hub.JetStream().KeyValue(ctx, bus.EdgeAgentsBucket)
+	if err != nil {
+		return fmt.Errorf("seed edge agent: open bucket: %w", err)
+	}
+	if _, err := kv.Put(ctx, bus.AgentConfigKey(agentID), payload); err != nil {
+		return fmt.Errorf("seed edge agent: write: %w", err)
+	}
+	return nil
+}
+
 // bootstrap waits for both tiers and creates their streams, buckets, spool,
 // and mirror.
-func (d *natsDeployment) bootstrap(ctx context.Context, env Env, spoolMaxAge time.Duration, spoolMaxBytes int64) error {
+func (d *natsDeployment) bootstrap(ctx context.Context, env Env, opts natsRunOptions) error {
 	hubCfg, err := config.ResolveNATSSecrets(ctx, d.provider, natsService, d.cfg.NATS)
 	if err != nil {
 		return fmt.Errorf("resolve hub connection: %w", err)
@@ -226,15 +271,7 @@ func (d *natsDeployment) bootstrap(ctx context.Context, env Env, spoolMaxAge tim
 		return fmt.Errorf("connect to hub: %w", err)
 	}
 	defer hubClient.Close()
-	if err := hubClient.BootstrapStreams(ctx); err != nil {
-		return err
-	}
-	if err := hubClient.BootstrapBuckets(ctx); err != nil {
-		return err
-	}
-	if err := spool.CreateBucket(ctx, hubClient.JetStream(), spool.BucketConfig{
-		MaxAge: spoolMaxAge, MaxBytes: spoolMaxBytes, Replicas: d.profile.Replicas(),
-	}); err != nil {
+	if err := d.bootstrapHub(ctx, hubClient, opts); err != nil {
 		return err
 	}
 	tierCfg, err := config.ResolveNATSTierSecrets(ctx, d.provider, natsService, d.cfg.NATSTier)
@@ -261,6 +298,33 @@ func (d *natsDeployment) bootstrap(ctx context.Context, env Env, spoolMaxAge tim
 		return err
 	}
 	env.printf("wrote NATS credentials and bootstrapped the hub and client tier\n")
+	return nil
+}
+
+func (d *natsDeployment) bootstrapHub(ctx context.Context, hubClient *bus.Client, opts natsRunOptions) error {
+	if err := hubClient.BootstrapStreams(ctx); err != nil {
+		return err
+	}
+	if err := hubClient.BootstrapBuckets(ctx); err != nil {
+		return err
+	}
+	if err := spool.CreateBucket(ctx, hubClient.JetStream(), spool.BucketConfig{
+		MaxAge: opts.spoolMaxAge, MaxBytes: opts.spoolMaxBytes, Replicas: d.profile.Replicas(),
+	}); err != nil {
+		return err
+	}
+	if opts.ensurePool != "" {
+		poolID, err := uuid.Parse(opts.ensurePool)
+		if err != nil {
+			return fmt.Errorf("ensure pool: %w", err)
+		}
+		if err := hubClient.EnsurePoolStream(ctx, poolID); err != nil {
+			return err
+		}
+	}
+	if opts.edgeAgent != "" {
+		return seedEdgeAgent(ctx, hubClient, opts)
+	}
 	return nil
 }
 
