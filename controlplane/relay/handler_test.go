@@ -3,10 +3,12 @@ package relay
 import (
 	"log/slog"
 	"testing"
+	"uuid"
 
-	"github.com/google/uuid"
+	googleuuid "github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
 	"corbie.sh/controlplane/api"
@@ -28,9 +30,9 @@ func newTestHandler(t *testing.T, q *dbmocks.MockQuerier) *Handler {
 // TestGetSMTPRelayByRefAnswers404WithTheRelaysCode checks that a reference the workspace does not
 // have is the contract's 404 with the relay's own problem code, not the workspace's.
 func TestGetSMTPRelayByRefAnswers404WithTheRelaysCode(t *testing.T) {
-	workspace := tenant.Tenant{ID: uuid.New()}
+	workspace := tenant.Tenant{ID: googleuuid.New()}
 	q := newMockQuerier(t)
-	q.EXPECT().GetSMTPRelayByRef(t.Context(), db.GetSMTPRelayByRefParams{TenantID: workspace.ID, RelayRef: "missing"}).
+	q.EXPECT().GetSMTPRelayByRef(mock.Anything, db.GetSMTPRelayByRefParams{TenantID: workspace.ID, RelayRef: "missing"}).
 		Return(db.SmtpRelay{}, pgx.ErrNoRows).Once()
 
 	res, err := newTestHandler(t, q).GetSMTPRelayByRef(
@@ -45,14 +47,14 @@ func TestGetSMTPRelayByRefAnswers404WithTheRelaysCode(t *testing.T) {
 // TestGetSMTPRelayAnswers404ForAnotherWorkspacesRelay checks that a relay ID the workspace does not
 // own is indistinguishable from one that does not exist.
 func TestGetSMTPRelayAnswers404ForAnotherWorkspacesRelay(t *testing.T) {
-	workspace := tenant.Tenant{ID: uuid.New()}
-	relayID := uuid.New()
+	workspace := tenant.Tenant{ID: googleuuid.New()}
+	relayID := googleuuid.New()
 	q := newMockQuerier(t)
-	q.EXPECT().GetSMTPRelayByTenant(t.Context(), db.GetSMTPRelayByTenantParams{ID: relayID, TenantID: workspace.ID}).
+	q.EXPECT().GetSMTPRelayByTenant(mock.Anything, db.GetSMTPRelayByTenantParams{ID: relayID, TenantID: workspace.ID}).
 		Return(db.SmtpRelay{}, pgx.ErrNoRows).Once()
 
 	res, err := newTestHandler(t, q).GetSMTPRelay(
-		tenant.WithTenant(t.Context(), workspace), gen.GetSMTPRelayParams{Slug: "acme", RelayID: relayID})
+		tenant.WithTenant(t.Context(), workspace), gen.GetSMTPRelayParams{Slug: "acme", RelayID: uuid.UUID(relayID)})
 
 	require.NoError(t, err)
 	notFound, ok := res.(*gen.NotFoundHeaders)
@@ -63,7 +65,7 @@ func TestGetSMTPRelayAnswers404ForAnotherWorkspacesRelay(t *testing.T) {
 // TestCreateSMTPRelayReportsAValidationFailure checks the 422 a blank password produces, naming the
 // field.
 func TestCreateSMTPRelayReportsAValidationFailure(t *testing.T) {
-	workspace := tenant.Tenant{ID: uuid.New()}
+	workspace := tenant.Tenant{ID: googleuuid.New()}
 
 	res, err := newTestHandler(t, newMockQuerier(t)).CreateSMTPRelay(
 		tenant.WithTenant(t.Context(), workspace),
@@ -86,7 +88,7 @@ func TestCreateSMTPRelayReportsAValidationFailure(t *testing.T) {
 func TestToAPINeverCarriesTheEndpointOrCredentials(t *testing.T) {
 	active := true
 	shown := toAPI(db.SmtpRelay{
-		ID: uuid.New(), TenantID: uuid.New(), RelayRef: "provider-primary", DisplayName: "Primary relay",
+		ID: googleuuid.New(), TenantID: googleuuid.New(), RelayRef: "provider-primary", DisplayName: "Primary relay",
 		VaultPath: "tenants/t/resources/smtp-relays/r/versions/v", IsActive: &active, SecretPresent: true,
 	})
 

@@ -21,6 +21,17 @@ type UpdateInput struct {
 	Password    string
 }
 
+// credentialVersions are the credentials references an update moves between.
+type credentialVersions struct {
+	// staging is the path the new version is written to, which may still be swept if the row
+	// never moves.
+	staging string
+	// next is the versioned reference the row will hold.
+	next string
+	// previous is the versioned reference the row holds now.
+	previous string
+}
+
 // Update replaces the relay's display name, endpoint, and credentials. The new credentials are
 // written before the row moves to them, and the version it replaces is removed once no reader can
 // still be holding it.
@@ -41,7 +52,9 @@ func (s *Service) Update(ctx context.Context, t tenant.Tenant, id uuid.UUID, in 
 	if err != nil {
 		return db.SmtpRelay{}, fmt.Errorf("relay: write credentials: %w", err)
 	}
-	updated, err := s.switchTo(ctx, t, id, displayName, ref, path, current.VaultPath)
+	updated, err := s.switchTo(ctx, t, id, displayName, credentialVersions{
+		staging: path, next: ref, previous: current.VaultPath,
+	})
 	if err != nil {
 		s.removeVersion(ctx, t.ID, id, ref)
 		return db.SmtpRelay{}, err
@@ -51,7 +64,7 @@ func (s *Service) Update(ctx context.Context, t tenant.Tenant, id uuid.UUID, in 
 
 // switchTo moves the relay row to the new credentials version and schedules the old one for
 // removal, both in the transaction that holds the row.
-func (s *Service) switchTo(ctx context.Context, t tenant.Tenant, id uuid.UUID, displayName, ref, staging, previous string) (db.SmtpRelay, error) {
+func (s *Service) switchTo(ctx context.Context, t tenant.Tenant, id uuid.UUID, displayName string, refs credentialVersions) (db.SmtpRelay, error) {
 	var updated db.SmtpRelay
 	err := s.tx.RunInTx(ctx, func(q db.Querier) error {
 		if _, err := q.GetSMTPRelayByTenantForUpdate(ctx, db.GetSMTPRelayByTenantForUpdateParams{
@@ -61,15 +74,15 @@ func (s *Service) switchTo(ctx context.Context, t tenant.Tenant, id uuid.UUID, d
 		}
 		var err error
 		updated, err = q.UpdateSMTPRelayByTenant(ctx, db.UpdateSMTPRelayByTenantParams{
-			DisplayName: displayName, VaultPath: ref, ID: id, TenantID: t.ID,
+			DisplayName: displayName, VaultPath: refs.next, ID: id, TenantID: t.ID,
 		})
 		if err != nil {
 			return err
 		}
-		if err := q.CancelSecretCleanup(ctx, staging); err != nil {
+		if err := q.CancelSecretCleanup(ctx, refs.staging); err != nil {
 			return err
 		}
-		return cleanupNow(ctx, q, previous)
+		return cleanupNow(ctx, q, refs.previous)
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return db.SmtpRelay{}, ErrNotFound

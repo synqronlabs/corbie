@@ -22,8 +22,8 @@ import (
 // enough that an orphan does not linger.
 const stagedCleanupDelay = 15 * time.Minute
 
-// relaySecretKind is the resource kind a relay's credentials carry in the secret cleanup table.
-const relaySecretKind = "smtp_relay"
+// relayResourceKind is the resource kind a relay's credentials carry in the secret cleanup table.
+const relayResourceKind = "smtp_relay"
 
 // Store is what the relay operations read and write. *db.Queries implements it.
 type Store interface {

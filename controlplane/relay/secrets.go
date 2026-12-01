@@ -26,13 +26,13 @@ type cleanupQueue interface {
 // before its row commits is still swept.
 func stageCleanup(ctx context.Context, q cleanupQueue, path string, delay time.Duration) error {
 	return q.EnqueueSecretCleanup(ctx, db.EnqueueSecretCleanupParams{
-		VaultPath: path, ResourceKind: relaySecretKind, AvailableAt: time.Now().UTC().Add(delay),
+		VaultPath: path, ResourceKind: relayResourceKind, AvailableAt: time.Now().UTC().Add(delay),
 	})
 }
 
 // cleanupNow records a credentials path for removal as soon as the cleaner next runs.
 func cleanupNow(ctx context.Context, q cleanupQueue, path string) error {
 	return q.EnqueueSecretCleanup(ctx, db.EnqueueSecretCleanupParams{
-		VaultPath: path, ResourceKind: relaySecretKind, AvailableAt: time.Now().UTC(),
+		VaultPath: path, ResourceKind: relayResourceKind, AvailableAt: time.Now().UTC(),
 	})
 }

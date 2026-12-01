@@ -24,6 +24,7 @@ import (
 	"corbie.sh/controlplane/inboundroute"
 	"corbie.sh/controlplane/listener"
 	"corbie.sh/controlplane/recipientset"
+	"corbie.sh/controlplane/relay"
 	"corbie.sh/controlplane/relaycreds"
 	"corbie.sh/controlplane/server"
 	"corbie.sh/controlplane/suppression"
@@ -203,13 +204,17 @@ func (a *controlPlaneApp) openAPI(ctx context.Context, boot *config.Bootstrap, e
 	if err != nil {
 		return err
 	}
+	relays, err := a.openSMTPRelays(boot)
+	if err != nil {
+		return err
+	}
 	deliverabilitySvc, err := deliverability.NewService(deliverability.Options{Store: db.New(a.pool), Logger: a.logger})
 	if err != nil {
 		return fmt.Errorf("build deliverability resource: %w", err)
 	}
 	opts := server.Options{
 		Logger: a.logger, Holds: db.New(a.pool), Tenants: tenants, Domains: domains,
-		Listeners: listeners, Deliverability: deliverabilitySvc, AutoReply: autoReplySvc, Credentials: credentials, InboundRoutes: inboundRoutes, Suppressions: suppressions, RecipientSets: recipientSets,
+		Listeners: listeners, Deliverability: deliverabilitySvc, AutoReply: autoReplySvc, Credentials: credentials, InboundRoutes: inboundRoutes, Suppressions: suppressions, RecipientSets: recipientSets, SMTPRelays: relays,
 	}
 	crypto, err := a.openConnectedApps(controlPlane.ConnectedApps, controlPlane.Identity.PublicURL, env, &opts)
 	if err != nil {
@@ -276,6 +281,23 @@ func (a *controlPlaneApp) openDomains(boot *config.Bootstrap, etcdCfg config.Etc
 		return nil, fmt.Errorf("build domain resource: %w", err)
 	}
 	return domains, nil
+}
+
+// openSMTPRelays builds the SMTP relay resource, which keeps each relay's credentials in OpenBao.
+func (a *controlPlaneApp) openSMTPRelays(boot *config.Bootstrap) (*relay.Service, error) {
+	secretStore, err := secrets.NewVaultTenantResourceSecretStore(a.vault.Client(), boot.Vault.MountPath)
+	if err != nil {
+		return nil, fmt.Errorf("open relay secret store: %w", err)
+	}
+	tx, err := api.NewTxRunner(a.pool)
+	if err != nil {
+		return nil, err
+	}
+	relays, err := relay.NewService(relay.Options{Store: db.New(a.pool), Tx: tx, Secrets: secretStore, Logger: a.logger})
+	if err != nil {
+		return nil, fmt.Errorf("build SMTP relay resource: %w", err)
+	}
+	return relays, nil
 }
 
 // openRecipientSets builds the recipient-set resource, whose writes hold the workspace while they

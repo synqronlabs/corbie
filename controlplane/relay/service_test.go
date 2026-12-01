@@ -99,7 +99,7 @@ func expectCreate(t *testing.T, q *dbmocks.MockQuerier, tenantID uuid.UUID, in C
 	t.Helper()
 	q.EXPECT().LockTenantForSMTPRelayCreate(mock.Anything, tenantID).Return(tenantID, nil).Once()
 	q.EXPECT().GetEffectiveTenantQuotas(mock.Anything, tenantID).
-		Return(db.GetEffectiveTenantQuotasRow{MaxSmtpRelays: -1}, nil).Once()
+		Return(db.GetEffectiveTenantQuotasRow{MaxSmtpRelays: 10}, nil).Once()
 	q.EXPECT().GetTenantQuotaUsage(mock.Anything, tenantID).Return(db.GetTenantQuotaUsageRow{}, nil).Once()
 	q.EXPECT().CreateSMTPRelay(mock.Anything, mock.AnythingOfType("db.CreateSMTPRelayParams")).
 		RunAndReturn(func(_ context.Context, arg db.CreateSMTPRelayParams) (db.SmtpRelay, error) {
@@ -157,7 +157,7 @@ func expectCreateWithoutCredentials(t *testing.T, q *dbmocks.MockQuerier, tenant
 	t.Helper()
 	q.EXPECT().LockTenantForSMTPRelayCreate(mock.Anything, tenantID).Return(tenantID, nil).Once()
 	q.EXPECT().GetEffectiveTenantQuotas(mock.Anything, tenantID).
-		Return(db.GetEffectiveTenantQuotasRow{MaxSmtpRelays: -1}, nil).Once()
+		Return(db.GetEffectiveTenantQuotasRow{MaxSmtpRelays: 10}, nil).Once()
 	q.EXPECT().GetTenantQuotaUsage(mock.Anything, tenantID).Return(db.GetTenantQuotaUsageRow{}, nil).Once()
 	q.EXPECT().CreateSMTPRelay(mock.Anything, mock.AnythingOfType("db.CreateSMTPRelayParams")).
 		RunAndReturn(func(_ context.Context, arg db.CreateSMTPRelayParams) (db.SmtpRelay, error) {
@@ -186,7 +186,7 @@ func TestCreateMapsADuplicateReference(t *testing.T) {
 	q := newMockQuerier(t)
 	q.EXPECT().LockTenantForSMTPRelayCreate(mock.Anything, t0.ID).Return(t0.ID, nil).Once()
 	q.EXPECT().GetEffectiveTenantQuotas(mock.Anything, t0.ID).
-		Return(db.GetEffectiveTenantQuotasRow{MaxSmtpRelays: -1}, nil).Once()
+		Return(db.GetEffectiveTenantQuotasRow{MaxSmtpRelays: 10}, nil).Once()
 	q.EXPECT().GetTenantQuotaUsage(mock.Anything, t0.ID).Return(db.GetTenantQuotaUsageRow{}, nil).Once()
 	q.EXPECT().CreateSMTPRelay(mock.Anything, mock.Anything).
 		Return(db.SmtpRelay{}, constraintError(constraintRefUnique)).Once()
@@ -315,7 +315,7 @@ func TestDeleteSchedulesTheCredentialsForRemoval(t *testing.T) {
 
 	require.Len(t, enqueued, 1)
 	assert.Equal(t, path, enqueued[0].VaultPath)
-	assert.Equal(t, relaySecretKind, enqueued[0].ResourceKind)
+	assert.Equal(t, relayResourceKind, enqueued[0].ResourceKind)
 	assert.WithinDuration(t, time.Now(), enqueued[0].AvailableAt, time.Minute)
 	assert.Empty(t, fake.removed, "the cleaner removes the credentials, not the request")
 }
