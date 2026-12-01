@@ -160,6 +160,16 @@ func newIPPools(t *testing.T) *ippool.Service {
 	return svc
 }
 
+func newEdgeAgents(t *testing.T) *ippool.AgentService {
+	t.Helper()
+	svc, err := ippool.NewAgentService(ippool.AgentOptions{
+		Store: struct{ ippool.AgentStore }{}, Configs: struct{ ippool.ConfigPublisher }{},
+		Logger: slog.New(slog.DiscardHandler),
+	})
+	require.NoError(t, err)
+	return svc
+}
+
 func newRoutingScripts(t *testing.T) *routingscript.Service {
 	t.Helper()
 	engine, err := luabox.NewEngine(t.Context())
@@ -322,7 +332,7 @@ func testOptions(t *testing.T, w *workspaces, h *holds, security gen.SecurityHan
 		RecipientSets: newRecipientSets(t), SMTPRelays: newSMTPRelays(t), Webhooks: newWebhooks(t),
 		Storage: newStorage(t), Forwarding: newForwarding(t), Audit: newAudit(t),
 		RateLimits: newRateLimits(t), Quotas: newQuotas(t), RoutingScripts: newRoutingScripts(t),
-		IPPools: newIPPools(t), Analytics: newAnalytics(t), Security: security, Mounts: mounts,
+		IPPools: newIPPools(t), EdgeAgents: newEdgeAgents(t), Analytics: newAnalytics(t), Security: security, Mounts: mounts,
 	})
 }
 

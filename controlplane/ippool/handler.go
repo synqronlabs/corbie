@@ -15,17 +15,120 @@ import (
 const (
 	poolPageKey  = "platform-ip-pools"
 	leasePageKey = "platform-dedicated-ip-leases"
+	agentPageKey = "platform-edge-agents"
 )
 
-// Handler answers the platform's IP pool, address, and dedicated lease operations. The composed
-// server embeds it.
+// Handler answers the platform's IP pool, address, dedicated lease, and edge-agent operations. The
+// composed server embeds it.
 type Handler struct {
-	svc  *Service
-	errs *api.Errors
+	svc    *Service
+	agents *AgentService
+	errs   *api.Errors
 }
 
 // NewHandler returns the Handler, answering failures with errs.
-func NewHandler(svc *Service, errs *api.Errors) *Handler { return &Handler{svc: svc, errs: errs} }
+func NewHandler(svc *Service, agents *AgentService, errs *api.Errors) *Handler {
+	return &Handler{svc: svc, agents: agents, errs: errs}
+}
+
+// ListEdgeAgents returns one page of agents in name order.
+func (h *Handler) ListEdgeAgents(ctx context.Context, params gen.ListEdgeAgentsParams) (gen.ListEdgeAgentsRes, error) {
+	page, err := api.ParsePage(params.PageSize.Or(api.DefaultPageSize), params.PageToken.Or(""), agentPageKey, 2, false)
+	if err != nil {
+		return api.Fail[gen.ListEdgeAgentsRes](ctx, h.errs, err), nil
+	}
+	rows, err := h.svc.ListAgents(ctx, page)
+	if err != nil {
+		return api.Fail[gen.ListEdgeAgentsRes](ctx, h.errs, err), nil
+	}
+	rows, tokens, err := api.Paginate(rows, page, func(agent db.EdgeAgent) []string {
+		return []string{agent.Name, agent.ID.String()}
+	})
+	if err != nil {
+		return api.Fail[gen.ListEdgeAgentsRes](ctx, h.errs, err), nil
+	}
+	out := make([]gen.EdgeAgent, len(rows))
+	for i, row := range rows {
+		out[i] = toAPIAgent(row)
+	}
+	res := &gen.ListEdgeAgentsOKHeaders{XTraceID: api.TraceID(ctx), Response: out}
+	if tokens.Next != "" {
+		res.XNextPageToken = gen.NewOptString(tokens.Next)
+	}
+	return res, nil
+}
+
+// CreateEdgeAgent issues a single-use enrollment token.
+func (h *Handler) CreateEdgeAgent(ctx context.Context, req *gen.CreateEdgeAgentRequest) (gen.CreateEdgeAgentRes, error) {
+	enrollment, err := h.agents.IssueEnrollment(ctx, req.Name)
+	if err != nil {
+		return api.Fail[gen.CreateEdgeAgentRes](ctx, h.errs, err), nil
+	}
+	return &gen.EdgeAgentEnrollmentHeaders{
+		Location: gen.NewOptString("/v1/platform/edge-agents/" + enrollment.AgentID.String()),
+		XTraceID: api.TraceID(ctx),
+		Response: gen.EdgeAgentEnrollment{
+			Agent:               toAPIAgent(enrollment.Agent),
+			EnrollmentToken:     enrollment.Token,
+			EnrollmentExpiresAt: enrollment.ExpiresAt,
+		},
+	}, nil
+}
+
+// GetEdgeAgent returns an agent's stored state.
+func (h *Handler) GetEdgeAgent(ctx context.Context, params gen.GetEdgeAgentParams) (gen.GetEdgeAgentRes, error) {
+	agent, err := h.agents.Status(ctx, uuid.UUID(params.AgentID))
+	if err != nil {
+		return api.Fail[gen.GetEdgeAgentRes](ctx, h.errs, err), nil
+	}
+	return &gen.EdgeAgentHeaders{XTraceID: api.TraceID(ctx), Response: toAPIAgent(agent)}, nil
+}
+
+// RevokeEdgeAgent ends an agent's admission.
+func (h *Handler) RevokeEdgeAgent(ctx context.Context, params gen.RevokeEdgeAgentParams) (gen.RevokeEdgeAgentRes, error) {
+	if err := h.agents.Revoke(ctx, uuid.UUID(params.AgentID)); err != nil {
+		return api.Fail[gen.RevokeEdgeAgentRes](ctx, h.errs, err), nil
+	}
+	return &gen.RevokeEdgeAgentNoContent{XTraceID: api.TraceID(ctx)}, nil
+}
+
+// EnrollEdgeAgent exchanges a single-use token for the agent's credential.
+func (h *Handler) EnrollEdgeAgent(ctx context.Context, req *gen.EnrollEdgeAgentRequest) (gen.EnrollEdgeAgentRes, error) {
+	credential, err := h.agents.Enroll(ctx, req.Token)
+	if err != nil {
+		return api.Fail[gen.EnrollEdgeAgentRes](ctx, h.errs, err), nil
+	}
+	return &gen.EdgeAgentCredentialHeaders{
+		XTraceID: api.TraceID(ctx),
+		Response: gen.EdgeAgentCredential{
+			AgentID:  stduuid.UUID(credential.AgentID),
+			NkeySeed: credential.Seed,
+		},
+	}, nil
+}
+
+// RotateEdgeAgentCredential replaces an active agent's credential.
+func (h *Handler) RotateEdgeAgentCredential(ctx context.Context, params gen.RotateEdgeAgentCredentialParams) (gen.RotateEdgeAgentCredentialRes, error) {
+	credential, err := h.agents.Rotate(ctx, uuid.UUID(params.AgentID))
+	if err != nil {
+		return api.Fail[gen.RotateEdgeAgentCredentialRes](ctx, h.errs, err), nil
+	}
+	return &gen.EdgeAgentCredentialHeaders{
+		XTraceID: api.TraceID(ctx),
+		Response: gen.EdgeAgentCredential{
+			AgentID:  stduuid.UUID(credential.AgentID),
+			NkeySeed: credential.Seed,
+		},
+	}, nil
+}
+
+// RemoveIPAddressFromPool clears a paused address's pool before its agent is revoked.
+func (h *Handler) RemoveIPAddressFromPool(ctx context.Context, params gen.RemoveIPAddressFromPoolParams) (gen.RemoveIPAddressFromPoolRes, error) {
+	if _, err := h.svc.RemoveAddressFromPool(ctx, uuid.UUID(params.PoolID), uuid.UUID(params.IPAddressID)); err != nil {
+		return api.Fail[gen.RemoveIPAddressFromPoolRes](ctx, h.errs, err), nil
+	}
+	return &gen.RemoveIPAddressFromPoolNoContent{XTraceID: api.TraceID(ctx)}, nil
+}
 
 // ListIPPools returns one page of pools in name order.
 func (h *Handler) ListIPPools(ctx context.Context, params gen.ListIPPoolsParams) (gen.ListIPPoolsRes, error) {
@@ -297,6 +400,29 @@ func toAPIAddress(address db.IpAddress) gen.IPAddress {
 		out.WarmupStartedAt.SetTo(address.WarmupStartedAt.Time.UTC())
 	} else {
 		out.WarmupStartedAt.SetToNull()
+	}
+	return out
+}
+
+// toAPIAgent is an edge agent as the API shows it. The credential and enrollment token are never
+// part of this view: both are shown once, by the operation that mints them.
+func toAPIAgent(agent db.EdgeAgent) gen.EdgeAgent {
+	out := gen.EdgeAgent{
+		ID:               stduuid.UUID(agent.ID),
+		Name:             agent.Name,
+		Status:           gen.EdgeAgentStatus(agent.Status),
+		ConfigGeneration: agent.ConfigGeneration,
+		CreatedAt:        agent.CreatedAt.UTC(),
+	}
+	if agent.Version != nil {
+		out.Version.SetTo(*agent.Version)
+	} else {
+		out.Version.SetToNull()
+	}
+	if agent.LastSeenAt.Valid {
+		out.LastSeenAt.SetTo(agent.LastSeenAt.Time.UTC())
+	} else {
+		out.LastSeenAt.SetToNull()
 	}
 	return out
 }

@@ -30,6 +30,31 @@ type TenantOperation struct {
 	Source      string
 }
 
+// Effective returns the policy an operation enforces for a workspace, or for every caller when
+// tenantID is nil. The second result is false when the operation has no default limit, which is
+// how the request middleware leaves an unseeded operation unthrottled.
+func (s *Service) Effective(ctx context.Context, operationID string, tenantID *uuid.UUID) (RequestPolicy, bool, error) {
+	base, err := s.store.GetControlPlaneOperationRateLimit(ctx, operationID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return RequestPolicy{}, false, nil
+	}
+	if err != nil {
+		return RequestPolicy{}, false, fmt.Errorf("ratelimit: read operation rate limit: %w", err)
+	}
+	policy := RequestPolicy{RequestsPerMinute: base.RequestsPerMinute, Burst: base.Burst}
+	if tenantID == nil || *tenantID == uuid.Nil {
+		return policy, true, nil
+	}
+	override, found, err := s.tenantOperationOverride(ctx, *tenantID, operationID)
+	if err != nil {
+		return RequestPolicy{}, false, err
+	}
+	if found {
+		policy = RequestPolicy{RequestsPerMinute: override.RequestsPerMinute, Burst: override.Burst}
+	}
+	return policy, true, nil
+}
+
 // ListOperations returns every operation that has a default rate limit, in operation id order.
 func (s *Service) ListOperations(ctx context.Context) ([]Operation, error) {
 	rows, err := s.store.ListControlPlaneOperationRateLimits(ctx)

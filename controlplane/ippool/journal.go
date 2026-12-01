@@ -20,18 +20,22 @@ import (
 	"corbie.sh/telemetry"
 )
 
-// convergencePageSize is how many pools one page of the scheduler's convergence reads.
+// convergencePageSize is how many pools one page of the control plane's convergence reads.
 const convergencePageSize = 100
 
-// Streams converges a pool's stream and durable consumer. *bus.Client implements it.
+// Streams converges a pool's stream and durable consumer, and removes streams whose pool is gone.
+// *bus.Client implements it.
 type Streams interface {
 	EnsurePoolStream(ctx context.Context, poolID uuid.UUID) error
+	DeletePoolStream(ctx context.Context, poolID uuid.UUID) error
+	PoolStreamIDs(ctx context.Context) ([]uuid.UUID, error)
 }
 
 // Bucket is a key-value bucket edge agents watch. jetstream.KeyValue implements it.
 type Bucket interface {
 	Put(ctx context.Context, key string, value []byte) (uint64, error)
 	Delete(ctx context.Context, key string, opts ...jetstream.KVDeleteOpt) error
+	ListKeys(ctx context.Context, opts ...jetstream.WatchOpt) (jetstream.KeyLister, error)
 }
 
 // WarmupSchedules reads an address's named warmup schedule. The baseline has no query for
@@ -53,7 +57,8 @@ type JournalOptions struct {
 }
 
 // Journal converges the state edge agents read: each pool's stream, each agent's configuration,
-// and the suppression projection. Postgres stays authoritative and a scheduler job calls it.
+// and the suppression projection. Postgres stays authoritative and the control plane's background
+// pass calls it.
 //
 // It does not write EDGE_HOLDS: tenant owns that entry, and service/scheduler's hold reconciliation
 // republishes it from Postgres when a live publish was missed.
@@ -88,6 +93,8 @@ type Convergence struct {
 	// Failed is how many pools the pass could not converge. The pass continues past them and
 	// returns their errors together.
 	Failed int
+	// Pruned is how many streams belonged to no pool and were removed.
+	Pruned int
 }
 
 // ConvergePools ensures every pool's stream and consumer exists and activates each provisioning
@@ -96,6 +103,7 @@ type Convergence struct {
 func (j *Journal) ConvergePools(ctx context.Context) (Convergence, error) {
 	var summary Convergence
 	var failures []error
+	known := make(map[uuid.UUID]struct{})
 	var afterName string
 	var afterID uuid.UUID
 	for {
@@ -106,6 +114,7 @@ func (j *Journal) ConvergePools(ctx context.Context) (Convergence, error) {
 			return summary, fmt.Errorf("ippool: list pools to converge: %w", err)
 		}
 		for _, pool := range pools {
+			known[pool.ID] = struct{}{}
 			activated, err := j.converge(ctx, pool)
 			summary.Pools++
 			switch {
@@ -121,11 +130,142 @@ func (j *Journal) ConvergePools(ctx context.Context) (Convergence, error) {
 			}
 		}
 		if len(pools) < convergencePageSize {
-			return summary, errors.Join(failures...)
+			break
 		}
 		last := pools[len(pools)-1]
 		afterName, afterID = last.Name, last.ID
 	}
+	pruned, err := j.prunePoolStreams(ctx, known)
+	summary.Pruned = pruned
+	if err != nil {
+		failures = append(failures, err)
+	}
+	return summary, errors.Join(failures...)
+}
+
+// prunePoolStreams removes streams whose pool Postgres no longer has, so a deleted pool does not
+// keep a share of the egress reserve.
+func (j *Journal) prunePoolStreams(ctx context.Context, known map[uuid.UUID]struct{}) (int, error) {
+	streamed, err := j.streams.PoolStreamIDs(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("ippool: list pool streams: %w", err)
+	}
+	pruned := 0
+	for _, id := range streamed {
+		if _, ok := known[id]; ok {
+			continue
+		}
+		if err := j.streams.DeletePoolStream(ctx, id); err != nil {
+			return pruned, fmt.Errorf("ippool: prune pool %s stream: %w", id, err)
+		}
+		pruned++
+		j.log(ctx).InfoContext(ctx, "pruned a stream with no pool", "pool_id", id)
+	}
+	return pruned, nil
+}
+
+// ConvergeAgents republishes every active agent's configuration and removes the entry of an agent
+// that is no longer active. A report already republishes the reporting agent; this is the sweep
+// that repairs a missed publish or a change no report carried.
+func (j *Journal) ConvergeAgents(ctx context.Context) (int, error) {
+	agents, err := j.store.ListActiveEdgeAgents(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("ippool: list agents to converge: %w", err)
+	}
+	desired := make(map[string]struct{}, len(agents))
+	var failures []error
+	published := 0
+	for _, agent := range agents {
+		key := bus.AgentConfigKey(agent.ID)
+		desired[key] = struct{}{}
+		if err := j.PublishAgentConfig(ctx, agent.ID, agent.ConfigGeneration); err != nil {
+			failures = append(failures, err)
+			j.log(ctx).ErrorContext(ctx, "converge agent configuration failed", "agent_id", agent.ID, "err", err)
+			continue
+		}
+		published++
+	}
+	keys, err := j.bucketKeys(ctx, j.configs)
+	if err != nil {
+		return published, errors.Join(append(failures, err)...)
+	}
+	for _, key := range keys {
+		if _, ok := desired[key]; ok {
+			continue
+		}
+		if err := j.configs.Delete(ctx, key); err != nil {
+			failures = append(failures, fmt.Errorf("ippool: remove stale agent configuration %q: %w", key, err))
+		}
+	}
+	return published, errors.Join(failures...)
+}
+
+// ConvergeSuppressions writes every suppression Postgres holds and removes bucket entries it no
+// longer holds, so an agent's retry check converges after a missed publish or delete.
+func (j *Journal) ConvergeSuppressions(ctx context.Context) (int, error) {
+	desired := make(map[string]*events.SuppressedRecipient)
+	global, err := j.store.ListAllGlobalSuppressions(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("ippool: list global suppressions: %w", err)
+	}
+	for _, row := range global {
+		desired[bus.GlobalSuppressionKey(bus.SuppressionRecipientHash(row.CanonicalEmailAddress))] = suppressionValue(row.Reason, row.AddedAt)
+	}
+	tenant, err := j.store.ListAllTenantSuppressions(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("ippool: list tenant suppressions: %w", err)
+	}
+	for _, row := range tenant {
+		desired[bus.TenantSuppressionKey(row.TenantID, bus.SuppressionRecipientHash(row.CanonicalEmailAddress))] = suppressionValue(row.Reason, row.AddedAt)
+	}
+	for key, value := range desired {
+		payload, err := proto.Marshal(value)
+		if err != nil {
+			return 0, fmt.Errorf("ippool: encode suppression %q: %w", key, err)
+		}
+		if _, err := j.suppressions.Put(ctx, key, payload); err != nil {
+			return 0, fmt.Errorf("ippool: project suppression %q: %w", key, err)
+		}
+	}
+	keys, err := j.bucketKeys(ctx, j.suppressions)
+	if err != nil {
+		return len(desired), err
+	}
+	for _, key := range keys {
+		if _, ok := desired[key]; ok {
+			continue
+		}
+		if err := j.suppressions.Delete(ctx, key); err != nil {
+			return len(desired), fmt.Errorf("ippool: remove stale suppression %q: %w", key, err)
+		}
+	}
+	return len(desired), nil
+}
+
+// suppressionValue encodes one suppression's bucket value.
+func suppressionValue(reason *string, addedAt pgtype.Timestamptz) *events.SuppressedRecipient {
+	value := &events.SuppressedRecipient{}
+	if reason != nil {
+		value.Reason = *reason
+	}
+	if addedAt.Valid {
+		value.SuppressedAtUnixMs = addedAt.Time.UnixMilli()
+	}
+	return value
+}
+
+// bucketKeys returns every current key of a bucket.
+func (j *Journal) bucketKeys(ctx context.Context, bucket Bucket) ([]string, error) {
+	lister, err := bucket.ListKeys(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("ippool: list bucket keys: %w", err)
+	}
+	defer func() { _ = lister.Stop() }()
+	var keys []string
+	for key := range lister.Keys() {
+		keys = append(keys, key)
+	}
+	return keys, nil
 }
 
 // ConvergePool converges one pool's stream and activates it when it is provisioning and ready.

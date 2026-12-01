@@ -61,7 +61,7 @@ spec:
           configMap: {name: corbie-config}
         - name: nats-ca
           secret:
-            secretName: nats-server-tls
+            secretName: nats-ca
             items: [{key: ca.crt, path: ca.crt}]
 ---
 apiVersion: v1

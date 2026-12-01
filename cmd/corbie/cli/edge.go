@@ -1,15 +1,20 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"log/slog"
+	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -50,6 +55,9 @@ func edgeCommand() Command {
 }
 
 func runEdge(ctx context.Context, env Env, args []string) error {
+	if len(args) > 0 && args[0] == "enroll" {
+		return runEdgeEnroll(ctx, env, args[1:])
+	}
 	fs := flag.NewFlagSet(edgeService, flag.ContinueOnError)
 	fs.SetOutput(env.Stderr)
 	if err := ParseFlags(fs, args); err != nil {
@@ -78,6 +86,104 @@ func runEdge(ctx context.Context, env Env, args []string) error {
 		return err
 	}
 	return serveEdge(ctx, logger, cfg)
+}
+
+// runEdgeEnroll exchanges a single-use enrollment token for the agent's nkey seed and writes it
+// where the agent expects it. It refuses to replace an existing seed: re-enrolling is a new
+// credential, which an operator issues by rotating the agent instead.
+func runEdgeEnroll(ctx context.Context, env Env, args []string) error {
+	fs := flag.NewFlagSet(edgeService+" enroll", flag.ContinueOnError)
+	fs.SetOutput(env.Stderr)
+	url := fs.String("url", "", "control-plane base URL, for example https://api.corbie.sh")
+	seedFile := fs.String("seed-file", "", "seed file to write (default: edge.nats.seed_file)")
+	if err := ParseFlags(fs, args); err != nil {
+		return err
+	}
+	if fs.NArg() != 1 {
+		return fmt.Errorf("%w: %s enroll takes the enrollment token", ErrUsage, edgeService)
+	}
+	if strings.TrimSpace(*url) == "" {
+		return fmt.Errorf("%w: %s enroll needs --url", ErrUsage, edgeService)
+	}
+	if strings.TrimSpace(*seedFile) == "" {
+		cfg, err := config.Load(ctx, "")
+		if err != nil {
+			return fmt.Errorf("load config: %w", err)
+		}
+		*seedFile = cfg.Edge.NATS.SeedFile
+	}
+	if err := requireAbsent(*seedFile); err != nil {
+		return err
+	}
+	credential, err := enrollEdgeAgent(ctx, *url, fs.Arg(0))
+	if err != nil {
+		return err
+	}
+	if err := writeEdgeSeed(*seedFile, credential.NKeySeed); err != nil {
+		return err
+	}
+	env.printf("enrolled agent %s; seed written to %s\n", credential.AgentID, *seedFile)
+	return nil
+}
+
+// edgeCredential is the control plane's answer to an enrollment exchange.
+type edgeCredential struct {
+	AgentID  string `json:"agent_id"`
+	NKeySeed string `json:"nkey_seed"`
+}
+
+// enrollEdgeAgent exchanges a token for the agent's credential.
+func enrollEdgeAgent(ctx context.Context, baseURL, token string) (edgeCredential, error) {
+	payload, err := json.Marshal(struct {
+		Token string `json:"token"`
+	}{Token: token})
+	if err != nil {
+		return edgeCredential{}, err
+	}
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost,
+		strings.TrimRight(baseURL, "/")+"/v1/edge-agents/enroll", bytes.NewReader(payload))
+	if err != nil {
+		return edgeCredential{}, err
+	}
+	request.Header.Set("Content-Type", "application/json")
+	response, err := (&http.Client{Timeout: 30 * time.Second}).Do(request)
+	if err != nil {
+		return edgeCredential{}, fmt.Errorf("enroll: %w", err)
+	}
+	defer func() { _ = response.Body.Close() }()
+	if response.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(io.LimitReader(response.Body, 4<<10))
+		return edgeCredential{}, fmt.Errorf("enroll: control plane answered %s: %s", response.Status, strings.TrimSpace(string(body)))
+	}
+	var credential edgeCredential
+	if err := json.NewDecoder(io.LimitReader(response.Body, 64<<10)).Decode(&credential); err != nil {
+		return edgeCredential{}, fmt.Errorf("decode enrollment credential: %w", err)
+	}
+	if credential.AgentID == "" || credential.NKeySeed == "" {
+		return edgeCredential{}, errors.New("enroll: the control plane returned no agent ID or seed")
+	}
+	return credential, nil
+}
+
+// requireAbsent refuses to replace an existing seed: re-enrolling is a rotation, not an exchange.
+func requireAbsent(path string) error {
+	if _, err := os.Stat(path); err == nil {
+		return fmt.Errorf("seed file %s already exists; rotate the agent's credential instead", path)
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("check seed file: %w", err)
+	}
+	return nil
+}
+
+// writeEdgeSeed writes the agent's seed where only its owner can read it.
+func writeEdgeSeed(path, seed string) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return fmt.Errorf("create seed directory: %w", err)
+	}
+	if err := os.WriteFile(path, []byte(seed), 0o600); err != nil {
+		return fmt.Errorf("write seed file: %w", err)
+	}
+	return nil
 }
 
 // checkSeedFile refuses a seed its owner alone cannot read: it is the agent's credential.

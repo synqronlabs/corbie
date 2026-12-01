@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -41,6 +42,7 @@ import (
 	"corbie.sh/delivery/smtp"
 	"corbie.sh/dns"
 	"corbie.sh/dns/etcd"
+	rootlimit "corbie.sh/ratelimit"
 	"corbie.sh/routing/luabox"
 	"corbie.sh/secrets"
 	"corbie.sh/store/postgres"
@@ -54,6 +56,14 @@ const controlPlaneService = config.ControlPlaneServiceName
 
 // controlPlaneReadHeaderTimeout bounds how long a client may take to send a request's headers.
 const controlPlaneReadHeaderTimeout = 10 * time.Second
+
+// The journal's sweeps: a new pool's stream should exist before its first task, while agent
+// configuration and suppression drift tolerate a longer interval.
+const (
+	poolConvergeInterval        = 15 * time.Second
+	agentConvergeInterval       = time.Minute
+	suppressionConvergeInterval = 5 * time.Minute
+)
 
 func controlPlaneCommand() Command {
 	return Command{
@@ -78,6 +88,9 @@ type controlPlaneApp struct {
 	broker        *relaycreds.Broker
 	mailAnalytics *analytics.Store
 	engine        *luabox.Engine
+	journal       *ippool.Journal
+	agents        *ippool.AgentService
+	limiter       *rootlimit.ValkeyLimiter
 }
 
 func runControlPlane(ctx context.Context, env Env, args []string) error {
@@ -215,10 +228,17 @@ type controlPlaneResources struct {
 	ippools        *ippool.Service
 	analytics      *analytics.Service
 	deliverability *deliverability.Service
+	edgeAgents     *ippool.AgentService
 }
 
 // openAPI builds the resources, the control-plane handler, and its HTTP server.
 func (a *controlPlaneApp) openAPI(ctx context.Context, boot *config.Bootstrap, etcdCfg config.Etcd, controlPlane config.ControlPlane, env string, allowPrivateHTTP bool) error {
+	if err := a.openJournal(ctx); err != nil {
+		return err
+	}
+	if err := a.openOperationLimiter(ctx, controlPlane.RateLimits.Valkey); err != nil {
+		return err
+	}
 	resources, err := a.buildResources(ctx, boot, etcdCfg, controlPlane, allowPrivateHTTP)
 	if err != nil {
 		return err
@@ -232,7 +252,8 @@ func (a *controlPlaneApp) openAPI(ctx context.Context, boot *config.Bootstrap, e
 		SMTPRelays: resources.relays, Webhooks: resources.webhooks, Storage: resources.storage,
 		Forwarding: resources.forwarding, Audit: resources.audit, RateLimits: resources.rateLimits,
 		Quotas: resources.quotas, RoutingScripts: resources.routingScripts,
-		IPPools: resources.ippools, Analytics: resources.analytics,
+		IPPools: resources.ippools, EdgeAgents: resources.edgeAgents, Analytics: resources.analytics,
+		RateLimiter: a.limiter,
 	}
 	crypto, err := a.openConnectedApps(controlPlane.ConnectedApps, controlPlane.Identity.PublicURL, env, &opts)
 	if err != nil {
@@ -329,6 +350,7 @@ func (a *controlPlaneApp) buildDeliveryResources(ctx context.Context, boot *conf
 	if resources.ippools, err = a.openIPPools(); err != nil {
 		return err
 	}
+	resources.edgeAgents = a.agents
 	if resources.analytics, err = analytics.NewService(analytics.Options{
 		Analytics: a.mailAnalytics, Listeners: db.New(a.pool), Logger: a.logger,
 	}); err != nil {
@@ -385,6 +407,53 @@ func (a *controlPlaneApp) openDomains(boot *config.Bootstrap, etcdCfg config.Etc
 		return nil, fmt.Errorf("build domain resource: %w", err)
 	}
 	return domains, nil
+}
+
+// openOperationLimiter connects the limiter the request middleware enforces operation limits with.
+func (a *controlPlaneApp) openOperationLimiter(ctx context.Context, cfg config.ControlPlaneRateLimitValkey) error {
+	connectTimeout := time.Duration(cfg.ConnectTimeoutSeconds) * time.Second
+	if connectTimeout <= 0 {
+		connectTimeout = valkeyConnectTimeout
+	}
+	limiter, err := rootlimit.NewValkeyLimiter(ctx, rootlimit.ValkeyOptions{
+		Addresses: cfg.Addresses, Username: strings.TrimSpace(cfg.Username), Password: cfg.Password,
+		DB: cfg.DB, KeyPrefix: cfg.KeyPrefix, ConnectTimeout: connectTimeout,
+		ClientName: "corbie-control-plane-rate-limit", TLSCAFile: cfg.TLSCAFile, TLSServerName: cfg.TLSServerName,
+	})
+	if err != nil {
+		return fmt.Errorf("open operation rate limiter: %w", err)
+	}
+	a.limiter = limiter
+	return nil
+}
+
+// openJournal builds the projection edge agents read and the agent lifecycle that writes it. The
+// buckets are created by NATS bootstrap, so a missing one fails startup rather than a report.
+func (a *controlPlaneApp) openJournal(ctx context.Context) error {
+	configs, err := a.bus.JetStream().KeyValue(ctx, bus.EdgeAgentsBucket)
+	if err != nil {
+		return fmt.Errorf("open the %s bucket: %w", bus.EdgeAgentsBucket, err)
+	}
+	suppressions, err := a.bus.JetStream().KeyValue(ctx, bus.SuppressionBucket)
+	if err != nil {
+		return fmt.Errorf("open the %s bucket: %w", bus.SuppressionBucket, err)
+	}
+	queries := db.New(a.pool)
+	journal, err := ippool.NewJournal(ippool.JournalOptions{
+		Store: queries, Streams: a.bus, Configs: configs, Suppressions: suppressions,
+		Schedules: queries, Logger: a.logger,
+	})
+	if err != nil {
+		return fmt.Errorf("build IP journal: %w", err)
+	}
+	agents, err := ippool.NewAgentService(ippool.AgentOptions{
+		Store: queries, Configs: journal, Logger: a.logger,
+	})
+	if err != nil {
+		return fmt.Errorf("build edge-agent lifecycle: %w", err)
+	}
+	a.journal, a.agents = journal, agents
+	return nil
 }
 
 // openIPPools builds the platform IP-pool, address, and lease resource.
@@ -522,7 +591,9 @@ func (a *controlPlaneApp) openSuppressions() (*suppression.Service, error) {
 	if err != nil {
 		return nil, err
 	}
-	svc, err := suppression.NewService(suppression.Options{Store: db.New(a.pool), Tx: tx})
+	svc, err := suppression.NewService(suppression.Options{
+		Store: db.New(a.pool), Tx: tx, Projector: a.journal, Logger: a.logger,
+	})
 	if err != nil {
 		return nil, fmt.Errorf("build suppression resource: %w", err)
 	}
@@ -634,6 +705,8 @@ func (a *controlPlaneApp) serve(ctx context.Context) error {
 		return nil
 	})
 	group.Go(func() error { return a.broker.Serve(ctx, a.bus.JetStream().Conn()) })
+	group.Go(func() error { return a.runJournal(ctx) })
+	group.Go(func() error { return a.runReports(ctx) })
 	group.Go(func() error {
 		<-ctx.Done()
 		shutCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), serviceShutdownTimeout)
@@ -643,6 +716,66 @@ func (a *controlPlaneApp) serve(ctx context.Context) error {
 	err = group.Wait()
 	a.logger.Info("shutting down", "service", controlPlaneService)
 	return err
+}
+
+// runJournal converges the pool streams, agent configurations, and suppression projection until
+// the context ends. A failed sweep is logged and retried on its next tick; it never stops serving.
+func (a *controlPlaneApp) runJournal(ctx context.Context) error {
+	pools := time.NewTicker(poolConvergeInterval)
+	defer pools.Stop()
+	agents := time.NewTicker(agentConvergeInterval)
+	defer agents.Stop()
+	suppressions := time.NewTicker(suppressionConvergeInterval)
+	defer suppressions.Stop()
+
+	a.convergePools(ctx)
+	a.convergeAgents(ctx)
+	a.convergeSuppressions(ctx)
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-pools.C:
+			a.convergePools(ctx)
+		case <-agents.C:
+			a.convergeAgents(ctx)
+		case <-suppressions.C:
+			a.convergeSuppressions(ctx)
+		}
+	}
+}
+
+// convergePools reports each pass's summary at debug; only a failure is an error worth logging.
+func (a *controlPlaneApp) convergePools(ctx context.Context) {
+	summary, err := a.journal.ConvergePools(ctx)
+	if err != nil {
+		a.logger.ErrorContext(ctx, "converge pool streams failed", "summary", summary, "err", err)
+		return
+	}
+	a.logger.DebugContext(ctx, "converged pool streams", "summary", summary)
+}
+
+func (a *controlPlaneApp) convergeAgents(ctx context.Context) {
+	if _, err := a.journal.ConvergeAgents(ctx); err != nil {
+		a.logger.ErrorContext(ctx, "converge agent configurations failed", "err", err)
+	}
+}
+
+func (a *controlPlaneApp) convergeSuppressions(ctx context.Context) {
+	if _, err := a.journal.ConvergeSuppressions(ctx); err != nil {
+		a.logger.ErrorContext(ctx, "converge suppressions failed", "err", err)
+	}
+}
+
+// runReports records agents' reports until the context ends.
+func (a *controlPlaneApp) runReports(ctx context.Context) error {
+	consumer, err := a.agents.StartReports(ctx, a.bus)
+	if err != nil {
+		return fmt.Errorf("start edge-agent report consumer: %w", err)
+	}
+	<-ctx.Done()
+	consumer.Stop()
+	return nil
 }
 
 // close releases what connect opened, newest first.
@@ -656,6 +789,9 @@ func (a *controlPlaneApp) close(ctx context.Context) {
 		if err := a.engine.Close(ctx); err != nil {
 			a.logger.Error("failed to close routing-script sandbox", "err", err)
 		}
+	}
+	if a.limiter != nil {
+		a.limiter.Close()
 	}
 	if a.bus != nil {
 		a.bus.Close()

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net"
 	"net/url"
+	"os"
 	"strings"
 	"time"
 
@@ -18,6 +19,11 @@ const (
 	natsAuthSecretName    = "nats-auth-config"        //nolint:gosec // G101: a Secret name.
 	natsClientAuthSecret  = "nats-client-auth-config" //nolint:gosec // G101: a Secret name.
 	natsCredentialsSecret = "nats-client-credentials" //nolint:gosec // G101: a Secret name.
+	// natsCASecretName holds only the runtime CA. Both NATS tiers and every service mount it, so
+	// none of them needs the hub's private key (nats-server-tls) to verify the hub.
+	natsCASecretName = "nats-ca" //nolint:gosec // G101: a Secret name.
+	// natsJobCAFile is where the job mounts the hub certificate's ca.crt.
+	natsJobCAFile = "/etc/nats/ca.crt"
 )
 
 // existingCredentials reads the credential Secret so a reconcile or a second
@@ -65,7 +71,14 @@ func writeKubeSecrets(ctx context.Context, client *kube.Client, hub, clientAuth 
 	if err := client.Upsert(ctx, natsClientAuthSecret, kube.Secret{"auth.conf": clientAuth}); err != nil {
 		return err
 	}
-	return client.Upsert(ctx, natsCredentialsSecret, credentialsData(c))
+	if err := client.Upsert(ctx, natsCredentialsSecret, credentialsData(c)); err != nil {
+		return err
+	}
+	ca, err := os.ReadFile(natsJobCAFile)
+	if err != nil {
+		return fmt.Errorf("read the hub CA: %w", err)
+	}
+	return client.Upsert(ctx, natsCASecretName, kube.Secret{"ca.crt": ca})
 }
 
 func credentialsData(c natsauth.Credentials) kube.Secret {

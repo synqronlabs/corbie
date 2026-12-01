@@ -4,12 +4,16 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
+	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
 	"corbie.sh/controlplane/api"
 	"corbie.sh/controlplane/tenant"
 	db "corbie.sh/store/postgres/gen"
+	"corbie.sh/telemetry"
 )
 
 // Store is what the suppression operations read and write outside a transaction. *db.Queries
@@ -29,16 +33,28 @@ type Store interface {
 	ListGlobalSuppressions(ctx context.Context, arg db.ListGlobalSuppressionsParams) ([]db.GlobalSuppressionList, error)
 }
 
-// Options are what a Service is built from.
+// Projector publishes suppressions to the bucket edge agents check before a retry. *ippool.Journal
+// implements it. A failed projection is logged: Postgres stays authoritative and the journal's
+// sweep repairs the bucket.
+type Projector interface {
+	PublishSuppression(ctx context.Context, tenantID *uuid.UUID, canonicalRecipient, reason string, at time.Time) error
+	RemoveSuppression(ctx context.Context, tenantID *uuid.UUID, canonicalRecipient string) error
+}
+
+// Options are what a Service is built from. Projector and Logger are optional.
 type Options struct {
-	Store Store
-	Tx    api.TxRunner
+	Store     Store
+	Tx        api.TxRunner
+	Projector Projector
+	Logger    *slog.Logger
 }
 
 // Service holds the suppression operations.
 type Service struct {
-	store Store
-	tx    api.TxRunner
+	store     Store
+	tx        api.TxRunner
+	projector Projector
+	logger    *slog.Logger
 }
 
 // NewService checks the dependencies and returns the Service.
@@ -46,7 +62,35 @@ func NewService(opts Options) (*Service, error) {
 	if opts.Store == nil || opts.Tx == nil {
 		return nil, errors.New("suppression: store and transactions are required")
 	}
-	return &Service{store: opts.Store, tx: opts.Tx}, nil
+	logger := opts.Logger
+	if logger == nil {
+		logger = slog.Default()
+	}
+	return &Service{store: opts.Store, tx: opts.Tx, projector: opts.Projector, logger: logger}, nil
+}
+
+// project writes a suppression to the edge agents' bucket after it commits.
+func (s *Service) project(ctx context.Context, tenantID *uuid.UUID, canonical string, reason *string) {
+	if s.projector == nil {
+		return
+	}
+	value := ""
+	if reason != nil {
+		value = *reason
+	}
+	if err := s.projector.PublishSuppression(ctx, tenantID, canonical, value, time.Now().UTC()); err != nil {
+		telemetry.LoggerWithTrace(s.logger, ctx).ErrorContext(ctx, "publish suppression failed", "tenant_id", tenantID, "err", err)
+	}
+}
+
+// unproject removes a suppression from the edge agents' bucket after it is deleted.
+func (s *Service) unproject(ctx context.Context, tenantID *uuid.UUID, canonical string) {
+	if s.projector == nil {
+		return
+	}
+	if err := s.projector.RemoveSuppression(ctx, tenantID, canonical); err != nil {
+		telemetry.LoggerWithTrace(s.logger, ctx).ErrorContext(ctx, "remove suppression projection failed", "tenant_id", tenantID, "err", err)
+	}
 }
 
 // CreateTenant records a manual suppression for the workspace. An address the workspace already
@@ -76,6 +120,7 @@ func (s *Service) CreateTenant(ctx context.Context, t tenant.Tenant, emailAddres
 	if err != nil {
 		return db.TenantSuppressionList{}, err
 	}
+	s.project(ctx, &created.TenantID, created.CanonicalEmailAddress, created.Reason)
 	return created, nil
 }
 
@@ -158,6 +203,7 @@ func (s *Service) UpdateTenant(ctx context.Context, t tenant.Tenant, emailAddres
 	if err != nil {
 		return db.TenantSuppressionList{}, fmt.Errorf("suppression: update: %w", err)
 	}
+	s.project(ctx, &updated.TenantID, updated.CanonicalEmailAddress, updated.Reason)
 	return updated, nil
 }
 
@@ -189,5 +235,7 @@ func (s *Service) DeleteTenant(ctx context.Context, t tenant.Tenant, emailAddres
 	if err != nil {
 		return fmt.Errorf("suppression: delete: %w", err)
 	}
+	tenantID := t.ID
+	s.unproject(ctx, &tenantID, parsed.Canonical)
 	return nil
 }

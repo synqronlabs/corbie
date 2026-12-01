@@ -40,6 +40,23 @@ func (s *Service) CreatePool(ctx context.Context, in PoolInput) (db.IpPool, erro
 	return pool, nil
 }
 
+// ListAgents returns one page of edge agents in name order, page.Limit rows, for api.Paginate.
+func (s *Service) ListAgents(ctx context.Context, page api.Page) ([]db.EdgeAgent, error) {
+	params := db.ListEdgeAgentsParams{Limit: page.Limit()}
+	if page.HasCursor() {
+		afterID, err := uuid.Parse(page.Cursor[1])
+		if err != nil {
+			return nil, api.ErrInvalidPageToken
+		}
+		params.HasCursor, params.AfterName, params.AfterID = true, page.Cursor[0], afterID
+	}
+	agents, err := s.store.ListEdgeAgents(ctx, params)
+	if err != nil {
+		return nil, fmt.Errorf("ippool: list edge agents: %w", err)
+	}
+	return agents, nil
+}
+
 // GetPool returns a pool by ID.
 func (s *Service) GetPool(ctx context.Context, id uuid.UUID) (db.IpPool, error) {
 	pool, err := s.store.GetIPPool(ctx, id)

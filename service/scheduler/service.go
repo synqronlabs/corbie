@@ -96,6 +96,7 @@ type Options struct {
 	// Holds is the bucket edge agents watch for held workspaces. A nil bucket
 	// leaves the projection to the control plane's publish only.
 	Holds           HoldBucket
+	SecretCleanup   secretDeleter
 	TxRunner        QueryTxRunner
 	DNSChecker      dnsChecker
 	ProbeAddr       string
@@ -226,6 +227,9 @@ func (s *Service) registerDrivers(opts Options, logger *slog.Logger) {
 		s.registerDriver(newHoldReconcileDriver(logger, opts.Queries, opts.Holds))
 	}
 	s.registerDriver(newRetentionDriver(logger, opts.Queries, opts.TxRunner))
+	if opts.SecretCleanup != nil {
+		s.registerDriver(newSecretCleanupDriver(logger, opts.Queries, opts.SecretCleanup))
+	}
 }
 
 // Run polls durable jobs, runs driver scans, and serves subscriptions until

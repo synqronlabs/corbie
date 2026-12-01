@@ -84,4 +84,9 @@ var Errors = []api.Mapping{
 	{Err: ErrLeaseDeleteConflict, Status: http.StatusConflict, Code: "dedicated_ip_lease_delete_conflict", Detail: "dedicated IP lease can only be deleted after the pool is drained"},
 	{Err: ErrQuotaExceeded, Status: http.StatusTooManyRequests, Code: "dedicated_ip_quota_exceeded", Detail: "the dedicated IP quota has been reached"},
 	{Err: ErrReputationNotStored, Status: http.StatusUnprocessableEntity, Code: "reputation_not_stored", Detail: "reputation is measured from delivery outcomes and is not stored per address"},
+	{Err: ErrEnrollmentInvalid, Status: http.StatusNotFound, Code: "enrollment_invalid", Detail: "the enrollment token is unknown, expired, or already used"},
+	{Err: ErrAgentNotFound, Status: http.StatusNotFound, Code: "edge_agent_not_found", Detail: "edge agent not found"},
+	{Err: ErrAgentStateConflict, Status: http.StatusConflict, Code: "edge_agent_state_conflict", Detail: "the edge agent is in another state"},
+	{Err: ErrAgentNameTaken, Status: http.StatusConflict, Code: "edge_agent_conflict", Detail: "edge agent name already exists"},
+	{Err: ErrAddressClaimed, Status: http.StatusConflict, Code: "ip_address_claimed", Detail: "the address belongs to another agent"},
 }

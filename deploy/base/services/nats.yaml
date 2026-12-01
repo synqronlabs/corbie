@@ -9,6 +9,7 @@
 #   nats-auth-config          the hub's accounts, users, and permissions
 #   nats-client-auth-config   the client tier's account and its leafnode remote
 #   nats-client-credentials   each service's username and password, and the callout keys
+#   nats-ca                   the runtime CA only, mounted by both tiers and every service
 #
 # The credentials inside them are generated from the permission tables in `bus`; nothing
 # in this repository writes them by hand.
@@ -27,9 +28,10 @@ rules:
   - apiGroups: [""]
     resources: [secrets]
     verbs: [get, update, patch]
-    resourceNames: [nats-auth-config, nats-client-auth-config, nats-client-credentials]
-  # RBAC cannot scope a create to a name, so this rule is the smallest that lets the
-  # job write a Secret that does not exist yet.
+    resourceNames: [nats-auth-config, nats-client-auth-config, nats-client-credentials, nats-ca]
+  # RBAC cannot scope create to a name, so the job holds a namespace-scoped create with no
+  # list or watch: it can add a Secret it names but cannot discover or read another. The first
+  # run needs it for the four Secrets above; later runs update them by name.
   - apiGroups: [""]
     resources: [secrets]
     verbs: [create]
@@ -97,6 +99,8 @@ spec:
       volumes:
         - name: config
           configMap: {name: corbie-config}
+        # The job reads the hub certificate's ca.crt and copies it into nats-ca. It is the one
+        # short-lived pod that holds the server secret, because it runs before nats-ca exists.
         - name: nats-ca
           secret:
             secretName: nats-server-tls

@@ -1,0 +1,93 @@
+edgeAgents:
+  get:
+    tags: [Platform Resources]
+    operationId: listEdgeAgents
+    x-platform-only: true
+    x-required-scopes: [platform.admin]
+    parameters: [{$ref: "../components/parameters.yaml#/PageSize"}, {$ref: "../components/parameters.yaml#/PageToken"}]
+    responses:
+      "200": {description: Edge agents., headers: {X-Trace-ID: {$ref: "../components/headers.yaml#/TraceID"}, X-Next-Page-Token: {$ref: "../components/headers.yaml#/NextPageToken"}}, content: {application/json: {schema: {type: array, items: {$ref: "../components/schemas/platform-resources.yaml#/EdgeAgent"}}}}}
+      "400": {$ref: "../components/responses.yaml#/BadRequest"}
+      "401": {$ref: "../components/responses.yaml#/Unauthorized"}
+      "403": {$ref: "../components/responses.yaml#/Forbidden"}
+      "500": {$ref: "../components/responses.yaml#/InternalServerError"}
+  post:
+    tags: [Platform Resources]
+    operationId: createEdgeAgent
+    x-platform-only: true
+    x-required-scopes: [platform.admin]
+    requestBody: {required: true, content: {application/json: {schema: {$ref: "../components/schemas/platform-resources.yaml#/CreateEdgeAgentRequest"}}}}
+    responses:
+      "201": {description: Enrollment token issued; it is shown only in this response., headers: {X-Trace-ID: {$ref: "../components/headers.yaml#/TraceID"}, Location: {$ref: "../components/headers.yaml#/Location"}}, content: {application/json: {schema: {$ref: "../components/schemas/platform-resources.yaml#/EdgeAgentEnrollment"}}}}
+      "400": {$ref: "../components/responses.yaml#/BadRequest"}
+      "401": {$ref: "../components/responses.yaml#/Unauthorized"}
+      "403": {$ref: "../components/responses.yaml#/Forbidden"}
+      "409": {$ref: "../components/responses.yaml#/Conflict"}
+      "413": {$ref: "../components/responses.yaml#/ContentTooLarge"}
+      "415": {$ref: "../components/responses.yaml#/UnsupportedMediaType"}
+      "422": {$ref: "../components/responses.yaml#/UnprocessableContent"}
+      "500": {$ref: "../components/responses.yaml#/InternalServerError"}
+
+edgeAgent:
+  parameters: [{$ref: "../components/parameters.yaml#/EdgeAgentID"}]
+  get:
+    tags: [Platform Resources]
+    operationId: getEdgeAgent
+    x-platform-only: true
+    x-required-scopes: [platform.admin]
+    responses:
+      "200": {description: Edge agent., headers: {X-Trace-ID: {$ref: "../components/headers.yaml#/TraceID"}}, content: {application/json: {schema: {$ref: "../components/schemas/platform-resources.yaml#/EdgeAgent"}}}}
+      "400": {$ref: "../components/responses.yaml#/BadRequest"}
+      "401": {$ref: "../components/responses.yaml#/Unauthorized"}
+      "403": {$ref: "../components/responses.yaml#/Forbidden"}
+      "404": {$ref: "../components/responses.yaml#/NotFound"}
+      "500": {$ref: "../components/responses.yaml#/InternalServerError"}
+  delete:
+    tags: [Platform Resources]
+    operationId: revokeEdgeAgent
+    x-platform-only: true
+    x-required-scopes: [platform.admin]
+    responses:
+      "204": {description: Edge agent revoked., headers: {X-Trace-ID: {$ref: "../components/headers.yaml#/TraceID"}}}
+      "400": {$ref: "../components/responses.yaml#/BadRequest"}
+      "401": {$ref: "../components/responses.yaml#/Unauthorized"}
+      "403": {$ref: "../components/responses.yaml#/Forbidden"}
+      "404": {$ref: "../components/responses.yaml#/NotFound"}
+      "409": {$ref: "../components/responses.yaml#/Conflict"}
+      "500": {$ref: "../components/responses.yaml#/InternalServerError"}
+
+edgeAgentEnrollment:
+  post:
+    tags: [Platform Resources]
+    operationId: enrollEdgeAgent
+    summary: Exchange an enrollment token for the agent's credential
+    description: >-
+      The agent exchanges its single-use enrollment token for the nkey seed it keeps. The token
+      is consumed, and the seed is shown only in this response.
+    security: []
+    requestBody: {required: true, content: {application/json: {schema: {$ref: "../components/schemas/platform-resources.yaml#/EnrollEdgeAgentRequest"}}}}
+    responses:
+      "200": {description: The agent's credential., headers: {X-Trace-ID: {$ref: "../components/headers.yaml#/TraceID"}}, content: {application/json: {schema: {$ref: "../components/schemas/platform-resources.yaml#/EdgeAgentCredential"}}}}
+      "400": {$ref: "../components/responses.yaml#/BadRequest"}
+      "404": {$ref: "../components/responses.yaml#/NotFound"}
+      "413": {$ref: "../components/responses.yaml#/ContentTooLarge"}
+      "415": {$ref: "../components/responses.yaml#/UnsupportedMediaType"}
+      "422": {$ref: "../components/responses.yaml#/UnprocessableContent"}
+      "429": {$ref: "../components/responses.yaml#/TooManyRequests"}
+      "500": {$ref: "../components/responses.yaml#/InternalServerError"}
+
+edgeAgentCredential:
+  parameters: [{$ref: "../components/parameters.yaml#/EdgeAgentID"}]
+  post:
+    tags: [Platform Resources]
+    operationId: rotateEdgeAgentCredential
+    x-platform-only: true
+    x-required-scopes: [platform.admin]
+    responses:
+      "200": {description: New credential; the seed is shown only in this response., headers: {X-Trace-ID: {$ref: "../components/headers.yaml#/TraceID"}}, content: {application/json: {schema: {$ref: "../components/schemas/platform-resources.yaml#/EdgeAgentCredential"}}}}
+      "400": {$ref: "../components/responses.yaml#/BadRequest"}
+      "401": {$ref: "../components/responses.yaml#/Unauthorized"}
+      "403": {$ref: "../components/responses.yaml#/Forbidden"}
+      "404": {$ref: "../components/responses.yaml#/NotFound"}
+      "409": {$ref: "../components/responses.yaml#/Conflict"}
+      "500": {$ref: "../components/responses.yaml#/InternalServerError"}

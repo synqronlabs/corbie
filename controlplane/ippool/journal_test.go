@@ -48,6 +48,68 @@ func TestConvergePoolsEnsuresEveryStreamAndActivatesReadyPools(t *testing.T) {
 	assert.Equal(t, int32(42), store.reconcile.Weight)
 }
 
+func TestConvergePoolsPrunesStreamsWithNoPool(t *testing.T) {
+	pool := db.IpPool{ID: uuid.New(), Name: "live", Status: poolStatusActive}
+	orphan := uuid.New()
+	store := &fakeStore{pools: []db.IpPool{pool}}
+	streams := &fakeStreams{existing: []uuid.UUID{pool.ID, orphan}}
+	journal := newJournal(t, store, streams, &fakeBucket{}, &fakeBucket{}, nil)
+
+	summary, err := journal.ConvergePools(context.Background())
+	require.NoError(t, err)
+	assert.Equal(t, 1, summary.Pruned)
+	assert.Equal(t, []uuid.UUID{orphan}, streams.deleted)
+}
+
+func TestConvergeAgentsPublishesActiveConfigurationsAndRemovesStaleOnes(t *testing.T) {
+	active := db.EdgeAgent{ID: uuid.New(), Name: "edge-a", Status: agentStatusActive, ConfigGeneration: 3}
+	stale := uuid.New()
+	configs := &fakeBucket{values: map[string][]byte{bus.AgentConfigKey(stale): []byte("stale")}}
+	journal := newJournal(t, &fakeStore{activeAgents: []db.EdgeAgent{active}}, &fakeStreams{}, configs, &fakeBucket{}, nil)
+
+	count, err := journal.ConvergeAgents(context.Background())
+	require.NoError(t, err)
+	assert.Equal(t, 1, count)
+	assert.Contains(t, configs.values, bus.AgentConfigKey(active.ID))
+	assert.Equal(t, []string{bus.AgentConfigKey(stale)}, configs.deleted)
+}
+
+func TestConvergeSuppressionsWritesBothListsAndRemovesStaleEntries(t *testing.T) {
+	tenantID := uuid.New()
+	globalReason, tenantReason := "hard bounce", "unsubscribe"
+	store := &fakeStore{
+		globalSuppressions: []db.ListAllGlobalSuppressionsRow{
+			{CanonicalEmailAddress: "global@example.test", Reason: &globalReason},
+		},
+		tenantSuppressions: []db.ListAllTenantSuppressionsRow{
+			{TenantID: tenantID, CanonicalEmailAddress: "tenant@example.test", Reason: &tenantReason},
+		},
+	}
+	suppressions := &fakeBucket{}
+	journal := newJournal(t, store, &fakeStreams{}, &fakeBucket{}, suppressions, nil)
+
+	count, err := journal.ConvergeSuppressions(context.Background())
+	require.NoError(t, err)
+	assert.Equal(t, 2, count)
+	globalKey := bus.GlobalSuppressionKey(bus.SuppressionRecipientHash("global@example.test"))
+	tenantKey := bus.TenantSuppressionKey(tenantID, bus.SuppressionRecipientHash("tenant@example.test"))
+	require.Contains(t, suppressions.values, globalKey)
+	require.Contains(t, suppressions.values, tenantKey)
+
+	var value events.SuppressedRecipient
+	require.NoError(t, proto.Unmarshal(suppressions.values[tenantKey], &value))
+	assert.Equal(t, "unsubscribe", value.GetReason())
+}
+
+func TestConvergeSuppressionsRemovesAnEntryPostgresNoLongerHas(t *testing.T) {
+	suppressions := &fakeBucket{values: map[string][]byte{"suppress.g.stale": []byte("stale")}}
+	journal := newJournal(t, &fakeStore{}, &fakeStreams{}, &fakeBucket{}, suppressions, nil)
+
+	_, err := journal.ConvergeSuppressions(context.Background())
+	require.NoError(t, err)
+	assert.Equal(t, []string{"suppress.g.stale"}, suppressions.deleted)
+}
+
 func TestConvergePoolsLeavesAnEmptyPoolWaiting(t *testing.T) {
 	pool := db.IpPool{ID: uuid.New(), Name: "empty", StreamType: streamTypeTransactional, Status: poolStatusProvisioning}
 	store := &fakeStore{pools: []db.IpPool{pool}, reconcileErr: pgx.ErrNoRows}

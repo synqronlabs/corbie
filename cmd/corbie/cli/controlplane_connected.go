@@ -53,10 +53,13 @@ func (a *controlPlaneApp) openConnectedApps(cfg config.ControlPlaneConnectedApps
 		return nil, fmt.Errorf("build connected-app endpoints: %w", err)
 	}
 	opts.ConnectedApps = svc
+	device := server.LimitEndpoint(a.limiter, "deviceAuthorization", 10, 5)
+	token := server.LimitEndpoint(a.limiter, "oauthToken", 60, 20)
+	revoke := server.LimitEndpoint(a.limiter, "oauthRevoke", 60, 20)
 	opts.Mounts = append(opts.Mounts,
-		server.Mount{Pattern: "POST /oauth/device_authorization", Handler: api.LimitBody(oauthHandler.DeviceAuthorization())},
-		server.Mount{Pattern: "POST /oauth/token", Handler: api.LimitBody(oauthHandler.Token())},
-		server.Mount{Pattern: "POST /oauth/revoke", Handler: api.LimitBody(oauthHandler.Revocation())},
+		server.Mount{Pattern: "POST /oauth/device_authorization", Handler: device(api.LimitBody(oauthHandler.DeviceAuthorization()))},
+		server.Mount{Pattern: "POST /oauth/token", Handler: token(api.LimitBody(oauthHandler.Token()))},
+		server.Mount{Pattern: "POST /oauth/revoke", Handler: revoke(api.LimitBody(oauthHandler.Revocation()))},
 		server.Mount{Pattern: "GET /.well-known/openid-configuration", Handler: oauthHandler.Discovery()},
 	)
 	return crypto, nil

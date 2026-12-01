@@ -39,7 +39,7 @@ func TestListTenantDedicatedIPPoolsHandlerMaps(t *testing.T) {
 	store := &fakeStore{leasedPools: []db.ListDedicatedIPPoolsByTenantRow{
 		{ID: poolID, Name: "Dedicated outbound", StreamType: "marketing", Ref: "dedicated-outbound"},
 	}}
-	handler := NewHandler(newService(t, store), newErrors(t))
+	handler := NewHandler(newService(t, store), nil, newErrors(t))
 	workspace := tenant.Tenant{ID: uuid.New()}
 
 	res, err := handler.ListTenantDedicatedIPPools(tenant.WithTenant(context.Background(), workspace), gen.ListTenantDedicatedIPPoolsParams{})

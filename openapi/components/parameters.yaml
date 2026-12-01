@@ -155,6 +155,12 @@ IPAddressID:
   required: true
   schema: { type: string, format: uuid }
 
+EdgeAgentID:
+  name: agent_id
+  in: path
+  required: true
+  schema: { type: string, format: uuid }
+
 TenantSlugPath:
   name: tenant_slug
   in: path

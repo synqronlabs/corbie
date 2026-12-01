@@ -1,3 +1,83 @@
+-- name: CreateEnrollingAgent :one
+-- An enrollment names one host and stores only the token's hash. Exchanging it activates the
+-- agent; the token is gone after that.
+INSERT INTO edge_agents (name, enrollment_token_hash, enrollment_expires_at)
+VALUES (sqlc.arg('name'), sqlc.arg('enrollment_token_hash'), sqlc.arg('enrollment_expires_at'))
+RETURNING *;
+
+-- name: GetEdgeAgent :one
+SELECT * FROM edge_agents
+WHERE id = $1;
+
+-- name: GetEdgeAgentByEnrollmentTokenHash :one
+SELECT * FROM edge_agents
+WHERE enrollment_token_hash = $1
+  AND status = 'enrolling';
+
+-- name: ListEdgeAgents :many
+SELECT * FROM edge_agents AS agents
+WHERE NOT sqlc.arg('has_cursor')::boolean
+   OR lower(agents.name) > lower(sqlc.arg('after_name')::text)
+   OR (lower(agents.name) = lower(sqlc.arg('after_name')::text) AND agents.id > sqlc.arg('after_id')::uuid)
+ORDER BY lower(agents.name), agents.id
+LIMIT sqlc.arg('limit');
+
+-- name: ListActiveEdgeAgents :many
+-- Every agent whose configuration the journal republishes. A revoked agent has no entry.
+SELECT * FROM edge_agents
+WHERE status = 'active'
+ORDER BY id;
+
+-- name: ActivateEdgeAgent :one
+-- A single-use exchange: only an enrolling agent activates, and only once. A second exchange
+-- finds no row.
+UPDATE edge_agents
+SET status = 'active',
+    credential_ref = sqlc.arg('credential_ref'),
+    enrollment_token_hash = NULL,
+    enrollment_expires_at = NULL,
+    updated_at = CURRENT_TIMESTAMP
+WHERE id = $1
+  AND status = 'enrolling'
+RETURNING *;
+
+-- name: SetEdgeAgentCredential :one
+UPDATE edge_agents
+SET credential_ref = sqlc.arg('credential_ref'),
+    updated_at = CURRENT_TIMESTAMP
+WHERE id = $1
+  AND status = 'active'
+RETURNING *;
+
+-- name: RevokeEdgeAgent :one
+UPDATE edge_agents
+SET status = 'revoked',
+    credential_ref = NULL,
+    enrollment_token_hash = NULL,
+    enrollment_expires_at = NULL,
+    updated_at = CURRENT_TIMESTAMP
+WHERE id = $1
+  AND status <> 'revoked'
+RETURNING *;
+
+-- name: RecordEdgeAgentReport :one
+UPDATE edge_agents
+SET version = sqlc.arg('version'),
+    last_seen_at = sqlc.arg('last_seen_at'),
+    updated_at = CURRENT_TIMESTAMP
+WHERE id = $1
+  AND status = 'active'
+RETURNING *;
+
+-- name: BumpEdgeAgentGeneration :one
+-- The agent reconnects on a generation change so the auth callout grants its new pools.
+UPDATE edge_agents
+SET config_generation = config_generation + 1,
+    updated_at = CURRENT_TIMESTAMP
+WHERE id = $1
+  AND status = 'active'
+RETURNING *;
+
 -- name: ListActiveEdgeAgentsByCredential :many
 -- The auth callout admits an agent by the public nkey it signed the server's nonce with. Only an
 -- active agent is returned: an enrolling or revoked one is refused. credential_ref has no unique

@@ -82,6 +82,57 @@ CreateDedicatedIPLeaseRequest:
         Tenant-scoped reference routing scripts use under deps.pool. Defaults to
         the pool name made reference-safe, suffixed when the tenant already uses it.
 
+EdgeAgent:
+  type: object
+  additionalProperties: false
+  required: [id, name, status, config_generation, created_at]
+  properties:
+    id: { type: string, format: uuid }
+    name: { type: string, minLength: 1, maxLength: 100 }
+    status: { type: string, enum: [enrolling, active, revoked] }
+    version: { type: string, nullable: true }
+    config_generation: { type: integer, format: int64, minimum: 1 }
+    last_seen_at: { type: string, format: date-time, nullable: true }
+    created_at: { type: string, format: date-time }
+
+CreateEdgeAgentRequest:
+  type: object
+  additionalProperties: false
+  required: [name]
+  properties:
+    name:
+      type: string
+      minLength: 1
+      maxLength: 100
+      pattern: "^[a-z0-9][a-z0-9.-]*$"
+
+EdgeAgentEnrollment:
+  type: object
+  additionalProperties: false
+  required: [agent, enrollment_token, enrollment_expires_at]
+  properties:
+    agent: { $ref: "#/EdgeAgent" }
+    enrollment_token: { type: string, minLength: 1 }
+    enrollment_expires_at: { type: string, format: date-time }
+
+EnrollEdgeAgentRequest:
+  type: object
+  additionalProperties: false
+  required: [token]
+  properties:
+    token: { type: string, minLength: 1, maxLength: 512 }
+
+EdgeAgentCredential:
+  type: object
+  additionalProperties: false
+  required: [agent_id, nkey_seed]
+  properties:
+    agent_id: { type: string, format: uuid }
+    nkey_seed:
+      type: string
+      minLength: 1
+      description: The agent's private nkey seed. It is shown once and never stored.
+
 DedicatedIPLease:
   type: object
   additionalProperties: false

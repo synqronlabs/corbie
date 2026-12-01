@@ -17,8 +17,12 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/nats-io/nats.go/jetstream"
 	"github.com/nats-io/nkeys"
+	"google.golang.org/protobuf/proto"
 
+	events "corbie.sh/api/proto/gen/corbie/v1"
+	"corbie.sh/bus"
 	db "corbie.sh/store/postgres/gen"
 	"corbie.sh/telemetry"
 )
@@ -29,11 +33,11 @@ import (
 type AgentStore interface {
 	GetEdgeAgent(ctx context.Context, id uuid.UUID) (db.EdgeAgent, error)
 	GetEdgeAgentByEnrollmentTokenHash(ctx context.Context, tokenHash []byte) (db.EdgeAgent, error)
-	CreateEnrollingAgent(ctx context.Context, name string, tokenHash []byte, expires time.Time) (db.EdgeAgent, error)
-	ActivateEdgeAgent(ctx context.Context, id uuid.UUID, credentialRef string) (db.EdgeAgent, error)
-	SetEdgeAgentCredential(ctx context.Context, id uuid.UUID, credentialRef string) (db.EdgeAgent, error)
+	CreateEnrollingAgent(ctx context.Context, arg db.CreateEnrollingAgentParams) (db.EdgeAgent, error)
+	ActivateEdgeAgent(ctx context.Context, arg db.ActivateEdgeAgentParams) (db.EdgeAgent, error)
+	SetEdgeAgentCredential(ctx context.Context, arg db.SetEdgeAgentCredentialParams) (db.EdgeAgent, error)
 	RevokeEdgeAgent(ctx context.Context, id uuid.UUID) (db.EdgeAgent, error)
-	RecordEdgeAgentReport(ctx context.Context, id uuid.UUID, version string, seenAt time.Time) (db.EdgeAgent, error)
+	RecordEdgeAgentReport(ctx context.Context, arg db.RecordEdgeAgentReportParams) (db.EdgeAgent, error)
 	BumpEdgeAgentGeneration(ctx context.Context, id uuid.UUID) (db.EdgeAgent, error)
 	ListEdgeAgentPoolIDs(ctx context.Context, agentID pgtype.UUID) ([]uuid.UUID, error)
 	ListIPAddressesByAgent(ctx context.Context, agentID pgtype.UUID) ([]db.IpAddress, error)
@@ -103,6 +107,7 @@ type Credential struct {
 // Enrollment is a newly issued single-use enrollment token. Token is shown once; only its hash is
 // stored.
 type Enrollment struct {
+	Agent     db.EdgeAgent
 	AgentID   uuid.UUID
 	Token     string
 	ExpiresAt time.Time
@@ -136,14 +141,17 @@ func (s *AgentService) IssueEnrollment(ctx context.Context, name string) (Enroll
 	}
 	hash := sha256.Sum256([]byte(token))
 	expires := s.now().Add(enrollmentTTL)
-	agent, err := s.store.CreateEnrollingAgent(ctx, name, hash[:], expires)
+	agent, err := s.store.CreateEnrollingAgent(ctx, db.CreateEnrollingAgentParams{
+		Name: name, EnrollmentTokenHash: hash[:],
+		EnrollmentExpiresAt: pgtype.Timestamptz{Time: expires.UTC(), Valid: true},
+	})
 	if uniqueOn(err, constraintAgentName) {
 		return Enrollment{}, ErrAgentNameTaken
 	}
 	if err != nil {
 		return Enrollment{}, fmt.Errorf("ippool: create enrolling agent: %w", err)
 	}
-	return Enrollment{AgentID: agent.ID, Token: token, ExpiresAt: expires}, nil
+	return Enrollment{Agent: agent, AgentID: agent.ID, Token: token, ExpiresAt: expires}, nil
 }
 
 // newEnrollmentToken draws a random enrollment token.
@@ -177,7 +185,8 @@ func (s *AgentService) Enroll(ctx context.Context, token string) (Credential, er
 	if err != nil {
 		return Credential{}, err
 	}
-	activated, err := s.store.ActivateEdgeAgent(ctx, agent.ID, public)
+	credentialRef := public
+	activated, err := s.store.ActivateEdgeAgent(ctx, db.ActivateEdgeAgentParams{ID: agent.ID, CredentialRef: &credentialRef})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Credential{}, ErrEnrollmentInvalid
 	}
@@ -202,7 +211,8 @@ func (s *AgentService) Rotate(ctx context.Context, agentID uuid.UUID) (Credentia
 	if err != nil {
 		return Credential{}, err
 	}
-	updated, err := s.store.SetEdgeAgentCredential(ctx, agent.ID, public)
+	credentialRef := public
+	updated, err := s.store.SetEdgeAgentCredential(ctx, db.SetEdgeAgentCredentialParams{ID: agent.ID, CredentialRef: &credentialRef})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Credential{}, ErrAgentStateConflict
 	}
@@ -274,7 +284,10 @@ func (s *AgentService) Report(ctx context.Context, report Report) error {
 	if err != nil {
 		return err
 	}
-	updated, err := s.store.RecordEdgeAgentReport(ctx, agent.ID, report.Version, s.now())
+	version := report.Version
+	updated, err := s.store.RecordEdgeAgentReport(ctx, db.RecordEdgeAgentReportParams{
+		ID: agent.ID, Version: &version, LastSeenAt: pgtype.Timestamptz{Time: s.now().UTC(), Valid: true},
+	})
 	if err != nil {
 		return fmt.Errorf("ippool: record agent report: %w", err)
 	}
@@ -355,6 +368,80 @@ func (s *AgentService) pauseFailedRecheck(ctx context.Context, address db.IpAddr
 	if err != nil {
 		s.log(ctx).ErrorContext(ctx, "pause an address whose FCrDNS recheck failed", "ip_address_id", address.ID, "err", err)
 	}
+}
+
+// ReportConsumerName is the control plane's durable consumer of EDGE_REPORTS.
+const ReportConsumerName = "controlplane-reports"
+
+// reportConcurrency is how many agent reports the control plane records at once.
+const reportConcurrency = 4
+
+// ReportConsumerConfig returns the configuration of the control plane's report consumer.
+func ReportConsumerConfig() jetstream.ConsumerConfig {
+	return jetstream.ConsumerConfig{
+		Name:          ReportConsumerName,
+		Durable:       ReportConsumerName,
+		FilterSubject: bus.EdgeReportsSubjectPrefix + ">",
+		DeliverPolicy: jetstream.DeliverNewPolicy,
+		AckPolicy:     jetstream.AckExplicitPolicy,
+		AckWait:       time.Minute,
+		MaxAckPending: bus.AckPendingForConcurrency(reportConcurrency),
+		MaxDeliver:    -1,
+	}
+}
+
+// StartReports consumes EDGE_REPORTS until ctx ends or the returned context is stopped. Agents
+// publish on their own subject, so a report is the only thing that carries FCrDNS results, warmup
+// counts, and a changed pool set back to the inventory.
+func (s *AgentService) StartReports(ctx context.Context, client *bus.Client) (jetstream.ConsumeContext, error) {
+	consumer, err := client.StartConsumer(ctx, bus.EdgeReportsStreamName, ReportConsumerConfig(), reportConcurrency, s.logger, s.handleReport)
+	if err != nil {
+		return nil, fmt.Errorf("ippool: start report consumer: %w", err)
+	}
+	return consumer, nil
+}
+
+// handleReport records one report. A report that does not decode is terminated; a stored report's
+// projection failure is logged by Report and does not hold the message.
+func (s *AgentService) handleReport(ctx context.Context, msg jetstream.Msg) {
+	logger := telemetry.LoggerWithTrace(s.logger, ctx)
+	var report events.EdgeAgentReport
+	if err := proto.Unmarshal(msg.Data(), &report); err != nil {
+		logger.ErrorContext(ctx, "decode agent report failed", "subject", msg.Subject(), "err", err)
+		_ = bus.Term(ctx, logger, msg)
+		return
+	}
+	agentID, err := uuid.Parse(report.GetAgentId())
+	if err != nil || agentID == uuid.Nil {
+		logger.ErrorContext(ctx, "agent report names no agent", "subject", msg.Subject())
+		_ = bus.Term(ctx, logger, msg)
+		return
+	}
+	if err := s.Report(ctx, reportFromProto(agentID, &report)); err != nil {
+		logger.WarnContext(ctx, "record agent report failed", "agent_id", agentID, "err", err)
+		_ = bus.NakWithDelay(ctx, logger, msg, time.Minute)
+		return
+	}
+	_ = bus.Ack(ctx, logger, msg)
+}
+
+// reportFromProto types a report the agent published.
+func reportFromProto(agentID uuid.UUID, report *events.EdgeAgentReport) Report {
+	out := Report{AgentID: agentID, Version: report.GetVersion()}
+	for _, ip := range report.GetIps() {
+		address := ReportedIP{
+			PublicIP: ip.GetPublicIp(), BindIP: ip.GetBindIp(), PTRHostname: ip.GetPtrHostname(),
+			FCRDNSOK: ip.GetFcrdnsOk(), SentToday: ip.GetSentToday(), SentTodayDate: ip.GetSentTodayDate(),
+		}
+		if checked := ip.GetFcrdnsCheckedAtUnixMs(); checked > 0 {
+			address.FCRDNSCheckedAt = time.UnixMilli(checked).UTC()
+		}
+		if sent := ip.GetLastSentAtUnixMs(); sent > 0 {
+			address.LastSentAt = time.UnixMilli(sent).UTC()
+		}
+		out.Addresses = append(out.Addresses, address)
+	}
+	return out
 }
 
 // reportParams validates one reported address and builds the row it records.

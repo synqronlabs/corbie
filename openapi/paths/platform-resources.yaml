@@ -154,6 +154,22 @@ ipAddressStatus:
       "422": {$ref: "../components/responses.yaml#/UnprocessableContent"}
       "500": {$ref: "../components/responses.yaml#/InternalServerError"}
 
+ipAddressPool:
+  parameters: [{$ref: "../components/parameters.yaml#/PoolID"}, {$ref: "../components/parameters.yaml#/IPAddressID"}]
+  delete:
+    tags: [Platform Resources]
+    operationId: removeIPAddressFromPool
+    x-platform-only: true
+    x-required-scopes: [platform.admin]
+    responses:
+      "204": {description: IP address removed from its pool., headers: {X-Trace-ID: {$ref: "../components/headers.yaml#/TraceID"}}}
+      "400": {$ref: "../components/responses.yaml#/BadRequest"}
+      "401": {$ref: "../components/responses.yaml#/Unauthorized"}
+      "403": {$ref: "../components/responses.yaml#/Forbidden"}
+      "404": {$ref: "../components/responses.yaml#/NotFound"}
+      "409": {$ref: "../components/responses.yaml#/Conflict"}
+      "500": {$ref: "../components/responses.yaml#/InternalServerError"}
+
 ipAddressReputationScore:
   parameters: [{$ref: "../components/parameters.yaml#/PoolID"}, {$ref: "../components/parameters.yaml#/IPAddressID"}]
   put:

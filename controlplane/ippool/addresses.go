@@ -186,6 +186,24 @@ func (s *Service) DeleteAddress(ctx context.Context, poolID, addressID uuid.UUID
 	return nil
 }
 
+// RemoveAddressFromPool clears a paused address's pool, the drain sequence's last step before its
+// agent is revoked. The address keeps its agent and status so it can be placed again later.
+func (s *Service) RemoveAddressFromPool(ctx context.Context, poolID, addressID uuid.UUID) (db.IpAddress, error) {
+	if _, err := s.GetAddress(ctx, poolID, addressID); err != nil {
+		return db.IpAddress{}, err
+	}
+	cleared, err := s.store.ClearIPAddressPool(ctx, db.ClearIPAddressPoolParams{
+		ID: addressID, PoolID: pgtype.UUID{Bytes: poolID, Valid: true},
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return db.IpAddress{}, ErrAddressStateConflict
+	}
+	if err != nil {
+		return db.IpAddress{}, fmt.Errorf("ippool: remove address from pool: %w", err)
+	}
+	return cleared, nil
+}
+
 // SetAddressStatus activates or pauses an address. Activation is gated on the facts an agent
 // reports: the machine it is attached to, its PTR hostname, and a completed FCrDNS check.
 func (s *Service) SetAddressStatus(ctx context.Context, poolID, addressID uuid.UUID, status string) (db.IpAddress, error) {

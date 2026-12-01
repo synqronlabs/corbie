@@ -29,7 +29,13 @@ type Store interface {
 	ListIPAddressesByAgent(ctx context.Context, agentID pgtype.UUID) ([]db.IpAddress, error)
 	ListUnassignedIPAddresses(ctx context.Context) ([]db.IpAddress, error)
 	UpdateIPAddressStatus(ctx context.Context, arg db.UpdateIPAddressStatusParams) (db.IpAddress, error)
+	ClearIPAddressPool(ctx context.Context, arg db.ClearIPAddressPoolParams) (db.IpAddress, error)
 	DeleteIPAddress(ctx context.Context, id uuid.UUID) (uuid.UUID, error)
+
+	ListEdgeAgents(ctx context.Context, arg db.ListEdgeAgentsParams) ([]db.EdgeAgent, error)
+	ListActiveEdgeAgents(ctx context.Context) ([]db.EdgeAgent, error)
+	ListAllGlobalSuppressions(ctx context.Context) ([]db.ListAllGlobalSuppressionsRow, error)
+	ListAllTenantSuppressions(ctx context.Context) ([]db.ListAllTenantSuppressionsRow, error)
 
 	GetTenantBySlug(ctx context.Context, slug string) (db.Tenant, error)
 	LockTenantForDedicatedIPLeaseCreate(ctx context.Context, id uuid.UUID) (uuid.UUID, error)

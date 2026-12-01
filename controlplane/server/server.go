@@ -92,12 +92,17 @@ type Options struct {
 	Audit *audit.Service
 	// RateLimits answers the MTA and control-plane rate-limit override operations.
 	RateLimits *ratelimit.Service
+	// RateLimiter enforces the control-plane operation limits. Left nil, requests are not
+	// throttled and overrides have no effect.
+	RateLimiter OperationLimiter
 	// Quotas answers the workspace quota and limit-profile operations.
 	Quotas *quota.Service
 	// RoutingScripts answers the routing-script operations.
 	RoutingScripts *routingscript.Service
 	// IPPools answers the platform IP-pool, address, and lease operations.
 	IPPools *ippool.Service
+	// EdgeAgents answers the platform edge-agent enrollment, credential, and status operations.
+	EdgeAgents *ippool.AgentService
 	// Analytics answers the mail analytics operations.
 	Analytics *analytics.Service
 	// Members, APITokens, Me, and SignIn answer the identity operations.
@@ -213,7 +218,7 @@ func compose(opts Options, problems *api.Errors) (handler, error) {
 		rateLimitAPI:      ratelimit.NewHandler(opts.RateLimits, problems),
 		quotaAPI:          quota.NewHandler(opts.Quotas, problems),
 		routingScriptAPI:  routingscript.NewHandler(opts.RoutingScripts, problems),
-		ippoolAPI:         ippool.NewHandler(opts.IPPools, problems),
+		ippoolAPI:         ippool.NewHandler(opts.IPPools, opts.EdgeAgents, problems),
 		analyticsAPI:      analytics.NewHandler(opts.Analytics, problems),
 		memberAPI:         member.NewHandler(opts.Members, problems),
 		inviteAPI:         invite.NewHandler(opts.Invites, problems),
@@ -245,7 +250,7 @@ func (opts Options) configurationRequired() bool {
 // deliveryRequired reports whether the routing, platform, and analytics resources are set.
 func (opts Options) deliveryRequired() bool {
 	return opts.Audit != nil && opts.RateLimits != nil && opts.Quotas != nil &&
-		opts.RoutingScripts != nil && opts.IPPools != nil && opts.Analytics != nil
+		opts.RoutingScripts != nil && opts.IPPools != nil && opts.EdgeAgents != nil && opts.Analytics != nil
 }
 
 // identityRequired reports whether the identity resources and security handler are set.
@@ -278,7 +283,8 @@ func New(opts Options) (http.Handler, error) {
 		return nil, err
 	}
 	apiServer, err := gen.NewServer(composed, security, append(problems.ServerOptions(),
-		gen.WithMiddleware(opts.Tenants.Resolver(), holdWrites(opts.Holds, opts.Logger)))...)
+		gen.WithMiddleware(opts.Tenants.Resolver(), holdWrites(opts.Holds, opts.Logger),
+			limitOperations(opts.RateLimiter, opts.RateLimits, opts.Logger)))...)
 	if err != nil {
 		return nil, fmt.Errorf("server: build the generated API: %w", err)
 	}

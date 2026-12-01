@@ -71,18 +71,18 @@ func (f *fakeAgents) GetEdgeAgentByEnrollmentTokenHash(context.Context, []byte) 
 	return f.tokenAgent, f.tokenErr
 }
 
-func (f *fakeAgents) CreateEnrollingAgent(_ context.Context, name string, tokenHash []byte, expires time.Time) (db.EdgeAgent, error) {
-	f.createdName = name
-	f.createdHash = tokenHash
-	f.createdExpiry = expires
+func (f *fakeAgents) CreateEnrollingAgent(_ context.Context, arg db.CreateEnrollingAgentParams) (db.EdgeAgent, error) {
+	f.createdName = arg.Name
+	f.createdHash = arg.EnrollmentTokenHash
+	f.createdExpiry = arg.EnrollmentExpiresAt.Time
 	return f.createdAgent, f.createErr
 }
 
-func (f *fakeAgents) ActivateEdgeAgent(context.Context, uuid.UUID, string) (db.EdgeAgent, error) {
+func (f *fakeAgents) ActivateEdgeAgent(context.Context, db.ActivateEdgeAgentParams) (db.EdgeAgent, error) {
 	return f.activated, f.activateErr
 }
 
-func (f *fakeAgents) SetEdgeAgentCredential(context.Context, uuid.UUID, string) (db.EdgeAgent, error) {
+func (f *fakeAgents) SetEdgeAgentCredential(context.Context, db.SetEdgeAgentCredentialParams) (db.EdgeAgent, error) {
 	return f.rotated, f.rotateErr
 }
 
@@ -90,7 +90,7 @@ func (f *fakeAgents) RevokeEdgeAgent(context.Context, uuid.UUID) (db.EdgeAgent, 
 	return f.revoked, f.revokeErr
 }
 
-func (f *fakeAgents) RecordEdgeAgentReport(context.Context, uuid.UUID, string, time.Time) (db.EdgeAgent, error) {
+func (f *fakeAgents) RecordEdgeAgentReport(context.Context, db.RecordEdgeAgentReportParams) (db.EdgeAgent, error) {
 	return f.reportedAgent, f.reportAgentErr
 }
 

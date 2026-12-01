@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -101,6 +102,46 @@ func (c *Client) EnsurePoolStream(ctx context.Context, poolID uuid.UUID) error {
 		return fmt.Errorf("messaging: ensure pool consumer on %q: %w", spec.Name, err)
 	}
 	return nil
+}
+
+// DeletePoolStream removes a drained pool's stream and its consumer. It is idempotent, so a
+// reconciliation that retries after a partial delete succeeds.
+func (c *Client) DeletePoolStream(ctx context.Context, poolID uuid.UUID) error {
+	if c == nil || c.js == nil {
+		return fmt.Errorf("messaging: client is nil")
+	}
+	if poolID == uuid.Nil {
+		return fmt.Errorf("messaging: pool id is empty")
+	}
+	if err := c.js.DeleteStream(ctx, PoolStreamName(poolID)); err != nil && !errors.Is(err, jetstream.ErrStreamNotFound) {
+		return fmt.Errorf("messaging: delete pool stream %q: %w", PoolStreamName(poolID), err)
+	}
+	return nil
+}
+
+// PoolStreamIDs returns the pool IDs that have a stream. A reconciliation compares it with the
+// pools Postgres holds so a deleted pool's stream does not keep a share.
+func (c *Client) PoolStreamIDs(ctx context.Context) ([]uuid.UUID, error) {
+	if c == nil || c.js == nil {
+		return nil, fmt.Errorf("messaging: client is nil")
+	}
+	names := c.js.StreamNames(ctx, jetstream.WithStreamListSubject(SMTPEgressSubjectPrefix+">"))
+	var ids []uuid.UUID
+	for name := range names.Name() {
+		suffix, ok := strings.CutPrefix(name, PoolStreamPrefix)
+		if !ok {
+			continue
+		}
+		id, err := uuid.Parse(suffix)
+		if err != nil {
+			return nil, fmt.Errorf("messaging: pool stream %q has no pool ID: %w", name, err)
+		}
+		ids = append(ids, id)
+	}
+	if err := names.Err(); err != nil {
+		return nil, fmt.Errorf("messaging: list pool streams: %w", err)
+	}
+	return ids, nil
 }
 
 // checkPoolShare refuses a new pool stream when the existing ones already hold every share.

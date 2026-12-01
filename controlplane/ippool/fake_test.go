@@ -73,9 +73,12 @@ type fakeStore struct {
 	count     int64
 	countErr  error
 
-	agentAddresses []db.IpAddress
-	unassigned     []db.IpAddress
-	unassignedErr  error
+	agentAddresses     []db.IpAddress
+	unassigned         []db.IpAddress
+	unassignedErr      error
+	activeAgents       []db.EdgeAgent
+	globalSuppressions []db.ListAllGlobalSuppressionsRow
+	tenantSuppressions []db.ListAllTenantSuppressionsRow
 }
 
 func (f *fakeStore) CreateIPPool(_ context.Context, arg db.CreateIPPoolParams) (db.IpPool, error) {
@@ -129,6 +132,18 @@ func (f *fakeStore) ListIPAddressesByAgent(context.Context, pgtype.UUID) ([]db.I
 
 func (f *fakeStore) ListUnassignedIPAddresses(context.Context) ([]db.IpAddress, error) {
 	return f.unassigned, f.unassignedErr
+}
+
+func (f *fakeStore) ListActiveEdgeAgents(context.Context) ([]db.EdgeAgent, error) {
+	return f.activeAgents, nil
+}
+
+func (f *fakeStore) ListAllGlobalSuppressions(context.Context) ([]db.ListAllGlobalSuppressionsRow, error) {
+	return f.globalSuppressions, nil
+}
+
+func (f *fakeStore) ListAllTenantSuppressions(context.Context) ([]db.ListAllTenantSuppressionsRow, error) {
+	return f.tenantSuppressions, nil
 }
 
 func (f *fakeStore) UpdateIPAddressStatus(_ context.Context, arg db.UpdateIPAddressStatusParams) (db.IpAddress, error) {
@@ -273,14 +288,49 @@ func (b *fakeBucket) Delete(_ context.Context, key string, _ ...jetstream.KVDele
 	return nil
 }
 
+func (b *fakeBucket) ListKeys(context.Context, ...jetstream.WatchOpt) (jetstream.KeyLister, error) {
+	if b.err != nil {
+		return nil, b.err
+	}
+	keys := make([]string, 0, len(b.values))
+	for key := range b.values {
+		keys = append(keys, key)
+	}
+	return fakeKeyLister(keys), nil
+}
+
+type fakeKeyLister []string
+
+func (l fakeKeyLister) Keys() <-chan string {
+	keys := make(chan string, len(l))
+	for _, key := range l {
+		keys <- key
+	}
+	close(keys)
+	return keys
+}
+
+func (fakeKeyLister) Stop() error { return nil }
+
 type fakeStreams struct {
-	poolIDs []uuid.UUID
-	err     error
+	poolIDs  []uuid.UUID
+	existing []uuid.UUID
+	deleted  []uuid.UUID
+	err      error
 }
 
 func (s *fakeStreams) EnsurePoolStream(_ context.Context, poolID uuid.UUID) error {
 	s.poolIDs = append(s.poolIDs, poolID)
 	return s.err
+}
+
+func (s *fakeStreams) DeletePoolStream(_ context.Context, poolID uuid.UUID) error {
+	s.deleted = append(s.deleted, poolID)
+	return s.err
+}
+
+func (s *fakeStreams) PoolStreamIDs(context.Context) ([]uuid.UUID, error) {
+	return s.existing, s.err
 }
 
 type fakeSchedules struct {

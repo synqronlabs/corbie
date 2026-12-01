@@ -204,6 +204,16 @@ paths:
     $ref: "./paths/platform-resources.yaml#/ipAddressStatus"
   /v1/platform/ip-pools/{pool_id}/ip-addresses/{ip_address_id}/reputation-score:
     $ref: "./paths/platform-resources.yaml#/ipAddressReputationScore"
+  /v1/platform/ip-pools/{pool_id}/ip-addresses/{ip_address_id}/pool:
+    $ref: "./paths/platform-resources.yaml#/ipAddressPool"
+  /v1/platform/edge-agents:
+    $ref: "./paths/platform-edge-agents.yaml#/edgeAgents"
+  /v1/platform/edge-agents/{agent_id}:
+    $ref: "./paths/platform-edge-agents.yaml#/edgeAgent"
+  /v1/edge-agents/enroll:
+    $ref: "./paths/platform-edge-agents.yaml#/edgeAgentEnrollment"
+  /v1/platform/edge-agents/{agent_id}/credential:
+    $ref: "./paths/platform-edge-agents.yaml#/edgeAgentCredential"
   /v1/platform/dedicated-ip-leases:
     $ref: "./paths/platform-resources.yaml#/dedicatedIPLeases"
   /v1/platform/dedicated-ip-leases/{tenant_slug}/{pool_id}:

@@ -111,6 +111,18 @@ WHERE address.id = sqlc.arg('id')
   AND (sqlc.arg('status')::varchar <> 'active' OR pools.status IN ('provisioning', 'active'))
 RETURNING address.*;
 
+-- name: ClearIPAddressPool :one
+-- The drain sequence's last step: a paused IP leaves its pool before its agent is revoked. It
+-- keeps its status and its agent, so a later assignment can place it again.
+UPDATE ip_addresses
+SET pool_id = NULL,
+    warmup_schedule_id = NULL,
+    warmup_started_at = NULL
+WHERE id = sqlc.arg('id')
+  AND pool_id = sqlc.arg('pool_id')
+  AND status = 'paused'
+RETURNING *;
+
 -- name: DeleteIPAddress :one
 -- Only an IP that is not sending can be removed.
 DELETE FROM ip_addresses

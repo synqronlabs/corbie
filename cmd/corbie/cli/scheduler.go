@@ -185,6 +185,10 @@ func (a *schedulerApp) openService(boot *config.Bootstrap, controlPlane config.C
 	if err != nil {
 		return fmt.Errorf("open domain key store: %w", err)
 	}
+	resourceSecrets, err := secrets.NewVaultTenantResourceSecretStore(a.vault.Client(), boot.Vault.MountPath)
+	if err != nil {
+		return fmt.Errorf("open resource secret store: %w", err)
+	}
 	settings := scheduler.PlatformMailSettings{
 		Enabled:             controlPlane.PlatformMail.Enabled,
 		FromAddress:         controlPlane.PlatformMail.FromAddress,
@@ -219,6 +223,7 @@ func (a *schedulerApp) openService(boot *config.Bootstrap, controlPlane config.C
 		TxRunner:        scheduler.NewQueryTxRunner(a.pool),
 		MessagingClient: a.bus,
 		Holds:           a.holds,
+		SecretCleanup:   resourceSecrets,
 		PlatformMail:    settings,
 		DomainKeys:      domainKeys,
 		DomainDNSStore:  a.dns,
