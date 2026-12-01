@@ -2,7 +2,6 @@ package listener
 
 import (
 	"context"
-	"errors"
 	"log/slog"
 	"testing"
 
@@ -101,7 +100,7 @@ func TestCreateRejectsRspamdOnSubmission(t *testing.T) {
 func TestGetMapsNoRowsToNotFound(t *testing.T) {
 	svc := newTestService(t, &fakeStore{rowErr: pgx.ErrNoRows})
 	_, err := svc.Get(context.Background(), tenant.Tenant{ID: uuid.New()}, uuid.New())
-	assert.True(t, errors.Is(err, ErrNotFound))
+	assert.ErrorIs(t, err, ErrNotFound)
 }
 
 func TestNotificationCoordinatesComeFromTheStreamContract(t *testing.T) {

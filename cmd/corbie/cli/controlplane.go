@@ -194,89 +194,45 @@ func resolveControlPlaneSecrets(ctx context.Context, provider config.SecretProvi
 	return nil
 }
 
+// controlPlaneResources are the resource services the composed API embeds.
+type controlPlaneResources struct {
+	tenants        *tenant.Service
+	domains        *domain.Service
+	listeners      *listener.Service
+	autoReply      *autoreply.Service
+	credentials    *credential.Service
+	inboundRoutes  *inboundroute.Service
+	suppressions   *suppression.Service
+	recipientSets  *recipientset.Service
+	relays         *relay.Service
+	webhooks       *webhook.Service
+	storage        *storage.Service
+	forwarding     *forwarding.Service
+	audit          *audit.Service
+	rateLimits     *ratelimit.Service
+	quotas         *quota.Service
+	routingScripts *routingscript.Service
+	ippools        *ippool.Service
+	analytics      *analytics.Service
+	deliverability *deliverability.Service
+}
+
 // openAPI builds the resources, the control-plane handler, and its HTTP server.
 func (a *controlPlaneApp) openAPI(ctx context.Context, boot *config.Bootstrap, etcdCfg config.Etcd, controlPlane config.ControlPlane, env string, allowPrivateHTTP bool) error {
-	tenants, err := a.openTenants(ctx)
+	resources, err := a.buildResources(ctx, boot, etcdCfg, controlPlane, allowPrivateHTTP)
 	if err != nil {
 		return err
-	}
-	domains, err := a.openDomains(boot, etcdCfg, controlPlane)
-	if err != nil {
-		return err
-	}
-	listeners, err := a.openListeners()
-	if err != nil {
-		return err
-	}
-	autoReplySvc, err := a.openAutoReply()
-	if err != nil {
-		return err
-	}
-	credentials, err := a.openCredentials()
-	if err != nil {
-		return err
-	}
-	inboundRoutes, err := a.openInboundRoutes(controlPlane)
-	if err != nil {
-		return err
-	}
-	suppressions, err := a.openSuppressions()
-	if err != nil {
-		return err
-	}
-	recipientSets, err := a.openRecipientSets()
-	if err != nil {
-		return err
-	}
-	relays, err := a.openSMTPRelays(boot)
-	if err != nil {
-		return err
-	}
-	webhooks, err := a.openWebhooks(boot, allowPrivateHTTP)
-	if err != nil {
-		return err
-	}
-	storageSvc, err := a.openStorage(boot)
-	if err != nil {
-		return err
-	}
-	forwardingSvc, err := a.openForwarding(controlPlane)
-	if err != nil {
-		return err
-	}
-	auditSvc, err := audit.NewService(audit.Options{Store: db.New(a.pool)})
-	if err != nil {
-		return fmt.Errorf("build audit resource: %w", err)
-	}
-	rateLimits, err := ratelimit.NewService(ratelimit.Options{Store: db.New(a.pool)})
-	if err != nil {
-		return fmt.Errorf("build rate-limit resource: %w", err)
-	}
-	quotas, err := a.openQuotas()
-	if err != nil {
-		return err
-	}
-	routingScripts, err := a.openRoutingScripts(ctx)
-	if err != nil {
-		return err
-	}
-	ippools, err := a.openIPPools()
-	if err != nil {
-		return err
-	}
-	analyticsSvc, err := analytics.NewService(analytics.Options{
-		Analytics: a.mailAnalytics, Listeners: db.New(a.pool), Logger: a.logger,
-	})
-	if err != nil {
-		return fmt.Errorf("build mail analytics resource: %w", err)
-	}
-	deliverabilitySvc, err := deliverability.NewService(deliverability.Options{Store: db.New(a.pool), Logger: a.logger})
-	if err != nil {
-		return fmt.Errorf("build deliverability resource: %w", err)
 	}
 	opts := server.Options{
-		Logger: a.logger, Holds: db.New(a.pool), Tenants: tenants, Domains: domains,
-		Listeners: listeners, Deliverability: deliverabilitySvc, AutoReply: autoReplySvc, Credentials: credentials, InboundRoutes: inboundRoutes, Suppressions: suppressions, RecipientSets: recipientSets, SMTPRelays: relays, Webhooks: webhooks, Storage: storageSvc, Forwarding: forwardingSvc, Audit: auditSvc, RateLimits: rateLimits, Quotas: quotas, RoutingScripts: routingScripts, IPPools: ippools, Analytics: analyticsSvc,
+		Logger: a.logger, Holds: db.New(a.pool),
+		Tenants: resources.tenants, Domains: resources.domains, Listeners: resources.listeners,
+		Deliverability: resources.deliverability, AutoReply: resources.autoReply,
+		Credentials: resources.credentials, InboundRoutes: resources.inboundRoutes,
+		Suppressions: resources.suppressions, RecipientSets: resources.recipientSets,
+		SMTPRelays: resources.relays, Webhooks: resources.webhooks, Storage: resources.storage,
+		Forwarding: resources.forwarding, Audit: resources.audit, RateLimits: resources.rateLimits,
+		Quotas: resources.quotas, RoutingScripts: resources.routingScripts,
+		IPPools: resources.ippools, Analytics: resources.analytics,
 	}
 	crypto, err := a.openConnectedApps(controlPlane.ConnectedApps, controlPlane.Identity.PublicURL, env, &opts)
 	if err != nil {
@@ -298,6 +254,91 @@ func (a *controlPlaneApp) openAPI(ctx context.Context, boot *config.Bootstrap, e
 		return fmt.Errorf("build control-plane API: %w", err)
 	}
 	a.http = &http.Server{Addr: controlPlane.Addr, Handler: handler, ReadHeaderTimeout: controlPlaneReadHeaderTimeout}
+	return nil
+}
+
+// buildResources constructs every configuration and delivery resource the API embeds.
+func (a *controlPlaneApp) buildResources(ctx context.Context, boot *config.Bootstrap, etcdCfg config.Etcd, controlPlane config.ControlPlane, allowPrivateHTTP bool) (controlPlaneResources, error) {
+	var resources controlPlaneResources
+	if err := a.buildConfigurationResources(ctx, boot, etcdCfg, controlPlane, &resources); err != nil {
+		return controlPlaneResources{}, err
+	}
+	if err := a.buildDeliveryResources(ctx, boot, controlPlane, allowPrivateHTTP, &resources); err != nil {
+		return controlPlaneResources{}, err
+	}
+	return resources, nil
+}
+
+// buildConfigurationResources constructs the resources that hold a workspace's mail configuration.
+func (a *controlPlaneApp) buildConfigurationResources(ctx context.Context, boot *config.Bootstrap, etcdCfg config.Etcd, controlPlane config.ControlPlane, resources *controlPlaneResources) error {
+	var err error
+	if resources.tenants, err = a.openTenants(ctx); err != nil {
+		return err
+	}
+	if resources.domains, err = a.openDomains(boot, etcdCfg, controlPlane); err != nil {
+		return err
+	}
+	if resources.listeners, err = a.openListeners(); err != nil {
+		return err
+	}
+	if resources.autoReply, err = a.openAutoReply(); err != nil {
+		return err
+	}
+	if resources.credentials, err = a.openCredentials(); err != nil {
+		return err
+	}
+	if resources.inboundRoutes, err = a.openInboundRoutes(controlPlane); err != nil {
+		return err
+	}
+	if resources.suppressions, err = a.openSuppressions(); err != nil {
+		return err
+	}
+	if resources.recipientSets, err = a.openRecipientSets(); err != nil {
+		return err
+	}
+	return nil
+}
+
+// buildDeliveryResources constructs the resources that route, deliver, record, and limit mail.
+func (a *controlPlaneApp) buildDeliveryResources(ctx context.Context, boot *config.Bootstrap, controlPlane config.ControlPlane, allowPrivateHTTP bool, resources *controlPlaneResources) error {
+	var err error
+	if resources.relays, err = a.openSMTPRelays(boot); err != nil {
+		return err
+	}
+	if resources.webhooks, err = a.openWebhooks(boot, allowPrivateHTTP); err != nil {
+		return err
+	}
+	if resources.storage, err = a.openStorage(boot); err != nil {
+		return err
+	}
+	if resources.forwarding, err = a.openForwarding(controlPlane); err != nil {
+		return err
+	}
+	if resources.audit, err = audit.NewService(audit.Options{Store: db.New(a.pool)}); err != nil {
+		return fmt.Errorf("build audit resource: %w", err)
+	}
+	if resources.rateLimits, err = ratelimit.NewService(ratelimit.Options{Store: db.New(a.pool)}); err != nil {
+		return fmt.Errorf("build rate-limit resource: %w", err)
+	}
+	if resources.quotas, err = a.openQuotas(); err != nil {
+		return err
+	}
+	if resources.routingScripts, err = a.openRoutingScripts(ctx); err != nil {
+		return err
+	}
+	if resources.ippools, err = a.openIPPools(); err != nil {
+		return err
+	}
+	if resources.analytics, err = analytics.NewService(analytics.Options{
+		Analytics: a.mailAnalytics, Listeners: db.New(a.pool), Logger: a.logger,
+	}); err != nil {
+		return fmt.Errorf("build mail analytics resource: %w", err)
+	}
+	if resources.deliverability, err = deliverability.NewService(deliverability.Options{
+		Store: db.New(a.pool), Logger: a.logger,
+	}); err != nil {
+		return fmt.Errorf("build deliverability resource: %w", err)
+	}
 	return nil
 }
 

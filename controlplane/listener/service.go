@@ -8,8 +8,9 @@ import (
 	"errors"
 
 	"fmt"
-	"github.com/jackc/pgx/v5"
 	"log/slog"
+
+	"github.com/jackc/pgx/v5"
 
 	"github.com/google/uuid"
 

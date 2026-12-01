@@ -208,9 +208,32 @@ func compose(opts Options, problems *api.Errors) (handler, error) {
 
 // required reports whether every dependency is set.
 func (opts Options) required() bool {
-	return opts.Logger != nil && opts.Holds != nil && opts.Tenants != nil && opts.Domains != nil && opts.Listeners != nil && opts.Deliverability != nil && opts.AutoReply != nil && opts.Credentials != nil && opts.InboundRoutes != nil && opts.Suppressions != nil && opts.RecipientSets != nil && opts.SMTPRelays != nil && opts.Webhooks != nil && opts.Storage != nil && opts.Forwarding != nil && opts.Audit != nil && opts.RateLimits != nil && opts.Quotas != nil && opts.RoutingScripts != nil && opts.IPPools != nil && opts.Analytics != nil &&
-		opts.Members != nil && opts.Invites != nil && opts.APITokens != nil && opts.Me != nil &&
-		opts.SignIn != nil && opts.ConnectedApps != nil
+	return opts.coreRequired() && opts.configurationRequired() && opts.deliveryRequired() && opts.identityRequired()
+}
+
+// coreRequired reports whether the workspace, configuration, and delivery resources are set.
+func (opts Options) coreRequired() bool {
+	return opts.Logger != nil && opts.Holds != nil && opts.Tenants != nil && opts.Domains != nil &&
+		opts.Listeners != nil && opts.Deliverability != nil && opts.AutoReply != nil &&
+		opts.Credentials != nil && opts.InboundRoutes != nil
+}
+
+// configurationRequired reports whether the remaining configuration resources are set.
+func (opts Options) configurationRequired() bool {
+	return opts.Suppressions != nil && opts.RecipientSets != nil && opts.SMTPRelays != nil &&
+		opts.Webhooks != nil && opts.Storage != nil && opts.Forwarding != nil
+}
+
+// deliveryRequired reports whether the routing, platform, and analytics resources are set.
+func (opts Options) deliveryRequired() bool {
+	return opts.Audit != nil && opts.RateLimits != nil && opts.Quotas != nil &&
+		opts.RoutingScripts != nil && opts.IPPools != nil && opts.Analytics != nil
+}
+
+// identityRequired reports whether the identity resources and security handler are set.
+func (opts Options) identityRequired() bool {
+	return opts.Members != nil && opts.Invites != nil && opts.APITokens != nil &&
+		opts.Me != nil && opts.SignIn != nil && opts.ConnectedApps != nil
 }
 
 // unimplemented answers 501 for the operations no resource serves yet. It is embedded one level
