@@ -37,8 +37,6 @@ type Store interface {
 	CountWebhookEndpointReferences(ctx context.Context, arg db.CountWebhookEndpointReferencesParams) (int64, error)
 	EnqueueSecretCleanup(ctx context.Context, arg db.EnqueueSecretCleanupParams) error
 	CancelSecretCleanup(ctx context.Context, vaultPath string) error
-	GetEffectiveTenantQuotas(ctx context.Context, tenantID uuid.UUID) (db.GetEffectiveTenantQuotasRow, error)
-	GetTenantQuotaUsage(ctx context.Context, tenantID uuid.UUID) (db.GetTenantQuotaUsageRow, error)
 }
 
 // Resolver resolves a host name to its addresses. *net.Resolver implements it; a test fakes it so

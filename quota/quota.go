@@ -57,6 +57,12 @@ func (e *Error) Error() string {
 	return fmt.Sprintf("quota exceeded: %s (usage %d, limit %d)", e.Resource, e.Usage, e.Limit)
 }
 
+// IsExceeded reports whether err is a write refused because it would pass a limit.
+func IsExceeded(err error) bool {
+	var exceeded *Error
+	return errors.As(err, &exceeded)
+}
+
 // Queries reads the limits and the counts the enforcer compares. *db.Queries and a transaction's
 // db.Querier implement it.
 type Queries interface {

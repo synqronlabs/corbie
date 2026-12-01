@@ -10,6 +10,7 @@ import (
 
 	"corbie.sh/controlplane/api"
 	"corbie.sh/controlplane/tenant"
+	"corbie.sh/quota"
 	db "corbie.sh/store/postgres/gen"
 )
 
@@ -35,7 +36,7 @@ type Store interface {
 // writeQueries are the generated queries a recipient-set write runs inside its transaction, where
 // the workspace row is locked and the limits are read.
 type writeQueries interface {
-	quotaStore
+	quota.Queries
 	LockTenantForRecipientSetMutation(ctx context.Context, id uuid.UUID) (uuid.UUID, error)
 	GetRecipientSetByRef(ctx context.Context, arg db.GetRecipientSetByRefParams) (db.RecipientSet, error)
 	CreateRecipientSet(ctx context.Context, arg db.CreateRecipientSetParams) (db.RecipientSet, error)

@@ -40,8 +40,6 @@ type Store interface {
 	DeleteSMTPRelayByTenant(ctx context.Context, arg db.DeleteSMTPRelayByTenantParams) (db.SmtpRelay, error)
 	EnqueueSecretCleanup(ctx context.Context, arg db.EnqueueSecretCleanupParams) error
 	CancelSecretCleanup(ctx context.Context, vaultPath string) error
-	GetEffectiveTenantQuotas(ctx context.Context, tenantID uuid.UUID) (db.GetEffectiveTenantQuotasRow, error)
-	GetTenantQuotaUsage(ctx context.Context, tenantID uuid.UUID) (db.GetTenantQuotaUsageRow, error)
 }
 
 // SecretStore keeps a relay's endpoint and credentials in OpenBao. Every write lands at its own

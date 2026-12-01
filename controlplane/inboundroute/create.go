@@ -10,6 +10,7 @@ import (
 
 	"corbie.sh/controlplane/tenant"
 	"corbie.sh/mail/mailfacts"
+	"corbie.sh/quota"
 	db "corbie.sh/store/postgres/gen"
 )
 
@@ -21,7 +22,7 @@ type createQueries interface {
 	domainReader
 	CreateInboundOnlyDomain(ctx context.Context, arg db.CreateInboundOnlyDomainParams) (db.Domain, error)
 	CreateInboundRoute(ctx context.Context, arg db.CreateInboundRouteParams) (db.InboundRoute, error)
-	quotaQueries
+	quota.Queries
 }
 
 // CreateInput is an inbound route to create.

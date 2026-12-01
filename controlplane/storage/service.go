@@ -12,6 +12,7 @@ import (
 
 	"corbie.sh/controlplane/api"
 	"corbie.sh/controlplane/tenant"
+	"corbie.sh/quota"
 	"corbie.sh/secrets"
 	db "corbie.sh/store/postgres/gen"
 	"corbie.sh/telemetry"
@@ -317,28 +318,18 @@ func scheduleCleanup(ctx context.Context, q cleanupQueue, path string, available
 	return nil
 }
 
-// quotaReader is what the create quota check reads. *db.Queries and db.Querier implement it.
-type quotaReader interface {
-	GetEffectiveTenantQuotas(ctx context.Context, tenantID uuid.UUID) (db.GetEffectiveTenantQuotasRow, error)
-	GetTenantQuotaUsage(ctx context.Context, tenantID uuid.UUID) (db.GetTenantQuotaUsageRow, error)
-}
-
 // requireQuota refuses a create that would pass the workspace's effective storage integration
-// limit. A limit below zero is unlimited.
-func requireQuota(ctx context.Context, q quotaReader, tenantID uuid.UUID) error {
-	quotas, err := q.GetEffectiveTenantQuotas(ctx, tenantID)
+// limit.
+func requireQuota(ctx context.Context, q db.Querier, tenantID uuid.UUID) error {
+	enforcer, err := quota.New(q)
 	if err != nil {
-		return fmt.Errorf("storage: read quota: %w", err)
+		return fmt.Errorf("storage: build quota enforcer: %w", err)
 	}
-	if quotas.MaxStorageIntegrations < 0 {
-		return nil
-	}
-	usage, err := q.GetTenantQuotaUsage(ctx, tenantID)
-	if err != nil {
-		return fmt.Errorf("storage: read quota usage: %w", err)
-	}
-	if usage.StorageIntegrations+1 > int64(quotas.MaxStorageIntegrations) {
-		return ErrQuotaExceeded
+	if err := enforcer.CheckStorageIntegrationCreate(ctx, tenantID); err != nil {
+		if quota.IsExceeded(err) {
+			return ErrQuotaExceeded
+		}
+		return fmt.Errorf("storage: check quota: %w", err)
 	}
 	return nil
 }

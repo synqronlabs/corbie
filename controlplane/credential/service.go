@@ -24,9 +24,6 @@ type Store interface {
 	CreateListenerCredential(ctx context.Context, arg db.CreateListenerCredentialParams) (db.ListenerCredential, error)
 	ListListenerCredentialsByListener(ctx context.Context, arg db.ListListenerCredentialsByListenerParams) ([]db.ListenerCredential, error)
 	DeleteListenerCredentialByListener(ctx context.Context, arg db.DeleteListenerCredentialByListenerParams) (db.ListenerCredential, error)
-	GetEffectiveTenantQuotas(ctx context.Context, tenantID uuid.UUID) (db.GetEffectiveTenantQuotasRow, error)
-	GetTenantQuotaUsage(ctx context.Context, tenantID uuid.UUID) (db.GetTenantQuotaUsageRow, error)
-	CountListenerCredentialsByListener(ctx context.Context, listenerID uuid.UUID) (int64, error)
 }
 
 // Options are what a Service is built from. Both are required.

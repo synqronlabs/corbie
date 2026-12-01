@@ -6,7 +6,7 @@ import (
 
 	"github.com/google/uuid"
 
-	db "corbie.sh/store/postgres/gen"
+	"corbie.sh/quota"
 )
 
 // quotaResource is one resource creation a workspace's limit profile bounds.
@@ -19,37 +19,26 @@ const (
 	quotaInboundRoutes
 )
 
-// quotaQueries reads the workspace's effective limits and current usage. *db.Queries implements it.
-type quotaQueries interface {
-	GetEffectiveTenantQuotas(ctx context.Context, tenantID uuid.UUID) (db.GetEffectiveTenantQuotasRow, error)
-	GetTenantQuotaUsage(ctx context.Context, tenantID uuid.UUID) (db.GetTenantQuotaUsageRow, error)
-}
-
-// checkQuota fails when one more resource would exceed the workspace's limit. A negative limit is
-// unlimited, which is the default profile's value.
-func checkQuota(ctx context.Context, q quotaQueries, tenantID uuid.UUID, resource quotaResource) error {
-	limits, err := q.GetEffectiveTenantQuotas(ctx, tenantID)
+// checkQuota fails when one more resource would exceed the workspace's limit.
+func checkQuota(ctx context.Context, q quota.Queries, tenantID uuid.UUID, resource quotaResource) error {
+	enforcer, err := quota.New(q)
 	if err != nil {
-		return fmt.Errorf("inboundroute: read quota limits: %w", err)
+		return fmt.Errorf("inboundroute: build quota enforcer: %w", err)
 	}
-	usage, err := q.GetTenantQuotaUsage(ctx, tenantID)
-	if err != nil {
-		return fmt.Errorf("inboundroute: read quota usage: %w", err)
+	switch resource {
+	case quotaDomains:
+		err = enforcer.CheckDomainCreate(ctx, tenantID)
+	case quotaInboundRoutes:
+		err = enforcer.CheckInboundRouteCreate(ctx, tenantID)
 	}
-	limit, used := limitAndUsage(limits, usage, resource)
-	if limit < 0 || used+1 <= int64(limit) {
+	if err == nil {
 		return nil
 	}
-	if resource == quotaDomains {
-		return ErrDomainQuotaExceeded
+	if quota.IsExceeded(err) {
+		if resource == quotaDomains {
+			return ErrDomainQuotaExceeded
+		}
+		return ErrQuotaExceeded
 	}
-	return ErrQuotaExceeded
-}
-
-// limitAndUsage picks the resource's limit and current usage from the quota rows.
-func limitAndUsage(limits db.GetEffectiveTenantQuotasRow, usage db.GetTenantQuotaUsageRow, resource quotaResource) (int32, int64) {
-	if resource == quotaDomains {
-		return limits.MaxDomains, usage.Domains
-	}
-	return limits.MaxInboundRoutes, usage.InboundRoutes
+	return fmt.Errorf("inboundroute: check quota: %w", err)
 }

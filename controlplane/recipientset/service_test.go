@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -170,6 +171,18 @@ func (f *fakeWrite) GetEffectiveTenantQuotas(context.Context, uuid.UUID) (db.Get
 
 func (f *fakeWrite) GetTenantQuotaUsage(context.Context, uuid.UUID) (db.GetTenantQuotaUsageRow, error) {
 	return f.usage, f.usageErr
+}
+
+func (f *fakeWrite) CountListenerCredentialsByListener(context.Context, uuid.UUID) (int64, error) {
+	return 0, nil
+}
+
+func (f *fakeWrite) CountIPAddressesByPool(context.Context, pgtype.UUID) (int64, error) {
+	return 0, nil
+}
+
+func (f *fakeWrite) ListDedicatedIPLeasesByPool(context.Context, uuid.UUID) ([]db.DedicatedIpLease, error) {
+	return nil, nil
 }
 
 func (f *fakeWrite) CountRecipientSetMembers(context.Context, uuid.UUID) (int64, error) {

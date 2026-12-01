@@ -11,6 +11,7 @@ import (
 	"corbie.sh/controlplane/api"
 	"corbie.sh/controlplane/tenant"
 	"corbie.sh/mail/autoreplytmpl"
+	"corbie.sh/quota"
 	db "corbie.sh/store/postgres/gen"
 )
 
@@ -31,8 +32,6 @@ type Store interface {
 	ListAutoReplyTemplatesByTenantReverse(ctx context.Context, arg db.ListAutoReplyTemplatesByTenantReverseParams) ([]db.AutoReplyTemplate, error)
 	ListDomainSendingReadinessByTenant(ctx context.Context, tenantID uuid.UUID) ([]db.ListDomainSendingReadinessByTenantRow, error)
 	GetDomainByName(ctx context.Context, arg db.GetDomainByNameParams) (db.Domain, error)
-	GetEffectiveTenantQuotas(ctx context.Context, tenantID uuid.UUID) (db.GetEffectiveTenantQuotasRow, error)
-	GetTenantQuotaUsage(ctx context.Context, tenantID uuid.UUID) (db.GetTenantQuotaUsageRow, error)
 }
 
 // Service holds the auto-reply template operations.
@@ -142,28 +141,17 @@ func requireUniqueRef(ctx context.Context, q db.Querier, tenantID uuid.UUID, ref
 	}
 }
 
-// quotaReader is what the create quota check reads. *db.Queries and db.Querier implement it.
-type quotaReader interface {
-	GetEffectiveTenantQuotas(ctx context.Context, tenantID uuid.UUID) (db.GetEffectiveTenantQuotasRow, error)
-	GetTenantQuotaUsage(ctx context.Context, tenantID uuid.UUID) (db.GetTenantQuotaUsageRow, error)
-}
-
-// requireQuota refuses a create that would pass the workspace's effective template limit. A limit
-// below zero is unlimited.
-func requireQuota(ctx context.Context, q quotaReader, tenantID uuid.UUID) error {
-	quotas, err := q.GetEffectiveTenantQuotas(ctx, tenantID)
+// requireQuota refuses a create that would pass the workspace's effective template limit.
+func requireQuota(ctx context.Context, q quota.Queries, tenantID uuid.UUID) error {
+	enforcer, err := quota.New(q)
 	if err != nil {
-		return fmt.Errorf("autoreply: read quota: %w", err)
+		return fmt.Errorf("autoreply: build quota enforcer: %w", err)
 	}
-	if quotas.MaxAutoReplyTemplates < 0 {
-		return nil
-	}
-	usage, err := q.GetTenantQuotaUsage(ctx, tenantID)
-	if err != nil {
-		return fmt.Errorf("autoreply: read quota usage: %w", err)
-	}
-	if usage.AutoReplyTemplates+1 > int64(quotas.MaxAutoReplyTemplates) {
-		return ErrQuotaExceeded
+	if err := enforcer.CheckAutoReplyTemplateCreate(ctx, tenantID); err != nil {
+		if quota.IsExceeded(err) {
+			return ErrQuotaExceeded
+		}
+		return fmt.Errorf("autoreply: check quota: %w", err)
 	}
 	return nil
 }

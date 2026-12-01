@@ -6,68 +6,46 @@ import (
 
 	"github.com/google/uuid"
 
-	db "corbie.sh/store/postgres/gen"
+	"corbie.sh/quota"
 )
 
-// quotaStore reads the limits a recipient-set write checks and the counts it compares them with.
-// *db.Queries and a transaction's db.Querier implement it.
-type quotaStore interface {
-	GetEffectiveTenantQuotas(ctx context.Context, tenantID uuid.UUID) (db.GetEffectiveTenantQuotasRow, error)
-	GetTenantQuotaUsage(ctx context.Context, tenantID uuid.UUID) (db.GetTenantQuotaUsageRow, error)
-	CountRecipientSetMembers(ctx context.Context, recipientSetID uuid.UUID) (int64, error)
-}
-
 // checkSetQuota fails when one more recipient set would pass the workspace's limit.
-func checkSetQuota(ctx context.Context, q quotaStore, tenantID uuid.UUID) error {
-	quotas, usage, err := quotasAndUsage(ctx, q, tenantID)
+func checkSetQuota(ctx context.Context, q quota.Queries, tenantID uuid.UUID) error {
+	enforcer, err := quota.New(q)
 	if err != nil {
-		return err
+		return fmt.Errorf("recipientset: build quota enforcer: %w", err)
 	}
-	return enforceQuota(ErrSetQuotaExceeded, "recipient_sets", quotas.MaxRecipientSets, usage.RecipientSets, 1)
+	if err := enforcer.CheckRecipientSetCreate(ctx, tenantID); err != nil {
+		return setQuotaError(err)
+	}
+	return nil
 }
 
 // checkMemberQuota fails when adding increment members would pass either the workspace's total
 // member limit or the set's own.
-func checkMemberQuota(ctx context.Context, q quotaStore, tenantID, recipientSetID uuid.UUID, increment int64) error {
-	if increment <= 0 {
-		return nil
-	}
-	quotas, usage, err := quotasAndUsage(ctx, q, tenantID)
+func checkMemberQuota(ctx context.Context, q quota.Queries, tenantID, recipientSetID uuid.UUID, increment int64) error {
+	enforcer, err := quota.New(q)
 	if err != nil {
-		return err
+		return fmt.Errorf("recipientset: build quota enforcer: %w", err)
 	}
-	if err := enforceQuota(ErrMemberQuotaExceeded, "recipient_set_members", quotas.MaxRecipientSetMembers, usage.RecipientSetMembers, increment); err != nil {
-		return err
+	if err := enforcer.CheckRecipientSetMembersCreate(ctx, tenantID, recipientSetID, increment); err != nil {
+		return memberQuotaError(err)
 	}
-	count, err := q.CountRecipientSetMembers(ctx, recipientSetID)
-	if err != nil {
-		return fmt.Errorf("recipientset: count members: %w", err)
-	}
-	return enforceQuota(ErrMemberQuotaExceeded, "recipient_set_members_per_set", quotas.MaxRecipientSetMembersPerSet, count, increment)
+	return nil
 }
 
-// quotasAndUsage reads the effective limits and the workspace's current usage.
-func quotasAndUsage(ctx context.Context, q quotaStore, tenantID uuid.UUID) (db.GetEffectiveTenantQuotasRow, db.GetTenantQuotaUsageRow, error) {
-	quotas, err := q.GetEffectiveTenantQuotas(ctx, tenantID)
-	if err != nil {
-		return db.GetEffectiveTenantQuotasRow{}, db.GetTenantQuotaUsageRow{}, fmt.Errorf("recipientset: read limits: %w", err)
+// setQuotaError maps the shared enforcer's refusal to the set's problem code.
+func setQuotaError(err error) error {
+	if quota.IsExceeded(err) {
+		return ErrSetQuotaExceeded
 	}
-	usage, err := q.GetTenantQuotaUsage(ctx, tenantID)
-	if err != nil {
-		return db.GetEffectiveTenantQuotasRow{}, db.GetTenantQuotaUsageRow{}, fmt.Errorf("recipientset: read usage: %w", err)
-	}
-	return quotas, usage, nil
+	return fmt.Errorf("recipientset: check set quota: %w", err)
 }
 
-// enforceQuota applies a limit the way the limits contract states it: a negative limit is
-// unlimited, and a write may reach the limit but not pass it. The quota name and the counts are
-// carried for the log line, never for the caller.
-func enforceQuota(exceeded error, quota string, limit int32, usage, increment int64) error {
-	if limit < 0 || increment <= 0 {
-		return nil
+// memberQuotaError maps the shared enforcer's refusal to the set's problem code.
+func memberQuotaError(err error) error {
+	if quota.IsExceeded(err) {
+		return ErrMemberQuotaExceeded
 	}
-	if usage+increment <= int64(limit) {
-		return nil
-	}
-	return fmt.Errorf("%w: %s (usage %d, limit %d)", exceeded, quota, usage, limit)
+	return fmt.Errorf("recipientset: check member quota: %w", err)
 }

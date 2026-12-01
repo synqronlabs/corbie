@@ -12,16 +12,15 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"corbie.sh/controlplane/api"
+	"corbie.sh/quota"
 	db "corbie.sh/store/postgres/gen"
 )
 
 const (
-	addressPageKey            = "platform-ip-addresses"
-	constraintAddressUnique   = "ip_addresses_ip_address_key"
-	defaultPauseReason        = "paused by operator"
-	fcrDNSRecheckPauseReason  = "FCrDNS recheck failed"
-	quotaUnlimited            = -1
-	addressPlacementIncrement = 1
+	addressPageKey           = "platform-ip-addresses"
+	constraintAddressUnique  = "ip_addresses_ip_address_key"
+	defaultPauseReason       = "paused by operator"
+	fcrDNSRecheckPauseReason = "FCrDNS recheck failed"
 )
 
 // CreateAddress places an address in a pool. An address an agent already reported keeps its agent,
@@ -250,59 +249,22 @@ func (s *Service) SetAddressReputation(ctx context.Context, poolID, addressID uu
 	return ErrReputationNotStored
 }
 
-// checkAddressQuota charges one address to every workspace that leases the pool, as the old
-// platform did when it added an address to a dedicated pool.
+// checkAddressQuota charges one address to every workspace that leases the pool.
 func (s *Service) checkAddressQuota(ctx context.Context, q db.Querier, poolID uuid.UUID) error {
-	leases, err := q.ListDedicatedIPLeasesByPool(ctx, poolID)
+	enforcer, err := quota.New(q)
 	if err != nil {
-		return fmt.Errorf("ippool: read pool leases: %w", err)
+		return fmt.Errorf("ippool: build quota enforcer: %w", err)
 	}
-	for _, lease := range leases {
-		if err := checkQuota(ctx, q, lease.TenantID, quotaAddresses, addressPlacementIncrement); err != nil {
-			return err
+	if err := enforcer.CheckDedicatedIPAddressCreate(ctx, poolID); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
 		}
+		if quota.IsExceeded(err) {
+			return ErrQuotaExceeded
+		}
+		return fmt.Errorf("ippool: check address quota: %w", err)
 	}
 	return nil
-}
-
-// quotaResource is the dedicated-IP limit a check charges.
-type quotaResource int
-
-const (
-	quotaLeases quotaResource = iota + 1
-	quotaAddresses
-)
-
-// checkQuota refuses a change that would take a workspace past its limit. A workspace with no limit
-// profile has no limit.
-func checkQuota(ctx context.Context, q db.Querier, tenantID uuid.UUID, resource quotaResource, increment int64) error {
-	quotas, err := q.GetEffectiveTenantQuotas(ctx, tenantID)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil
-	}
-	if err != nil {
-		return fmt.Errorf("ippool: read workspace limits: %w", err)
-	}
-	usage, err := q.GetTenantQuotaUsage(ctx, tenantID)
-	if err != nil {
-		return fmt.Errorf("ippool: read workspace usage: %w", err)
-	}
-	limit, used := quotaLimitAndUsage(quotas, usage, resource)
-	if limit == quotaUnlimited || used+increment <= int64(limit) {
-		return nil
-	}
-	return ErrQuotaExceeded
-}
-
-func quotaLimitAndUsage(quotas db.GetEffectiveTenantQuotasRow, usage db.GetTenantQuotaUsageRow, resource quotaResource) (int32, int64) {
-	switch resource {
-	case quotaLeases:
-		return quotas.MaxDedicatedIpLeases, usage.DedicatedIpLeases
-	case quotaAddresses:
-		return quotas.MaxDedicatedIpAddresses, usage.DedicatedIpAddresses
-	default:
-		return quotaUnlimited, 0
-	}
 }
 
 // addressDate is the day part of a reported sent count, as the agent configuration carries it.

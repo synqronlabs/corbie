@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -108,6 +109,22 @@ func (f *fakeStore) DeleteInboundRouteByTenant(_ context.Context, arg db.DeleteI
 
 func (f *fakeStore) GetEffectiveTenantQuotas(context.Context, uuid.UUID) (db.GetEffectiveTenantQuotasRow, error) {
 	return f.limits, f.limitsErr
+}
+
+func (f *fakeStore) CountListenerCredentialsByListener(context.Context, uuid.UUID) (int64, error) {
+	return 0, nil
+}
+
+func (f *fakeStore) CountRecipientSetMembers(context.Context, uuid.UUID) (int64, error) {
+	return 0, nil
+}
+
+func (f *fakeStore) CountIPAddressesByPool(context.Context, pgtype.UUID) (int64, error) {
+	return 0, nil
+}
+
+func (f *fakeStore) ListDedicatedIPLeasesByPool(context.Context, uuid.UUID) ([]db.DedicatedIpLease, error) {
+	return nil, nil
 }
 
 func (f *fakeStore) GetTenantQuotaUsage(context.Context, uuid.UUID) (db.GetTenantQuotaUsageRow, error) {

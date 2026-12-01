@@ -8,17 +8,16 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgtype"
 
 	"corbie.sh/controlplane/api"
+	"corbie.sh/quota"
 	db "corbie.sh/store/postgres/gen"
 )
 
 const (
-	constraintLeaseRef      = "dedicated_ip_leases_tenant_ref_unique"
-	constraintLeasePool     = "dedicated_ip_leases_pool_id_key"
-	constraintLeasePrimary  = "dedicated_ip_leases_pkey"
-	leasePlacementIncrement = 1
+	constraintLeaseRef     = "dedicated_ip_leases_tenant_ref_unique"
+	constraintLeasePool    = "dedicated_ip_leases_pool_id_key"
+	constraintLeasePrimary = "dedicated_ip_leases_pkey"
 )
 
 // CreateLease gives a workspace a pool of its own. The pool must still be provisioning: a lease is
@@ -102,17 +101,22 @@ func createLease(ctx context.Context, q db.Querier, slug string, poolID uuid.UUI
 	return Lease{TenantID: created.TenantID, TenantSlug: tenant.Slug, PoolID: created.PoolID, Ref: created.Ref}, nil
 }
 
-// checkLeaseQuota charges the lease itself and every address the pool already holds, because those
-// addresses become the workspace's dedicated addresses when it takes the pool.
+// checkLeaseQuota charges the lease and every address the pool already holds.
 func checkLeaseQuota(ctx context.Context, q db.Querier, tenantID, poolID uuid.UUID) error {
-	if err := checkQuota(ctx, q, tenantID, quotaLeases, leasePlacementIncrement); err != nil {
-		return err
-	}
-	count, err := q.CountIPAddressesByPool(ctx, pgtype.UUID{Bytes: poolID, Valid: true})
+	enforcer, err := quota.New(q)
 	if err != nil {
-		return fmt.Errorf("ippool: count pool addresses: %w", err)
+		return fmt.Errorf("ippool: build quota enforcer: %w", err)
 	}
-	return checkQuota(ctx, q, tenantID, quotaAddresses, count)
+	if err := enforcer.CheckDedicatedIPLeaseCreate(ctx, tenantID, poolID); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		if quota.IsExceeded(err) {
+			return ErrQuotaExceeded
+		}
+		return fmt.Errorf("ippool: check lease quota: %w", err)
+	}
+	return nil
 }
 
 // GetLease returns the workspace's lease of the pool. A lease of another workspace is not found.

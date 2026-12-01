@@ -7,6 +7,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -186,6 +187,22 @@ func (q quotaStub) GetEffectiveTenantQuotas(context.Context, uuid.UUID) (db.GetE
 
 func (q quotaStub) GetTenantQuotaUsage(context.Context, uuid.UUID) (db.GetTenantQuotaUsageRow, error) {
 	return db.GetTenantQuotaUsageRow{AutoReplyTemplates: q.usage}, nil
+}
+
+func (quotaStub) CountListenerCredentialsByListener(context.Context, uuid.UUID) (int64, error) {
+	return 0, nil
+}
+
+func (quotaStub) CountRecipientSetMembers(context.Context, uuid.UUID) (int64, error) {
+	return 0, nil
+}
+
+func (quotaStub) CountIPAddressesByPool(context.Context, pgtype.UUID) (int64, error) {
+	return 0, nil
+}
+
+func (quotaStub) ListDedicatedIPLeasesByPool(context.Context, uuid.UUID) ([]db.DedicatedIpLease, error) {
+	return nil, nil
 }
 
 func TestRequireQuotaRefusesCreationPastTheLimit(t *testing.T) {

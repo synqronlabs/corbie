@@ -10,6 +10,7 @@ import (
 
 	"corbie.sh/controlplane/api"
 	"corbie.sh/controlplane/tenant"
+	"corbie.sh/quota"
 	"corbie.sh/secrets"
 	db "corbie.sh/store/postgres/gen"
 )
@@ -131,22 +132,17 @@ func (s *Service) discard(ctx context.Context, relay db.SmtpRelay, secretWritten
 	}
 }
 
-// checkQuota refuses a create that would pass the workspace's relay limit. A negative limit is
-// unlimited.
+// checkQuota refuses a create that would pass the workspace's relay limit.
 func checkQuota(ctx context.Context, q db.Querier, tenantID uuid.UUID) error {
-	limits, err := q.GetEffectiveTenantQuotas(ctx, tenantID)
+	enforcer, err := quota.New(q)
 	if err != nil {
-		return fmt.Errorf("relay: read quotas: %w", err)
+		return fmt.Errorf("relay: build quota enforcer: %w", err)
 	}
-	if limits.MaxSmtpRelays < 0 {
-		return nil
-	}
-	usage, err := q.GetTenantQuotaUsage(ctx, tenantID)
-	if err != nil {
-		return fmt.Errorf("relay: read quota usage: %w", err)
-	}
-	if usage.SmtpRelays >= int64(limits.MaxSmtpRelays) {
-		return ErrQuotaExceeded
+	if err := enforcer.CheckSMTPRelayCreate(ctx, tenantID); err != nil {
+		if quota.IsExceeded(err) {
+			return ErrQuotaExceeded
+		}
+		return fmt.Errorf("relay: check quota: %w", err)
 	}
 	return nil
 }

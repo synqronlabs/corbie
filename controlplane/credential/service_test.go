@@ -177,13 +177,6 @@ func TestCreateRefusesAListenerAtItsCredentialQuota(t *testing.T) {
 	assert.ErrorIs(t, err, ErrQuotaExceeded)
 }
 
-func TestExceedsTreatsANegativeLimitAsUnlimited(t *testing.T) {
-	assert.False(t, exceeds(-1, 1_000_000))
-	assert.False(t, exceeds(1, 0))
-	assert.True(t, exceeds(1, 1))
-	assert.True(t, exceeds(0, 0))
-}
-
 func TestDeleteMapsAnUnknownCredentialToNotFound(t *testing.T) {
 	q := dbmocks.NewMockQuerier(t)
 	tenantID, listenerID, credentialID := uuid.New(), uuid.New(), uuid.New()
