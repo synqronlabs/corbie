@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 	"time"
 
 	"github.com/google/uuid"
@@ -14,7 +13,6 @@ import (
 	"corbie.sh/controlplane/tenant"
 	db "corbie.sh/store/postgres/gen"
 	"corbie.sh/systemmail"
-	"corbie.sh/telemetry"
 )
 
 // The resource's identity in the system mail queue and in its dedupe keys.
@@ -43,18 +41,18 @@ type Store interface {
 	GetSMTPForwardDestinationByRef(ctx context.Context, arg db.GetSMTPForwardDestinationByRefParams) (db.SmtpForwardDestination, error)
 	ListSMTPForwardDestinationsByTenant(ctx context.Context, arg db.ListSMTPForwardDestinationsByTenantParams) ([]db.ListSMTPForwardDestinationsByTenantRow, error)
 	ListSMTPForwardDestinationsByTenantReverse(ctx context.Context, arg db.ListSMTPForwardDestinationsByTenantReverseParams) ([]db.ListSMTPForwardDestinationsByTenantReverseRow, error)
+	DeleteSMTPForwardDestinationByTenant(ctx context.Context, arg db.DeleteSMTPForwardDestinationByTenantParams) (db.SmtpForwardDestination, error)
 	GetLatestSystemMailJobByResource(ctx context.Context, arg db.GetLatestSystemMailJobByResourceParams) (db.SystemMailJob, error)
 	GetSystemMailJobByTokenHash(ctx context.Context, tokenHash []byte) (db.SystemMailJob, error)
 	GetTenantBySlug(ctx context.Context, slug string) (db.Tenant, error)
 }
 
-// Options are what a Service is built from. Store, transactions, and a logger are required.
-// MailEnabled is false when the installation has no system mail transport: a destination is still
-// created, but no verification can be asked for. Clock defaults to time.Now.
+// Options are what a Service is built from. Store and transactions are required. MailEnabled is
+// false when the installation has no system mail transport: a destination is still created, but no
+// verification can be asked for. Clock defaults to time.Now.
 type Options struct {
 	Store       Store
 	Tx          api.TxRunner
-	Logger      *slog.Logger
 	MailEnabled bool
 	Clock       func() time.Time
 }
@@ -63,20 +61,16 @@ type Options struct {
 type Service struct {
 	store       Store
 	tx          api.TxRunner
-	logger      *slog.Logger
 	mailEnabled bool
 	now         func() time.Time
 }
 
 // NewService checks the dependencies and returns the Service.
 func NewService(opts Options) (*Service, error) {
-	if opts.Store == nil || opts.Tx == nil || opts.Logger == nil {
-		return nil, errors.New("forwarding: store, transactions, and logger are required")
+	if opts.Store == nil || opts.Tx == nil {
+		return nil, errors.New("forwarding: store and transactions are required")
 	}
-	s := &Service{
-		store: opts.Store, tx: opts.Tx, logger: opts.Logger,
-		mailEnabled: opts.MailEnabled, now: opts.Clock,
-	}
+	s := &Service{store: opts.Store, tx: opts.Tx, mailEnabled: opts.MailEnabled, now: opts.Clock}
 	if s.now == nil {
 		s.now = time.Now
 	}
@@ -123,11 +117,6 @@ func (s *Service) GetByRef(ctx context.Context, t tenant.Tenant, ref string) (De
 	return s.withDelivery(ctx, fromRow(row))
 }
 
-// load returns the destination a completed write left, with the status of its latest mail job.
-func (s *Service) load(ctx context.Context, t tenant.Tenant, id uuid.UUID) (Destination, error) {
-	return s.Get(ctx, t, id)
-}
-
 // withDelivery reads the latest verification mail's status for a destination. A destination with no
 // job was never asked to verify, which the API calls unavailable.
 func (s *Service) withDelivery(ctx context.Context, destination Destination) (Destination, error) {
@@ -137,7 +126,6 @@ func (s *Service) withDelivery(ctx context.Context, destination Destination) (De
 	case err == nil:
 		destination.DeliveryStatus = deliveryStatus(latest.Status)
 		destination.SentAt = api.TimePtr(latest.SentAt)
-		destination.CreatedAt = destination.CreatedAt.UTC()
 	case errors.Is(err, pgx.ErrNoRows):
 		destination.DeliveryStatus = "unavailable"
 	default:
@@ -185,8 +173,4 @@ func fromReverseRow(row db.ListSMTPForwardDestinationsByTenantReverseRow) Destin
 		CreatedAt: row.CreatedAt.UTC(), UpdatedAt: row.UpdatedAt.UTC(),
 		DeliveryStatus: deliveryStatus(row.DeliveryStatus), SentAt: api.TimePtr(row.SentAt),
 	}
-}
-
-func (s *Service) log(ctx context.Context) *slog.Logger {
-	return telemetry.LoggerWithTrace(s.logger, ctx)
 }

@@ -21,6 +21,7 @@ import (
 	"corbie.sh/controlplane/credential"
 	"corbie.sh/controlplane/deliverability"
 	"corbie.sh/controlplane/domain"
+	"corbie.sh/controlplane/forwarding"
 	"corbie.sh/controlplane/inboundroute"
 	"corbie.sh/controlplane/listener"
 	"corbie.sh/controlplane/recipientset"
@@ -218,13 +219,17 @@ func (a *controlPlaneApp) openAPI(ctx context.Context, boot *config.Bootstrap, e
 	if err != nil {
 		return err
 	}
+	forwardingSvc, err := a.openForwarding(controlPlane)
+	if err != nil {
+		return err
+	}
 	deliverabilitySvc, err := deliverability.NewService(deliverability.Options{Store: db.New(a.pool), Logger: a.logger})
 	if err != nil {
 		return fmt.Errorf("build deliverability resource: %w", err)
 	}
 	opts := server.Options{
 		Logger: a.logger, Holds: db.New(a.pool), Tenants: tenants, Domains: domains,
-		Listeners: listeners, Deliverability: deliverabilitySvc, AutoReply: autoReplySvc, Credentials: credentials, InboundRoutes: inboundRoutes, Suppressions: suppressions, RecipientSets: recipientSets, SMTPRelays: relays, Webhooks: webhooks, Storage: storageSvc,
+		Listeners: listeners, Deliverability: deliverabilitySvc, AutoReply: autoReplySvc, Credentials: credentials, InboundRoutes: inboundRoutes, Suppressions: suppressions, RecipientSets: recipientSets, SMTPRelays: relays, Webhooks: webhooks, Storage: storageSvc, Forwarding: forwardingSvc,
 	}
 	crypto, err := a.openConnectedApps(controlPlane.ConnectedApps, controlPlane.Identity.PublicURL, env, &opts)
 	if err != nil {
@@ -291,6 +296,21 @@ func (a *controlPlaneApp) openDomains(boot *config.Bootstrap, etcdCfg config.Etc
 		return nil, fmt.Errorf("build domain resource: %w", err)
 	}
 	return domains, nil
+}
+
+// openForwarding builds the SMTP forward destination resource.
+func (a *controlPlaneApp) openForwarding(controlPlane config.ControlPlane) (*forwarding.Service, error) {
+	tx, err := api.NewTxRunner(a.pool)
+	if err != nil {
+		return nil, err
+	}
+	svc, err := forwarding.NewService(forwarding.Options{
+		Store: db.New(a.pool), Tx: tx, MailEnabled: controlPlane.PlatformMail.Enabled,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("build forwarding resource: %w", err)
+	}
+	return svc, nil
 }
 
 // openStorage builds the storage-integration resource and its Vault-backed secrets.
