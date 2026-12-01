@@ -16,15 +16,15 @@ const (
 var likeEscaper = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
 
 // SearchPattern turns a list's q parameter into a case-insensitive LIKE pattern that matches the
-// query anywhere. A blank query is no filter (nil); a query outside the length bounds is a
-// validation error.
+// query anywhere. A blank query is no filter (nil); a query outside the length bounds is
+// 400 invalid_request, which every list operation declares.
 func SearchPattern(q string) (*string, error) {
 	query := strings.TrimSpace(q)
 	if query == "" {
 		return nil, nil
 	}
 	if n := utf8.RuneCountInString(query); n < minSearchQuery || n > maxSearchQuery {
-		return nil, Invalidf("q must be between %d and %d characters", minSearchQuery, maxSearchQuery)
+		return nil, InvalidRequestf("q must be between %d and %d characters", minSearchQuery, maxSearchQuery)
 	}
 	pattern := "%" + likeEscaper.Replace(strings.ToLower(query)) + "%"
 	return &pattern, nil

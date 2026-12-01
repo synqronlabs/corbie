@@ -18,6 +18,7 @@ import (
 	"corbie.sh/controlplane/api"
 	"corbie.sh/controlplane/tenant"
 	"corbie.sh/mail/mailfacts"
+	"corbie.sh/quota"
 	db "corbie.sh/store/postgres/gen"
 	"corbie.sh/telemetry"
 )
@@ -112,6 +113,9 @@ func (s *Service) Create(ctx context.Context, t tenant.Tenant, in CreateInput) (
 		if _, err := q.LockTenantForListenerCreate(ctx, t.ID); err != nil {
 			return fmt.Errorf("listener: lock workspace: %w", err)
 		}
+		if err := checkQuota(ctx, q, t.ID, listenerType); err != nil {
+			return err
+		}
 		var err error
 		created, err = q.CreateListener(ctx, params)
 		if err != nil {
@@ -123,6 +127,24 @@ func (s *Service) Create(ctx context.Context, t tenant.Tenant, in CreateInput) (
 		return db.Listener{}, err
 	}
 	return created, nil
+}
+
+// checkQuota refuses one more listener when the workspace has reached its limit. It runs under the
+// workspace lock, like the other resources' create paths.
+func checkQuota(ctx context.Context, q db.Querier, tenantID uuid.UUID, listenerType string) error {
+	enforcer, err := quota.New(q)
+	if err != nil {
+		return fmt.Errorf("listener: build quota enforcer: %w", err)
+	}
+	err = enforcer.CheckListenerCreate(ctx, tenantID, listenerType)
+	var exceeded *quota.Error
+	if errors.As(err, &exceeded) {
+		return ErrQuotaExceeded
+	}
+	if err != nil {
+		return fmt.Errorf("listener: check quota: %w", err)
+	}
+	return nil
 }
 
 // rspamdEnabled applies the contract's default: an MTA listener scans unless told otherwise, and a

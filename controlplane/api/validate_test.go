@@ -29,8 +29,7 @@ func TestSearchPattern(t *testing.T) {
 	t.Run("rejects values shorter than three characters", func(t *testing.T) {
 		_, err := SearchPattern("ab")
 		require.EqualError(t, err, "q must be between 3 and 200 characters")
-		var invalid *ValidationError
-		assert.ErrorAs(t, err, &invalid)
+		assert.ErrorIs(t, err, ErrInvalidRequest)
 	})
 	t.Run("counts Unicode characters rather than bytes", func(t *testing.T) {
 		pattern, err := SearchPattern("郵件網")

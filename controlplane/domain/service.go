@@ -19,6 +19,7 @@ import (
 	"corbie.sh/controlplane/api"
 	"corbie.sh/controlplane/tenant"
 	"corbie.sh/dns"
+	"corbie.sh/quota"
 	"corbie.sh/secrets"
 	db "corbie.sh/store/postgres/gen"
 )
@@ -155,8 +156,28 @@ func claim(ctx context.Context, q db.Querier, tenantID uuid.UUID, domainName str
 	case !errors.Is(err, pgx.ErrNoRows):
 		return db.Domain{}, false, fmt.Errorf("domain: check for an existing domain: %w", err)
 	}
+	if err := checkQuota(ctx, q, tenantID); err != nil {
+		return db.Domain{}, false, err
+	}
 	created, err := insert(ctx, q, tenantID, domainName, report)
 	return created, false, err
+}
+
+// checkQuota refuses a new domain when the workspace has reached its domain limit.
+func checkQuota(ctx context.Context, q db.Querier, tenantID uuid.UUID) error {
+	enforcer, err := quota.New(q)
+	if err != nil {
+		return fmt.Errorf("domain: build quota enforcer: %w", err)
+	}
+	err = enforcer.CheckDomainCreate(ctx, tenantID)
+	var exceeded *quota.Error
+	if errors.As(err, &exceeded) {
+		return ErrQuotaExceeded
+	}
+	if err != nil {
+		return fmt.Errorf("domain: check quota: %w", err)
+	}
+	return nil
 }
 
 // insert creates the domain with a fresh verification token, drawing again on a collision.

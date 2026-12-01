@@ -111,9 +111,7 @@ func TestListRejectsAnInvalidSearch(t *testing.T) {
 	require.NoError(t, err)
 
 	_, err = svc.List(context.Background(), workspace, Filter{Search: stringPtr("a")}, page)
-	require.Error(t, err)
-	var invalid *api.ValidationError
-	require.ErrorAs(t, err, &invalid)
+	require.ErrorIs(t, err, api.ErrInvalidRequest)
 }
 
 func TestListMembersResolvesTheSetThenMapsTheFilters(t *testing.T) {

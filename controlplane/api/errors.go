@@ -23,6 +23,19 @@ var codePattern = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
 // not say why the workspace is held; core never interprets a hold's reason.
 var ErrTenantHeld = errors.New("api: the workspace is under an access hold")
 
+// ErrInvalidRequest is a malformed list filter: 400 invalid_request. List operations declare 400
+// for an invalid filter, not the 422 a request body's validation failure uses.
+var ErrInvalidRequest = errors.New("api: invalid request filter")
+
+// requestError is an invalid list filter with its caller-visible detail.
+type requestError struct{ detail string }
+
+// Error implements the error interface.
+func (e *requestError) Error() string { return e.detail }
+
+// Unwrap returns the sentinel the error mapping matches.
+func (e *requestError) Unwrap() error { return ErrInvalidRequest }
+
 // A Mapping names the problem one error becomes. Each resource declares its domain errors in a
 // table of mappings, and the server joins every table into one Errors, so no handler chooses a
 // status (core/ARCHITECTURE.md, "Errors map to HTTP once").
@@ -111,6 +124,12 @@ func (e *Errors) known(ctx context.Context, err error) (failure, bool) {
 			problem: NewProblem(ctx, http.StatusLocked, "tenant_held", "the workspace is on hold and cannot be changed"),
 		}, true
 	}
+	if errors.Is(err, ErrInvalidRequest) {
+		return failure{
+			status:  http.StatusBadRequest,
+			problem: NewProblem(ctx, http.StatusBadRequest, "invalid_request", err.Error()),
+		}, true
+	}
 	if errors.Is(err, ErrInvalidPageToken) {
 		return failure{
 			status:  http.StatusBadRequest,
@@ -156,6 +175,12 @@ type FieldError struct {
 // Invalid returns a validation error with detail and the invalid fields, if any are known.
 func Invalid(detail string, fields ...FieldError) error {
 	return &ValidationError{Detail: detail, Fields: fields}
+}
+
+// InvalidRequestf returns an invalid-list-filter error with a formatted detail: 400
+// invalid_request.
+func InvalidRequestf(format string, args ...any) error {
+	return &requestError{detail: fmt.Sprintf(format, args...)}
 }
 
 // Invalidf returns a validation error whose detail is formatted, for checks that name one value.

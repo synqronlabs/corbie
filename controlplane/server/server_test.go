@@ -440,6 +440,13 @@ func TestAWorkspaceIsResolvedBeforeItsOperation(t *testing.T) {
 	assert.Equal(t, http.StatusOK, status, "the resolved workspace reaches getTenant")
 }
 
+func TestAnInvalidListSearchIsABadRequest(t *testing.T) {
+	handler := newTestHandler(t, &holds{}, acceptAll{})
+	status, code := serve(t, handler, http.MethodGet, "/v1/tenants/acme/listeners?q=ab", "")
+	assert.Equal(t, http.StatusBadRequest, status)
+	assert.Equal(t, "invalid_request", code)
+}
+
 func TestAHeldWorkspaceRefusesWritesAndKeepsReads(t *testing.T) {
 	h := &holds{held: map[string]bool{"acme": true}}
 	handler := newTestHandler(t, h, acceptAll{})
