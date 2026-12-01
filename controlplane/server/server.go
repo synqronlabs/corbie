@@ -23,6 +23,7 @@ import (
 	"corbie.sh/controlplane/forwarding"
 	"corbie.sh/controlplane/inboundroute"
 	"corbie.sh/controlplane/invite"
+	"corbie.sh/controlplane/ippool"
 	"corbie.sh/controlplane/listener"
 	"corbie.sh/controlplane/me"
 	"corbie.sh/controlplane/member"
@@ -94,6 +95,8 @@ type Options struct {
 	Quotas *quota.Service
 	// RoutingScripts answers the routing-script operations.
 	RoutingScripts *routingscript.Service
+	// IPPools answers the platform IP-pool, address, and lease operations.
+	IPPools *ippool.Service
 	// Members, APITokens, Me, and SignIn answer the identity operations.
 	Members       *member.Service
 	Invites       *invite.Service
@@ -132,6 +135,7 @@ type handler struct {
 	*rateLimitAPI
 	*quotaAPI
 	*routingScriptAPI
+	*ippoolAPI
 	*memberAPI
 	*inviteAPI
 	*apitokenAPI
@@ -161,6 +165,7 @@ type (
 	rateLimitAPI      = ratelimit.Handler
 	quotaAPI          = quota.Handler
 	routingScriptAPI  = routingscript.Handler
+	ippoolAPI         = ippool.Handler
 	memberAPI         = member.Handler
 	inviteAPI         = invite.Handler
 	apitokenAPI       = apitoken.Handler
@@ -198,7 +203,7 @@ func compose(opts Options, problems *api.Errors) (handler, error) {
 
 // required reports whether every dependency is set.
 func (opts Options) required() bool {
-	return opts.Logger != nil && opts.Holds != nil && opts.Tenants != nil && opts.Domains != nil && opts.Listeners != nil && opts.Deliverability != nil && opts.AutoReply != nil && opts.Credentials != nil && opts.InboundRoutes != nil && opts.Suppressions != nil && opts.RecipientSets != nil && opts.SMTPRelays != nil && opts.Webhooks != nil && opts.Storage != nil && opts.Forwarding != nil && opts.Audit != nil && opts.RateLimits != nil && opts.Quotas != nil && opts.RoutingScripts != nil &&
+	return opts.Logger != nil && opts.Holds != nil && opts.Tenants != nil && opts.Domains != nil && opts.Listeners != nil && opts.Deliverability != nil && opts.AutoReply != nil && opts.Credentials != nil && opts.InboundRoutes != nil && opts.Suppressions != nil && opts.RecipientSets != nil && opts.SMTPRelays != nil && opts.Webhooks != nil && opts.Storage != nil && opts.Forwarding != nil && opts.Audit != nil && opts.RateLimits != nil && opts.Quotas != nil && opts.RoutingScripts != nil && opts.IPPools != nil &&
 		opts.Members != nil && opts.Invites != nil && opts.APITokens != nil && opts.Me != nil &&
 		opts.SignIn != nil && opts.ConnectedApps != nil
 }

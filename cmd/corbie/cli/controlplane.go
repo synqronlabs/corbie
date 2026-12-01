@@ -24,6 +24,7 @@ import (
 	"corbie.sh/controlplane/domain"
 	"corbie.sh/controlplane/forwarding"
 	"corbie.sh/controlplane/inboundroute"
+	"corbie.sh/controlplane/ippool"
 	"corbie.sh/controlplane/listener"
 	"corbie.sh/controlplane/quota"
 	"corbie.sh/controlplane/ratelimit"
@@ -245,13 +246,17 @@ func (a *controlPlaneApp) openAPI(ctx context.Context, boot *config.Bootstrap, e
 	if err != nil {
 		return err
 	}
+	ippools, err := a.openIPPools()
+	if err != nil {
+		return err
+	}
 	deliverabilitySvc, err := deliverability.NewService(deliverability.Options{Store: db.New(a.pool), Logger: a.logger})
 	if err != nil {
 		return fmt.Errorf("build deliverability resource: %w", err)
 	}
 	opts := server.Options{
 		Logger: a.logger, Holds: db.New(a.pool), Tenants: tenants, Domains: domains,
-		Listeners: listeners, Deliverability: deliverabilitySvc, AutoReply: autoReplySvc, Credentials: credentials, InboundRoutes: inboundRoutes, Suppressions: suppressions, RecipientSets: recipientSets, SMTPRelays: relays, Webhooks: webhooks, Storage: storageSvc, Forwarding: forwardingSvc, Audit: auditSvc, RateLimits: rateLimits, Quotas: quotas, RoutingScripts: routingScripts,
+		Listeners: listeners, Deliverability: deliverabilitySvc, AutoReply: autoReplySvc, Credentials: credentials, InboundRoutes: inboundRoutes, Suppressions: suppressions, RecipientSets: recipientSets, SMTPRelays: relays, Webhooks: webhooks, Storage: storageSvc, Forwarding: forwardingSvc, Audit: auditSvc, RateLimits: rateLimits, Quotas: quotas, RoutingScripts: routingScripts, IPPools: ippools,
 	}
 	crypto, err := a.openConnectedApps(controlPlane.ConnectedApps, controlPlane.Identity.PublicURL, env, &opts)
 	if err != nil {
@@ -318,6 +323,19 @@ func (a *controlPlaneApp) openDomains(boot *config.Bootstrap, etcdCfg config.Etc
 		return nil, fmt.Errorf("build domain resource: %w", err)
 	}
 	return domains, nil
+}
+
+// openIPPools builds the platform IP-pool, address, and lease resource.
+func (a *controlPlaneApp) openIPPools() (*ippool.Service, error) {
+	tx, err := api.NewTxRunner(a.pool)
+	if err != nil {
+		return nil, err
+	}
+	svc, err := ippool.NewService(ippool.Options{Store: db.New(a.pool), Tx: tx})
+	if err != nil {
+		return nil, fmt.Errorf("build IP-pool resource: %w", err)
+	}
+	return svc, nil
 }
 
 // openRoutingScripts builds the routing-script resource around the one sandbox engine the process
