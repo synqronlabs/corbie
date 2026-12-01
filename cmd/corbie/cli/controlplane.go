@@ -16,6 +16,7 @@ import (
 
 	"corbie.sh/bus"
 	"corbie.sh/config"
+	"corbie.sh/controlplane/analytics"
 	"corbie.sh/controlplane/api"
 	"corbie.sh/controlplane/audit"
 	"corbie.sh/controlplane/autoreply"
@@ -65,17 +66,18 @@ func controlPlaneCommand() Command {
 // controlPlaneApp is everything the command opens before it serves. close releases it in the
 // reverse order of opening.
 type controlPlaneApp struct {
-	logger    *slog.Logger
-	vault     *config.ManagedVaultClient
-	provider  config.SecretProvider
-	telemetry *telemetry.Provider
-	pool      *pgxpool.Pool
-	etcd      *etcd.Client
-	valkey    valkey.Client
-	bus       *bus.Client
-	http      *http.Server
-	broker    *relaycreds.Broker
-	engine    *luabox.Engine
+	logger        *slog.Logger
+	vault         *config.ManagedVaultClient
+	provider      config.SecretProvider
+	telemetry     *telemetry.Provider
+	pool          *pgxpool.Pool
+	etcd          *etcd.Client
+	valkey        valkey.Client
+	bus           *bus.Client
+	http          *http.Server
+	broker        *relaycreds.Broker
+	mailAnalytics *analytics.Store
+	engine        *luabox.Engine
 }
 
 func runControlPlane(ctx context.Context, env Env, args []string) error {
@@ -134,6 +136,15 @@ func (a *controlPlaneApp) connect(ctx context.Context, cfg *config.App, boot *co
 	if a.pool, err = postgres.New(ctx, cfg.DB); err != nil {
 		return fmt.Errorf("open postgres pool: %w", err)
 	}
+	if a.mailAnalytics, err = analytics.NewStore(cfg.ClickHouse.DSN, cfg.ClickHouse); err != nil {
+		return fmt.Errorf("open mail analytics store: %w", err)
+	}
+	if err := a.mailAnalytics.Ping(ctx); err != nil {
+		return fmt.Errorf("ping mail analytics clickhouse: %w", err)
+	}
+	if err := a.mailAnalytics.VerifySchema(ctx); err != nil {
+		return fmt.Errorf("verify mail analytics schema: %w", err)
+	}
 	if err := verifyPostgresSchema(ctx, a.pool); err != nil {
 		return err
 	}
@@ -176,6 +187,9 @@ func resolveControlPlaneSecrets(ctx context.Context, provider config.SecretProvi
 	}
 	if cfg.Accept.RelayGrants, err = config.ResolveHMACKeyRingSecrets(ctx, provider, controlPlaneService, "accept.relay_grants", cfg.Accept.RelayGrants); err != nil {
 		return fmt.Errorf("resolve relay grant secrets: %w", err)
+	}
+	if cfg.ClickHouse, err = config.ResolveClickHouseSecrets(ctx, provider, controlPlaneService, cfg.ClickHouse); err != nil {
+		return fmt.Errorf("resolve clickhouse secrets: %w", err)
 	}
 	return nil
 }
@@ -250,13 +264,19 @@ func (a *controlPlaneApp) openAPI(ctx context.Context, boot *config.Bootstrap, e
 	if err != nil {
 		return err
 	}
+	analyticsSvc, err := analytics.NewService(analytics.Options{
+		Analytics: a.mailAnalytics, Listeners: db.New(a.pool), Logger: a.logger,
+	})
+	if err != nil {
+		return fmt.Errorf("build mail analytics resource: %w", err)
+	}
 	deliverabilitySvc, err := deliverability.NewService(deliverability.Options{Store: db.New(a.pool), Logger: a.logger})
 	if err != nil {
 		return fmt.Errorf("build deliverability resource: %w", err)
 	}
 	opts := server.Options{
 		Logger: a.logger, Holds: db.New(a.pool), Tenants: tenants, Domains: domains,
-		Listeners: listeners, Deliverability: deliverabilitySvc, AutoReply: autoReplySvc, Credentials: credentials, InboundRoutes: inboundRoutes, Suppressions: suppressions, RecipientSets: recipientSets, SMTPRelays: relays, Webhooks: webhooks, Storage: storageSvc, Forwarding: forwardingSvc, Audit: auditSvc, RateLimits: rateLimits, Quotas: quotas, RoutingScripts: routingScripts, IPPools: ippools,
+		Listeners: listeners, Deliverability: deliverabilitySvc, AutoReply: autoReplySvc, Credentials: credentials, InboundRoutes: inboundRoutes, Suppressions: suppressions, RecipientSets: recipientSets, SMTPRelays: relays, Webhooks: webhooks, Storage: storageSvc, Forwarding: forwardingSvc, Audit: auditSvc, RateLimits: rateLimits, Quotas: quotas, RoutingScripts: routingScripts, IPPools: ippools, Analytics: analyticsSvc,
 	}
 	crypto, err := a.openConnectedApps(controlPlane.ConnectedApps, controlPlane.Identity.PublicURL, env, &opts)
 	if err != nil {
@@ -271,6 +291,7 @@ func (a *controlPlaneApp) openAPI(ctx context.Context, boot *config.Bootstrap, e
 		probes.VaultToken(a.vault.Client()),
 		probes.Named("etcd", a.etcd.Health),
 		probes.Named("valkey", a.pingValkey),
+		probes.Named("clickhouse_analytics", a.mailAnalytics.Ping),
 	}
 	handler, err := server.New(opts)
 	if err != nil {
@@ -585,6 +606,11 @@ func (a *controlPlaneApp) serve(ctx context.Context) error {
 
 // close releases what connect opened, newest first.
 func (a *controlPlaneApp) close(ctx context.Context) {
+	if a.mailAnalytics != nil {
+		if err := a.mailAnalytics.Close(); err != nil {
+			a.logger.Error("failed to close mail analytics store", "err", err)
+		}
+	}
 	if a.engine != nil {
 		if err := a.engine.Close(ctx); err != nil {
 			a.logger.Error("failed to close routing-script sandbox", "err", err)
