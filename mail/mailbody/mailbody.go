@@ -3,8 +3,6 @@ package mailbody
 
 import (
 	"io"
-
-	ravenserver "github.com/synqronlabs/raven/server"
 )
 
 // Writer forwards bytes to an underlying writer while recording whether any
@@ -39,6 +37,13 @@ func (w *Writer) Has8Bit() bool {
 	return w.has8Bit
 }
 
+// Body types as they appear on the SMTP wire (RFC 6152).
+const (
+	Body7Bit       = "7BIT"
+	Body8BitMIME   = "8BITMIME"
+	BodyBinaryMIME = "BINARYMIME"
+)
+
 // EffectiveBodyType returns the body type an accepted message actually
 // requires. A client may declare BODY=8BITMIME for a 7-bit body: the Go
 // standard library's net/smtp adds that parameter for every message whenever
@@ -46,9 +51,12 @@ func (w *Writer) Has8Bit() bool {
 // is therefore downgraded to 7BIT, keeping the message deliverable to a
 // destination MX that does not offer 8BITMIME without weakening a genuine 8-bit
 // body. 7BIT and BINARYMIME are returned unchanged.
-func EffectiveBodyType(declared ravenserver.BodyType, has8Bit bool) ravenserver.BodyType {
-	if declared == ravenserver.Body8BitMIME && !has8Bit {
-		return ravenserver.Body7Bit
+//
+// It accepts any string-backed body-type type, so callers keep the type their
+// SMTP library gave them and mailbody needs no server package.
+func EffectiveBodyType[T ~string](declared T, has8Bit bool) T {
+	if declared == T(Body8BitMIME) && !has8Bit {
+		return T(Body7Bit)
 	}
 	return declared
 }

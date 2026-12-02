@@ -160,7 +160,7 @@ test files, because an external test package imports the package it tests.
 
 1. `mail/*` imports only the standard library, other `mail/*` packages, the generated bus messages
    under `api/proto/gen`, and a reviewed list of pure third-party libraries kept in the `rule1-mail`
-   depguard rule: raven's `mail`, `io`, and `server` packages, `google/uuid`, `x/net/html`,
+   depguard rule: raven's `mail` and `io` packages, `google/uuid`, `x/net/html`,
    `x/net/publicsuffix`, `golang-jwt`, and `bluemonday` (and `testify` in tests). Adding a library
    changes this list in the same commit. Nothing in `mail/*` reaches the network or a storage
    service; `mail/mailfacts` reads a message body only through the opener its caller supplies, and

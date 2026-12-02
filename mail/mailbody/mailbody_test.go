@@ -6,8 +6,10 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	ravenserver "github.com/synqronlabs/raven/server"
 )
+
+// bodyType is a string-backed type, like the SMTP libraries' own body types.
+type bodyType string
 
 func TestWriterTracks8Bit(t *testing.T) {
 	var dst bytes.Buffer
@@ -26,14 +28,14 @@ func TestWriterTracks8Bit(t *testing.T) {
 func TestEffectiveBodyType(t *testing.T) {
 	tests := []struct {
 		name     string
-		declared ravenserver.BodyType
+		declared bodyType
 		has8Bit  bool
-		want     ravenserver.BodyType
+		want     bodyType
 	}{
-		{name: "declared 8bit with ascii body downgrades", declared: ravenserver.Body8BitMIME, has8Bit: false, want: ravenserver.Body7Bit},
-		{name: "declared 8bit with 8bit body is kept", declared: ravenserver.Body8BitMIME, has8Bit: true, want: ravenserver.Body8BitMIME},
-		{name: "7bit is kept", declared: ravenserver.Body7Bit, has8Bit: false, want: ravenserver.Body7Bit},
-		{name: "binarymime is kept", declared: ravenserver.BodyBinaryMIME, has8Bit: false, want: ravenserver.BodyBinaryMIME},
+		{name: "declared 8bit with ascii body downgrades", declared: Body8BitMIME, has8Bit: false, want: Body7Bit},
+		{name: "declared 8bit with 8bit body is kept", declared: Body8BitMIME, has8Bit: true, want: Body8BitMIME},
+		{name: "7bit is kept", declared: Body7Bit, has8Bit: false, want: Body7Bit},
+		{name: "binarymime is kept", declared: BodyBinaryMIME, has8Bit: false, want: BodyBinaryMIME},
 	}
 
 	for _, test := range tests {

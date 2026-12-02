@@ -153,7 +153,6 @@ linters:
             # list changes rule 1 in core/ARCHITECTURE.md in the same commit.
             - github.com/synqronlabs/raven/mail
             - github.com/synqronlabs/raven/io
-            - github.com/synqronlabs/raven/server
             - github.com/google/uuid
             - golang.org/x/net/html
             - golang.org/x/net/publicsuffix
@@ -170,7 +169,6 @@ linters:
             - corbie.sh/api/proto/gen/
             - github.com/synqronlabs/raven/mail
             - github.com/synqronlabs/raven/io
-            - github.com/synqronlabs/raven/server
             - github.com/google/uuid
             - golang.org/x/net/html
             - golang.org/x/net/publicsuffix
