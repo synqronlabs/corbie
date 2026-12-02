@@ -53,6 +53,68 @@ func (h *Handler) GetMe(ctx context.Context) (gen.GetMeRes, error) {
 	return &gen.MeHeaders{XTraceID: api.TraceID(ctx), Response: gen.Me{User: user, Memberships: memberships, PendingInvites: invites}}, nil
 }
 
+// ListSignInMethods returns the signed-in user's methods, oldest first.
+func (h *Handler) ListSignInMethods(ctx context.Context) (gen.ListSignInMethodsRes, error) {
+	p, err := person(ctx)
+	if err != nil {
+		return api.Fail[gen.ListSignInMethodsRes](ctx, h.errs, err), nil
+	}
+	methods, err := h.svc.ListSignInMethods(ctx, p)
+	if err != nil {
+		return api.Fail[gen.ListSignInMethodsRes](ctx, h.errs, err), nil
+	}
+	out := make([]gen.SignInMethod, len(methods))
+	for i, m := range methods {
+		if m.Email != nil {
+			out[i].Email = gen.NewOptString(*m.Email)
+		}
+		out[i].ID = m.ID
+		out[i].ProviderKind = gen.SignInMethodKind(m.ProviderKind)
+		out[i].EmailVerified = m.EmailVerified
+		out[i].CreatedAt = m.CreatedAt.UTC()
+		out[i].LastUsedAt = m.LastUsedAt.UTC()
+	}
+	return &gen.ListSignInMethodsOKHeaders{XTraceID: api.TraceID(ctx), Response: out}, nil
+}
+
+// StartIdentityLink redirects the browser to the provider that attaches a method to the signed-in
+// user.
+func (h *Handler) StartIdentityLink(ctx context.Context, params gen.StartIdentityLinkParams) (gen.StartIdentityLinkRes, error) {
+	p, err := person(ctx)
+	if err != nil {
+		return api.Fail[gen.StartIdentityLinkRes](ctx, h.errs, err), nil
+	}
+	location, err := h.svc.StartLink(ctx, p, string(params.ProviderID), params.ReturnTo.String())
+	if err != nil {
+		return api.Fail[gen.StartIdentityLinkRes](ctx, h.errs, err), nil
+	}
+	return &gen.StartIdentityLinkFound{Location: gen.NewOptString(location), XTraceID: api.TraceID(ctx)}, nil
+}
+
+// RemoveSignInMethod removes one of the signed-in user's methods.
+func (h *Handler) RemoveSignInMethod(ctx context.Context, params gen.RemoveSignInMethodParams) (gen.RemoveSignInMethodRes, error) {
+	p, err := person(ctx)
+	if err != nil {
+		return api.Fail[gen.RemoveSignInMethodRes](ctx, h.errs, err), nil
+	}
+	if err := h.svc.RemoveSignInMethod(ctx, p, params.IdentityID); err != nil {
+		return api.Fail[gen.RemoveSignInMethodRes](ctx, h.errs, err), nil
+	}
+	return &gen.RemoveSignInMethodNoContent{XTraceID: api.TraceID(ctx)}, nil
+}
+
+// DeleteMe deletes the signed-in user's empty account.
+func (h *Handler) DeleteMe(ctx context.Context) (gen.DeleteMeRes, error) {
+	p, err := person(ctx)
+	if err != nil {
+		return api.Fail[gen.DeleteMeRes](ctx, h.errs, err), nil
+	}
+	if err := h.svc.DeleteAccount(ctx, p); err != nil {
+		return api.Fail[gen.DeleteMeRes](ctx, h.errs, err), nil
+	}
+	return &gen.DeleteMeNoContent{XTraceID: api.TraceID(ctx)}, nil
+}
+
 // SignOut revokes the request's session.
 func (h *Handler) SignOut(ctx context.Context) (gen.SignOutRes, error) {
 	p, err := person(ctx)

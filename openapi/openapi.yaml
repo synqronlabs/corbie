@@ -62,6 +62,12 @@ paths:
     $ref: "./paths/auth.yaml#/exchange"
   /v1/me:
     $ref: "./paths/me.yaml#/me"
+  /v1/me/identities:
+    $ref: "./paths/me.yaml#/identities"
+  /v1/me/identities/{provider_id}/start:
+    $ref: "./paths/me.yaml#/identityLink"
+  /v1/me/identities/{identity_id}:
+    $ref: "./paths/me.yaml#/identity"
   /v1/me/session:
     $ref: "./paths/me.yaml#/session"
   /v1/workspaces:

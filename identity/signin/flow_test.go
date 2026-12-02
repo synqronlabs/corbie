@@ -51,13 +51,22 @@ func (m *memory) Take(_ context.Context, key string) ([]byte, error) {
 }
 
 type users struct {
-	err  error
-	seen []signin.Claims
+	err       error
+	linkErr   error
+	seen      []signin.Claims
+	linked    []signin.Claims
+	linkedFor uuid.UUID
 }
 
 func (u *users) SignIn(_ context.Context, claims signin.Claims) (uuid.UUID, uuid.UUID, error) {
 	u.seen = append(u.seen, claims)
 	return uuid.New(), uuid.New(), u.err
+}
+
+func (u *users) Link(_ context.Context, userID uuid.UUID, claims signin.Claims) (uuid.UUID, error) {
+	u.linked = append(u.linked, claims)
+	u.linkedFor = userID
+	return uuid.New(), u.linkErr
 }
 
 type sessions struct{ created int }
@@ -192,6 +201,34 @@ func TestSignInEndsInASessionOnlyForTheDashboardThatStartedIt(t *testing.T) {
 	assert.Equal(t, "cbs_session", token)
 	_, _, err = f.flow.Exchange(ctx, code, verifier)
 	require.ErrorIs(t, err, signin.ErrCode, "a code is single-use")
+}
+
+func TestLinkingAttachesTheMethodWithoutSigningIn(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	userID := uuid.New()
+	authURL, err := f.flow.StartLink(ctx, "dex", dashboard, userID)
+	require.NoError(t, err)
+	state, code := f.issuer.authorize(t, authURL)
+	landing, err := f.flow.Callback(ctx, "dex", state, code, "")
+	require.NoError(t, err)
+	assert.Equal(t, "true", mustQuery(t, landing).Get("linked"))
+	require.Len(t, f.users.linked, 1)
+	assert.Equal(t, userID, f.users.linkedFor)
+	assert.Equal(t, "user-42", f.users.linked[0].Subject)
+	assert.Empty(t, f.users.seen, "linking never creates or finds a user")
+	assert.Zero(t, f.sessions.created, "linking mints no session")
+	assert.Empty(t, mustQuery(t, landing).Get("code"), "linking mints no one-time code")
+}
+
+func TestLinkingRefusesAMethodAlreadyAttached(t *testing.T) {
+	f := newFixture(t)
+	f.users.linkErr = identity.ErrSignInMethodLinked
+	authURL, err := f.flow.StartLink(context.Background(), "dex", dashboard, uuid.New())
+	require.NoError(t, err)
+	state, code := f.issuer.authorize(t, authURL)
+	_, err = f.flow.Callback(context.Background(), "dex", state, code, "")
+	require.ErrorIs(t, err, identity.ErrSignInMethodLinked)
 }
 
 func TestSignInRefusesWhatItDidNotStart(t *testing.T) {

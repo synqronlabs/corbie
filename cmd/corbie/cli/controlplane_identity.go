@@ -57,7 +57,7 @@ func (a *controlPlaneApp) openIdentity(cfg config.ControlPlaneIdentity, platform
 	if opts.APITokens, err = apitoken.NewService(apitoken.Options{Store: queries, Tx: tx}); err != nil {
 		return err
 	}
-	if opts.Me, err = me.NewService(me.Options{Store: queries, Tx: tx, Mail: me.MailSettings{
+	if opts.Me, err = me.NewService(me.Options{Store: queries, Tx: tx, Linker: opts.SignIn, Mail: me.MailSettings{
 		Enabled:          platformMail.Enabled,
 		SupportAddress:   platformMail.SupportAddress,
 		SiteBaseURL:      platformMail.SiteBaseURL,

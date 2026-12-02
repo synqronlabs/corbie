@@ -25,6 +25,20 @@ type Store interface {
 	GetUser(ctx context.Context, id uuid.UUID) (db.User, error)
 	ListMembershipsByUser(ctx context.Context, userID uuid.UUID) ([]db.ListMembershipsByUserRow, error)
 	ListPendingInvitesForUser(ctx context.Context, userID uuid.UUID) ([]db.ListPendingInvitesForUserRow, error)
+	ListUserIdentities(ctx context.Context, userID uuid.UUID) ([]db.UserIdentity, error)
+	GetUserIdentityForUser(ctx context.Context, arg db.GetUserIdentityForUserParams) (db.UserIdentity, error)
+	CountUserIdentities(ctx context.Context, userID uuid.UUID) (int64, error)
+	DeleteUserIdentity(ctx context.Context, arg db.DeleteUserIdentityParams) (int64, error)
+	LockUser(ctx context.Context, id uuid.UUID) (db.User, error)
+	CountUserMemberships(ctx context.Context, userID uuid.UUID) (int64, error)
+	CountInstallationsApprovedBy(ctx context.Context, userID uuid.UUID) (int64, error)
+	DeleteUser(ctx context.Context, id uuid.UUID) (int64, error)
+}
+
+// Linker starts a provider sign-in that attaches the method to a signed-in user. *signin.Flow
+// implements it.
+type Linker interface {
+	StartLink(ctx context.Context, providerID, returnTo string, userID uuid.UUID) (string, error)
 }
 
 // MailSettings is what the welcome message needs from the platform mail
@@ -42,16 +56,20 @@ const welcomeMailAttempts = 10
 
 // Service holds the operations.
 type Service struct {
-	store Store
-	tx    api.TxRunner
-	mail  MailSettings
+	store  Store
+	tx     api.TxRunner
+	mail   MailSettings
+	linker Linker
 }
 
-// Options are what a Service is built from. Store and Tx are required.
+// Options are what a Service is built from. Store and Tx are required. Linker is needed only for
+// linking a new method, so a caller that only creates workspaces, as the hosted product does, may
+// leave it out.
 type Options struct {
-	Store Store
-	Tx    api.TxRunner
-	Mail  MailSettings
+	Store  Store
+	Tx     api.TxRunner
+	Mail   MailSettings
+	Linker Linker
 }
 
 // NewService checks the dependencies and returns the Service.
@@ -59,7 +77,7 @@ func NewService(opts Options) (*Service, error) {
 	if opts.Store == nil || opts.Tx == nil {
 		return nil, errors.New("me: store and transactions are required")
 	}
-	return &Service{store: opts.Store, tx: opts.Tx, mail: opts.Mail}, nil
+	return &Service{store: opts.Store, tx: opts.Tx, mail: opts.Mail, linker: opts.Linker}, nil
 }
 
 // Me is the signed-in person, the workspaces they belong to, and the invites

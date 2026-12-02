@@ -55,6 +55,45 @@ func (a *Accounts) SignIn(ctx context.Context, claims Claims) (uuid.UUID, uuid.U
 	return userID, identityID, err
 }
 
+// Link attaches the identity the claims name to a signed-in user. The method must not already be
+// attached anywhere, and the user must still be active. A conflict is identity.ErrSignInMethodLinked,
+// which says neither whose account holds the method nor that this one does.
+func (a *Accounts) Link(ctx context.Context, userID uuid.UUID, claims Claims) (uuid.UUID, error) {
+	if claims.Issuer == "" || claims.Subject == "" {
+		return uuid.Nil(), errors.New("signin: claims carry no issuer or subject")
+	}
+	var identityID uuid.UUID
+	err := a.tx.RunInTx(ctx, func(q db.Querier) error {
+		user, err := q.GetUser(ctx, userID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return identity.ErrUnauthenticated
+		}
+		if err != nil {
+			return fmt.Errorf("signin: read user: %w", err)
+		}
+		if user.Status != "active" {
+			return identity.ErrUnauthenticated
+		}
+		created, err := q.CreateUserIdentity(ctx, db.CreateUserIdentityParams{
+			UserID: userID, Issuer: claims.Issuer, Subject: claims.Subject, ProviderKind: claims.Kind,
+			Email: optional(claims.Email), EmailVerified: claims.EmailVerified,
+		})
+		if isUniqueViolation(err) {
+			return identity.ErrSignInMethodLinked
+		}
+		if err != nil {
+			return fmt.Errorf("signin: link identity: %w", err)
+		}
+		identityID = created.ID
+		return identity.RecordAudit(ctx, q, identity.AuditEvent{
+			ActorID: userID.String(), ActorKind: identity.AuditHuman,
+			Action: "identity.link", ResourceType: "user_identity", ResourceID: created.ID.String(), Status: "success",
+			Details: map[string]any{"provider_kind": claims.Kind},
+		})
+	})
+	return identityID, err
+}
+
 func isUniqueViolation(err error) bool {
 	var pgErr *pgconn.PgError
 	return errors.As(err, &pgErr) && pgErr.Code == "23505"

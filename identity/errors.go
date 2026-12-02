@@ -12,4 +12,7 @@ var (
 	// ErrNoWorkspace is a workspace the principal does not belong to. It is answered as the
 	// workspace not existing, so a caller cannot learn which slugs exist.
 	ErrNoWorkspace = errors.New("identity: not a member")
+	// ErrSignInMethodLinked is a provider identity already attached to an account. The answer does
+	// not say whose account, so the caller cannot probe for one.
+	ErrSignInMethodLinked = errors.New("identity: sign-in method is attached to another account")
 )

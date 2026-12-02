@@ -191,7 +191,7 @@ var resourceErrors = [][]api.Mapping{
 	suppression.Errors, recipientset.Errors, relay.Errors, webhook.Errors, storage.Errors,
 	forwarding.Errors, audit.Errors, ratelimit.Errors, quota.Errors, routingscript.Errors,
 	ippool.Errors, analytics.Errors, member.Errors, invite.Errors, apitoken.Errors,
-	signin.Errors, connectedapp.Errors,
+	me.Errors, signin.Errors, connectedapp.Errors,
 }
 
 // compose builds the handler every operation is answered by.

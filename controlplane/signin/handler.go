@@ -8,6 +8,7 @@ import (
 
 	"corbie.sh/controlplane/api"
 	"corbie.sh/controlplane/api/gen"
+	"corbie.sh/identity"
 	"corbie.sh/identity/signin"
 )
 
@@ -18,6 +19,7 @@ var Errors = []api.Mapping{
 	{Err: signin.ErrState, Status: http.StatusBadRequest, Code: "invalid_sign_in_state", Detail: "the sign-in is unknown or has expired; start again"},
 	{Err: signin.ErrProviderUnavailable, Status: http.StatusServiceUnavailable, Code: "provider_unavailable", Detail: "the sign-in provider cannot be reached; try again"},
 	{Err: signin.ErrCode, Status: http.StatusBadRequest, Code: "invalid_sign_in_code", Detail: "the sign-in code is unknown, expired, used, or does not match its verifier"},
+	{Err: identity.ErrSignInMethodLinked, Status: http.StatusConflict, Code: "sign_in_method_linked", Detail: "this sign-in method is already attached to another account"},
 }
 
 // Handler answers the sign-in operations. The composed server embeds it.

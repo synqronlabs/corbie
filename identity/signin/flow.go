@@ -53,9 +53,11 @@ var (
 	ErrCode = errors.New("signin: unknown, expired, or unverified sign-in code")
 )
 
-// Users finds or creates the user a provider's claims name. *Accounts implements it.
+// Users finds or creates the user a provider's claims name, and attaches a provider identity to a
+// signed-in user. *Accounts implements it.
 type Users interface {
 	SignIn(ctx context.Context, claims Claims) (userID, identityID uuid.UUID, err error)
+	Link(ctx context.Context, userID uuid.UUID, claims Claims) (identityID uuid.UUID, err error)
 }
 
 // Sessions creates a session. *identity.Sessions implements it.
@@ -102,6 +104,9 @@ type pending struct {
 	Verifier  string `json:"verifier"`
 	Challenge string `json:"challenge"`
 	ReturnTo  string `json:"return_to"`
+	// LinkUserID is set when the browser is linking a method to a signed-in user rather than
+	// signing in. The callback then attaches the identity and mints no code.
+	LinkUserID *uuid.UUID `json:"link_user_id,omitempty"`
 }
 
 // signedIn is what a one-time code redeems: who signed in and the dashboard's challenge.
@@ -114,6 +119,16 @@ type signedIn struct {
 // Start returns the provider URL to send the browser to. challenge is the dashboard's S256 PKCE
 // challenge, which its server must answer when it redeems the code.
 func (f *Flow) Start(ctx context.Context, providerID, returnTo, challenge string) (string, error) {
+	return f.start(ctx, providerID, returnTo, challenge, nil)
+}
+
+// StartLink returns the provider URL to send a signed-in user to, so the callback attaches the
+// method to userID instead of signing in. It mints no code and creates no session.
+func (f *Flow) StartLink(ctx context.Context, providerID, returnTo string, userID uuid.UUID) (string, error) {
+	return f.start(ctx, providerID, returnTo, "", &userID)
+}
+
+func (f *Flow) start(ctx context.Context, providerID, returnTo, challenge string, linkUserID *uuid.UUID) (string, error) {
 	provider, err := f.provider(providerID)
 	if err != nil {
 		return "", err
@@ -127,7 +142,10 @@ func (f *Flow) Start(ctx context.Context, providerID, returnTo, challenge string
 	if err != nil {
 		return "", err
 	}
-	entry := pending{Provider: providerID, Nonce: nonce, Verifier: verifier, Challenge: challenge, ReturnTo: returnTo}
+	entry := pending{
+		Provider: providerID, Nonce: nonce, Verifier: verifier, Challenge: challenge,
+		ReturnTo: returnTo, LinkUserID: linkUserID,
+	}
 	if err := f.put(ctx, stateKey+state, entry, stateTTL); err != nil {
 		return "", err
 	}
@@ -157,6 +175,13 @@ func (f *Flow) Callback(ctx context.Context, providerID, state, code, providerEr
 	if err != nil {
 		f.log(ctx).WarnContext(ctx, "sign-in exchange failed", "provider", providerID, "err", err)
 		return withQuery(entry.ReturnTo, "error", "access_denied"), nil
+	}
+	if entry.LinkUserID != nil {
+		if _, err := f.users.Link(ctx, *entry.LinkUserID, claims); err != nil {
+			f.log(ctx).WarnContext(ctx, "linking a sign-in method failed", "provider", providerID, "err", err)
+			return "", err
+		}
+		return withQuery(entry.ReturnTo, "linked", "true"), nil
 	}
 	userID, identityID, err := f.users.SignIn(ctx, claims)
 	if errors.Is(err, identity.ErrUnauthenticated) {

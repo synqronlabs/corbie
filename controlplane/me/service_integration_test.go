@@ -125,13 +125,14 @@ func TestIntegrationInvitesMatchEveryVerifiedIdentityEmail(t *testing.T) {
 	assert.Empty(t, got.Invites, "an unverified identity email never matches")
 }
 
-func addIdentity(t *testing.T, q *db.Queries, userID uuid.UUID, email string, verified bool) {
+func addIdentity(t *testing.T, q *db.Queries, userID uuid.UUID, email string, verified bool) uuid.UUID {
 	t.Helper()
-	_, err := q.CreateUserIdentity(context.Background(), db.CreateUserIdentityParams{
+	row, err := q.CreateUserIdentity(context.Background(), db.CreateUserIdentityParams{
 		UserID: userID, Issuer: "https://issuer.example", Subject: uuid.New().String(),
 		ProviderKind: "oidc", Email: &email, EmailVerified: verified,
 	})
 	require.NoError(t, err)
+	return row.ID
 }
 
 func testTx(t *testing.T, pool *pgxpool.Pool) api.TxRunner {

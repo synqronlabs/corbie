@@ -11,6 +11,80 @@ me:
       "429": {$ref: "../components/responses.yaml#/TooManyRequests"}
       "500": {$ref: "../components/responses.yaml#/InternalServerError"}
       "503": {$ref: "../components/responses.yaml#/ServiceUnavailable"}
+  delete:
+    tags: [Identity]
+    operationId: deleteMe
+    summary: Delete the signed-in user's empty account
+    description: >-
+      Deletes an account with no workspace memberships and no approved connected-app installation.
+      Sign-in methods and sessions go with it; invites the user accepted and audit rows survive.
+    x-user-bound: true
+    x-required-scopes: []
+    responses:
+      "204": {description: The account is deleted., headers: {X-Trace-ID: {$ref: "../components/headers.yaml#/TraceID"}}}
+      "401": {$ref: "../components/responses.yaml#/Unauthorized"}
+      "409": {$ref: "../components/responses.yaml#/Conflict"}
+      "429": {$ref: "../components/responses.yaml#/TooManyRequests"}
+      "500": {$ref: "../components/responses.yaml#/InternalServerError"}
+      "503": {$ref: "../components/responses.yaml#/ServiceUnavailable"}
+
+identities:
+  get:
+    tags: [Identity]
+    operationId: listSignInMethods
+    summary: List the signed-in user's sign-in methods
+    x-user-bound: true
+    x-required-scopes: []
+    responses:
+      "200": {description: The sign-in methods, oldest first., headers: {X-Trace-ID: {$ref: "../components/headers.yaml#/TraceID"}}, content: {application/json: {schema: {type: array, items: {$ref: "../components/schemas/identity.yaml#/SignInMethod"}}}}}
+      "401": {$ref: "../components/responses.yaml#/Unauthorized"}
+      "429": {$ref: "../components/responses.yaml#/TooManyRequests"}
+      "500": {$ref: "../components/responses.yaml#/InternalServerError"}
+      "503": {$ref: "../components/responses.yaml#/ServiceUnavailable"}
+
+identityLink:
+  parameters:
+    - {name: provider_id, in: path, required: true, schema: {$ref: "../components/schemas/identity.yaml#/ProviderID"}}
+  post:
+    tags: [Identity]
+    operationId: startIdentityLink
+    summary: Start linking a sign-in method
+    description: >-
+      Redirects the browser to the provider. The callback attaches the method to the signed-in user and
+      returns to return_to; it mints no one-time code and creates no session.
+    x-user-bound: true
+    x-required-scopes: []
+    parameters:
+      - {name: return_to, in: query, required: true, schema: {type: string, format: uri, maxLength: 2048}}
+    responses:
+      "302": {description: Redirect to the provider., headers: {X-Trace-ID: {$ref: "../components/headers.yaml#/TraceID"}, Location: {$ref: "../components/headers.yaml#/Location"}}}
+      "400": {$ref: "../components/responses.yaml#/BadRequest"}
+      "401": {$ref: "../components/responses.yaml#/Unauthorized"}
+      "404": {$ref: "../components/responses.yaml#/NotFound"}
+      "429": {$ref: "../components/responses.yaml#/TooManyRequests"}
+      "500": {$ref: "../components/responses.yaml#/InternalServerError"}
+      "503": {$ref: "../components/responses.yaml#/ServiceUnavailable"}
+
+identity:
+  parameters:
+    - {name: identity_id, in: path, required: true, schema: {type: string, format: uuid}}
+  delete:
+    tags: [Identity]
+    operationId: removeSignInMethod
+    summary: Remove a sign-in method
+    description: >-
+      Removes one of the signed-in user's methods and ends the sessions it created. The last method
+      cannot be removed.
+    x-user-bound: true
+    x-required-scopes: []
+    responses:
+      "204": {description: The method is removed., headers: {X-Trace-ID: {$ref: "../components/headers.yaml#/TraceID"}}}
+      "401": {$ref: "../components/responses.yaml#/Unauthorized"}
+      "404": {$ref: "../components/responses.yaml#/NotFound"}
+      "409": {$ref: "../components/responses.yaml#/Conflict"}
+      "429": {$ref: "../components/responses.yaml#/TooManyRequests"}
+      "500": {$ref: "../components/responses.yaml#/InternalServerError"}
+      "503": {$ref: "../components/responses.yaml#/ServiceUnavailable"}
 
 session:
   delete:

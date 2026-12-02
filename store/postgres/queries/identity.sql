@@ -25,6 +25,46 @@ RETURNING *;
 SELECT * FROM users
 WHERE id = $1;
 
+-- name: LockUser :one
+-- Locks the user row so changes to their sign-in methods are serialized.
+SELECT * FROM users
+WHERE id = $1
+FOR UPDATE;
+
+-- name: ListUserIdentities :many
+-- A user's sign-in methods, oldest first. The API shows the provider kind, the last-seen email, and
+-- timestamps, never the issuer or subject.
+SELECT * FROM user_identities
+WHERE user_id = $1
+ORDER BY created_at, id;
+
+-- name: GetUserIdentityForUser :one
+-- One sign-in method of one user, so a caller cannot name another account's identity.
+SELECT * FROM user_identities
+WHERE id = $1 AND user_id = $2;
+
+-- name: CountUserIdentities :one
+SELECT count(*) FROM user_identities
+WHERE user_id = $1;
+
+-- name: DeleteUserIdentity :execrows
+DELETE FROM user_identities
+WHERE id = $1 AND user_id = $2;
+
+-- name: CountUserMemberships :one
+SELECT count(*) FROM workspace_members
+WHERE user_id = $1;
+
+-- name: CountInstallationsApprovedBy :one
+-- Every installation row the user approved, revoked ones included: the row is kept as history and
+-- deleting the user would cascade it away.
+SELECT count(*) FROM app_installations
+WHERE approved_by = $1;
+
+-- name: DeleteUser :execrows
+DELETE FROM users
+WHERE id = $1;
+
 -- name: CreateAuthSession :one
 INSERT INTO auth_sessions (token_hash, user_id, identity_id, expires_at)
 VALUES ($1, $2, $3, $4)

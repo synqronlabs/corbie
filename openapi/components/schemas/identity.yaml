@@ -15,6 +15,29 @@ SignInProvider:
       enum: [oidc, github]
     display_name: { type: string }
 
+SignInMethodKind:
+  type: string
+  description: >-
+    oidc is a generic OpenID Connect provider, github is GitHub's OAuth client, and webauthn is a
+    passkey.
+  enum: [oidc, github, webauthn]
+
+SignInMethod:
+  type: object
+  additionalProperties: false
+  required: [id, provider_kind, email_verified, created_at, last_used_at]
+  properties:
+    id: { type: string, format: uuid }
+    provider_kind: { $ref: "#/SignInMethodKind" }
+    email:
+      type: string
+      description: The address the provider reported at the last sign-in; absent when it reported none.
+    email_verified:
+      type: boolean
+      description: Whether the provider reported that address as verified at the last sign-in.
+    created_at: { type: string, format: date-time }
+    last_used_at: { type: string, format: date-time }
+
 SignInExchangeRequest:
   type: object
   additionalProperties: false
@@ -90,7 +113,8 @@ Me:
     pending_invites:
       type: array
       description: >-
-        Invites addressed to this user's notification email that are still pending and unexpired.
+        Invites addressed to any verified email of this user's sign-in methods that are still
+        pending and unexpired.
       items: { $ref: "#/PendingInvite" }
 
 CreateWorkspaceRequest:
