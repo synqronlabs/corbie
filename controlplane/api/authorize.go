@@ -244,6 +244,12 @@ func (a *Authorizer) refused(ctx context.Context, operation string, err error) {
 // OperationID is the contract's operationId for a generated operation name, which ogen forms by
 // capitalizing the operationId's first letter.
 func OperationID(name gen.OperationName) string {
+	return OperationIDName(name)
+}
+
+// OperationIDName lowercases the first rune of an ogen operation name. A second generated contract
+// uses it so both APIs derive the operationId from the name the same way.
+func OperationIDName(name string) string {
 	r, size := utf8.DecodeRuneInString(name)
 	return string(unicode.ToLower(r)) + name[size:]
 }

@@ -37,9 +37,9 @@ func TestClassifyRecordsTheMatchedOperation(t *testing.T) {
 func TestPathValuesNamesArgumentsInOrder(t *testing.T) {
 	assert.Equal(t,
 		map[string]string{"slug": "acme", "set_ref": "vip", "email_address": "a@example.com"},
-		pathValues("/v1/tenants/{slug}/recipient-sets/{set_ref}/members/{email_address}", []string{"acme", "vip", "a@example.com"}))
-	assert.Empty(t, pathValues("/v1/tenants", nil))
-	assert.Equal(t, map[string]string{"slug": "acme"}, pathValues("/v1/tenants/{slug}/x/{id}", []string{"acme"}),
+		PathValues("/v1/tenants/{slug}/recipient-sets/{set_ref}/members/{email_address}", []string{"acme", "vip", "a@example.com"}))
+	assert.Empty(t, PathValues("/v1/tenants", nil))
+	assert.Equal(t, map[string]string{"slug": "acme"}, PathValues("/v1/tenants/{slug}/x/{id}", []string{"acme"}),
 		"a missing argument is not invented")
 }
 
