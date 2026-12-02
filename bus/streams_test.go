@@ -76,7 +76,6 @@ func TestStreamMaximumMessageSizesMatchWireContract(t *testing.T) {
 	want := map[string]int32{
 		S3EgressStreamName:       int32(miB),
 		MailLedgerStreamName:     int32(miB),
-		OutboundScanStreamName:   int32(miB),
 		SMTPFeedbackStreamName:   int32(defaultMaxPayload),
 		ReconciliationStreamName: int32(miB),
 		ClientNotifyStreamName:   int32(miB),
@@ -198,7 +197,6 @@ func TestStreamProfileBudgetValidationRejectsIncompleteProfiles(t *testing.T) {
 		maxBytes: map[string]int64{
 			S3EgressStreamName:       2 * giB,
 			MailLedgerStreamName:     giB,
-			OutboundScanStreamName:   giB,
 			SMTPFeedbackStreamName:   giB,
 			ReconciliationStreamName: giB,
 			ClientNotifyStreamName:   giB,
@@ -218,7 +216,6 @@ func TestStreamProfileBudgetValidationRejectsIncompleteProfiles(t *testing.T) {
 		maxBytes: map[string]int64{
 			S3EgressStreamName:       giB,
 			MailLedgerStreamName:     giB,
-			OutboundScanStreamName:   giB,
 			SMTPFeedbackStreamName:   512 * miB,
 			ReconciliationStreamName: 256 * miB,
 			ClientNotifyStreamName:   256 * miB,
@@ -263,8 +260,8 @@ func TestStreamProfileBudgetTotals(t *testing.T) {
 	// egress reserve and the edge buckets are part of the total.
 	edge := 64*miB + 16*miB + 16*miB + 256*miB
 	want := map[string]int64{
-		"development": 8*giB + 256*miB + edge,
-		"production":  16*giB + edge,
+		"development": 7*giB + 256*miB + edge,
+		"production":  15*giB + edge,
 	}
 	for name, expected := range want {
 		profile, err := StreamProfileForEnvironment(name)

@@ -23,8 +23,6 @@ const (
 	MailLedgerSubject           = "mail.events.v1"
 	MailLedgerBatchSubject      = "mail.events.v2"
 	MailLedgerSubjectWildcard   = "mail.events.>"
-	OutboundScanStreamName      = "OUTBOUND_SCAN"
-	OutboundScanSubject         = "outbound.scan.requests.v1"
 	SMTPFeedbackStreamName      = "SMTP_FEEDBACK"
 	SMTPFeedbackSubject         = "feedback.signals.v1"
 	SMTPFeedbackRawSubject      = "feedback.reports.v1"
@@ -121,10 +119,6 @@ var baseStreamDefinitions = []streamDefinition{
 		maxAge: 30 * 24 * time.Hour, maxMsgSize: int32(miB), duplicateWindow: DefaultDuplicateWindow, discard: jetstream.DiscardNew,
 	},
 	{
-		name: OutboundScanStreamName, subjects: []string{OutboundScanSubject},
-		maxAge: 7 * 24 * time.Hour, maxMsgSize: int32(miB), duplicateWindow: DefaultDuplicateWindow, discard: jetstream.DiscardNew,
-	},
-	{
 		name: SMTPFeedbackStreamName, subjects: []string{SMTPFeedbackSubject, SMTPFeedbackRawSubject},
 		maxAge: 30 * 24 * time.Hour, maxMsgSize: int32(defaultMaxPayload), duplicateWindow: DefaultDuplicateWindow, discard: jetstream.DiscardNew,
 	},
@@ -204,7 +198,6 @@ var streamProfiles = map[string]streamProfileValues{
 		maxBytes: map[string]int64{
 			S3EgressStreamName:       giB,
 			MailLedgerStreamName:     giB,
-			OutboundScanStreamName:   giB,
 			SMTPFeedbackStreamName:   512 * miB,
 			ReconciliationStreamName: 256 * miB,
 			ClientNotifyStreamName:   256 * miB,
@@ -221,7 +214,6 @@ var streamProfiles = map[string]streamProfileValues{
 		maxBytes: map[string]int64{
 			S3EgressStreamName:       giB,
 			MailLedgerStreamName:     2 * giB,
-			OutboundScanStreamName:   giB,
 			SMTPFeedbackStreamName:   giB,
 			ReconciliationStreamName: 512 * miB,
 			ClientNotifyStreamName:   512 * miB,
