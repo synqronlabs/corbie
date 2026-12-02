@@ -71,6 +71,7 @@ type Session struct {
 	ID            uuid.UUID
 	UserID        uuid.UUID
 	IdentityID    uuid.UUID
+	IdentityKind  string
 	PlatformAdmin bool
 }
 
@@ -130,7 +131,10 @@ func (s *Sessions) Authenticate(ctx context.Context, token string) (Session, err
 	if err := s.store.TouchAuthSession(ctx, session.ID); err != nil {
 		return Session{}, fmt.Errorf("identity: touch session: %w", err)
 	}
-	return Session{ID: session.ID, UserID: session.UserID, IdentityID: session.IdentityID, PlatformAdmin: row.IsPlatformAdmin}, nil
+	return Session{
+		ID: session.ID, UserID: session.UserID, IdentityID: session.IdentityID,
+		IdentityKind: row.IdentityKind, PlatformAdmin: row.IsPlatformAdmin,
+	}, nil
 }
 
 // Revoke ends a session.

@@ -54,6 +54,47 @@ callback:
       "500": {$ref: "../components/responses.yaml#/InternalServerError"}
       "503": {$ref: "../components/responses.yaml#/ServiceUnavailable"}
 
+passkeyBegin:
+  post:
+    tags: [Identity]
+    operationId: beginPasskeySignIn
+    summary: Start signing in with a passkey
+    description: >-
+      Returns the WebAuthn request options and a ceremony ID. The browser answers them and posts the
+      assertion to finish.
+    security: []
+    requestBody: {required: true, content: {application/json: {schema: {$ref: "../components/schemas/identity.yaml#/PasskeySignInBeginRequest"}}}}
+    responses:
+      "200": {description: The ceremony and its options., headers: {X-Trace-ID: {$ref: "../components/headers.yaml#/TraceID"}}, content: {application/json: {schema: {$ref: "../components/schemas/identity.yaml#/PasskeyCeremony"}}}}
+      "400": {$ref: "../components/responses.yaml#/BadRequest"}
+      "413": {$ref: "../components/responses.yaml#/ContentTooLarge"}
+      "415": {$ref: "../components/responses.yaml#/UnsupportedMediaType"}
+      "422": {$ref: "../components/responses.yaml#/UnprocessableContent"}
+      "429": {$ref: "../components/responses.yaml#/TooManyRequests"}
+      "500": {$ref: "../components/responses.yaml#/InternalServerError"}
+      "503": {$ref: "../components/responses.yaml#/ServiceUnavailable"}
+
+passkeyFinish:
+  post:
+    tags: [Identity]
+    operationId: finishPasskeySignIn
+    summary: Finish signing in with a passkey
+    description: >-
+      Verifies the assertion and returns the dashboard URL carrying a one-time code, valid once for
+      60 seconds. Redeem it with POST /auth/exchange and the original PKCE verifier.
+    security: []
+    requestBody: {required: true, content: {application/json: {schema: {$ref: "../components/schemas/identity.yaml#/PasskeySignInFinishRequest"}}}}
+    responses:
+      "200": {description: The URL to send the browser to., headers: {X-Trace-ID: {$ref: "../components/headers.yaml#/TraceID"}}, content: {application/json: {schema: {$ref: "../components/schemas/identity.yaml#/PasskeySignInFinish"}}}}
+      "400": {$ref: "../components/responses.yaml#/BadRequest"}
+      "401": {$ref: "../components/responses.yaml#/Unauthorized"}
+      "413": {$ref: "../components/responses.yaml#/ContentTooLarge"}
+      "415": {$ref: "../components/responses.yaml#/UnsupportedMediaType"}
+      "422": {$ref: "../components/responses.yaml#/UnprocessableContent"}
+      "429": {$ref: "../components/responses.yaml#/TooManyRequests"}
+      "500": {$ref: "../components/responses.yaml#/InternalServerError"}
+      "503": {$ref: "../components/responses.yaml#/ServiceUnavailable"}
+
 exchange:
   post:
     tags: [Identity]

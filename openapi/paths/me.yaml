@@ -65,6 +65,46 @@ identityLink:
       "500": {$ref: "../components/responses.yaml#/InternalServerError"}
       "503": {$ref: "../components/responses.yaml#/ServiceUnavailable"}
 
+passkeyRegistrationBegin:
+  post:
+    tags: [Identity]
+    operationId: beginPasskeyRegistration
+    summary: Start registering a passkey
+    description: >-
+      Returns the WebAuthn creation options and a ceremony ID. The signed-in user's browser answers
+      them and posts the credential to finish.
+    x-user-bound: true
+    x-required-scopes: []
+    responses:
+      "200": {description: The ceremony and its options., headers: {X-Trace-ID: {$ref: "../components/headers.yaml#/TraceID"}}, content: {application/json: {schema: {$ref: "../components/schemas/identity.yaml#/PasskeyCeremony"}}}}
+      "401": {$ref: "../components/responses.yaml#/Unauthorized"}
+      "429": {$ref: "../components/responses.yaml#/TooManyRequests"}
+      "500": {$ref: "../components/responses.yaml#/InternalServerError"}
+      "503": {$ref: "../components/responses.yaml#/ServiceUnavailable"}
+
+passkeyRegistrationFinish:
+  post:
+    tags: [Identity]
+    operationId: finishPasskeyRegistration
+    summary: Finish registering a passkey
+    description: >-
+      Verifies the browser's credential and attaches it to the signed-in user. A credential already
+      attached to an account is 409.
+    x-user-bound: true
+    x-required-scopes: []
+    requestBody: {required: true, content: {application/json: {schema: {$ref: "../components/schemas/identity.yaml#/PasskeyRegistrationFinishRequest"}}}}
+    responses:
+      "201": {description: The new sign-in method., headers: {X-Trace-ID: {$ref: "../components/headers.yaml#/TraceID"}}, content: {application/json: {schema: {$ref: "../components/schemas/identity.yaml#/SignInMethod"}}}}
+      "400": {$ref: "../components/responses.yaml#/BadRequest"}
+      "401": {$ref: "../components/responses.yaml#/Unauthorized"}
+      "409": {$ref: "../components/responses.yaml#/Conflict"}
+      "413": {$ref: "../components/responses.yaml#/ContentTooLarge"}
+      "415": {$ref: "../components/responses.yaml#/UnsupportedMediaType"}
+      "422": {$ref: "../components/responses.yaml#/UnprocessableContent"}
+      "429": {$ref: "../components/responses.yaml#/TooManyRequests"}
+      "500": {$ref: "../components/responses.yaml#/InternalServerError"}
+      "503": {$ref: "../components/responses.yaml#/ServiceUnavailable"}
+
 identity:
   parameters:
     - {name: identity_id, in: path, required: true, schema: {type: string, format: uuid}}

@@ -133,9 +133,9 @@ func (f *Flow) start(ctx context.Context, providerID, returnTo, challenge string
 	if err != nil {
 		return "", err
 	}
-	returnTo, err = normalizeURL(returnTo)
-	if err != nil || !slices.Contains(f.returnTo, returnTo) {
-		return "", ErrReturnURL
+	returnTo, err = f.ValidateReturnTo(returnTo)
+	if err != nil {
+		return "", err
 	}
 	state, nonce, verifier := random(), random(), random()
 	location, err := provider.AuthURL(ctx, state, nonce, s256(verifier))
@@ -150,6 +150,28 @@ func (f *Flow) start(ctx context.Context, providerID, returnTo, challenge string
 		return "", err
 	}
 	return location, nil
+}
+
+// ValidateReturnTo returns the normalized URL when it is one of the configured dashboard URLs.
+func (f *Flow) ValidateReturnTo(raw string) (string, error) {
+	normalized, err := normalizeURL(raw)
+	if err != nil || !slices.Contains(f.returnTo, normalized) {
+		return "", ErrReturnURL
+	}
+	return normalized, nil
+}
+
+// MintCode stores a one-time sign-in code for the user and identity, bound to the dashboard's PKCE
+// challenge, and returns it. A passkey sign-in uses it so exchange and its binding are unchanged.
+func (f *Flow) MintCode(ctx context.Context, userID, identityID uuid.UUID, challenge string) (string, error) {
+	oneTime, _, err := identity.NewToken(identity.PrefixSignIn)
+	if err != nil {
+		return "", err
+	}
+	if err := f.put(ctx, codeKey+oneTime, signedIn{UserID: userID, IdentityID: identityID, Challenge: challenge}, CodeTTL); err != nil {
+		return "", err
+	}
+	return oneTime, nil
 }
 
 // Callback completes the provider's part and returns where to send the browser: the dashboard's
@@ -191,11 +213,8 @@ func (f *Flow) Callback(ctx context.Context, providerID, state, code, providerEr
 	if err != nil {
 		return "", err
 	}
-	oneTime, _, err := identity.NewToken(identity.PrefixSignIn)
+	oneTime, err := f.MintCode(ctx, userID, identityID, entry.Challenge)
 	if err != nil {
-		return "", err
-	}
-	if err := f.put(ctx, codeKey+oneTime, signedIn{UserID: userID, IdentityID: identityID, Challenge: entry.Challenge}, CodeTTL); err != nil {
 		return "", err
 	}
 	return withQuery(entry.ReturnTo, "code", oneTime), nil

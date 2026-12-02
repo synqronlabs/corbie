@@ -55,6 +55,54 @@ func TestResolveControlPlaneIdentity(t *testing.T) {
 	require.NoError(t, err, "development may use plain HTTP")
 }
 
+func TestResolveControlPlaneIdentityWebAuthn(t *testing.T) {
+	cfg := validIdentity()
+	cfg.WebAuthn = ControlPlaneIdentityWebAuthn{RPID: "Example.COM"}
+	resolved, err := ResolveControlPlaneIdentity("production", cfg)
+	require.NoError(t, err)
+	assert.Equal(t, "example.com", resolved.WebAuthn.RPID)
+	assert.Equal(t, "Corbie", resolved.WebAuthn.RPName, "the display name defaults")
+
+	cfg = validIdentity()
+	cfg.WebAuthn = ControlPlaneIdentityWebAuthn{RPID: "example.com"}
+	_, err = ResolveControlPlaneIdentity("production", cfg)
+	require.NoError(t, err)
+
+	cfg = validIdentity()
+	cfg.WebAuthn = ControlPlaneIdentityWebAuthn{RPID: "other.example"}
+	_, err = ResolveControlPlaneIdentity("production", cfg)
+	require.ErrorContains(t, err, "not a registrable suffix")
+
+	cfg = validIdentity()
+	cfg.WebAuthn = ControlPlaneIdentityWebAuthn{RPID: "https://example.com"}
+	_, err = ResolveControlPlaneIdentity("production", cfg)
+	require.Error(t, err)
+
+	cfg = validIdentity()
+	cfg.WebAuthn = ControlPlaneIdentityWebAuthn{RPID: "co.uk"}
+	cfg.DashboardURLs = []string{"https://app.co.uk/auth/callback"}
+	_, err = ResolveControlPlaneIdentity("production", cfg)
+	require.ErrorContains(t, err, "public suffix")
+
+	cfg = validIdentity()
+	cfg.WebAuthn = ControlPlaneIdentityWebAuthn{RPName: "Corbie"}
+	_, err = ResolveControlPlaneIdentity("production", cfg)
+	require.ErrorContains(t, err, "rp_id")
+
+	dev := validIdentity()
+	dev.PublicURL = "http://localhost:8080"
+	dev.DashboardURLs = []string{"http://localhost:3000/auth/callback"}
+	dev.WebAuthn = ControlPlaneIdentityWebAuthn{RPID: "localhost"}
+	_, err = ResolveControlPlaneIdentity("development", dev)
+	require.NoError(t, err, "development may use localhost")
+
+	local := validIdentity()
+	local.DashboardURLs = []string{"https://app.corbie.localhost:8443/auth/callback"}
+	local.WebAuthn = ControlPlaneIdentityWebAuthn{RPID: "corbie.localhost"}
+	_, err = ResolveControlPlaneIdentity("production", local)
+	require.NoError(t, err, "the local overlay's corbie.localhost is registrable")
+}
+
 func TestResolveControlPlaneIdentitySecretsReadsEachProvider(t *testing.T) {
 	provider := &LocalSecretProvider{data: map[string]any{"services": map[string]any{"controlplane": map[string]any{
 		"oidc": map[string]any{"google": map[string]any{"secret": "g"}, "github": map[string]any{"secret": "h"}},

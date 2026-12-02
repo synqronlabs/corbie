@@ -122,7 +122,10 @@ func (a *Authorizer) human(ctx context.Context, policy Policy, token string) (id
 	if err != nil {
 		return identity.Principal{}, err
 	}
-	p := identity.Principal{Kind: identity.Human, UserID: session.UserID, SessionID: session.ID, IdentityID: session.IdentityID, PlatformAdmin: session.PlatformAdmin}
+	p := identity.Principal{
+		Kind: identity.Human, UserID: session.UserID, SessionID: session.ID,
+		IdentityID: session.IdentityID, IdentityKind: session.IdentityKind, PlatformAdmin: session.PlatformAdmin,
+	}
 	switch {
 	case policy.UserBound:
 		return p, nil

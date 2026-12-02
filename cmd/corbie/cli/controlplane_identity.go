@@ -4,9 +4,12 @@ import (
 	"context"
 	"fmt"
 	"net"
+	"net/url"
 	"strings"
 	"time"
 
+	"github.com/go-webauthn/webauthn/protocol"
+	"github.com/go-webauthn/webauthn/webauthn"
 	"github.com/valkey-io/valkey-go"
 	"github.com/zitadel/oidc/v3/pkg/op"
 
@@ -16,6 +19,7 @@ import (
 	"corbie.sh/controlplane/invite"
 	"corbie.sh/controlplane/me"
 	"corbie.sh/controlplane/member"
+	"corbie.sh/controlplane/passkey"
 	"corbie.sh/controlplane/server"
 	"corbie.sh/identity"
 	"corbie.sh/identity/signin"
@@ -46,6 +50,9 @@ func (a *controlPlaneApp) openIdentity(cfg config.ControlPlaneIdentity, platform
 		return err
 	}
 	if opts.SignIn, err = a.openSignIn(cfg, store.KeyPrefix, tx, sessions); err != nil {
+		return err
+	}
+	if opts.Passkeys, err = a.openPasskeys(cfg, store.KeyPrefix, queries, tx, opts.SignIn); err != nil {
 		return err
 	}
 	if opts.Members, err = member.NewService(member.Options{Store: queries, Tx: tx}); err != nil {
@@ -99,6 +106,53 @@ func (a *controlPlaneApp) openSignIn(cfg config.ControlPlaneIdentity, keyPrefix 
 		}
 	}
 	return signin.NewFlow(providers, cfg.DashboardURLs, store, accounts, sessions, a.logger)
+}
+
+// openPasskeys builds the WebAuthn relying party and the passkey service. Empty configuration
+// disables passkeys; the API operations then answer 503.
+func (a *controlPlaneApp) openPasskeys(cfg config.ControlPlaneIdentity, keyPrefix string, queries *db.Queries, tx api.TxRunner, codes *signin.Flow) (*passkey.Service, error) {
+	if cfg.WebAuthn.RPID == "" {
+		return nil, nil
+	}
+	party, err := webauthn.New(&webauthn.Config{
+		RPID:                  cfg.WebAuthn.RPID,
+		RPDisplayName:         cfg.WebAuthn.RPName,
+		RPOrigins:             dashboardOrigins(cfg.DashboardURLs),
+		AttestationPreference: protocol.PreferNoAttestation,
+		AuthenticatorSelection: protocol.AuthenticatorSelection{
+			ResidentKey:      protocol.ResidentKeyRequirementRequired,
+			UserVerification: protocol.VerificationRequired,
+		},
+	})
+	if err != nil {
+		return nil, fmt.Errorf("passkeys: %w", err)
+	}
+	store, err := signin.NewValkeyStore(a.valkey, strings.Trim(keyPrefix, ":")+":"+signInKeyPrefix)
+	if err != nil {
+		return nil, err
+	}
+	return passkey.NewService(passkey.Options{
+		WebAuthn: party, Store: store, Queries: queries, Tx: tx, Codes: codes, RPID: cfg.WebAuthn.RPID,
+	})
+}
+
+// dashboardOrigins are the unique origins of the configured dashboard URLs, which WebAuthn accepts
+// as ceremony origins.
+func dashboardOrigins(urls []string) []string {
+	seen := make(map[string]bool, len(urls))
+	origins := make([]string, 0, len(urls))
+	for _, raw := range urls {
+		u, err := url.Parse(raw)
+		if err != nil {
+			continue
+		}
+		origin := u.Scheme + "://" + u.Host
+		if !seen[origin] {
+			seen[origin] = true
+			origins = append(origins, origin)
+		}
+	}
+	return origins
 }
 
 // openValkey connects to the Valkey that rate limiting configures.

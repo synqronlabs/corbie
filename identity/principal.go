@@ -28,6 +28,9 @@ type Principal struct {
 	SessionID uuid.UUID
 	// IdentityID is the provider identity a human's session was signed in with.
 	IdentityID uuid.UUID
+	// IdentityKind is that identity's kind: oidc, github, or webauthn. A passkey session carries
+	// no email, so a workspace that requires SSO must not accept it.
+	IdentityKind string
 	// TokenID is the API token a machine's request was made with.
 	TokenID uuid.UUID
 	// InstallationID is the connected-app installation an app's request was made

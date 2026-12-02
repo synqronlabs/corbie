@@ -7,6 +7,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"golang.org/x/net/publicsuffix"
 )
 
 // ControlPlaneIdentity configures sign-in (docs/design/identity.md, decided with the operator on
@@ -18,6 +20,16 @@ type ControlPlaneIdentity struct {
 	DashboardURLs []string                       `koanf:"dashboard_urls"`
 	Sessions      ControlPlaneIdentitySessions   `koanf:"sessions"`
 	Providers     []ControlPlaneIdentityProvider `koanf:"providers"`
+	// WebAuthn configures passkeys. Empty disables them.
+	WebAuthn ControlPlaneIdentityWebAuthn `koanf:"webauthn"`
+}
+
+// ControlPlaneIdentityWebAuthn is the passkey relying party. RPID is the registrable domain every
+// dashboard URL belongs to, and is permanent for the deployment: changing it invalidates every
+// passkey.
+type ControlPlaneIdentityWebAuthn struct {
+	RPID   string `koanf:"rp_id"`
+	RPName string `koanf:"rp_name"`
 }
 
 // ControlPlaneIdentitySessions are the session lifetimes; zero takes the defaults, 720 and 168
@@ -89,7 +101,63 @@ func ResolveControlPlaneIdentity(env string, cfg ControlPlaneIdentity) (ControlP
 		seen[p.ID] = true
 		cfg.Providers[i] = p
 	}
+	if err := resolveWebAuthn(&cfg, secure); err != nil {
+		return cfg, err
+	}
 	return cfg, nil
+}
+
+// resolveWebAuthn checks the passkey relying party: disabled when empty, otherwise both fields are
+// required and the RP ID must be a registrable suffix of every dashboard URL's host. The RP ID is
+// permanent; changing it invalidates every existing passkey.
+func resolveWebAuthn(cfg *ControlPlaneIdentity, secure bool) error {
+	rpID := strings.ToLower(strings.TrimSpace(cfg.WebAuthn.RPID))
+	rpName := strings.TrimSpace(cfg.WebAuthn.RPName)
+	if rpID == "" && rpName == "" {
+		return nil
+	}
+	if rpID == "" {
+		return fmt.Errorf("control_plane.identity.webauthn.rp_id must name the relying party ID")
+	}
+	if rpName == "" {
+		rpName = "Corbie"
+	}
+	if err := checkRPID(rpID, secure); err != nil {
+		return err
+	}
+	if err := checkDashboardSuffix(rpID, cfg.DashboardURLs); err != nil {
+		return err
+	}
+	cfg.WebAuthn = ControlPlaneIdentityWebAuthn{RPID: rpID, RPName: rpName}
+	return nil
+}
+
+// checkRPID refuses a value that cannot be a WebAuthn relying party ID: it must be a domain, not a
+// URL, and not a public suffix. Development may use localhost.
+func checkRPID(rpID string, secure bool) error {
+	local := rpID == "localhost" && !secure
+	if strings.ContainsAny(rpID, ":/ ") || (!strings.Contains(rpID, ".") && !local) {
+		return fmt.Errorf("control_plane.identity.webauthn.rp_id must be a registrable domain without a scheme, port, or path")
+	}
+	if suffix, _ := publicsuffix.PublicSuffix(rpID); suffix == rpID && !local {
+		return fmt.Errorf("control_plane.identity.webauthn.rp_id must not be a public suffix")
+	}
+	return nil
+}
+
+// checkDashboardSuffix refuses an RP ID that no dashboard URL's host is scoped to.
+func checkDashboardSuffix(rpID string, urls []string) error {
+	for i, raw := range urls {
+		u, err := url.Parse(raw)
+		if err != nil {
+			return fmt.Errorf("control_plane.identity.dashboard_urls[%d]: %w", i, err)
+		}
+		host := strings.ToLower(u.Hostname())
+		if host != rpID && !strings.HasSuffix(host, "."+rpID) {
+			return fmt.Errorf("control_plane.identity.webauthn.rp_id %q is not a registrable suffix of dashboard_urls[%d] host %q", rpID, i, host)
+		}
+	}
+	return nil
 }
 
 func resolveProvider(i int, p ControlPlaneIdentityProvider, secure bool) (ControlPlaneIdentityProvider, error) {

@@ -65,6 +65,34 @@ WHERE approved_by = $1;
 DELETE FROM users
 WHERE id = $1;
 
+-- name: CreateWebAuthnCredential :one
+INSERT INTO webauthn_credentials (identity_id, rp_id, credential, aaguid, sign_count)
+VALUES (sqlc.arg('identity_id'), sqlc.arg('rp_id'), sqlc.arg('credential'), sqlc.arg('aaguid'), sqlc.arg('sign_count'))
+RETURNING *;
+
+-- name: GetWebAuthnCredential :one
+SELECT * FROM webauthn_credentials
+WHERE identity_id = $1;
+
+-- name: ListWebAuthnCredentialsByUser :many
+-- The credential records of every passkey the user has, for the WebAuthn user object and the
+-- registration exclude list.
+SELECT c.*
+FROM webauthn_credentials AS c
+JOIN user_identities AS i ON i.id = c.identity_id
+WHERE i.user_id = $1
+ORDER BY c.created_at, c.identity_id;
+
+-- name: UpdateWebAuthnCredentialUsage :one
+-- The library requires the credential record, including the sign count and flags, to be written
+-- back after every successful sign-in.
+UPDATE webauthn_credentials
+SET credential = sqlc.arg('credential'),
+    sign_count = sqlc.arg('sign_count'),
+    last_used_at = CURRENT_TIMESTAMP
+WHERE identity_id = sqlc.arg('identity_id')
+RETURNING *;
+
 -- name: CreateAuthSession :one
 INSERT INTO auth_sessions (token_hash, user_id, identity_id, expires_at)
 VALUES ($1, $2, $3, $4)
@@ -73,9 +101,10 @@ RETURNING *;
 -- name: GetAuthSessionByTokenHash :one
 -- The session a bearer token names, with its user's state. Expiry and revocation are the caller's
 -- to check, so it can tell them apart in its logs.
-SELECT sqlc.embed(s), u.status AS user_status, u.is_platform_admin
+SELECT sqlc.embed(s), u.status AS user_status, u.is_platform_admin, i.provider_kind AS identity_kind
 FROM auth_sessions s
 JOIN users u ON u.id = s.user_id
+JOIN user_identities i ON i.id = s.identity_id
 WHERE s.token_hash = $1;
 
 -- name: TouchAuthSession :exec

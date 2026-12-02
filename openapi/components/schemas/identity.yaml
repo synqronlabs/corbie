@@ -51,6 +51,76 @@ SignInExchangeRequest:
       maxLength: 128
       pattern: "^[A-Za-z0-9._~-]+$"
 
+PasskeyCeremony:
+  type: object
+  additionalProperties: false
+  required: [ceremony_id, public_key]
+  properties:
+    ceremony_id:
+      type: string
+      description: Names this ceremony when its finish operation is called; single-use and short-lived.
+      minLength: 43
+      maxLength: 43
+      pattern: "^[A-Za-z0-9_-]+$"
+    public_key:
+      type: object
+      description: The WebAuthn options to pass to navigator.credentials.create() or get().
+      additionalProperties: true
+      x-openapi-contract-freeform: true
+
+PasskeyResponse:
+  type: object
+  additionalProperties: true
+  description: The browser's PublicKeyCredential, posted back unchanged from the WebAuthn API.
+  x-openapi-contract-freeform: true
+
+PasskeyRegistrationFinishRequest:
+  type: object
+  additionalProperties: false
+  required: [ceremony_id, credential]
+  properties:
+    ceremony_id:
+      type: string
+      minLength: 43
+      maxLength: 43
+      pattern: "^[A-Za-z0-9_-]+$"
+    credential: { $ref: "#/PasskeyResponse" }
+
+PasskeySignInBeginRequest:
+  type: object
+  additionalProperties: false
+  required: [return_to, code_challenge]
+  properties:
+    return_to: { type: string, format: uri, maxLength: 2048 }
+    code_challenge:
+      type: string
+      description: The S256 PKCE challenge (RFC 7636) of the verifier the dashboard redeems the code with.
+      minLength: 43
+      maxLength: 43
+      pattern: "^[A-Za-z0-9_-]+$"
+
+PasskeySignInFinishRequest:
+  type: object
+  additionalProperties: false
+  required: [ceremony_id, credential]
+  properties:
+    ceremony_id:
+      type: string
+      minLength: 43
+      maxLength: 43
+      pattern: "^[A-Za-z0-9_-]+$"
+    credential: { $ref: "#/PasskeyResponse" }
+
+PasskeySignInFinish:
+  type: object
+  additionalProperties: false
+  required: [redirect_to]
+  properties:
+    redirect_to:
+      type: string
+      format: uri
+      description: The dashboard URL with the one-time code, to navigate the browser to.
+
 Session:
   type: object
   additionalProperties: false

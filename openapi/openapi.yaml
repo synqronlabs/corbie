@@ -58,6 +58,10 @@ paths:
     $ref: "./paths/auth.yaml#/start"
   /v1/auth/providers/{provider_id}/callback:
     $ref: "./paths/auth.yaml#/callback"
+  /v1/auth/passkeys/begin:
+    $ref: "./paths/auth.yaml#/passkeyBegin"
+  /v1/auth/passkeys/finish:
+    $ref: "./paths/auth.yaml#/passkeyFinish"
   /v1/auth/exchange:
     $ref: "./paths/auth.yaml#/exchange"
   /v1/me:
@@ -68,6 +72,10 @@ paths:
     $ref: "./paths/me.yaml#/identityLink"
   /v1/me/identities/{identity_id}:
     $ref: "./paths/me.yaml#/identity"
+  /v1/me/identities/webauthn/begin:
+    $ref: "./paths/me.yaml#/passkeyRegistrationBegin"
+  /v1/me/identities/webauthn/finish:
+    $ref: "./paths/me.yaml#/passkeyRegistrationFinish"
   /v1/me/session:
     $ref: "./paths/me.yaml#/session"
   /v1/workspaces:

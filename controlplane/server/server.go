@@ -28,6 +28,7 @@ import (
 	"corbie.sh/controlplane/listener"
 	"corbie.sh/controlplane/me"
 	"corbie.sh/controlplane/member"
+	"corbie.sh/controlplane/passkey"
 	"corbie.sh/controlplane/quota"
 	"corbie.sh/controlplane/ratelimit"
 	"corbie.sh/controlplane/recipientset"
@@ -111,6 +112,7 @@ type Options struct {
 	APITokens     *apitoken.Service
 	Me            *me.Service
 	SignIn        *idsignin.Flow
+	Passkeys      *passkey.Service
 	ConnectedApps *connectedapp.Service
 	// ErrorTables are the resources' error-to-problem tables, joined with the server's own into the
 	// one mapping (core/ARCHITECTURE.md, "Errors map to HTTP once").
@@ -150,6 +152,7 @@ type handler struct {
 	*apitokenAPI
 	*meAPI
 	*signinAPI
+	*passkeyAPI
 	*connectedAppsAPI
 	unimplemented
 }
@@ -181,6 +184,7 @@ type (
 	apitokenAPI       = apitoken.Handler
 	meAPI             = me.Handler
 	signinAPI         = signin.Handler
+	passkeyAPI        = passkey.Handler
 	connectedAppsAPI  = connectedapp.Handler
 )
 
@@ -191,7 +195,7 @@ var resourceErrors = [][]api.Mapping{
 	suppression.Errors, recipientset.Errors, relay.Errors, webhook.Errors, storage.Errors,
 	forwarding.Errors, audit.Errors, ratelimit.Errors, quota.Errors, routingscript.Errors,
 	ippool.Errors, analytics.Errors, member.Errors, invite.Errors, apitoken.Errors,
-	me.Errors, signin.Errors, connectedapp.Errors,
+	me.Errors, signin.Errors, passkey.Errors, connectedapp.Errors,
 }
 
 // compose builds the handler every operation is answered by.
@@ -225,6 +229,7 @@ func compose(opts Options, problems *api.Errors) (handler, error) {
 		apitokenAPI:       apitoken.NewHandler(opts.APITokens, problems),
 		meAPI:             me.NewHandler(opts.Me, problems),
 		signinAPI:         signIn,
+		passkeyAPI:        passkey.NewHandler(opts.Passkeys, problems),
 		connectedAppsAPI:  connectedapp.NewHandler(opts.ConnectedApps, problems),
 	}, nil
 }
