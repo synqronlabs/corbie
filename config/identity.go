@@ -44,8 +44,12 @@ type ControlPlaneIdentityProvider struct {
 	ID          string `koanf:"id"`
 	Kind        string `koanf:"kind"`
 	DisplayName string `koanf:"display_name"`
-	// Issuer is the OIDC issuer; for GitHub it is empty.
-	Issuer          string    `koanf:"issuer"`
+	// Issuer is the OIDC issuer discovery uses; for GitHub it is empty.
+	Issuer string `koanf:"issuer"`
+	// IssuerTemplate optionally names the issuers an ID token may carry, with {tenantid} standing
+	// for one non-empty path-safe segment, as Microsoft's multi-tenant endpoint issues tokens.
+	// Issuer remains the exact discovery issuer, so a template provider still names one.
+	IssuerTemplate  string    `koanf:"issuer_template"`
 	ClientID        string    `koanf:"client_id"`
 	ClientSecretRef SecretRef `koanf:"client_secret_ref"`
 	Scopes          []string  `koanf:"scopes"`
@@ -163,6 +167,7 @@ func checkDashboardSuffix(rpID string, urls []string) error {
 func resolveProvider(i int, p ControlPlaneIdentityProvider, secure bool) (ControlPlaneIdentityProvider, error) {
 	key := fmt.Sprintf("control_plane.identity.providers[%d]", i)
 	p.ID, p.Kind, p.Issuer, p.ClientID = strings.TrimSpace(p.ID), strings.TrimSpace(p.Kind), strings.TrimSpace(p.Issuer), strings.TrimSpace(p.ClientID)
+	p.IssuerTemplate = strings.TrimSpace(p.IssuerTemplate)
 	if !providerIDPattern.MatchString(p.ID) || len(p.ID) > 63 {
 		return p, fmt.Errorf("%s.id must be lowercase letters, digits, and inner hyphens", key)
 	}
@@ -174,9 +179,17 @@ func resolveProvider(i int, p ControlPlaneIdentityProvider, secure bool) (Contro
 		if err := checkURL(key+".issuer", p.Issuer, secure); err != nil {
 			return p, err
 		}
+		if p.IssuerTemplate != "" {
+			if err := checkIssuerTemplate(key+".issuer_template", p.IssuerTemplate, secure); err != nil {
+				return p, err
+			}
+		}
 	case "github":
 		if p.Issuer != "" {
 			return p, fmt.Errorf("%s.issuer is not used for github", key)
+		}
+		if p.IssuerTemplate != "" {
+			return p, fmt.Errorf("%s.issuer_template is not used for github", key)
 		}
 	default:
 		return p, fmt.Errorf("%s.kind must be oidc or github", key)
@@ -188,6 +201,39 @@ func resolveProvider(i int, p ControlPlaneIdentityProvider, secure bool) (Contro
 		return p, fmt.Errorf("%s.client_secret_ref must name the client secret", key)
 	}
 	return p, nil
+}
+
+// issuerTemplatePlaceholder stands for one tenant in an OIDC provider's issuer template.
+const issuerTemplatePlaceholder = "{tenantid}"
+
+// checkIssuerTemplate requires a whole-path-segment placeholder and an absolute, secure URL once
+// the placeholder is filled.
+func checkIssuerTemplate(key, template string, secure bool) error {
+	if strings.Count(template, issuerTemplatePlaceholder) != 1 {
+		return fmt.Errorf("%s must contain exactly one %s placeholder", key, issuerTemplatePlaceholder)
+	}
+	if !issuerTemplateIsSegment(template) {
+		return fmt.Errorf("%s must place %s as a whole path segment", key, issuerTemplatePlaceholder)
+	}
+	return checkURL(key, strings.Replace(template, issuerTemplatePlaceholder, "tenant", 1), secure)
+}
+
+// issuerTemplateIsSegment reports whether the placeholder sits between path separators rather
+// than inside the host, a path segment's text, the query, or the fragment.
+func issuerTemplateIsSegment(template string) bool {
+	at := strings.Index(template, issuerTemplatePlaceholder)
+	scheme := strings.Index(template, "://")
+	if scheme < 0 || at < 0 {
+		return false
+	}
+	path := strings.IndexAny(template[scheme+3:], "/?#")
+	if path < 0 {
+		return false
+	}
+	path += scheme + 3
+	end := at + len(issuerTemplatePlaceholder)
+	return at > path && template[at-1] == '/' &&
+		(end == len(template) || strings.ContainsRune("/?#", rune(template[end])))
 }
 
 // checkURL requires an absolute URL with a host, HTTPS when secure.

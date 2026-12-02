@@ -103,6 +103,40 @@ func TestResolveControlPlaneIdentityWebAuthn(t *testing.T) {
 	require.NoError(t, err, "the local overlay's corbie.localhost is registrable")
 }
 
+func TestResolveControlPlaneIdentityIssuerTemplate(t *testing.T) {
+	cfg := validIdentity()
+	cfg.Providers[0].IssuerTemplate = "https://login.microsoftonline.com/{tenantid}/v2.0"
+	resolved, err := ResolveControlPlaneIdentity("production", cfg)
+	require.NoError(t, err)
+	assert.Equal(t, "https://login.microsoftonline.com/{tenantid}/v2.0", resolved.Providers[0].IssuerTemplate)
+
+	for name, template := range map[string]string{
+		"no placeholder":   "https://login.microsoftonline.com/common/v2.0",
+		"two placeholders": "https://login.microsoftonline.com/{tenantid}/{tenantid}",
+		"in the host":      "https://{tenantid}.example.com/v2.0",
+		"partial segment":  "https://login.microsoftonline.com/tenant-{tenantid}/v2.0",
+		"in the query":     "https://login.microsoftonline.com/v2.0?tenant={tenantid}",
+		"relative":         "/{tenantid}/v2.0",
+	} {
+		t.Run(name, func(t *testing.T) {
+			cfg := validIdentity()
+			cfg.Providers[0].IssuerTemplate = template
+			_, err := ResolveControlPlaneIdentity("production", cfg)
+			require.Error(t, err)
+		})
+	}
+
+	cfg = validIdentity()
+	cfg.Providers[0].IssuerTemplate = "http://login.microsoftonline.com/{tenantid}/v2.0"
+	_, err = ResolveControlPlaneIdentity("production", cfg)
+	require.ErrorContains(t, err, "https")
+
+	cfg = validIdentity()
+	cfg.Providers[1].IssuerTemplate = "https://github.com/{tenantid}"
+	_, err = ResolveControlPlaneIdentity("production", cfg)
+	require.ErrorContains(t, err, "not used for github")
+}
+
 func TestResolveControlPlaneIdentitySecretsReadsEachProvider(t *testing.T) {
 	provider := &LocalSecretProvider{data: map[string]any{"services": map[string]any{"controlplane": map[string]any{
 		"oidc": map[string]any{"google": map[string]any{"secret": "g"}, "github": map[string]any{"secret": "h"}},

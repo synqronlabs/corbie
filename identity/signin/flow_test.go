@@ -91,6 +91,8 @@ type issuer struct {
 	nonces  map[string]string // code -> nonce
 	subject string
 	nonce   func(string) string
+	// tokenIssuer is the iss claim the token endpoint signs; empty uses the server URL.
+	tokenIssuer string
 }
 
 func newIssuer(t *testing.T) *issuer {
@@ -114,12 +116,17 @@ func newIssuer(t *testing.T) *issuer {
 	})
 	mux.HandleFunc("POST /token", func(w http.ResponseWriter, r *http.Request) {
 		require.NoError(t, r.ParseForm())
+		require.NotEmpty(t, r.PostForm.Get("code_verifier"), "the code exchange keeps PKCE")
 		code := r.PostForm.Get("code")
 		signer, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.RS256, Key: key}, (&jose.SignerOptions{}).WithHeader("kid", "k1"))
 		require.NoError(t, err)
 		now := time.Now()
+		tokenIssuer := iss.tokenIssuer
+		if tokenIssuer == "" {
+			tokenIssuer = base
+		}
 		claims, _ := json.Marshal(map[string]any{
-			"iss": base, "sub": iss.subject, "aud": "client", "exp": now.Add(time.Minute).Unix(), "iat": now.Unix(),
+			"iss": tokenIssuer, "sub": iss.subject, "aud": "client", "exp": now.Add(time.Minute).Unix(), "iat": now.Unix(),
 			"nonce": iss.nonce(iss.nonces[code]), "email": "ada@example.com", "email_verified": true, "name": "Ada",
 		})
 		signed, err := signer.Sign(claims)
@@ -155,11 +162,22 @@ type fixture struct {
 
 func newFixture(t *testing.T) fixture {
 	t.Helper()
+	return newFixtureWith(t, nil)
+}
+
+// newFixtureWith builds a flow around one OIDC provider, letting a test set the provider's issuer
+// template and the issuer the token endpoint signs.
+func newFixtureWith(t *testing.T, configure func(*issuer, *signin.ProviderConfig)) fixture {
+	t.Helper()
 	iss := newIssuer(t)
-	provider := signin.NewOIDC(signin.ProviderConfig{
+	cfg := signin.ProviderConfig{
 		ID: "dex", DisplayName: "Dex", Issuer: iss.server.URL, ClientID: "client", ClientSecret: "secret",
 		RedirectURI: "https://api.example.com/v1/auth/providers/dex/callback",
-	})
+	}
+	if configure != nil {
+		configure(iss, &cfg)
+	}
+	provider := signin.NewOIDC(cfg)
 	f := fixture{store: &memory{entries: map[string][]byte{}}, users: &users{}, sessions: &sessions{}, issuer: iss}
 	var err error
 	f.flow, err = signin.NewFlow([]signin.Provider{provider}, []string{dashboard}, f.store, f.users, f.sessions, slog.New(slog.DiscardHandler))
@@ -258,6 +276,65 @@ func TestSignInRefusesAnIDTokenWithAnotherNonce(t *testing.T) {
 	landing := f.signIn(t, "v")
 	assert.Equal(t, "access_denied", mustQuery(t, landing).Get("error"))
 	assert.Empty(t, f.users.seen, "no user is found or created from an unverified token")
+}
+
+func TestAnIDTokenIssuerMustMatchTheConfiguredIssuer(t *testing.T) {
+	f := newFixture(t)
+	f.issuer.tokenIssuer = "https://other.example"
+	landing := f.signIn(t, "v")
+	assert.Equal(t, "access_denied", mustQuery(t, landing).Get("error"), "a provider without a template verifies its exact issuer")
+	assert.Empty(t, f.users.seen)
+}
+
+func TestATemplateProviderAcceptsATenantIssuer(t *testing.T) {
+	f := newFixtureWith(t, func(iss *issuer, cfg *signin.ProviderConfig) {
+		iss.tokenIssuer = iss.server.URL + "/contoso.onmicrosoft.com/v2.0"
+		cfg.IssuerTemplate = iss.server.URL + "/{tenantid}/v2.0"
+	})
+	landing := f.signIn(t, "v")
+	require.Len(t, f.users.seen, 1, mustQuery(t, landing).Get("error"))
+	assert.Equal(t, f.issuer.server.URL+"/contoso.onmicrosoft.com/v2.0", f.users.seen[0].Issuer)
+}
+
+func TestATemplateProviderRefusesANonMatchingIssuer(t *testing.T) {
+	f := newFixtureWith(t, func(iss *issuer, cfg *signin.ProviderConfig) {
+		iss.tokenIssuer = "https://evil.example/contoso.onmicrosoft.com/v2.0"
+		cfg.IssuerTemplate = iss.server.URL + "/{tenantid}/v2.0"
+	})
+	landing := f.signIn(t, "v")
+	assert.Equal(t, "access_denied", mustQuery(t, landing).Get("error"))
+	assert.Empty(t, f.users.seen)
+}
+
+func TestATemplateProviderStillChecksTheNonce(t *testing.T) {
+	f := newFixtureWith(t, func(iss *issuer, cfg *signin.ProviderConfig) {
+		iss.nonce = func(string) string { return "replayed" }
+		iss.tokenIssuer = iss.server.URL + "/contoso.onmicrosoft.com/v2.0"
+		cfg.IssuerTemplate = iss.server.URL + "/{tenantid}/v2.0"
+	})
+	landing := f.signIn(t, "v")
+	assert.Equal(t, "access_denied", mustQuery(t, landing).Get("error"))
+	assert.Empty(t, f.users.seen, "a template chooses only the issuer, not the other checks")
+}
+
+func TestATemplateProviderRefusesAnUnsafeTenantSegment(t *testing.T) {
+	for name, tenant := range map[string]string{
+		"empty":   "",
+		"slash":   "a/b",
+		"dot dot": "..",
+		"space":   "a b",
+		"query":   "a?b",
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixtureWith(t, func(iss *issuer, cfg *signin.ProviderConfig) {
+				iss.tokenIssuer = iss.server.URL + "/" + tenant + "/v2.0"
+				cfg.IssuerTemplate = iss.server.URL + "/{tenantid}/v2.0"
+			})
+			landing := f.signIn(t, "v")
+			assert.Equal(t, "access_denied", mustQuery(t, landing).Get("error"))
+			assert.Empty(t, f.users.seen)
+		})
+	}
 }
 
 func TestSignInRefusesADisabledUser(t *testing.T) {

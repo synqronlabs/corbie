@@ -95,7 +95,8 @@ func (a *controlPlaneApp) openSignIn(cfg config.ControlPlaneIdentity, keyPrefix 
 	providers := make([]signin.Provider, len(cfg.Providers))
 	for i, p := range cfg.Providers {
 		providerCfg := signin.ProviderConfig{
-			ID: p.ID, Kind: p.Kind, DisplayName: p.DisplayName, Issuer: p.Issuer, ClientID: p.ClientID,
+			ID: p.ID, Kind: p.Kind, DisplayName: p.DisplayName, Issuer: p.Issuer,
+			IssuerTemplate: p.IssuerTemplate, ClientID: p.ClientID,
 			ClientSecret: p.ClientSecret, Scopes: p.Scopes,
 			RedirectURI: cfg.PublicURL + "/v1/auth/providers/" + p.ID + "/callback",
 		}

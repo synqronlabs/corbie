@@ -48,6 +48,9 @@ type ProviderConfig struct {
 	ClientID     string
 	ClientSecret string
 	Scopes       []string
+	// IssuerTemplate optionally admits ID token issuers whose {tenantid} is one non-empty path-safe
+	// segment, as Microsoft's multi-tenant endpoint issues them. Issuer stays the discovery issuer.
+	IssuerTemplate string
 	// RedirectURI is this provider's callback on the control plane.
 	RedirectURI string
 	// HTTPClient talks to the provider; nil uses http.DefaultClient.
@@ -125,6 +128,9 @@ func (p *oidcProvider) Exchange(ctx context.Context, code, verifier, nonce strin
 	if err != nil {
 		return Claims{}, err
 	}
+	if p.cfg.IssuerTemplate != "" {
+		return p.exchangeTemplate(ctx, party, code, verifier, nonce)
+	}
 	tokens, err := rp.CodeExchange[*oidc.IDTokenClaims](context.WithValue(ctx, nonceKey{}, nonce), code, party, rp.WithCodeVerifier(verifier))
 	if err != nil {
 		return Claims{}, fmt.Errorf("signin: %s code exchange: %w", p.cfg.ID, err)
@@ -132,7 +138,84 @@ func (p *oidcProvider) Exchange(ctx context.Context, code, verifier, nonce strin
 	if tokens.IDTokenClaims == nil {
 		return Claims{}, fmt.Errorf("signin: %s returned no ID token", p.cfg.ID)
 	}
-	c := tokens.IDTokenClaims
+	return claimsFrom(tokens.IDTokenClaims), nil
+}
+
+// issuerTenantPlaceholder stands for one tenant in an issuer template.
+const issuerTenantPlaceholder = "{tenantid}"
+
+// exchangeTemplate redeems the code itself so it can read the ID token's unverified issuer and
+// choose the verifier's expected issuer from the provider's template. The token then goes through
+// the library's verifier, so signature, audience, nonce, expiry, and signing algorithms stay
+// library-enforced.
+func (p *oidcProvider) exchangeTemplate(ctx context.Context, party rp.RelyingParty, code, verifier, nonce string) (Claims, error) {
+	ctx = context.WithValue(ctx, nonceKey{}, nonce)
+	ctx = context.WithValue(ctx, oauth2.HTTPClient, party.HttpClient())
+	token, err := party.OAuthConfig().Exchange(ctx, code, oauth2.VerifierOption(verifier))
+	if err != nil {
+		return Claims{}, fmt.Errorf("signin: %s code exchange: %w", p.cfg.ID, err)
+	}
+	idToken, ok := token.Extra("id_token").(string)
+	if !ok || idToken == "" {
+		return Claims{}, fmt.Errorf("signin: %s returned no ID token", p.cfg.ID)
+	}
+	issuer, err := templateIssuer(p.cfg.IssuerTemplate, idToken)
+	if err != nil {
+		return Claims{}, fmt.Errorf("signin: %s: %w", p.cfg.ID, err)
+	}
+	tokenVerifier := *party.IDTokenVerifier()
+	tokenVerifier.Issuer = issuer
+	claims, err := rp.VerifyTokens[*oidc.IDTokenClaims](ctx, token.AccessToken, idToken, &tokenVerifier)
+	if err != nil {
+		return Claims{}, fmt.Errorf("signin: %s ID token: %w", p.cfg.ID, err)
+	}
+	return claimsFrom(claims), nil
+}
+
+// templateIssuer returns the ID token's issuer when it is the template with one non-empty,
+// path-safe tenant segment. The issuer is read without verification only to select what the
+// library's verifier must then prove.
+func templateIssuer(template, idToken string) (string, error) {
+	var claims struct {
+		Issuer string `json:"iss"`
+	}
+	if _, err := oidc.ParseToken(idToken, &claims); err != nil {
+		return "", err
+	}
+	prefix, suffix, ok := strings.Cut(template, issuerTenantPlaceholder)
+	if !ok || strings.Contains(suffix, issuerTenantPlaceholder) {
+		return "", errors.New("the issuer template does not name exactly one tenant")
+	}
+	if len(claims.Issuer) <= len(prefix)+len(suffix) ||
+		!strings.HasPrefix(claims.Issuer, prefix) || !strings.HasSuffix(claims.Issuer, suffix) {
+		return "", fmt.Errorf("issuer %q does not match the issuer template", claims.Issuer)
+	}
+	tenant := claims.Issuer[len(prefix) : len(claims.Issuer)-len(suffix)]
+	if !pathSafeSegment(tenant) {
+		return "", fmt.Errorf("issuer %q has an unsafe tenant segment", claims.Issuer)
+	}
+	return claims.Issuer, nil
+}
+
+// pathSafeSegment reports whether s can stand alone as one URL path segment: unreserved
+// characters only, and neither "." nor "..".
+func pathSafeSegment(s string) bool {
+	if s == "" || s == "." || s == ".." {
+		return false
+	}
+	for i := range len(s) {
+		c := s[i]
+		if ('a' <= c && c <= 'z') || ('A' <= c && c <= 'Z') || ('0' <= c && c <= '9') ||
+			c == '-' || c == '.' || c == '_' || c == '~' {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
+// claimsFrom maps a verified ID token to the sign-in claims.
+func claimsFrom(c *oidc.IDTokenClaims) Claims {
 	name := c.Name
 	if name == "" {
 		name = strings.TrimSpace(c.GivenName + " " + c.FamilyName)
@@ -140,7 +223,7 @@ func (p *oidcProvider) Exchange(ctx context.Context, code, verifier, nonce strin
 	return Claims{
 		Issuer: c.Issuer, Subject: c.Subject, Kind: "oidc",
 		Email: c.Email, EmailVerified: bool(c.EmailVerified), Name: name,
-	}, nil
+	}
 }
 
 // withParam adds one query parameter to an authorization URL.
