@@ -65,10 +65,11 @@ type Store interface {
 
 // Service holds the connected-app operations.
 type Service struct {
-	store  Store
-	tx     api.TxRunner
-	crypto op.Crypto
-	now    func() time.Time
+	store   Store
+	tx      api.TxRunner
+	crypto  op.Crypto
+	limiter ClientLimiter
+	now     func() time.Time
 }
 
 // Options are what a Service is built from. Store, Tx, and Crypto are required.
@@ -76,7 +77,9 @@ type Options struct {
 	Store  Store
 	Tx     api.TxRunner
 	Crypto op.Crypto
-	Now    func() time.Time
+	// Limiter caps the device flow per client. Nil leaves it to the per-address limits.
+	Limiter ClientLimiter
+	Now     func() time.Time
 }
 
 // NewService checks the dependencies and returns the Service.
@@ -88,7 +91,7 @@ func NewService(opts Options) (*Service, error) {
 	if now == nil {
 		now = time.Now
 	}
-	return &Service{store: opts.Store, tx: opts.Tx, crypto: opts.Crypto, now: now}, nil
+	return &Service{store: opts.Store, tx: opts.Tx, crypto: opts.Crypto, limiter: opts.Limiter, now: now}, nil
 }
 
 // Verification is what the consent page shows for one user code.
@@ -146,6 +149,9 @@ func (s *Service) Verification(ctx context.Context, userID uuid.UUID, code strin
 	if err != nil {
 		return Verification{}, err
 	}
+	if err := s.allowClient(ctx, row.ClientID); err != nil {
+		return Verification{}, err
+	}
 	memberships, err := s.store.ListMembershipsByUser(ctx, userID)
 	if err != nil {
 		return Verification{}, fmt.Errorf("connectedapp: list memberships: %w", err)
@@ -167,6 +173,9 @@ func (s *Service) Verification(ctx context.Context, userID uuid.UUID, code strin
 func (s *Service) Decide(ctx context.Context, p identity.Principal, d Decide) error {
 	row, err := s.deviceByUserCode(ctx, d.UserCode)
 	if err != nil {
+		return err
+	}
+	if err := s.allowClient(ctx, row.ClientID); err != nil {
 		return err
 	}
 	if !d.Approve {

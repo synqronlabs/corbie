@@ -3,6 +3,8 @@ package server
 import (
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -36,6 +38,26 @@ func TestLimitEndpointRefusesPastTheBurst(t *testing.T) {
 	otherResponse := httptest.NewRecorder()
 	handler.ServeHTTP(otherResponse, other)
 	assert.Equal(t, http.StatusNoContent, otherResponse.Code, "another address has its own bucket")
+}
+
+func TestLimitEndpointByClientSharesOneBucketPerClient(t *testing.T) {
+	limiter := rootlimit.NewMemoryLimiter(0)
+	handler := LimitEndpointByClient(limiter, 6, 1)(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	request := func(clientID string) *httptest.ResponseRecorder {
+		body := strings.NewReader(url.Values{"client_id": {clientID}}.Encode())
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/oauth/token", body)
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		return rec
+	}
+
+	require.Equal(t, http.StatusNoContent, request("client-a").Code)
+	assert.Equal(t, http.StatusTooManyRequests, request("client-a").Code, "the same client shares its bucket")
+	assert.Equal(t, http.StatusNoContent, request("client-b").Code, "another client has its own bucket")
+	assert.Equal(t, http.StatusNoContent, request("").Code, "a request without a client id is left to the address limit")
 }
 
 func TestClientAddressPrefersTheForwardedAddress(t *testing.T) {

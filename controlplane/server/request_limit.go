@@ -14,6 +14,7 @@ import (
 
 	"corbie.sh/controlplane/api"
 	"corbie.sh/controlplane/api/gen"
+	"corbie.sh/controlplane/connectedapp"
 	"corbie.sh/controlplane/ratelimit"
 	rootlimit "corbie.sh/ratelimit"
 )
@@ -150,6 +151,32 @@ func LimitEndpoint(limiter OperationLimiter, name string, requestsPerMinute floa
 		})
 	}
 }
+
+// LimitEndpointByClient wraps a handler mounted outside the generated API (the device-flow
+// endpoints) with a cap keyed by the OAuth client ID in the request form, in addition to the
+// per-address limit. The device-flow operations share one bucket per client. A request with no
+// client ID is left to the per-address limit.
+func LimitEndpointByClient(limiter OperationLimiter, requestsPerMinute float64, burst int) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			clientID := strings.TrimSpace(r.FormValue("client_id"))
+			if limiter != nil && clientID != "" && len(clientID) <= maxClientIDLength {
+				if _, err := limiter.Reserve(r.Context(), []rootlimit.Bucket{{
+					Key: connectedapp.ClientBucket(clientID), RatePerMinute: requestsPerMinute, Burst: burst, TokenCost: 1,
+					StateTTL: stateTTL(requestsPerMinute, burst),
+				}}); err != nil {
+					writeRateLimited(w, r, err)
+					return
+				}
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
+}
+
+// maxClientIDLength bounds the bucket key a request can create; registered client IDs are at most
+// 200 characters.
+const maxClientIDLength = 200
 
 // writeRateLimited answers a mount refused by the limiter with the same problem the generated
 // operations produce.

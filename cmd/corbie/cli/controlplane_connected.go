@@ -44,7 +44,9 @@ func (a *controlPlaneApp) openConnectedApps(cfg config.ControlPlaneConnectedApps
 	if err != nil {
 		return nil, err
 	}
-	svc, err := connectedapp.NewService(connectedapp.Options{Store: queries, Tx: tx, Crypto: crypto})
+	svc, err := connectedapp.NewService(connectedapp.Options{
+		Store: queries, Tx: tx, Crypto: crypto, Limiter: a.limiter,
+	})
 	if err != nil {
 		return nil, fmt.Errorf("build connected-app resource: %w", err)
 	}
@@ -56,10 +58,11 @@ func (a *controlPlaneApp) openConnectedApps(cfg config.ControlPlaneConnectedApps
 	device := server.LimitEndpoint(a.limiter, "deviceAuthorization", 10, 5)
 	token := server.LimitEndpoint(a.limiter, "oauthToken", 60, 20)
 	revoke := server.LimitEndpoint(a.limiter, "oauthRevoke", 60, 20)
+	client := server.LimitEndpointByClient(a.limiter, connectedapp.ClientRequestsPerMinute, connectedapp.ClientBurst)
 	opts.Mounts = append(opts.Mounts,
-		server.Mount{Pattern: "POST /oauth/device_authorization", Handler: device(api.LimitBody(oauthHandler.DeviceAuthorization()))},
-		server.Mount{Pattern: "POST /oauth/token", Handler: token(api.LimitBody(oauthHandler.Token()))},
-		server.Mount{Pattern: "POST /oauth/revoke", Handler: revoke(api.LimitBody(oauthHandler.Revocation()))},
+		server.Mount{Pattern: "POST /oauth/device_authorization", Handler: device(api.LimitBody(client(oauthHandler.DeviceAuthorization())))},
+		server.Mount{Pattern: "POST /oauth/token", Handler: token(api.LimitBody(client(oauthHandler.Token())))},
+		server.Mount{Pattern: "POST /oauth/revoke", Handler: revoke(api.LimitBody(client(oauthHandler.Revocation())))},
 		server.Mount{Pattern: "GET /.well-known/openid-configuration", Handler: oauthHandler.Discovery()},
 	)
 	return crypto, nil

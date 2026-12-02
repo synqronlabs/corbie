@@ -12,10 +12,89 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/zitadel/oidc/v3/pkg/op"
 
 	"corbie.sh/identity"
+	rootlimit "corbie.sh/ratelimit"
 	db "corbie.sh/store/postgres/gen"
 )
+
+// verificationStore is a Store whose device-flow reads are fixed, so the cap can be tested
+// without Postgres.
+type verificationStore struct {
+	Store
+	row         db.GetDeviceAuthorizationByUserCodeRow
+	memberships []db.ListMembershipsByUserRow
+}
+
+func (s *verificationStore) GetDeviceAuthorizationByUserCode(context.Context, []byte) (db.GetDeviceAuthorizationByUserCodeRow, error) {
+	return s.row, nil
+}
+
+func (s *verificationStore) ListMembershipsByUser(context.Context, uuid.UUID) ([]db.ListMembershipsByUserRow, error) {
+	return s.memberships, nil
+}
+
+func (s *verificationStore) DenyDeviceAuthorization(context.Context, uuid.UUID) (int64, error) {
+	return 1, nil
+}
+
+// noTx is a transaction runner the verification path must not call.
+type noTx struct{}
+
+func (noTx) RunInTx(context.Context, func(db.Querier) error) error {
+	return errors.New("unexpected transaction")
+}
+
+// bucketLimiter is a deterministic ClientLimiter: each bucket key starts with a fixed budget.
+type bucketLimiter struct {
+	budgets map[string]int
+	keys    []string
+}
+
+func (l *bucketLimiter) Reserve(_ context.Context, buckets []rootlimit.Bucket) (rootlimit.Reservation, error) {
+	key := buckets[0].Key
+	l.keys = append(l.keys, key)
+	if l.budgets[key] <= 0 {
+		return nil, &rootlimit.Error{Bucket: key, RetryAfter: time.Second}
+	}
+	l.budgets[key]--
+	return rootlimit.NoopReservation{}, nil
+}
+
+func TestDeviceFlowVerificationSharesTheClientsBucket(t *testing.T) {
+	const clientID = "client-a"
+	store := &verificationStore{row: db.GetDeviceAuthorizationByUserCodeRow{
+		AppDeviceAuthorization: db.AppDeviceAuthorization{
+			ID: uuid.New(), Status: "pending", ExpiresAt: time.Now().Add(time.Hour),
+			RequestedScopes: []string{"tenant.read"},
+		},
+		ClientID: clientID, DisplayName: "Acme exporter",
+	}}
+	limiter := &bucketLimiter{budgets: map[string]int{ClientBucket(clientID): 2, ClientBucket("client-b"): 1}}
+	svc, err := NewService(Options{
+		Store: store, Tx: noTx{}, Crypto: op.NewAES256GCMCrypto([32]byte{}, "test"), Limiter: limiter,
+	})
+	require.NoError(t, err)
+	ctx := context.Background()
+
+	_, err = svc.Verification(ctx, uuid.New(), "BCDF-GHJK")
+	require.NoError(t, err, "the first request fits the burst")
+	require.NoError(t, svc.Decide(ctx, identity.Principal{}, Decide{UserCode: "BCDF-GHJK"}))
+
+	_, err = svc.Verification(ctx, uuid.New(), "BCDF-GHJK")
+	require.ErrorIs(t, err, rootlimit.ErrLimited)
+	require.ErrorIs(t, svc.Decide(ctx, identity.Principal{}, Decide{UserCode: "BCDF-GHJK"}), rootlimit.ErrLimited,
+		"both consent operations consume the same client bucket")
+
+	store.row.ClientID = "client-b"
+	_, err = svc.Verification(ctx, uuid.New(), "BCDF-GHJK")
+	require.NoError(t, err, "another client has its own bucket")
+	assert.Equal(t, []string{
+		ClientBucket(clientID), ClientBucket(clientID), ClientBucket(clientID), ClientBucket(clientID),
+		ClientBucket("client-b"),
+	}, limiter.keys)
+}
 
 func TestCanonicalUserCode(t *testing.T) {
 	for _, testCase := range []struct{ in, want string }{
