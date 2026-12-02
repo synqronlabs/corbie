@@ -1,11 +1,34 @@
 package autoreplytmpl
 
 import (
+	"encoding/json"
+	"flag"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 )
+
+// parityUpdate regenerates the dashboard parity fixture from this policy.
+var parityUpdate = flag.Bool("parity-update", false, "rewrite the dashboard content-policy parity fixture")
+
+// parityFixturePath is the fixture the dashboard reads to prove its browser-side
+// mirror of this policy still matches.
+var parityFixturePath = filepath.Join("testdata", "template-policy-parity.json")
+
+type parityCase struct {
+	Description string `json:"description"`
+	Input       string `json:"input"`
+	Sanitized   string `json:"sanitized"`
+}
+
+type parityFixture struct {
+	Policy     string       `json:"policy"`
+	Regenerate string       `json:"regenerate"`
+	Cases      []parityCase `json:"cases"`
+}
 
 // parityCorpus covers every decision the policy makes: element allowlisting,
 // unwrapping, content removal, per-element attribute rules, URL validation,
@@ -200,4 +223,38 @@ func TestHTMLPolicyParityCorpusCoverage(t *testing.T) {
 	for _, property := range htmlBodyStyledProperties {
 		require.Contains(t, source, property+":", "add a parity corpus case that uses the %s property", property)
 	}
+}
+
+// TestHTMLPolicyParityFixture keeps the dashboard's browser-side mirror of this
+// policy honest. Run it with -parity-update after an intentional policy change,
+// then review the fixture diff.
+func TestHTMLPolicyParityFixture(t *testing.T) {
+	fixture := parityFixture{
+		Policy:     "bluemonday v1.0.27 UGCPolicy plus the inline-style extension in mail/autoreplytmpl/htmlpolicy.go",
+		Regenerate: "go test ./mail/autoreplytmpl -run TestHTMLPolicyParityFixture -parity-update",
+	}
+	for _, testCase := range parityCorpus() {
+		sanitized, err := SanitizeHTMLBody(testCase.input)
+		require.NoError(t, err, testCase.description)
+		fixture.Cases = append(fixture.Cases, parityCase{
+			Description: testCase.description,
+			Input:       testCase.input,
+			Sanitized:   sanitized,
+		})
+	}
+
+	encoded, err := json.MarshalIndent(fixture, "", "\t")
+	require.NoError(t, err)
+	encoded = append(encoded, '\n')
+
+	if *parityUpdate {
+		require.NoError(t, os.MkdirAll(filepath.Dir(parityFixturePath), 0o755))
+		require.NoError(t, os.WriteFile(parityFixturePath, encoded, 0o644))
+		return
+	}
+
+	existing, err := os.ReadFile(parityFixturePath)
+	require.NoError(t, err, "read the dashboard parity fixture; run the regenerate command in the test comment")
+	require.Equal(t, string(existing), string(encoded),
+		"the dashboard parity fixture is stale; regenerate it with the command in the test comment")
 }

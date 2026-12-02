@@ -1,0 +1,181 @@
+{
+	"policy": "bluemonday v1.0.27 UGCPolicy plus the inline-style extension in mail/autoreplytmpl/htmlpolicy.go",
+	"regenerate": "go test ./mail/autoreplytmpl -run TestHTMLPolicyParityFixture -parity-update",
+	"cases": [
+		{
+			"description": "every allowed element and its attributes survive",
+			"input": "\u003cp\u003e\u003ca href=\"https://example.com/a\"\u003ea\u003c/a\u003e\u003cabbr title=\"abbr\"\u003eabbr\u003c/abbr\u003e\u003cacronym\u003eacronym\u003c/acronym\u003e\u003cb\u003eb\u003c/b\u003e\u003cbdi\u003ebdi\u003c/bdi\u003e\u003cbdo dir=\"rtl\"\u003ebdo\u003c/bdo\u003e\u003cblockquote cite=\"/q\"\u003ebq\u003c/blockquote\u003e\u003cbr\u003e\u003ccite\u003ecite\u003c/cite\u003e\u003ccode\u003ecode\u003c/code\u003e\u003cdel datetime=\"2026-01-02\"\u003edel\u003c/del\u003e\u003cdetails open\u003edetails\u003c/details\u003e\u003cdfn\u003edfn\u003c/dfn\u003e\u003cem\u003eem\u003c/em\u003e\u003ci\u003ei\u003c/i\u003e\u003cins datetime=\"2026-01-02\"\u003eins\u003c/ins\u003e\u003cmark\u003emark\u003c/mark\u003e\u003cq cite=\"/q\"\u003eq\u003c/q\u003e\u003cs\u003es\u003c/s\u003e\u003csamp\u003esamp\u003c/samp\u003e\u003csmall\u003esmall\u003c/small\u003e\u003cspan\u003espan\u003c/span\u003e\u003cstrike\u003estrike\u003c/strike\u003e\u003cstrong\u003estrong\u003c/strong\u003e\u003csub\u003esub\u003c/sub\u003e\u003csup\u003esup\u003c/sup\u003e\u003ctime datetime=\"2026-01-02\"\u003etime\u003c/time\u003e\u003ctt\u003ett\u003c/tt\u003e\u003cu\u003eu\u003c/u\u003e\u003cvar\u003evar\u003c/var\u003e\u003cwbr\u003e\u003c/p\u003e\u003carticle\u003earticle\u003c/article\u003e\u003caside\u003easide\u003c/aside\u003e\u003cdiv\u003ediv\u003c/div\u003e\u003cfigcaption\u003efigcaption\u003c/figcaption\u003e\u003cfigure\u003efigure\u003c/figure\u003e\u003ch1\u003eh1\u003c/h1\u003e\u003ch2\u003eh2\u003c/h2\u003e\u003ch3\u003eh3\u003c/h3\u003e\u003ch4\u003eh4\u003c/h4\u003e\u003ch5\u003eh5\u003c/h5\u003e\u003ch6\u003eh6\u003c/h6\u003e\u003chgroup\u003ehgroup\u003c/hgroup\u003e\u003chr\u003e\u003cp\u003ep\u003c/p\u003e\u003cpre\u003epre\u003c/pre\u003e\u003csection\u003esection\u003c/section\u003e\u003csummary\u003esummary\u003c/summary\u003e\u003col type=\"1\"\u003e\u003cli value=\"1\"\u003eli\u003c/li\u003e\u003c/ol\u003e\u003cul\u003e\u003cli\u003eli\u003c/li\u003e\u003c/ul\u003e\u003cdl\u003e\u003cdt\u003edt\u003c/dt\u003e\u003cdd\u003edd\u003c/dd\u003e\u003c/dl\u003e\u003ctable width=\"600\"\u003e\u003ccaption\u003ecaption\u003c/caption\u003e\u003ccolgroup span=\"1\"\u003e\u003ccol align=\"left\" width=\"10\"\u003e\u003c/colgroup\u003e\u003cthead\u003e\u003ctr\u003e\u003cth scope=\"col\"\u003eth\u003c/th\u003e\u003c/tr\u003e\u003c/thead\u003e\u003ctbody\u003e\u003ctr\u003e\u003ctd\u003etd\u003c/td\u003e\u003c/tr\u003e\u003c/tbody\u003e\u003ctfoot\u003e\u003ctr\u003e\u003ctd\u003etfoot\u003c/td\u003e\u003c/tr\u003e\u003c/tfoot\u003e\u003c/table\u003e\u003cimg src=\"https://example.com/a.png\" alt=\"img\" width=\"1\" height=\"1\"\u003e\u003cmap name=\"m\"\u003e\u003carea shape=\"rect\" coords=\"1,2,3,4\" href=\"https://example.com/a\" alt=\"area\"\u003e\u003c/map\u003e\u003cmeter value=\"1\" min=\"0\" max=\"2\"\u003emeter\u003c/meter\u003e\u003cprogress value=\"1\" max=\"2\"\u003eprogress\u003c/progress\u003e\u003crp\u003erp\u003c/rp\u003e\u003crt\u003ert\u003c/rt\u003e\u003cruby\u003eruby\u003c/ruby\u003e",
+			"sanitized": "\u003cp\u003e\u003ca href=\"https://example.com/a\" rel=\"nofollow\"\u003ea\u003c/a\u003e\u003cabbr title=\"abbr\"\u003eabbr\u003c/abbr\u003e\u003cacronym\u003eacronym\u003c/acronym\u003e\u003cb\u003eb\u003c/b\u003e\u003cbdi\u003ebdi\u003c/bdi\u003e\u003cbdo dir=\"rtl\"\u003ebdo\u003c/bdo\u003e\u003cblockquote cite=\"/q\"\u003ebq\u003c/blockquote\u003e\u003cbr\u003e\u003ccite\u003ecite\u003c/cite\u003e\u003ccode\u003ecode\u003c/code\u003e\u003cdel datetime=\"2026-01-02\"\u003edel\u003c/del\u003e\u003cdetails open=\"\"\u003edetails\u003c/details\u003e\u003cdfn\u003edfn\u003c/dfn\u003e\u003cem\u003eem\u003c/em\u003e\u003ci\u003ei\u003c/i\u003e\u003cins datetime=\"2026-01-02\"\u003eins\u003c/ins\u003e\u003cmark\u003emark\u003c/mark\u003e\u003cq cite=\"/q\"\u003eq\u003c/q\u003e\u003cs\u003es\u003c/s\u003e\u003csamp\u003esamp\u003c/samp\u003e\u003csmall\u003esmall\u003c/small\u003e\u003cspan\u003espan\u003c/span\u003e\u003cstrike\u003estrike\u003c/strike\u003e\u003cstrong\u003estrong\u003c/strong\u003e\u003csub\u003esub\u003c/sub\u003e\u003csup\u003esup\u003c/sup\u003e\u003ctime datetime=\"2026-01-02\"\u003etime\u003c/time\u003e\u003ctt\u003ett\u003c/tt\u003e\u003cu\u003eu\u003c/u\u003e\u003cvar\u003evar\u003c/var\u003e\u003cwbr\u003e\u003c/p\u003e\u003carticle\u003earticle\u003c/article\u003e\u003caside\u003easide\u003c/aside\u003e\u003cdiv\u003ediv\u003c/div\u003e\u003cfigcaption\u003efigcaption\u003c/figcaption\u003e\u003cfigure\u003efigure\u003c/figure\u003e\u003ch1\u003eh1\u003c/h1\u003e\u003ch2\u003eh2\u003c/h2\u003e\u003ch3\u003eh3\u003c/h3\u003e\u003ch4\u003eh4\u003c/h4\u003e\u003ch5\u003eh5\u003c/h5\u003e\u003ch6\u003eh6\u003c/h6\u003e\u003chgroup\u003ehgroup\u003c/hgroup\u003e\u003chr\u003e\u003cp\u003ep\u003c/p\u003e\u003cpre\u003epre\u003c/pre\u003e\u003csection\u003esection\u003c/section\u003e\u003csummary\u003esummary\u003c/summary\u003e\u003col type=\"1\"\u003e\u003cli value=\"1\"\u003eli\u003c/li\u003e\u003c/ol\u003e\u003cul\u003e\u003cli\u003eli\u003c/li\u003e\u003c/ul\u003e\u003cdl\u003e\u003cdt\u003edt\u003c/dt\u003e\u003cdd\u003edd\u003c/dd\u003e\u003c/dl\u003e\u003ctable width=\"600\"\u003e\u003ccaption\u003ecaption\u003c/caption\u003e\u003ccolgroup span=\"1\"\u003e\u003ccol align=\"left\" width=\"10\"\u003e\u003c/colgroup\u003e\u003cthead\u003e\u003ctr\u003e\u003cth scope=\"col\"\u003eth\u003c/th\u003e\u003c/tr\u003e\u003c/thead\u003e\u003ctbody\u003e\u003ctr\u003e\u003ctd\u003etd\u003c/td\u003e\u003c/tr\u003e\u003c/tbody\u003e\u003ctfoot\u003e\u003ctr\u003e\u003ctd\u003etfoot\u003c/td\u003e\u003c/tr\u003e\u003c/tfoot\u003e\u003c/table\u003e\u003cimg src=\"https://example.com/a.png\" alt=\"img\" width=\"1\" height=\"1\"\u003e\u003cmap name=\"m\"\u003e\u003carea shape=\"rect\" coords=\"1,2,3,4\" href=\"https://example.com/a\" alt=\"area\" rel=\"nofollow\"\u003e\u003c/map\u003e\u003cmeter value=\"1\" min=\"0\" max=\"2\"\u003emeter\u003c/meter\u003e\u003cprogress value=\"1\" max=\"2\"\u003eprogress\u003c/progress\u003e\u003crp\u003erp\u003c/rp\u003e\u003crt\u003ert\u003c/rt\u003e\u003cruby\u003eruby\u003c/ruby\u003e"
+		},
+		{
+			"description": "every allowed inline style property survives",
+			"input": "\u003cp style=\"background-color:#fff;border:1px solid #000;border-collapse:collapse;border-color:#ccc;border-radius:4px;border-style:solid;border-width:1px;color:#333;font-family:Arial,sans-serif;font-size:12px;font-style:italic;font-weight:bold;height:10px;letter-spacing:1px;line-height:1.5;margin:0 auto;max-width:600px;padding:4px;text-align:center;text-decoration:none;text-transform:uppercase;vertical-align:middle;width:100%;word-break:break-word\"\u003estyles\u003c/p\u003e",
+			"sanitized": "\u003cp style=\"background-color: #fff; border: 1px solid #000; border-collapse: collapse; border-color: #ccc; border-radius: 4px; border-style: solid; border-width: 1px; color: #333; font-family: Arial,sans-serif; font-size: 12px; font-style: italic; font-weight: bold; height: 10px; letter-spacing: 1px; line-height: 1.5; margin: 0 auto; max-width: 600px; padding: 4px; text-align: center; text-decoration: none; text-transform: uppercase; vertical-align: middle; width: 100%; word-break: break-word\"\u003estyles\u003c/p\u003e"
+		},
+		{
+			"description": "attributes outside the policy are removed",
+			"input": "\u003cp align=\"left\" bgcolor=\"#ffffff\" class=\"c\" data-id=\"1\" role=\"presentation\" valign=\"top\"\u003eattrs\u003c/p\u003e\u003ctable align=\"center\" border=\"1\" cellpadding=\"2\" cellspacing=\"0\" role=\"presentation\" bgcolor=\"#eee\" height=\"10\" width=\"600\"\u003e\u003ctr\u003e\u003ctd nowrap colspan=\"2\" rowspan=\"1\" headers=\"h\" abbr=\"a\" scope=\"col\" width=\"50%\"\u003ecell\u003c/td\u003e\u003c/tr\u003e\u003c/table\u003e\u003cimg src=\"https://example.com/a.png\" alt=\"a\" border=\"0\" align=\"left\" hspace=\"1\" vspace=\"1\" longdesc=\"x\"\u003e\u003ca href=\"https://example.com\" target=\"_blank\" rel=\"noopener\" name=\"n\" download=\"d\"\u003elink\u003c/a\u003e",
+			"sanitized": "\u003cp\u003eattrs\u003c/p\u003e\u003ctable height=\"10\" width=\"600\"\u003e\u003ctr\u003e\u003ctd nowrap=\"\" colspan=\"2\" rowspan=\"1\" headers=\"h\" abbr=\"a\" scope=\"col\" width=\"50%\"\u003ecell\u003c/td\u003e\u003c/tr\u003e\u003c/table\u003e\u003cimg src=\"https://example.com/a.png\" alt=\"a\" align=\"left\"\u003e\u003ca href=\"https://example.com\" rel=\"nofollow\"\u003elink\u003c/a\u003e"
+		},
+		{
+			"description": "every per-element attribute rule survives",
+			"input": "\u003cbdi dir=\"ltr\"\u003ebdi\u003c/bdi\u003e\u003cdel cite=\"/c\" datetime=\"2026-01-02\"\u003edel\u003c/del\u003e\u003cins cite=\"/c\" datetime=\"2026-01-02\"\u003eins\u003c/ins\u003e\u003cli type=\"square\"\u003eli\u003c/li\u003e\u003cmeter low=\"0\" high=\"2\" optimum=\"1\" value=\"1\" min=\"0\" max=\"2\"\u003emeter\u003c/meter\u003e\u003cmap name=\"m\"\u003e\u003carea rel=\"external\" shape=\"rect\" coords=\"1,2,3,4\" href=\"/a\" alt=\"A\"\u003e\u003c/map\u003e\u003ctable width=\"600\"\u003e\u003ccolgroup align=\"left\" valign=\"top\" height=\"10\" width=\"100\"\u003e\u003ccol align=\"left\" valign=\"top\" width=\"10\" span=\"1\"\u003e\u003c/colgroup\u003e\u003cthead align=\"left\" valign=\"top\"\u003e\u003ctr align=\"center\" valign=\"middle\"\u003e\u003cth abbr=\"a\" headers=\"h\" height=\"10\" width=\"10%\" nowrap rowspan=\"1\" valign=\"top\" scope=\"col\"\u003eth\u003c/th\u003e\u003c/tr\u003e\u003c/thead\u003e\u003ctbody align=\"left\" valign=\"top\"\u003e\u003ctr\u003e\u003ctd height=\"10\"\u003etd\u003c/td\u003e\u003c/tr\u003e\u003c/tbody\u003e\u003ctfoot align=\"left\" valign=\"top\"\u003e\u003ctr\u003e\u003ctd\u003etfoot\u003c/td\u003e\u003c/tr\u003e\u003c/tfoot\u003e\u003c/table\u003e",
+			"sanitized": "\u003cbdi dir=\"ltr\"\u003ebdi\u003c/bdi\u003e\u003cdel cite=\"/c\" datetime=\"2026-01-02\"\u003edel\u003c/del\u003e\u003cins cite=\"/c\" datetime=\"2026-01-02\"\u003eins\u003c/ins\u003e\u003cli type=\"square\"\u003eli\u003c/li\u003e\u003cmeter low=\"0\" high=\"2\" optimum=\"1\" value=\"1\" min=\"0\" max=\"2\"\u003emeter\u003c/meter\u003e\u003cmap name=\"m\"\u003e\u003carea rel=\"external nofollow\" shape=\"rect\" coords=\"1,2,3,4\" href=\"/a\" alt=\"A\"\u003e\u003c/map\u003e\u003ctable width=\"600\"\u003e\u003ccolgroup align=\"left\" valign=\"top\" height=\"10\" width=\"100\"\u003e\u003ccol align=\"left\" valign=\"top\" width=\"10\" span=\"1\"\u003e\u003c/colgroup\u003e\u003cthead align=\"left\" valign=\"top\"\u003e\u003ctr align=\"center\" valign=\"middle\"\u003e\u003cth abbr=\"a\" headers=\"h\" height=\"10\" width=\"10%\" nowrap=\"\" rowspan=\"1\" valign=\"top\" scope=\"col\"\u003eth\u003c/th\u003e\u003c/tr\u003e\u003c/thead\u003e\u003ctbody align=\"left\" valign=\"top\"\u003e\u003ctr\u003e\u003ctd height=\"10\"\u003etd\u003c/td\u003e\u003c/tr\u003e\u003c/tbody\u003e\u003ctfoot align=\"left\" valign=\"top\"\u003e\u003ctr\u003e\u003ctd\u003etfoot\u003c/td\u003e\u003c/tr\u003e\u003c/tfoot\u003e\u003c/table\u003e"
+		},
+		{
+			"description": "attribute values outside the pattern are removed",
+			"input": "\u003cp dir=\"sideways\" lang=\"e\"\u003ep\u003c/p\u003e\u003ca href=\"httpx://example.com\"\u003escheme\u003c/a\u003e\u003cbdo dir=\"sideways\"\u003ebdo\u003c/bdo\u003e\u003cimg src=\"https://example.com/a.png\" width=\"auto\" height=\"50%\" align=\"banana\" usemap=\"map\"\u003e\u003ctable\u003e\u003ccolgroup\u003e\u003ccol span=\"x\" align=\"left\"\u003e\u003c/colgroup\u003e\u003ctbody\u003e\u003ctr\u003e\u003ctd colspan=\"two\" rowspan=\"1\" scope=\"diagonal\" align=\"centre\"\u003ecell\u003c/td\u003e\u003c/tr\u003e\u003c/tbody\u003e\u003c/table\u003e\u003col type=\"roman\"\u003e\u003cli value=\"one\"\u003eli\u003c/li\u003e\u003c/ol\u003e\u003carea shape=\"hex\" coords=\"1,2,three\" href=\"https://example.com/a\" alt=\"ok\"\u003e\u003ctime datetime=\"yesterday\"\u003etime\u003c/time\u003e\u003cmap name=\"bad name\"\u003emap\u003c/map\u003e\u003cmeter value=\"half\"\u003emeter\u003c/meter\u003e",
+			"sanitized": "\u003cp\u003ep\u003c/p\u003eschemebdo\u003cimg src=\"https://example.com/a.png\" height=\"50%\"\u003e\u003ctable\u003e\u003ccolgroup\u003e\u003ccol align=\"left\"\u003e\u003c/colgroup\u003e\u003ctbody\u003e\u003ctr\u003e\u003ctd rowspan=\"1\"\u003ecell\u003c/td\u003e\u003c/tr\u003e\u003c/tbody\u003e\u003c/table\u003e\u003col\u003e\u003cli\u003eli\u003c/li\u003e\u003c/ol\u003e\u003carea href=\"https://example.com/a\" alt=\"ok\" rel=\"nofollow\"\u003e\u003ctime\u003etime\u003c/time\u003emapmeter"
+		},
+		{
+			"description": "plain paragraph with a template action in element text",
+			"input": "\u003cp\u003eHello {{.mailbox.address}}\u003c/p\u003e",
+			"sanitized": "\u003cp\u003eHello {{.mailbox.address}}\u003c/p\u003e"
+		},
+		{
+			"description": "headings and inline formatting are kept",
+			"input": "\u003ch1\u003eTitle\u003c/h1\u003e\u003ch3\u003eSub\u003c/h3\u003e\u003cp\u003e\u003cstrong\u003ebold\u003c/strong\u003e \u003cem\u003eitalic\u003c/em\u003e \u003cu\u003eu\u003c/u\u003e \u003cs\u003es\u003c/s\u003e \u003cstrike\u003est\u003c/strike\u003e \u003csmall\u003esm\u003c/small\u003e \u003ccode\u003ec\u003c/code\u003e \u003cmark\u003em\u003c/mark\u003e \u003csub\u003e2\u003c/sub\u003e\u003csup\u003e3\u003c/sup\u003e\u003c/p\u003e",
+			"sanitized": "\u003ch1\u003eTitle\u003c/h1\u003e\u003ch3\u003eSub\u003c/h3\u003e\u003cp\u003e\u003cstrong\u003ebold\u003c/strong\u003e \u003cem\u003eitalic\u003c/em\u003e \u003cu\u003eu\u003c/u\u003e \u003cs\u003es\u003c/s\u003e \u003cstrike\u003est\u003c/strike\u003e \u003csmall\u003esm\u003c/small\u003e \u003ccode\u003ec\u003c/code\u003e \u003cmark\u003em\u003c/mark\u003e \u003csub\u003e2\u003c/sub\u003e\u003csup\u003e3\u003c/sup\u003e\u003c/p\u003e"
+		},
+		{
+			"description": "block elements and language attributes are kept",
+			"input": "\u003cdiv dir=\"rtl\" lang=\"ar\" id=\"body-1\" title=\"Greeting\"\u003e\u003cp\u003eHello\u003c/p\u003e\u003chr\u003e\u003cblockquote cite=\"/quoted\"\u003equote\u003c/blockquote\u003e\u003c/div\u003e",
+			"sanitized": "\u003cdiv dir=\"rtl\" lang=\"ar\" id=\"body-1\" title=\"Greeting\"\u003e\u003cp\u003eHello\u003c/p\u003e\u003chr\u003e\u003cblockquote cite=\"/quoted\"\u003equote\u003c/blockquote\u003e\u003c/div\u003e"
+		},
+		{
+			"description": "class and other unlisted attributes are removed",
+			"input": "\u003cp class=\"preheader\" data-id=\"1\" style=\"color:#333\"\u003ex\u003c/p\u003e",
+			"sanitized": "\u003cp style=\"color: #333\"\u003ex\u003c/p\u003e"
+		},
+		{
+			"description": "absolute link is kept with nofollow and without target",
+			"input": "\u003ca href=\"https://example.com/path?a=1\u0026amp;b=2\" target=\"_blank\" rel=\"noopener\"\u003esite\u003c/a\u003e",
+			"sanitized": "\u003ca href=\"https://example.com/path?a=1\u0026amp;b=2\" rel=\"nofollow\"\u003esite\u003c/a\u003e"
+		},
+		{
+			"description": "mailto and relative links are kept",
+			"input": "\u003ca href=\"mailto:support@example.com\"\u003email\u003c/a\u003e \u003ca href=\"/help\"\u003ehelp\u003c/a\u003e \u003ca href=\"#top\"\u003etop\u003c/a\u003e",
+			"sanitized": "\u003ca href=\"mailto:support@example.com\" rel=\"nofollow\"\u003email\u003c/a\u003e \u003ca href=\"/help\" rel=\"nofollow\"\u003ehelp\u003c/a\u003e \u003ca href=\"#top\" rel=\"nofollow\"\u003etop\u003c/a\u003e"
+		},
+		{
+			"description": "tel, javascript, and data link schemes are removed",
+			"input": "\u003ca href=\"tel:+15551234\"\u003ephone\u003c/a\u003e \u003ca href=\"javascript:alert(1)\"\u003ejs\u003c/a\u003e \u003ca href=\"data:text/html;base64,PHNjcmlwdD4=\"\u003edata\u003c/a\u003e",
+			"sanitized": "phone js data"
+		},
+		{
+			"description": "link is unwrapped when no attribute survives",
+			"input": "\u003ca name=\"anchor\" onclick=\"steal()\"\u003eanchor text\u003c/a\u003e",
+			"sanitized": "anchor text"
+		},
+		{
+			"description": "image keeps its allowed attributes and loses the rest",
+			"input": "\u003cimg src=\"https://example.com/a.png\" alt=\"Logo\" width=\"600\" height=\"120\" border=\"0\" align=\"middle\" usemap=\"#m1\" class=\"hero\" style=\"width:100%;height:auto\"\u003e",
+			"sanitized": "\u003cimg src=\"https://example.com/a.png\" alt=\"Logo\" width=\"600\" height=\"120\" align=\"middle\" usemap=\"#m1\" style=\"width: 100%; height: auto\"\u003e"
+		},
+		{
+			"description": "image without a surviving source is unwrapped",
+			"input": "\u003cimg src=\"javascript:alert(1)\" alt=\"x\"\u003e",
+			"sanitized": "\u003cimg alt=\"x\"\u003e"
+		},
+		{
+			"description": "layout table attributes outside the policy are removed",
+			"input": "\u003ctable align=\"center\" border=\"1\" cellpadding=\"4\" cellspacing=\"0\" bgcolor=\"#ffffff\" role=\"presentation\" width=\"600\" summary=\"Layout\"\u003e\u003cthead\u003e\u003ctr\u003e\u003cth scope=\"col\" colspan=\"2\" align=\"left\"\u003eHead\u003c/th\u003e\u003c/tr\u003e\u003c/thead\u003e\u003ctbody\u003e\u003ctr\u003e\u003ctd valign=\"top\" align=\"center\" nowrap width=\"300\"\u003eCell\u003c/td\u003e\u003c/tr\u003e\u003c/tbody\u003e\u003ctfoot\u003e\u003ctr\u003e\u003ctd align=\"right\"\u003eFoot\u003c/td\u003e\u003c/tr\u003e\u003c/tfoot\u003e\u003c/table\u003e",
+			"sanitized": "\u003ctable width=\"600\" summary=\"Layout\"\u003e\u003cthead\u003e\u003ctr\u003e\u003cth scope=\"col\" colspan=\"2\" align=\"left\"\u003eHead\u003c/th\u003e\u003c/tr\u003e\u003c/thead\u003e\u003ctbody\u003e\u003ctr\u003e\u003ctd valign=\"top\" align=\"center\" nowrap=\"\" width=\"300\"\u003eCell\u003c/td\u003e\u003c/tr\u003e\u003c/tbody\u003e\u003ctfoot\u003e\u003ctr\u003e\u003ctd align=\"right\"\u003eFoot\u003c/td\u003e\u003c/tr\u003e\u003c/tfoot\u003e\u003c/table\u003e"
+		},
+		{
+			"description": "column and list elements keep their own attribute rules",
+			"input": "\u003col type=\"a\" start=\"3\"\u003e\u003cli value=\"2\"\u003etwo\u003c/li\u003e\u003cli\u003ethree\u003c/li\u003e\u003c/ol\u003e\u003cul type=\"square\"\u003e\u003cli\u003eitem\u003c/li\u003e\u003c/ul\u003e\u003cdl\u003e\u003cdt\u003eterm\u003c/dt\u003e\u003cdd\u003edefinition\u003c/dd\u003e\u003c/dl\u003e",
+			"sanitized": "\u003col type=\"a\"\u003e\u003cli value=\"2\"\u003etwo\u003c/li\u003e\u003cli\u003ethree\u003c/li\u003e\u003c/ol\u003e\u003cul type=\"square\"\u003e\u003cli\u003eitem\u003c/li\u003e\u003c/ul\u003e\u003cdl\u003e\u003cdt\u003eterm\u003c/dt\u003e\u003cdd\u003edefinition\u003c/dd\u003e\u003c/dl\u003e"
+		},
+		{
+			"description": "image map and area elements are kept",
+			"input": "\u003cmap name=\"m1\"\u003e\u003carea shape=\"rect\" coords=\"1,2,3,4\" href=\"https://example.com/a\" alt=\"A\"\u003e\u003c/map\u003e",
+			"sanitized": "\u003cmap name=\"m1\"\u003e\u003carea shape=\"rect\" coords=\"1,2,3,4\" href=\"https://example.com/a\" alt=\"A\" rel=\"nofollow\"\u003e\u003c/map\u003e"
+		},
+		{
+			"description": "text-level data elements are kept",
+			"input": "\u003cp\u003e\u003ctime datetime=\"2026-01-02\"\u003etoday\u003c/time\u003e \u003cmeter value=\"0.5\" min=\"0\" max=\"1\"\u003e50%\u003c/meter\u003e \u003cprogress value=\"1\" max=\"4\"\u003e1/4\u003c/progress\u003e \u003cabbr title=\"Application\"\u003eapp\u003c/abbr\u003e\u003c/p\u003e",
+			"sanitized": "\u003cp\u003e\u003ctime datetime=\"2026-01-02\"\u003etoday\u003c/time\u003e \u003cmeter value=\"0.5\" min=\"0\" max=\"1\"\u003e50%\u003c/meter\u003e \u003cprogress value=\"1\" max=\"4\"\u003e1/4\u003c/progress\u003e \u003cabbr title=\"Application\"\u003eapp\u003c/abbr\u003e\u003c/p\u003e"
+		},
+		{
+			"description": "active content is removed with its content",
+			"input": "\u003cscript\u003ealert(1)\u003c/script\u003e\u003cstyle\u003ebody{display:none}\u003c/style\u003e\u003cnoscript\u003efallback\u003c/noscript\u003e\u003ctitle\u003edoc\u003c/title\u003e\u003ciframe src=\"https://evil.example\"\u003eframe\u003c/iframe\u003e\u003cobject data=\"https://evil.example\"\u003eobject\u003c/object\u003e",
+			"sanitized": ""
+		},
+		{
+			"description": "non-visible and form elements are unwrapped",
+			"input": "\u003cform action=\"https://evil.example\"\u003e\u003clabel\u003eName\u003c/label\u003e\u003cinput name=\"p\"\u003e\u003cbutton\u003eSend\u003c/button\u003e\u003cselect\u003e\u003coption\u003eone\u003c/option\u003e\u003c/select\u003e\u003ctextarea\u003enotes\u003c/textarea\u003e\u003c/form\u003e",
+			"sanitized": "NameSendonenotes"
+		},
+		{
+			"description": "font and center markup is dropped but text is kept",
+			"input": "\u003ccenter\u003e\u003cfont color=\"red\"\u003ecentered\u003c/font\u003e\u003c/center\u003e",
+			"sanitized": "centered"
+		},
+		{
+			"description": "document wrapper markup is dropped",
+			"input": "\n\u003chtml\u003e\u003chead\u003e\u003cmeta charset=\"utf-8\"\u003e\u003cmeta name=\"viewport\" content=\"width=device-width\"\u003e\u003c/head\u003e\u003cbody\u003e\u003cp\u003eBody\u003c/p\u003e\u003c/body\u003e\u003c/html\u003e\n",
+			"sanitized": "\n\u003cp\u003eBody\u003c/p\u003e\n"
+		},
+		{
+			"description": "conditional comments are removed",
+			"input": "\u003c!--[if mso]\u003e\u003ctable\u003e\u003ctr\u003e\u003ctd\u003eoutlook\u003c/td\u003e\u003c/tr\u003e\u003c/table\u003e\u003c![endif]--\u003e\u003cp\u003eafter\u003c/p\u003e",
+			"sanitized": "\u003cp\u003eafter\u003c/p\u003e"
+		},
+		{
+			"description": "event handlers are removed and the element survives",
+			"input": "\u003cp onclick=\"steal()\" onmouseover=\"steal()\"\u003eHi\u003c/p\u003e",
+			"sanitized": "\u003cp\u003eHi\u003c/p\u003e"
+		},
+		{
+			"description": "inline style keeps allowed properties and drops the rest",
+			"input": "\u003cp style=\"color:#333;font-family:Arial,Helvetica,sans-serif;font-size:14px;position:fixed;display:none;float:left;background-image:url(https://evil.example/x.png)\"\u003estyled\u003c/p\u003e",
+			"sanitized": "\u003cp style=\"color: #333; font-family: Arial,Helvetica,sans-serif; font-size: 14px\"\u003estyled\u003c/p\u003e"
+		},
+		{
+			"description": "important markers and unsafe css values are removed",
+			"input": "\u003cp style=\"color:#333 !important;width:calc(100% - 20px);max-width:600px\"\u003esized\u003c/p\u003e",
+			"sanitized": "\u003cp style=\"color: #333; max-width: 600px\"\u003esized\u003c/p\u003e"
+		},
+		{
+			"description": "quoted css values with semicolons stay one declaration",
+			"input": "\u003cp style='font-family:\"A;B\",sans-serif;color:red'\u003equoted\u003c/p\u003e",
+			"sanitized": "\u003cp style=\"color: red\"\u003equoted\u003c/p\u003e"
+		},
+		{
+			"description": "color functions the policy allows are kept",
+			"input": "\u003cp style=\"background-color:rgba(0,0,0,0.5);color:#abcdef\"\u003ecolour\u003c/p\u003e",
+			"sanitized": "\u003cp style=\"background-color: rgba(0,0,0,0.5); color: #abcdef\"\u003ecolour\u003c/p\u003e"
+		},
+		{
+			"description": "style survives on every element, including ones with no style control",
+			"input": "\u003ca style=\"color:red\" href=\"/x\"\u003ea\u003c/a\u003e\u003cblockquote style=\"color:red\"\u003ebq\u003c/blockquote\u003e\u003cdiv style=\"color:red\"\u003ediv\u003c/div\u003e\u003ch1 style=\"color:red\"\u003eh1\u003c/h1\u003e\u003ch2 style=\"color:red\"\u003eh2\u003c/h2\u003e\u003ch3 style=\"color:red\"\u003eh3\u003c/h3\u003e\u003ch4 style=\"color:red\"\u003eh4\u003c/h4\u003e\u003ch5 style=\"color:red\"\u003eh5\u003c/h5\u003e\u003ch6 style=\"color:red\"\u003eh6\u003c/h6\u003e\u003cimg style=\"width:1px\" src=\"https://example.com/a.png\" alt=\"img\"\u003e\u003col style=\"color:red\"\u003e\u003cli style=\"color:red\"\u003eli\u003c/li\u003e\u003c/ol\u003e\u003cp style=\"color:red\"\u003ep\u003c/p\u003e\u003cspan style=\"color:red\"\u003espan\u003c/span\u003e\u003ctable style=\"width:100%\"\u003e\u003cthead style=\"color:red\"\u003e\u003ctr style=\"color:red\"\u003e\u003cth style=\"color:red\"\u003eth\u003c/th\u003e\u003c/tr\u003e\u003c/thead\u003e\u003ctbody style=\"color:red\"\u003e\u003ctr\u003e\u003ctd style=\"color:red\"\u003etd\u003c/td\u003e\u003c/tr\u003e\u003c/tbody\u003e\u003ctfoot style=\"color:red\"\u003e\u003ctr\u003e\u003ctd\u003etfoot\u003c/td\u003e\u003c/tr\u003e\u003c/tfoot\u003e\u003c/table\u003e\u003cul style=\"color:red\"\u003e\u003cli\u003eul\u003c/li\u003e\u003c/ul\u003e\u003cb style=\"color:red\"\u003ebold\u003c/b\u003e\u003cstrong style=\"color:red\"\u003estrong\u003c/strong\u003e\u003ccode style=\"color:red\"\u003ecode\u003c/code\u003e",
+			"sanitized": "\u003ca style=\"color: red\" href=\"/x\" rel=\"nofollow\"\u003ea\u003c/a\u003e\u003cblockquote style=\"color: red\"\u003ebq\u003c/blockquote\u003e\u003cdiv style=\"color: red\"\u003ediv\u003c/div\u003e\u003ch1 style=\"color: red\"\u003eh1\u003c/h1\u003e\u003ch2 style=\"color: red\"\u003eh2\u003c/h2\u003e\u003ch3 style=\"color: red\"\u003eh3\u003c/h3\u003e\u003ch4 style=\"color: red\"\u003eh4\u003c/h4\u003e\u003ch5 style=\"color: red\"\u003eh5\u003c/h5\u003e\u003ch6 style=\"color: red\"\u003eh6\u003c/h6\u003e\u003cimg style=\"width: 1px\" src=\"https://example.com/a.png\" alt=\"img\"\u003e\u003col style=\"color: red\"\u003e\u003cli style=\"color: red\"\u003eli\u003c/li\u003e\u003c/ol\u003e\u003cp style=\"color: red\"\u003ep\u003c/p\u003e\u003cspan style=\"color: red\"\u003espan\u003c/span\u003e\u003ctable style=\"width: 100%\"\u003e\u003cthead style=\"color: red\"\u003e\u003ctr style=\"color: red\"\u003e\u003cth style=\"color: red\"\u003eth\u003c/th\u003e\u003c/tr\u003e\u003c/thead\u003e\u003ctbody style=\"color: red\"\u003e\u003ctr\u003e\u003ctd style=\"color: red\"\u003etd\u003c/td\u003e\u003c/tr\u003e\u003c/tbody\u003e\u003ctfoot style=\"color: red\"\u003e\u003ctr\u003e\u003ctd\u003etfoot\u003c/td\u003e\u003c/tr\u003e\u003c/tfoot\u003e\u003c/table\u003e\u003cul style=\"color: red\"\u003e\u003cli\u003eul\u003c/li\u003e\u003c/ul\u003e\u003cb style=\"color: red\"\u003ebold\u003c/b\u003e\u003cstrong style=\"color: red\"\u003estrong\u003c/strong\u003e\u003ccode style=\"color: red\"\u003ecode\u003c/code\u003e"
+		},
+		{
+			"description": "an emptied style attribute is removed and the element survives",
+			"input": "\u003cb style=\"position:fixed;display:none\"\u003ebold\u003c/b\u003e\u003ctd style=\"float:left\"\u003eorphan cell\u003c/td\u003e",
+			"sanitized": "\u003cb\u003ebold\u003c/b\u003e\u003ctd\u003eorphan cell\u003c/td\u003e"
+		},
+		{
+			"description": "entities are re-serialised",
+			"input": "\u003cp\u003ea \u0026amp; b \u0026lt; c\u0026nbsp;d\u0026nbsp;\u003c/p\u003e",
+			"sanitized": "\u003cp\u003ea \u0026amp; b \u0026lt; c d \u003c/p\u003e"
+		},
+		{
+			"description": "misnested markup is passed through",
+			"input": "\u003cp\u003e\u003cdiv\u003eblock in paragraph\u003c/div\u003e\u003c/p\u003e\u003ctable\u003e\u003ctd\u003eorphan cell\u003c/td\u003e\u003c/table\u003e",
+			"sanitized": "\u003cp\u003e\u003cdiv\u003eblock in paragraph\u003c/div\u003e\u003c/p\u003e\u003ctable\u003e\u003ctd\u003eorphan cell\u003c/td\u003e\u003c/table\u003e"
+		},
+		{
+			"description": "bidirectional isolation keeps its required attribute",
+			"input": "\u003cp\u003e\u003cbdo dir=\"rtl\"\u003ereversed\u003c/bdo\u003e \u003cbdi\u003eisolate\u003c/bdi\u003e\u003c/p\u003e",
+			"sanitized": "\u003cp\u003e\u003cbdo dir=\"rtl\"\u003ereversed\u003c/bdo\u003e \u003cbdi\u003eisolate\u003c/bdi\u003e\u003c/p\u003e"
+		},
+		{
+			"description": "plain text without markup is preserved",
+			"input": "Just a line of text",
+			"sanitized": "Just a line of text"
+		}
+	]
+}
