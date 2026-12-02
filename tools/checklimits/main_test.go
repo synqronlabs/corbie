@@ -56,7 +56,7 @@ func setup(t *testing.T, baseline string, issues []fixtureIssue) string {
 
 func check(t *testing.T, report string) (int, string) {
 	t.Helper()
-	problems, err := run(strings.NewReader(report), ".limits-baseline")
+	problems, err := run(strings.NewReader(report), ".limits-baseline", ".")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,7 +97,7 @@ func TestStaleEntryFails(t *testing.T) {
 
 func TestMalformedBaselineIsAnError(t *testing.T) {
 	report := setup(t, "p.go Long funlen\n", nil)
-	if _, err := run(strings.NewReader(report), ".limits-baseline"); err == nil {
+	if _, err := run(strings.NewReader(report), ".limits-baseline", "."); err == nil {
 		t.Fatal("want an error for a malformed entry")
 	}
 }

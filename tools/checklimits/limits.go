@@ -49,7 +49,7 @@ func decodeReport(r io.Reader) ([]issue, error) {
 }
 
 // keyIssues maps each issue to its key, remembering one position per key for the report.
-func keyIssues(issues []issue) (map[key]string, error) {
+func keyIssues(issues []issue, root string) (map[key]string, error) {
 	files := map[string]*ast.File{}
 	fset := token.NewFileSet()
 	found := map[key]string{}
@@ -58,7 +58,7 @@ func keyIssues(issues []issue) (map[key]string, error) {
 		f, ok := files[path]
 		if !ok {
 			var err error
-			f, err = parser.ParseFile(fset, is.Pos.Filename, nil, parser.SkipObjectResolution)
+			f, err = parser.ParseFile(fset, filepath.Join(root, is.Pos.Filename), nil, parser.SkipObjectResolution)
 			if err != nil {
 				return nil, fmt.Errorf("parse %s: %w", path, err)
 			}

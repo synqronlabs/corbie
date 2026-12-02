@@ -22,9 +22,10 @@ import (
 
 func main() {
 	baselinePath := flag.String("baseline", ".limits-baseline", "the limits baseline file")
+	root := flag.String("root", ".", "module root the report's relative paths are under")
 	flag.Parse()
 
-	problems, err := run(os.Stdin, *baselinePath)
+	problems, err := run(os.Stdin, *baselinePath, *root)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "checklimits:", err)
 		os.Exit(2)
@@ -40,12 +41,12 @@ func main() {
 }
 
 // run returns one line per finding missing from the baseline and per stale baseline entry.
-func run(report io.Reader, baselinePath string) ([]string, error) {
+func run(report io.Reader, baselinePath, root string) ([]string, error) {
 	issues, err := decodeReport(report)
 	if err != nil {
 		return nil, err
 	}
-	found, err := keyIssues(issues)
+	found, err := keyIssues(issues, root)
 	if err != nil {
 		return nil, err
 	}
