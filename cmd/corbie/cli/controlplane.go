@@ -65,11 +65,13 @@ const (
 	suppressionConvergeInterval = 5 * time.Minute
 )
 
-func controlPlaneCommand() Command {
+func controlPlaneCommand(ext ControlPlaneExtension) Command {
 	return Command{
 		Name:    controlPlaneService,
 		Summary: "serve the control-plane API and answer edge agents' relay credential requests",
-		Run:     runControlPlane,
+		Run: func(ctx context.Context, env Env, args []string) error {
+			return runControlPlane(ctx, env, args, ext)
+		},
 	}
 }
 
@@ -77,6 +79,8 @@ func controlPlaneCommand() Command {
 // reverse order of opening.
 type controlPlaneApp struct {
 	logger        *slog.Logger
+	extension     ControlPlaneExtension
+	contributions ControlPlaneContributions
 	vault         *config.ManagedVaultClient
 	provider      config.SecretProvider
 	telemetry     *telemetry.Provider
@@ -93,7 +97,7 @@ type controlPlaneApp struct {
 	limiter       *rootlimit.ValkeyLimiter
 }
 
-func runControlPlane(ctx context.Context, env Env, args []string) error {
+func runControlPlane(ctx context.Context, env Env, args []string, ext ControlPlaneExtension) error {
 	fs := flag.NewFlagSet(controlPlaneService, flag.ContinueOnError)
 	fs.SetOutput(env.Stderr)
 	if err := ParseFlags(fs, args); err != nil {
@@ -114,7 +118,7 @@ func runControlPlane(ctx context.Context, env Env, args []string) error {
 	if err != nil {
 		return fmt.Errorf("load config: %w", err)
 	}
-	app := &controlPlaneApp{logger: logger}
+	app := &controlPlaneApp{logger: logger, extension: ext}
 	defer app.close(ctx)
 	if err := app.connect(ctx, cfg, boot); err != nil {
 		return err
@@ -149,14 +153,8 @@ func (a *controlPlaneApp) connect(ctx context.Context, cfg *config.App, boot *co
 	if a.pool, err = postgres.New(ctx, cfg.DB); err != nil {
 		return fmt.Errorf("open postgres pool: %w", err)
 	}
-	if a.mailAnalytics, err = analytics.NewStore(cfg.ClickHouse.DSN, cfg.ClickHouse); err != nil {
-		return fmt.Errorf("open mail analytics store: %w", err)
-	}
-	if err := a.mailAnalytics.Ping(ctx); err != nil {
-		return fmt.Errorf("ping mail analytics clickhouse: %w", err)
-	}
-	if err := a.mailAnalytics.VerifySchema(ctx); err != nil {
-		return fmt.Errorf("verify mail analytics schema: %w", err)
+	if err := a.openAnalytics(ctx, cfg); err != nil {
+		return err
 	}
 	if err := verifyPostgresSchema(ctx, a.pool); err != nil {
 		return err
@@ -167,10 +165,41 @@ func (a *controlPlaneApp) connect(ctx context.Context, cfg *config.App, boot *co
 	if a.bus, err = bus.Connect(cfg.NATS.ConnectionConfig(cfg.Env)); err != nil {
 		return fmt.Errorf("connect to nats: %w", err)
 	}
+	if err := a.extend(ctx, cfg); err != nil {
+		return err
+	}
 	if err := a.openAPI(ctx, boot, etcdCfg, controlPlane, cfg.Env, cfg.ScriptHTTP.AllowPrivateDestinations); err != nil {
 		return err
 	}
 	return a.openBroker(boot, cfg.Accept.RelayGrants)
+}
+
+// openAnalytics opens the ClickHouse analytics store and verifies its schema.
+func (a *controlPlaneApp) openAnalytics(ctx context.Context, cfg *config.App) error {
+	var err error
+	if a.mailAnalytics, err = analytics.NewStore(cfg.ClickHouse.DSN, cfg.ClickHouse); err != nil {
+		return fmt.Errorf("open mail analytics store: %w", err)
+	}
+	if err := a.mailAnalytics.Ping(ctx); err != nil {
+		return fmt.Errorf("ping mail analytics clickhouse: %w", err)
+	}
+	if err := a.mailAnalytics.VerifySchema(ctx); err != nil {
+		return fmt.Errorf("verify mail analytics schema: %w", err)
+	}
+	return nil
+}
+
+// extend asks the cloud extension what to add to the server, after the dependencies it may use are
+// open.
+func (a *controlPlaneApp) extend(ctx context.Context, cfg *config.App) error {
+	contributions, err := controlPlaneContributions(ctx, a.extension, ControlPlaneDeps{
+		Pool: a.pool, Logger: a.logger, Config: cfg, Secrets: a.provider, Bus: a.bus,
+	})
+	if err != nil {
+		return err
+	}
+	a.contributions = contributions
+	return nil
 }
 
 // resolveControlPlaneSecrets fills in the credentials every dependency authenticates with and the
@@ -253,7 +282,7 @@ func (a *controlPlaneApp) openAPI(ctx context.Context, boot *config.Bootstrap, e
 		Forwarding: resources.forwarding, Audit: resources.audit, RateLimits: resources.rateLimits,
 		Quotas: resources.quotas, RoutingScripts: resources.routingScripts,
 		IPPools: resources.ippools, EdgeAgents: resources.edgeAgents, Analytics: resources.analytics,
-		RateLimiter: a.limiter,
+		RateLimiter: a.limiter, ErrorTables: a.contributions.ErrorTables, Mounts: a.contributions.Mounts,
 	}
 	crypto, err := a.openConnectedApps(controlPlane.ConnectedApps, controlPlane.Identity.PublicURL, env, &opts)
 	if err != nil {
@@ -374,7 +403,9 @@ func (a *controlPlaneApp) openTenants(ctx context.Context) (*tenant.Service, err
 	if err != nil {
 		return nil, err
 	}
-	tenants, err := tenant.NewService(tenant.Options{Store: db.New(a.pool), Tx: tx, Bucket: bucket, Logger: a.logger})
+	tenants, err := tenant.NewService(tenant.Options{
+		Store: db.New(a.pool), Tx: tx, Bucket: bucket, Lifecycle: a.contributions.Lifecycle, Logger: a.logger,
+	})
 	if err != nil {
 		return nil, fmt.Errorf("build workspace resource: %w", err)
 	}

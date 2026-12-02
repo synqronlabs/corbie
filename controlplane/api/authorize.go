@@ -35,6 +35,17 @@ type AuthStore interface {
 	TouchAPIToken(ctx context.Context, id uuid.UUID) error
 }
 
+// Policy is an operation's authorization rules, independent of which generated contract names it.
+// Core builds it from its own ogen policy table; a cloud extension builds it from the cloud table
+// and calls Authorize through the same implementation.
+type Policy struct {
+	TenantBound  bool
+	UserBound    bool
+	PlatformOnly bool
+	Public       bool
+	Scopes       []string
+}
+
 // Authorizer is the generated server's security handler. It resolves a bearer token to a principal
 // and decides, from the contract's policy for the operation, whether that principal may call it:
 //
@@ -67,24 +78,36 @@ func NewAuthorizer(sessions *identity.Sessions, apps *identity.AppTokens, store 
 }
 
 // HandleBearerAuth authorizes one operation and puts the principal in the context.
-func (a *Authorizer) HandleBearerAuth(ctx context.Context, operation gen.OperationName, auth gen.BearerAuth) (context.Context, error) {
+func (a *Authorizer) HandleBearerAuth(ctx context.Context, operation string, auth gen.BearerAuth) (context.Context, error) {
 	policy, ok := gen.OperationPolicies[OperationID(operation)]
 	if !ok || policy.Public {
 		// The generated server only asks about operations that declare bearer authentication; one
 		// the policy table lacks or calls public is a contract fault, refused.
 		return nil, fmt.Errorf("%w: %s has no authenticated policy", identity.ErrForbidden, operation)
 	}
+	return a.Authorize(ctx, operation, Policy{
+		TenantBound: policy.TenantBound, UserBound: policy.UserBound,
+		PlatformOnly: policy.PlatformOnly, Scopes: policy.Scopes,
+	}, auth.Token)
+}
+
+// Authorize resolves token under one operation's policy. A cloud extension uses it for its own
+// generated security handler, so there is one authorization implementation.
+func (a *Authorizer) Authorize(ctx context.Context, operation string, policy Policy, token string) (context.Context, error) {
+	if policy.Public {
+		return ctx, nil
+	}
 	var (
 		p   identity.Principal
 		err error
 	)
 	switch {
-	case identity.HasPrefix(auth.Token, identity.PrefixSession):
-		p, err = a.human(ctx, policy, auth.Token)
-	case identity.HasPrefix(auth.Token, identity.PrefixAPIToken):
-		p, err = a.machine(ctx, policy, auth.Token)
+	case identity.HasPrefix(token, identity.PrefixSession):
+		p, err = a.human(ctx, policy, token)
+	case identity.HasPrefix(token, identity.PrefixAPIToken):
+		p, err = a.machine(ctx, policy, token)
 	default:
-		p, err = a.app(ctx, policy, auth.Token)
+		p, err = a.app(ctx, policy, token)
 	}
 	if err != nil {
 		a.refused(ctx, operation, err)
@@ -94,7 +117,7 @@ func (a *Authorizer) HandleBearerAuth(ctx context.Context, operation gen.Operati
 }
 
 // human authorizes a session.
-func (a *Authorizer) human(ctx context.Context, policy gen.OperationPolicy, token string) (identity.Principal, error) {
+func (a *Authorizer) human(ctx context.Context, policy Policy, token string) (identity.Principal, error) {
 	session, err := a.sessions.Authenticate(ctx, token)
 	if err != nil {
 		return identity.Principal{}, err
@@ -117,7 +140,7 @@ func (a *Authorizer) human(ctx context.Context, policy gen.OperationPolicy, toke
 
 // member checks that the session's user belongs to the operation's workspace, with its scopes.
 // Platform administrators are members like anyone else here.
-func (a *Authorizer) member(ctx context.Context, policy gen.OperationPolicy, p identity.Principal) (identity.Principal, error) {
+func (a *Authorizer) member(ctx context.Context, policy Policy, p identity.Principal) (identity.Principal, error) {
 	workspace, err := a.workspace(ctx)
 	if err != nil {
 		return identity.Principal{}, err
@@ -138,7 +161,7 @@ func (a *Authorizer) member(ctx context.Context, policy gen.OperationPolicy, p i
 
 // machine authorizes an API token: only on its own workspace's operations, within its
 // scopes, and while it is neither revoked nor expired.
-func (a *Authorizer) machine(ctx context.Context, policy gen.OperationPolicy, token string) (identity.Principal, error) {
+func (a *Authorizer) machine(ctx context.Context, policy Policy, token string) (identity.Principal, error) {
 	row, err := a.store.GetAPITokenByHash(ctx, identity.HashToken(token))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return identity.Principal{}, identity.ErrUnauthenticated
@@ -171,7 +194,7 @@ func (a *Authorizer) machine(ctx context.Context, policy gen.OperationPolicy, to
 // app authorizes a connected app's access token: only on its own workspace's operations, with the
 // intersection of the approving member's current scopes and the installation's granted scopes. A
 // revoked installation, a suspended client, or a removed membership all fail in Authenticate.
-func (a *Authorizer) app(ctx context.Context, policy gen.OperationPolicy, token string) (identity.Principal, error) {
+func (a *Authorizer) app(ctx context.Context, policy Policy, token string) (identity.Principal, error) {
 	if a.apps == nil || !policy.TenantBound {
 		return identity.Principal{}, identity.ErrUnauthenticated
 	}
@@ -210,7 +233,7 @@ func (a *Authorizer) workspace(ctx context.Context) (db.Tenant, error) {
 }
 
 // refused logs why an operation was refused; the caller learns only the mapped problem.
-func (a *Authorizer) refused(ctx context.Context, operation gen.OperationName, err error) {
+func (a *Authorizer) refused(ctx context.Context, operation string, err error) {
 	level := slog.LevelInfo
 	if !errors.Is(err, identity.ErrUnauthenticated) && !errors.Is(err, identity.ErrForbidden) && !errors.Is(err, identity.ErrNoWorkspace) {
 		level = slog.LevelError

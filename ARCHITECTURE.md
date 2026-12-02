@@ -279,13 +279,16 @@ Cloud extends core in a small number of explicit places. Add a new one only when
 cannot be built from these.
 
 1. **API composition.** Cloud handlers for billing and plan changes, from the cloud OpenAPI spec, are
-   embedded into the server's composed API.
+   embedded into the server's composed API. Cloud contributes its routes, error tables, and workspace
+   lifecycle to core's control-plane command through `cli.CoreWith` (`cli.ControlPlaneExtension`), so
+   neither core's command table nor its command names anything commercial.
 2. **Workspace lifecycle hooks.** `tenant.Lifecycle` fires after the transaction commits, never fails
    the core operation, and is idempotent. Core's implementation does nothing; cloud's ends the
-   subscription on closure and adds whatever it needs later. Hosted workspace creation is composed by
-   cloud's own endpoint — choose a plan, core creates the workspace, cloud records billing and opens
-   checkout — so core never grows a "waiting for payment" state. Because the hook spans a money
-   operation, cloud records its intent durably and retries.
+   subscription on closure and adds whatever it needs later. Cloud supplies it through the same
+   `ControlPlaneExtension`, and core passes it to `tenant.NewService`. Hosted workspace creation is
+   composed by cloud's own endpoint — choose a plan, core creates the workspace, cloud records
+   billing and opens checkout — so core never grows a "waiting for payment" state. Because the hook
+   spans a money operation, cloud records its intent durably and retries.
 3. **Limits, feature settings, and holds are core data.** Quotas, rate limits, per-workspace feature
    switches (for example inbound Rspamd scanning), and the workspace's holds are core tables. A hold
    is a `(scope, owner, reason)` row, where `scope` is `access` or `outbound` and `owner` is an

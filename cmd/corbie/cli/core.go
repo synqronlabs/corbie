@@ -45,10 +45,17 @@ func stopProbeServer(ctx context.Context, logger *slog.Logger, ready *probes.Rea
 // Core returns the subcommands of the core binary. Each service task adds its command here as it
 // lands (core/ARCHITECTURE.md, "Services"); the cloud binary includes all of them.
 func Core() []Command {
+	return CoreWith(nil)
+}
+
+// CoreWith returns core's subcommands with the control-plane command extended by ext. A nil ext is
+// exactly Core(): the control plane serves core's routes and lifecycle alone. The extension adds its
+// own mounts, error tables, and workspace lifecycle without core naming any of them.
+func CoreWith(ext ControlPlaneExtension) []Command {
 	return []Command{
 		archiveCommand(),
 		connectedAppsCommand(),
-		controlPlaneCommand(),
+		controlPlaneCommand(ext),
 		devSinkCommand(),
 		edgeCommand(),
 		feedbackCommand(),
