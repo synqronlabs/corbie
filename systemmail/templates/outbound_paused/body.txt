@@ -1,9 +1,10 @@
 Outbound sending is paused
 
 Corbie paused outbound sending for {{.WorkspaceName}} on {{.PausedOn}}.
-Submission from your systems now fails with a permanent SMTP error
-(554 5.7.1), and queued deliveries that had not left are suppressed rather
-than retried. The pause does not lift on its own.
+Submission from your systems now fails with a temporary SMTP error
+(451 4.7.1), so your systems keep the message, and queued deliveries that
+had not left are suppressed rather than retried. The pause does not lift on
+its own.
 {{if .Note.Body}}
 {{.Note.Title}}{{if .Note.Title}}: {{end}}{{.Note.Body}}
 {{end}}{{if .Facts}}
