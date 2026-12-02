@@ -43,7 +43,7 @@ and Kubernetes runs one image with different arguments. `corbie version` prints 
 | `corbie mta` | `service/mta` | Public inbound SMTP on port 25. Resolves each recipient to a workspace route, runs its routing script, and accepts the result through `accept`. |
 | `corbie submission` | `service/submission` | Authenticated SMTP submission on port 587. Authenticates the client to one workspace listener, runs its routing script, and accepts the result through `accept`. |
 | `corbie edge` | `service/edge` | Runs on machines that hold sending IPs, outside the cluster. Pulls its pools' tasks from NATS and delivers them from its own IPs, to remote MX hosts and to workspace smarthosts, within warmup and throttles. Holds no platform credentials, and fetches a smarthost's for one delivery from the control plane. |
-| `corbie outcomes` | `service/outcomes` | Turns delivery outcomes into ledger events, DSNs, suppressions, and reputation. |
+| `corbie outcomes` | `service/outcomes` | Turns delivery outcomes into ledger events, DSNs, and suppressions. |
 | `corbie archive` | `service/archive` | Copies accepted messages from the spool to workspace object storage. |
 | `corbie feedback` | `service/feedback` | Ingests DSN and ARF reports and one-click unsubscribes; applies suppression. |
 | `corbie ledgerwriter` | `service/ledgerwriter` | Persists mail ledger events into ClickHouse. |
