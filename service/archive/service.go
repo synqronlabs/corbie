@@ -194,7 +194,9 @@ func (s *Service) Start(ctx context.Context) (jetstream.ConsumeContext, error) {
 	if err := mailledger.VerifyStream(ctx, s.messaging); err != nil {
 		return nil, err
 	}
-	consumerName := sanitizeConsumerName("s3-egress-" + s.cfg.NodeID)
+	// S3_EGRESS is a workqueue stream, which allows one filtered consumer. Every replica shares
+	// this durable so a restart reuses it instead of colliding with the previous pod's consumer.
+	const consumerName = "s3-egress"
 	consumer, err := s.messaging.StartConsumer(ctx, s.cfg.StreamName, jetstream.ConsumerConfig{
 		Name:          consumerName,
 		Durable:       consumerName,
@@ -1096,15 +1098,6 @@ func (m s3Metrics) recordQueueAge(ctx context.Context, acceptedAt time.Time) {
 	}
 	age := max(time.Since(acceptedAt), 0)
 	m.queueAge.Record(ctx, age.Milliseconds())
-}
-
-func sanitizeConsumerName(value string) string {
-	value = strings.TrimSpace(value)
-	if value == "" {
-		return "s3-egress"
-	}
-	replacer := strings.NewReplacer(" ", "-", ".", "-", ":", "-", "/", "-", "\\", "-")
-	return replacer.Replace(value)
 }
 
 var _ ObjectWriter = AWSObjectWriter{}

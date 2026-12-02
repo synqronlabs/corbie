@@ -144,3 +144,33 @@ func waitForS3Object(t *testing.T, ctx context.Context, client *s3.Client, bucke
 		}
 	}
 }
+
+func TestIntegrationArchiveReplicasShareTheWorkQueueConsumer(t *testing.T) {
+	natsClient := testutil.NewNATSClient(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	stored := &spooltest.Spool{}
+	newReplica := func(nodeID string) *Service {
+		cfg := integrationS3Config()
+		cfg.NodeID = nodeID
+		cfg.ScratchDir = t.TempDir()
+		service, err := New(Options{
+			Config:    cfg,
+			Logger:    slog.New(slog.NewTextHandler(io.Discard, nil)),
+			Messaging: natsClient,
+			Queries:   fakeStorageQueries{active: true},
+			Secrets:   s3IntegrationSecrets{},
+			Messages:  stored.Reader(),
+		})
+		require.NoError(t, err)
+		return service
+	}
+
+	first, err := newReplica("archive-one").Start(ctx)
+	require.NoError(t, err)
+	t.Cleanup(first.Stop)
+	second, err := newReplica("archive-two").Start(ctx)
+	require.NoError(t, err, "a restarted replica must reuse the workqueue's one filtered consumer")
+	t.Cleanup(second.Stop)
+}
