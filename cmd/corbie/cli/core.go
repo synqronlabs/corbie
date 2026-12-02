@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5/stdlib"
 
 	pgmigrations "corbie.sh/store/postgres/migrations"
+	"corbie.sh/systemmail"
 	"corbie.sh/telemetry/probes"
 )
 
@@ -42,20 +43,33 @@ func stopProbeServer(ctx context.Context, logger *slog.Logger, ready *probes.Rea
 	}
 }
 
+// CoreOptions are the extension points the cloud binary supplies. A zero value is exactly Core().
+type CoreOptions struct {
+	// ControlPlane adds cloud routes, error tables, and a workspace lifecycle.
+	ControlPlane ControlPlaneExtension
+	// RegisterSystemMail adds cloud-owned templates to the scheduler's catalog.
+	RegisterSystemMail func(*systemmail.Catalog) error
+}
+
 // Core returns the subcommands of the core binary. Each service task adds its command here as it
 // lands (core/ARCHITECTURE.md, "Services"); the cloud binary includes all of them.
 func Core() []Command {
-	return CoreWith(nil)
+	return CoreWithOptions(CoreOptions{})
 }
 
 // CoreWith returns core's subcommands with the control-plane command extended by ext. A nil ext is
 // exactly Core(): the control plane serves core's routes and lifecycle alone. The extension adds its
 // own mounts, error tables, and workspace lifecycle without core naming any of them.
 func CoreWith(ext ControlPlaneExtension) []Command {
+	return CoreWithOptions(CoreOptions{ControlPlane: ext})
+}
+
+// CoreWithOptions returns core's subcommands with the supplied extension points.
+func CoreWithOptions(opts CoreOptions) []Command {
 	return []Command{
 		archiveCommand(),
 		connectedAppsCommand(),
-		controlPlaneCommand(ext),
+		controlPlaneCommand(opts.ControlPlane),
 		devSinkCommand(),
 		edgeCommand(),
 		feedbackCommand(),
@@ -67,7 +81,7 @@ func CoreWith(ext ControlPlaneExtension) []Command {
 		outcomesCommand(),
 		platformAdminCommand(),
 		rawMessageCommand(),
-		schedulerCommand(),
+		schedulerCommand(opts.RegisterSystemMail),
 		submissionCommand(),
 		versionCommand(),
 	}

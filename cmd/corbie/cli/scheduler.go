@@ -27,30 +27,33 @@ import (
 // schedulerService names the command when it reads its secrets.
 const schedulerService = "scheduler"
 
-func schedulerCommand() Command {
+func schedulerCommand(registerSystemMail func(*systemmail.Catalog) error) Command {
 	return Command{
 		Name:    schedulerService,
 		Summary: "run durable reconciliation jobs: DNS provisioning and verification",
-		Run:     runScheduler,
+		Run: func(ctx context.Context, env Env, args []string) error {
+			return runScheduler(ctx, env, args, registerSystemMail)
+		},
 	}
 }
 
 // schedulerApp is everything the command opens before it serves. close releases it in the reverse
 // order of opening; each failure is logged, because the command is stopping either way.
 type schedulerApp struct {
-	logger    *slog.Logger
-	vault     *config.ManagedVaultClient
-	provider  config.SecretProvider
-	telemetry *telemetry.Provider
-	pool      *pgxpool.Pool
-	etcd      *etcd.Client
-	dns       *dns.Store
-	bus       *bus.Client
-	holds     jetstream.KeyValue
-	service   *scheduler.Service
+	logger             *slog.Logger
+	vault              *config.ManagedVaultClient
+	provider           config.SecretProvider
+	telemetry          *telemetry.Provider
+	pool               *pgxpool.Pool
+	etcd               *etcd.Client
+	dns                *dns.Store
+	bus                *bus.Client
+	holds              jetstream.KeyValue
+	service            *scheduler.Service
+	registerSystemMail func(*systemmail.Catalog) error
 }
 
-func runScheduler(ctx context.Context, env Env, args []string) error {
+func runScheduler(ctx context.Context, env Env, args []string, registerSystemMail func(*systemmail.Catalog) error) error {
 	fs := flag.NewFlagSet(schedulerService, flag.ContinueOnError)
 	fs.SetOutput(env.Stderr)
 	if err := ParseFlags(fs, args); err != nil {
@@ -71,7 +74,7 @@ func runScheduler(ctx context.Context, env Env, args []string) error {
 	if err != nil {
 		return fmt.Errorf("load config: %w", err)
 	}
-	app := &schedulerApp{logger: logger}
+	app := &schedulerApp{logger: logger, registerSystemMail: registerSystemMail}
 	defer app.close(ctx)
 	if err := app.connect(ctx, cfg, boot); err != nil {
 		return err
@@ -218,9 +221,16 @@ func (a *schedulerApp) openService(boot *config.Bootstrap, controlPlane config.C
 		}
 		settings.Transport = transport
 	}
+	catalog := systemmail.NewCatalog()
+	if a.registerSystemMail != nil {
+		if err := a.registerSystemMail(catalog); err != nil {
+			return fmt.Errorf("register system mail templates: %w", err)
+		}
+	}
 	a.service = scheduler.New(a.logger, scheduler.Options{
 		Queries:         db.New(a.pool),
 		TxRunner:        scheduler.NewQueryTxRunner(a.pool),
+		Catalog:         catalog,
 		MessagingClient: a.bus,
 		Holds:           a.holds,
 		SecretCleanup:   resourceSecrets,
