@@ -65,6 +65,17 @@ func (f fixture) person(t *testing.T, email string, verified bool) identity.Prin
 	return identity.Principal{Kind: identity.Human, UserID: user.ID, IdentityID: id.ID}
 }
 
+// addIdentity links another provider identity, reporting email, to the user.
+func (f fixture) addIdentity(t *testing.T, userID uuid.UUID, email string, verified bool) uuid.UUID {
+	t.Helper()
+	id, err := f.q.CreateUserIdentity(context.Background(), db.CreateUserIdentityParams{
+		UserID: userID, Issuer: "https://issuer.example", Subject: uuid.New().String(),
+		ProviderKind: "oidc", Email: &email, EmailVerified: verified,
+	})
+	require.NoError(t, err)
+	return id.ID
+}
+
 // send mints the invite's mail token the way the system mail sender does, so
 // these tests exercise the acceptance in isolation from the queue. It returns
 // the token the mail would carry.
@@ -127,6 +138,26 @@ func TestIntegrationAnUnverifiedAcceptanceWaitsForConfirmation(t *testing.T) {
 	assert.Equal(t, "admin", member.Role)
 	_, err = f.svc.Confirm(ctx, f.workspace, f.owner, inv.ID)
 	require.ErrorIs(t, err, invite.ErrNotAwaiting)
+}
+
+func TestIntegrationAcceptanceMatchesALinkedVerifiedIdentity(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	_, err := f.svc.Create(ctx, f.workspace, f.owner, "carol@example.com", identity.RoleAdmin)
+	require.NoError(t, err)
+	carol := f.person(t, "carol@other.example", true)
+	matched := f.addIdentity(t, carol.UserID, "carol@example.com", true)
+
+	accepted, err := f.svc.Accept(ctx, carol, f.send(t))
+	require.NoError(t, err)
+	assert.Equal(t, invite.Joined, accepted.Outcome, "a linked verified identity joins without confirmation")
+	role, err := f.q.GetMemberRole(ctx, db.GetMemberRoleParams{TenantID: f.workspace.ID, UserID: carol.UserID})
+	require.NoError(t, err)
+	assert.Equal(t, "admin", role)
+
+	var identityDetail string
+	require.NoError(t, f.pool.QueryRow(ctx, `SELECT details->>'identity_id' FROM audit_log WHERE action = 'invite.accept'`).Scan(&identityDetail))
+	assert.Equal(t, matched.String(), identityDetail, "the audit row names the identity that matched, not the session identity")
 }
 
 func TestIntegrationInvitesKeepTheirRules(t *testing.T) {

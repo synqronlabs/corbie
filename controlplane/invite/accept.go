@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
 	"time"
 
 	"uuid"
@@ -48,8 +47,8 @@ type Acceptance struct {
 }
 
 // Accept accepts the invite the mailed token names, consuming the token. The person joins at once
-// when their identity reports a verified email equal to the invited one; otherwise a member must
-// confirm (docs/design/identity.md, "Membership").
+// when any of their identities reports a verified email equal to the invited one, whichever identity
+// created the session; otherwise a member must confirm (docs/design/identity.md, "Membership").
 func (s *Service) Accept(ctx context.Context, p identity.Principal, token string) (Acceptance, error) {
 	var out Acceptance
 	err := s.tx.RunInTx(ctx, func(q db.Querier) error {
@@ -62,34 +61,45 @@ func (s *Service) Accept(ctx context.Context, p identity.Principal, token string
 		} else if !errors.Is(err, pgx.ErrNoRows) {
 			return fmt.Errorf("invite: read membership: %w", err)
 		}
-		signedIn, err := q.GetUserIdentity(ctx, p.IdentityID)
-		if err != nil {
-			return fmt.Errorf("invite: read identity: %w", err)
-		}
 		workspace, err := q.GetTenant(ctx, inv.TenantID)
 		if err != nil {
 			return fmt.Errorf("invite: read workspace: %w", err)
 		}
 		out = Acceptance{TenantID: inv.TenantID, Slug: workspace.Slug, Role: identity.Role(inv.Role)}
-		accepted := acceptance(inv.ID, p.UserID, p.IdentityID)
-		if !signedIn.EmailVerified || signedIn.Email == nil || !strings.EqualFold(*signedIn.Email, inv.Email) {
-			out.Outcome = Awaiting
+		acceptedIdentityID, outcome, err := s.matchIdentity(ctx, q, p, inv.Email)
+		if err != nil {
+			return err
+		}
+		out.Outcome = outcome
+		accepted := acceptance(inv.ID, p.UserID, acceptedIdentityID)
+		if outcome == Awaiting {
 			if err := q.MarkInviteAwaitingConfirmation(ctx, db.MarkInviteAwaitingConfirmationParams(accepted)); err != nil {
 				return err
 			}
-		} else {
-			out.Outcome = Joined
-			if err := join(ctx, q, inv, p.UserID, accepted); err != nil {
-				return err
-			}
+		} else if err := join(ctx, q, inv, p.UserID, accepted); err != nil {
+			return err
 		}
 		return identity.RecordAudit(ctx, q, identity.AuditEvent{
 			TenantID: &inv.TenantID, ActorID: p.UserID.String(), ActorKind: identity.AuditHuman,
 			Action: "invite.accept", ResourceType: "workspace_invite", ResourceID: inv.ID.String(), Status: "success",
-			Details: map[string]any{"identity_id": p.IdentityID.String(), "role": inv.Role, "outcome": out.Outcome.String()},
+			Details: map[string]any{"identity_id": acceptedIdentityID.String(), "role": inv.Role, "outcome": outcome.String()},
 		})
 	})
 	return out, err
+}
+
+// matchIdentity finds the identity that proves the invitee's address, among every verified identity
+// the user has. A session identity is not privileged; when none matches, the acceptance waits and the
+// session identity is recorded as the one that tried.
+func (s *Service) matchIdentity(ctx context.Context, q db.Querier, p identity.Principal, email string) (uuid.UUID, Outcome, error) {
+	matched, err := q.GetVerifiedUserIdentityByEmail(ctx, db.GetVerifiedUserIdentityByEmailParams{UserID: p.UserID, Email: email})
+	if err == nil {
+		return matched.ID, Joined, nil
+	}
+	if errors.Is(err, pgx.ErrNoRows) {
+		return p.IdentityID, Awaiting, nil
+	}
+	return uuid.Nil(), 0, fmt.Errorf("invite: match identity: %w", err)
 }
 
 // consume spends the mail token once and returns its invite, locked, while it may be accepted.

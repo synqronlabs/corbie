@@ -62,13 +62,25 @@ SET is_platform_admin = sqlc.arg('is_platform_admin'),
 WHERE id = sqlc.arg('id')
 RETURNING *;
 
--- name: ListPendingInvitesByEmail :many
--- The invites a signed-in user can act on, matched the way acceptance matches: the whole address
--- case-insensitively. Only pending, unexpired rows count.
-SELECT i.id, i.tenant_id, i.role, i.created_at, i.expires_at, t.slug
+-- name: GetVerifiedUserIdentityByEmail :one
+-- The identity of a user whose provider reports email as verified, matched case-insensitively.
+-- Acceptance uses it to join the invitee when the signed-in identity is not the one that was
+-- invited, and the audit row names the identity that actually matched.
+SELECT * FROM user_identities
+WHERE user_id = sqlc.arg('user_id')
+  AND email_verified
+  AND lower(email) = lower(sqlc.arg('email'))
+ORDER BY last_seen_at DESC, id DESC
+LIMIT 1;
+
+-- name: ListPendingInvitesForUser :many
+-- The invites a signed-in user can act on, matched the way acceptance matches: every address the
+-- user's identities report as verified. Only pending, unexpired rows count.
+SELECT DISTINCT i.id, i.tenant_id, i.role, i.created_at, i.expires_at, t.slug
 FROM workspace_invites AS i
 JOIN tenants AS t ON t.id = i.tenant_id
-WHERE lower(i.email) = lower(sqlc.arg('email'))
+JOIN user_identities AS ui ON lower(ui.email) = lower(i.email) AND ui.email_verified
+WHERE ui.user_id = sqlc.arg('user_id')
   AND i.status = 'pending'
   AND i.expires_at > CURRENT_TIMESTAMP
 ORDER BY i.created_at DESC, i.id DESC;

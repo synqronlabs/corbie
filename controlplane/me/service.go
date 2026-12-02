@@ -24,7 +24,7 @@ import (
 type Store interface {
 	GetUser(ctx context.Context, id uuid.UUID) (db.User, error)
 	ListMembershipsByUser(ctx context.Context, userID uuid.UUID) ([]db.ListMembershipsByUserRow, error)
-	ListPendingInvitesByEmail(ctx context.Context, email string) ([]db.ListPendingInvitesByEmailRow, error)
+	ListPendingInvitesForUser(ctx context.Context, userID uuid.UUID) ([]db.ListPendingInvitesForUserRow, error)
 }
 
 // MailSettings is what the welcome message needs from the platform mail
@@ -67,11 +67,12 @@ func NewService(opts Options) (*Service, error) {
 type Me struct {
 	User        db.User
 	Memberships []db.ListMembershipsByUserRow
-	Invites     []db.ListPendingInvitesByEmailRow
+	Invites     []db.ListPendingInvitesForUserRow
 }
 
 // Get returns the signed-in person, their memberships, and their pending
-// invites. A user with no notification email has no invites to show.
+// invites. Invites match every verified email of the user's identities, the way
+// acceptance matches them; the notification address is not used.
 func (s *Service) Get(ctx context.Context, p identity.Principal) (Me, error) {
 	user, err := s.store.GetUser(ctx, p.UserID)
 	if err != nil {
@@ -81,12 +82,9 @@ func (s *Service) Get(ctx context.Context, p identity.Principal) (Me, error) {
 	if err != nil {
 		return Me{}, fmt.Errorf("me: list memberships: %w", err)
 	}
-	var invites []db.ListPendingInvitesByEmailRow
-	if user.Email != nil && strings.TrimSpace(*user.Email) != "" {
-		invites, err = s.store.ListPendingInvitesByEmail(ctx, *user.Email)
-		if err != nil {
-			return Me{}, fmt.Errorf("me: list pending invites: %w", err)
-		}
+	invites, err := s.store.ListPendingInvitesForUser(ctx, p.UserID)
+	if err != nil {
+		return Me{}, fmt.Errorf("me: list pending invites: %w", err)
 	}
 	return Me{User: user, Memberships: memberships, Invites: invites}, nil
 }
