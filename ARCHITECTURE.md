@@ -237,14 +237,16 @@ Rules every resource follows. `controlplane/domain` is the worked example:
 
 ## Identity and authorization
 
-Corbie relies on external identity providers and holds no credentials. The design record is
-`docs/design/identity.md` at the repository root, which stays private; its public form will be `docs/concepts/identity.md`. In short:
+Corbie relies on external identity providers and holds no secret credentials: a passkey is stored as
+a public key. The design record is `docs/design/identity.md` at the repository root, which stays
+private; its public form will be `docs/concepts/identity.md`. In short:
 
-- A **user** is global and keyed by `(issuer, subject)`, never by email.
+- A **user** is global, has one or more sign-in methods (a provider identity or a passkey), and is
+  never keyed by email.
 - A **workspace** (a `tenant` row) is the membership unit and, in the hosted product, the billed
   unit. Members have roles; every workspace has at least one owner.
-- The control plane is the OIDC relying party for generic OIDC providers and GitHub, and the sole
-  issuer of opaque session and API tokens, stored as SHA-256 hashes.
+- The control plane is the relying party for generic OIDC providers and passkeys, the OAuth client
+  for GitHub, and the sole issuer of opaque session and API tokens, stored as SHA-256 hashes.
 - Authorization builds a principal (user, machine, or app) from a session or token lookup and
   checks route scopes, then ownership at the database boundary. `api.Authorizer` is the generated
   server's security handler: from the contract's policy for the operation, a platform-only one needs
