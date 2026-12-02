@@ -29,10 +29,10 @@ type HoldReader interface {
 }
 
 // SuppressionReader looks up a recipient on the global and the workspace's suppression lists. It
-// returns SUPPRESSION_CAUSE_UNSPECIFIED when the recipient is on neither, and otherwise the list
-// and the reason stored with the suppression.
+// returns SUPPRESSION_CAUSE_UNSPECIFIED when the recipient is on neither, and otherwise the list,
+// the reason stored with the suppression, and how many feedback signals recorded it.
 type SuppressionReader interface {
-	Lookup(ctx context.Context, tenantID uuid.UUID, canonicalRecipient string) (events.SuppressionCause, string, error)
+	Lookup(ctx context.Context, tenantID uuid.UUID, canonicalRecipient string) (events.SuppressionCause, string, uint64, error)
 }
 
 // MessageReader reads a stored message, checking its size and digest. *spool.Spool implements it.
@@ -151,11 +151,12 @@ type run struct {
 // verdict is what an attempt came to: its outcome's result, the delivery core's result when it
 // started delivery, and for a deferral how long the task waits.
 type verdict struct {
-	result    events.DeliveryResult
-	delivery  DeliveryResult
-	cause     events.SuppressionCause
-	delay     time.Duration
-	attempted bool
+	result        events.DeliveryResult
+	delivery      DeliveryResult
+	cause         events.SuppressionCause
+	feedbackCount uint64
+	delay         time.Duration
+	attempted     bool
 }
 
 func terminal(result events.DeliveryResult, delivery DeliveryResult) verdict {
@@ -273,7 +274,7 @@ func (d *Sender) checkSuppression(ctx context.Context, r *run, now time.Time) (v
 	if err != nil || mailaddr.CanonicalString(mailbox) == "" {
 		return d.invalid(r, fmt.Errorf("parse recipient: %w", err)), true
 	}
-	cause, reason, err := d.suppression.Lookup(ctx, tenantID, mailaddr.CanonicalString(mailbox))
+	cause, reason, feedbackCount, err := d.suppression.Lookup(ctx, tenantID, mailaddr.CanonicalString(mailbox))
 	if err != nil {
 		r.logger.WarnContext(ctx, "smtp sender suppression lookup failed", "err", err)
 		return d.deferLocal(r, "suppression lookup failed", now), true
@@ -282,7 +283,7 @@ func (d *Sender) checkSuppression(ctx context.Context, r *run, now time.Time) (v
 		return verdict{}, false
 	}
 	r.logger.InfoContext(ctx, "smtp sender recipient suppressed", "cause", cause.String())
-	return verdict{result: events.DeliveryResult_DELIVERY_RESULT_SUPPRESSED, cause: cause,
+	return verdict{result: events.DeliveryResult_DELIVERY_RESULT_SUPPRESSED, cause: cause, feedbackCount: feedbackCount,
 		delivery: DeliveryResult{Reason: ReasonRecipientSuppressed, Message: reason}}, true
 }
 
@@ -402,6 +403,7 @@ func (d *Sender) finish(ctx context.Context, r *run, v verdict) {
 	outcome := NewOutcome(attempt, v.result, v.delivery)
 	outcome.Attempted = v.attempted
 	outcome.SuppressionCause = v.cause
+	outcome.SuppressionFeedbackCount = v.feedbackCount
 	if v.result == events.DeliveryResult_DELIVERY_RESULT_DEFERRED {
 		outcome.NextAttemptAtUnixMs = d.now().Add(v.delay).UnixMilli()
 	}

@@ -221,7 +221,9 @@ binary. It depends on NATS only.
   during long transfers.
 - **Results.** Publish one outcome event per task, then acknowledge it. On a temporary failure,
   negatively acknowledge it with the delay from the retry policy (or the delay the remote server
-  asked for). A task past its maximum lifetime becomes a terminal failure.
+  asked for). A task past its maximum lifetime becomes a terminal failure. The outcome records
+  whether the sending session used TLS, and for a suppressed task how many feedback signals recorded
+  the suppression.
 - **Suppression is checked again on retry.** The accept path has already checked it; before a retry
   attempt the agent looks up `suppress.g.<sha256>` and `suppress.t.<tenant_id>.<sha256>` in the
   key-value bucket. Postgres stays authoritative and a scheduler job reconciles drift. This closes

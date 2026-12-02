@@ -98,8 +98,9 @@ type Suppression struct {
 // NewSuppression returns a lookup over the bucket.
 func NewSuppression(kv jetstream.KeyValue) *Suppression { return &Suppression{kv: kv} }
 
-// Lookup checks the global list, then the workspace's.
-func (s *Suppression) Lookup(ctx context.Context, tenantID uuid.UUID, canonicalRecipient string) (events.SuppressionCause, string, error) {
+// Lookup checks the global list, then the workspace's. It returns the cause, the reason stored with
+// the suppression, and the number of feedback signals that recorded it.
+func (s *Suppression) Lookup(ctx context.Context, tenantID uuid.UUID, canonicalRecipient string) (events.SuppressionCause, string, uint64, error) {
 	hash := messaging.SuppressionRecipientHash(canonicalRecipient)
 	lists := []struct {
 		key   string
@@ -114,15 +115,15 @@ func (s *Suppression) Lookup(ctx context.Context, tenantID uuid.UUID, canonicalR
 			continue
 		}
 		if err != nil {
-			return events.SuppressionCause_SUPPRESSION_CAUSE_UNSPECIFIED, "", fmt.Errorf("edge: look up suppression: %w", err)
+			return events.SuppressionCause_SUPPRESSION_CAUSE_UNSPECIFIED, "", 0, fmt.Errorf("edge: look up suppression: %w", err)
 		}
 		var value events.SuppressedRecipient
 		if err := proto.Unmarshal(entry.Value(), &value); err != nil {
-			return events.SuppressionCause_SUPPRESSION_CAUSE_UNSPECIFIED, "", fmt.Errorf("edge: decode suppression: %w", err)
+			return events.SuppressionCause_SUPPRESSION_CAUSE_UNSPECIFIED, "", 0, fmt.Errorf("edge: decode suppression: %w", err)
 		}
-		return list.cause, value.GetReason(), nil
+		return list.cause, value.GetReason(), value.GetFeedbackCount(), nil
 	}
-	return events.SuppressionCause_SUPPRESSION_CAUSE_UNSPECIFIED, "", nil
+	return events.SuppressionCause_SUPPRESSION_CAUSE_UNSPECIFIED, "", 0, nil
 }
 
 // poolsOf groups the active IPs of an agent's configuration by pool, binding each public address

@@ -31,7 +31,7 @@ func (s *Service) CreateGlobal(ctx context.Context, emailAddress string, reason 
 	if err != nil {
 		return db.GlobalSuppressionList{}, fmt.Errorf("suppression: create global: %w", err)
 	}
-	s.project(ctx, nil, row.CanonicalEmailAddress, row.Reason)
+	s.project(ctx, nil, row.CanonicalEmailAddress, row.Reason, row.FeedbackCount)
 	return row, nil
 }
 
@@ -70,7 +70,7 @@ func (s *Service) UpdateGlobal(ctx context.Context, emailAddress string, reason 
 	if err != nil {
 		return db.GlobalSuppressionList{}, fmt.Errorf("suppression: update global: %w", err)
 	}
-	s.project(ctx, nil, row.CanonicalEmailAddress, row.Reason)
+	s.project(ctx, nil, row.CanonicalEmailAddress, row.Reason, row.FeedbackCount)
 	return row, nil
 }
 

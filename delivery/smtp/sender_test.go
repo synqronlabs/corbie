@@ -85,15 +85,16 @@ func (h fixedHolds) Holds(_ context.Context, tenantID string) (*events.TenantHol
 }
 
 type fixedSuppression struct {
-	cause  events.SuppressionCause
-	reason string
-	err    error
-	calls  int
+	cause    events.SuppressionCause
+	reason   string
+	feedback uint64
+	err      error
+	calls    int
 }
 
-func (s *fixedSuppression) Lookup(context.Context, uuid.UUID, string) (events.SuppressionCause, string, error) {
+func (s *fixedSuppression) Lookup(context.Context, uuid.UUID, string) (events.SuppressionCause, string, uint64, error) {
 	s.calls++
-	return s.cause, s.reason, s.err
+	return s.cause, s.reason, s.feedback, s.err
 }
 
 type memorySpool map[string][]byte
@@ -157,7 +158,7 @@ type deliverFixture struct {
 func newDeliverFixture(t *testing.T) *deliverFixture {
 	t.Helper()
 	f := &deliverFixture{
-		transport:   &recordedTransport{result: DeliveryResult{Status: DeliveryStatusDelivered, SMTPCode: 250, Reason: ReasonDelivered}},
+		transport:   &recordedTransport{result: DeliveryResult{Status: DeliveryStatusDelivered, SMTPCode: 250, Reason: ReasonDelivered, TLS: true}},
 		outcomes:    &outcomeRecorder{},
 		holds:       fixedHolds{},
 		suppression: &fixedSuppression{},
@@ -232,6 +233,7 @@ func TestHandleDeliversThenPublishesTheOutcomeThenAcknowledges(t *testing.T) {
 	assert.Equal(t, f.agentID.String(), outcome.GetAgentId())
 	assert.Equal(t, f.poolID.String(), outcome.GetPoolId())
 	assert.Equal(t, testSourceIP, outcome.GetSourceIp())
+	assert.True(t, outcome.GetTls())
 	rendered := sha256.Sum256([]byte("Message-ID: <one@example.com>\r\n" + testMessage))
 	assert.Equal(t, rendered[:], outcome.GetRenderedSha256())
 	assert.Equal(t, []string{"ack"}, msg.actions)
@@ -306,6 +308,7 @@ func TestHandleDefersWhenHoldsCannotBeRead(t *testing.T) {
 func TestHandleChecksSuppressionOnlyOnARetry(t *testing.T) {
 	f := newDeliverFixture(t)
 	f.suppression.cause, f.suppression.reason = events.SuppressionCause_SUPPRESSION_CAUSE_GLOBAL_LIST, "hard_bounce"
+	f.suppression.feedback = 4
 
 	f.handle(t, f.task(t), 1)
 	assert.Zero(t, f.suppression.calls, "accept checked it at acceptance")
@@ -317,6 +320,7 @@ func TestHandleChecksSuppressionOnlyOnARetry(t *testing.T) {
 	outcome := f.outcomes.outcomes[1]
 	assert.Equal(t, events.DeliveryResult_DELIVERY_RESULT_SUPPRESSED, outcome.GetResult())
 	assert.Equal(t, events.SuppressionCause_SUPPRESSION_CAUSE_GLOBAL_LIST, outcome.GetSuppressionCause())
+	assert.Equal(t, uint64(4), outcome.GetSuppressionFeedbackCount())
 	assert.Equal(t, "hard_bounce", outcome.GetDiagnostic())
 	assert.Equal(t, []string{"ack"}, msg.actions)
 }

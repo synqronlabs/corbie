@@ -59,6 +59,7 @@ func NewOutcome(attempt Attempt, result events.DeliveryResult, delivery Delivery
 		EnhancedStatusCode:    delivery.EnhancedCode,
 		Diagnostic:            truncate(delivery.Message, maxDiagnosticBytes),
 		RemoteHost:            delivery.RemoteHost,
+		Tls:                   delivery.TLS,
 		AgentId:               attempt.AgentID,
 		PoolId:                attempt.PoolID,
 		SourceIp:              attempt.SourceIP,

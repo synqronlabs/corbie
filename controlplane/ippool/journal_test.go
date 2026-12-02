@@ -80,10 +80,10 @@ func TestConvergeSuppressionsWritesBothListsAndRemovesStaleEntries(t *testing.T)
 	globalReason, tenantReason := "hard bounce", "unsubscribe"
 	store := &fakeStore{
 		globalSuppressions: []db.ListAllGlobalSuppressionsRow{
-			{CanonicalEmailAddress: "global@example.test", Reason: &globalReason},
+			{CanonicalEmailAddress: "global@example.test", Reason: &globalReason, FeedbackCount: 2},
 		},
 		tenantSuppressions: []db.ListAllTenantSuppressionsRow{
-			{TenantID: tenantID, CanonicalEmailAddress: "tenant@example.test", Reason: &tenantReason},
+			{TenantID: tenantID, CanonicalEmailAddress: "tenant@example.test", Reason: &tenantReason, FeedbackCount: 5},
 		},
 	}
 	suppressions := &fakeBucket{}
@@ -100,6 +100,11 @@ func TestConvergeSuppressionsWritesBothListsAndRemovesStaleEntries(t *testing.T)
 	var value events.SuppressedRecipient
 	require.NoError(t, proto.Unmarshal(suppressions.values[tenantKey], &value))
 	assert.Equal(t, "unsubscribe", value.GetReason())
+	assert.Equal(t, uint64(5), value.GetFeedbackCount())
+
+	var globalValue events.SuppressedRecipient
+	require.NoError(t, proto.Unmarshal(suppressions.values[globalKey], &globalValue))
+	assert.Equal(t, uint64(2), globalValue.GetFeedbackCount())
 }
 
 func TestConvergeSuppressionsRemovesAnEntryPostgresNoLongerHas(t *testing.T) {
@@ -204,15 +209,23 @@ func TestSuppressionProjectionUsesTheGlobalAndWorkspaceKeys(t *testing.T) {
 	at := time.Date(2026, time.March, 4, 5, 6, 7, 0, time.UTC)
 	recipient := "user@example.test"
 
-	require.NoError(t, journal.PublishSuppression(context.Background(), nil, recipient, "hard bounce", at))
+	require.NoError(t, journal.PublishSuppression(context.Background(), nil, recipient, "hard bounce", 3, at))
 	globalKey := bus.GlobalSuppressionKey(bus.SuppressionRecipientHash(recipient))
 	require.Contains(t, global.values, globalKey)
+	var globalValue events.SuppressedRecipient
+	require.NoError(t, proto.Unmarshal(global.values[globalKey], &globalValue))
+	assert.Equal(t, "hard bounce", globalValue.GetReason())
+	assert.Equal(t, uint64(3), globalValue.GetFeedbackCount())
+	assert.Equal(t, at.UnixMilli(), globalValue.GetSuppressedAtUnixMs())
 
 	tenantID := uuid.New()
 	journal = newJournal(t, &fakeStore{}, &fakeStreams{}, &fakeBucket{}, tenant, nil)
-	require.NoError(t, journal.PublishSuppression(context.Background(), &tenantID, recipient, "complaint", at))
+	require.NoError(t, journal.PublishSuppression(context.Background(), &tenantID, recipient, "complaint", 1, at))
 	tenantKey := bus.TenantSuppressionKey(tenantID, bus.SuppressionRecipientHash(recipient))
 	require.Contains(t, tenant.values, tenantKey)
+	var tenantValue events.SuppressedRecipient
+	require.NoError(t, proto.Unmarshal(tenant.values[tenantKey], &tenantValue))
+	assert.Equal(t, uint64(1), tenantValue.GetFeedbackCount())
 
 	require.NoError(t, journal.RemoveSuppression(context.Background(), &tenantID, recipient))
 	assert.Equal(t, []string{tenantKey}, tenant.deleted)

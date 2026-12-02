@@ -91,6 +91,9 @@ message DeliveryOutcome {
   // The task's inbound failure context, which decides whether a terminal
   // failure of relayed inbound mail earns a local DSN.
   InboundFailureContext inbound_failure_context = 22;
+  // How many feedback signals the suppression recorded, for a task suppressed
+  // because its recipient is on a suppression list. Zero for any other result.
+  uint64 suppression_feedback_count = 23;
 }
 
 // EdgeAgentReport is published by an agent to edge.reports.<agent_id> every

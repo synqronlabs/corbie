@@ -38,7 +38,7 @@ type Store interface {
 // implements it. A failed projection is logged: Postgres stays authoritative and the journal's
 // sweep repairs the bucket.
 type Projector interface {
-	PublishSuppression(ctx context.Context, tenantID *uuid.UUID, canonicalRecipient, reason string, at time.Time) error
+	PublishSuppression(ctx context.Context, tenantID *uuid.UUID, canonicalRecipient, reason string, feedbackCount uint64, at time.Time) error
 	RemoveSuppression(ctx context.Context, tenantID *uuid.UUID, canonicalRecipient string) error
 }
 
@@ -71,7 +71,7 @@ func NewService(opts Options) (*Service, error) {
 }
 
 // project writes a suppression to the edge agents' bucket after it commits.
-func (s *Service) project(ctx context.Context, tenantID *uuid.UUID, canonical string, reason *string) {
+func (s *Service) project(ctx context.Context, tenantID *uuid.UUID, canonical string, reason *string, feedbackCount int64) {
 	if s.projector == nil {
 		return
 	}
@@ -79,7 +79,8 @@ func (s *Service) project(ctx context.Context, tenantID *uuid.UUID, canonical st
 	if reason != nil {
 		value = *reason
 	}
-	if err := s.projector.PublishSuppression(ctx, tenantID, canonical, value, time.Now().UTC()); err != nil {
+	count := uint64(feedbackCount) // #nosec G115 -- feedback_count is a non-negative DB count
+	if err := s.projector.PublishSuppression(ctx, tenantID, canonical, value, count, time.Now().UTC()); err != nil {
 		telemetry.LoggerWithTrace(s.logger, ctx).ErrorContext(ctx, "publish suppression failed", "tenant_id", tenantID, "err", err)
 	}
 }
@@ -121,7 +122,7 @@ func (s *Service) CreateTenant(ctx context.Context, t tenant.Tenant, emailAddres
 	if err != nil {
 		return db.TenantSuppressionList{}, err
 	}
-	s.project(ctx, &created.TenantID, created.CanonicalEmailAddress, created.Reason)
+	s.project(ctx, &created.TenantID, created.CanonicalEmailAddress, created.Reason, created.FeedbackCount)
 	return created, nil
 }
 
@@ -204,7 +205,7 @@ func (s *Service) UpdateTenant(ctx context.Context, t tenant.Tenant, emailAddres
 	if err != nil {
 		return db.TenantSuppressionList{}, fmt.Errorf("suppression: update: %w", err)
 	}
-	s.project(ctx, &updated.TenantID, updated.CanonicalEmailAddress, updated.Reason)
+	s.project(ctx, &updated.TenantID, updated.CanonicalEmailAddress, updated.Reason, updated.FeedbackCount)
 	return updated, nil
 }
 

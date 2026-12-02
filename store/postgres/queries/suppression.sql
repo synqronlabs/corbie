@@ -122,13 +122,13 @@ LIMIT sqlc.arg('limit');
 -- name: ListAllGlobalSuppressions :many
 -- The suppression journal's desired state for the global bucket. It reads every entry, so the
 -- bucket converges when a delete's publish was missed.
-SELECT canonical_email_address, reason, added_at
+SELECT canonical_email_address, reason, added_at, feedback_count
 FROM global_suppression_list
 ORDER BY canonical_email_address;
 
 -- name: ListAllTenantSuppressions :many
 -- The suppression journal's desired state for each workspace's bucket.
-SELECT tenant_id, canonical_email_address, reason, added_at
+SELECT tenant_id, canonical_email_address, reason, added_at, feedback_count
 FROM tenant_suppression_list
 ORDER BY tenant_id, canonical_email_address;
 

@@ -210,14 +210,14 @@ func (j *Journal) ConvergeSuppressions(ctx context.Context) (int, error) {
 		return 0, fmt.Errorf("ippool: list global suppressions: %w", err)
 	}
 	for _, row := range global {
-		desired[bus.GlobalSuppressionKey(bus.SuppressionRecipientHash(row.CanonicalEmailAddress))] = suppressionValue(row.Reason, row.AddedAt)
+		desired[bus.GlobalSuppressionKey(bus.SuppressionRecipientHash(row.CanonicalEmailAddress))] = suppressionValue(row.Reason, row.AddedAt, row.FeedbackCount)
 	}
 	tenant, err := j.store.ListAllTenantSuppressions(ctx)
 	if err != nil {
 		return 0, fmt.Errorf("ippool: list tenant suppressions: %w", err)
 	}
 	for _, row := range tenant {
-		desired[bus.TenantSuppressionKey(row.TenantID, bus.SuppressionRecipientHash(row.CanonicalEmailAddress))] = suppressionValue(row.Reason, row.AddedAt)
+		desired[bus.TenantSuppressionKey(row.TenantID, bus.SuppressionRecipientHash(row.CanonicalEmailAddress))] = suppressionValue(row.Reason, row.AddedAt, row.FeedbackCount)
 	}
 	for key, value := range desired {
 		payload, err := proto.Marshal(value)
@@ -244,8 +244,8 @@ func (j *Journal) ConvergeSuppressions(ctx context.Context) (int, error) {
 }
 
 // suppressionValue encodes one suppression's bucket value.
-func suppressionValue(reason *string, addedAt pgtype.Timestamptz) *events.SuppressedRecipient {
-	value := &events.SuppressedRecipient{}
+func suppressionValue(reason *string, addedAt pgtype.Timestamptz, feedbackCount int64) *events.SuppressedRecipient {
+	value := &events.SuppressedRecipient{FeedbackCount: uint64(feedbackCount)} // #nosec G115 -- feedback_count is a non-negative DB count
 	if reason != nil {
 		value.Reason = *reason
 	}
@@ -423,11 +423,13 @@ func agentIPStatus(status string) events.AgentIPStatus {
 
 // PublishSuppression writes one suppression to the bucket agents check before a retry. A nil tenant
 // is the global list.
-func (j *Journal) PublishSuppression(ctx context.Context, tenantID *uuid.UUID, canonicalRecipient, reason string, at time.Time) error {
+func (j *Journal) PublishSuppression(ctx context.Context, tenantID *uuid.UUID, canonicalRecipient, reason string, feedbackCount uint64, at time.Time) error {
 	if canonicalRecipient == "" {
 		return errors.New("ippool: a suppression needs a canonical recipient")
 	}
-	payload, err := proto.Marshal(&events.SuppressedRecipient{Reason: reason, SuppressedAtUnixMs: at.UnixMilli()})
+	payload, err := proto.Marshal(&events.SuppressedRecipient{
+		Reason: reason, SuppressedAtUnixMs: at.UnixMilli(), FeedbackCount: feedbackCount,
+	})
 	if err != nil {
 		return fmt.Errorf("ippool: encode suppression: %w", err)
 	}

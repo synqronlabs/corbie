@@ -53,6 +53,8 @@ func TestIntegrationRavenTransportDirectMXSuccessAndConnectionReuse(t *testing.T
 
 	require.Equal(t, DeliveryStatusDelivered, first.Status)
 	require.Equal(t, DeliveryStatusDelivered, second.Status)
+	assert.False(t, first.TLS, "the fixture advertises no STARTTLS")
+	assert.False(t, second.TLS)
 	assert.Equal(t, 1, server.connectionCount())
 	assert.Equal(t, 2, server.dataCount())
 }
@@ -287,6 +289,7 @@ func TestIntegrationRavenTransportRequireTLSSucceedsWithStartTLSAndRequireTLSSup
 	result := transport.Deliver(t.Context(), task, storedMessage(t, task, envelope), DeliverySource{})
 
 	require.Equal(t, DeliveryStatusDelivered, result.Status)
+	assert.True(t, result.TLS, "the delivered session used TLS")
 	session := server.singleSession(t)
 	require.Len(t, session.mailFrom, 1)
 	assert.True(t, session.tls)
@@ -337,6 +340,7 @@ func TestIntegrationRavenTransportFallsBackToPlaintextWhenStartTLSHandshakeFails
 	result := transport.Deliver(t.Context(), task, storedMessage(t, task, envelope), DeliverySource{})
 
 	require.Equal(t, DeliveryStatusDelivered, result.Status)
+	assert.False(t, result.TLS, "the fallback session was plaintext")
 	sessions := server.sessionsSnapshot()
 	require.Len(t, sessions, 2, "the failed handshake must be retried on a fresh connection")
 	assert.Contains(t, sessions[0].commands, "STARTTLS")

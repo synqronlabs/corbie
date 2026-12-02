@@ -386,8 +386,8 @@ func charSender(t *testing.T, transport smtp.Transport, stored *spooltest.Spool,
 // noSuppression suppresses no recipient.
 type noSuppression struct{}
 
-func (noSuppression) Lookup(context.Context, uuid.UUID, string) (events.SuppressionCause, string, error) {
-	return events.SuppressionCause_SUPPRESSION_CAUSE_UNSPECIFIED, "", nil
+func (noSuppression) Lookup(context.Context, uuid.UUID, string) (events.SuppressionCause, string, uint64, error) {
+	return events.SuppressionCause_SUPPRESSION_CAUSE_UNSPECIFIED, "", 0, nil
 }
 
 // handleOutcomes hands every outcome the agent published to outcomes, which publishes to the same

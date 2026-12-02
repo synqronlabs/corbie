@@ -23,7 +23,7 @@ func TestNewOutcomeRestatesTheTask(t *testing.T) {
 	task.InboundFailureContext = &events.InboundFailureContext{OriginalMailFrom: "origin@example.org"}
 	delivery := DeliveryResult{
 		Status: DeliveryStatusDeferred, SMTPCode: 451, EnhancedCode: "4.7.1", Message: "  try later  ",
-		RemoteHost: "mx.example.net", Reason: ReasonSMTPTransient,
+		RemoteHost: "mx.example.net", Reason: ReasonSMTPTransient, TLS: true,
 	}
 
 	outcome := NewOutcome(Attempt{
@@ -42,6 +42,7 @@ func TestNewOutcomeRestatesTheTask(t *testing.T) {
 	assert.Equal(t, "4.7.1", outcome.GetEnhancedStatusCode())
 	assert.Equal(t, "try later", outcome.GetDiagnostic())
 	assert.Equal(t, "mx.example.net", outcome.GetRemoteHost())
+	assert.True(t, outcome.GetTls())
 	assert.Equal(t, string(ReasonSMTPTransient), outcome.GetReason())
 	assert.Equal(t, "origin@example.org", outcome.GetInboundFailureContext().GetOriginalMailFrom())
 	assert.Equal(t, []byte{1, 2}, outcome.GetRenderedSha256())

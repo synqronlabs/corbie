@@ -140,11 +140,12 @@ func TestHandleRecordsTheSuppressionCause(t *testing.T) {
 	tests := []struct {
 		cause      events.SuppressionCause
 		diagnostic string
+		feedback   uint64
 		scope      string
 		reason     string
 	}{
-		{cause: events.SuppressionCause_SUPPRESSION_CAUSE_GLOBAL_LIST, diagnostic: "hard_bounce", scope: "global", reason: "hard_bounce"},
-		{cause: events.SuppressionCause_SUPPRESSION_CAUSE_TENANT_LIST, diagnostic: "complaint", scope: "tenant", reason: "complaint"},
+		{cause: events.SuppressionCause_SUPPRESSION_CAUSE_GLOBAL_LIST, diagnostic: "hard_bounce", feedback: 3, scope: "global", reason: "hard_bounce"},
+		{cause: events.SuppressionCause_SUPPRESSION_CAUSE_TENANT_LIST, diagnostic: "complaint", feedback: 1, scope: "tenant", reason: "complaint"},
 		{cause: events.SuppressionCause_SUPPRESSION_CAUSE_ACCESS_HOLD, scope: "tenant", reason: "access_hold"},
 		{cause: events.SuppressionCause_SUPPRESSION_CAUSE_OUTBOUND_HOLD, scope: "tenant", reason: "outbound_hold"},
 	}
@@ -153,6 +154,7 @@ func TestHandleRecordsTheSuppressionCause(t *testing.T) {
 			ledger := &recordedLedger{}
 			outcome := testOutcome(events.DeliveryResult_DELIVERY_RESULT_SUPPRESSED)
 			outcome.SuppressionCause, outcome.Diagnostic = test.cause, test.diagnostic
+			outcome.SuppressionFeedbackCount = test.feedback
 
 			require.NoError(t, newTestService(t, ledger, nil, nil).Handle(t.Context(), outcome, nil))
 
@@ -160,6 +162,7 @@ func TestHandleRecordsTheSuppressionCause(t *testing.T) {
 			assert.Equal(t, events.MailEventType_MAIL_EVENT_TYPE_EGRESS_DELIVERY_SUPPRESSED, ledger.events[0].GetEventType())
 			assert.Equal(t, test.scope, ledger.events[0].GetSuppressionScope())
 			assert.Equal(t, test.reason, ledger.events[0].GetSuppressionReason())
+			assert.Equal(t, test.feedback, ledger.events[0].GetSuppressionFeedbackCount())
 		})
 	}
 }

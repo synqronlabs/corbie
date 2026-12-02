@@ -77,6 +77,7 @@ func (s *Service) publishLedger(ctx context.Context, outcome *events.DeliveryOut
 	}
 	if status == StatusSuppressed {
 		input.SuppressionScope, input.SuppressionReason = suppressionOf(outcome)
+		input.SuppressionFeedbackCount = outcome.GetSuppressionFeedbackCount()
 	}
 	event, err := ledger.ExecutionEvent(input)
 	if err != nil {

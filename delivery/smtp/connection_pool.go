@@ -44,6 +44,7 @@ type smtpClient interface {
 	SendRawWithOptions(ravenmail.Envelope, io.Reader, ravenclient.SendOptions) (*ravenclient.SendResult, error)
 	HasExtension(ravenmail.Extension) bool
 	GetExtensionParam(ravenmail.Extension) string
+	IsTLS() bool
 	Noop() error
 	Quit() error
 	Close() error
@@ -79,8 +80,10 @@ func NewConnectionPool(dialer smtpDialer, maxConns, maxMessages int, maxIdle tim
 }
 
 // SendRaw sends one message over a pooled connection, validating required
-// extensions before use and recycling connections past their limits.
-func (p *ConnectionPool) SendRaw(ctx context.Context, envelope ravenmail.Envelope, data io.Reader, opts ravenclient.SendOptions) (*ravenclient.SendResult, error) {
+// extensions before use and recycling connections past their limits. The
+// boolean reports whether the connection that sent the message used TLS; it is
+// set even when the send failed after the handshake.
+func (p *ConnectionPool) SendRaw(ctx context.Context, envelope ravenmail.Envelope, data io.Reader, opts ravenclient.SendOptions) (*ravenclient.SendResult, bool, error) {
 	return p.sendRaw(ctx, envelope, data, opts, false)
 }
 
@@ -89,30 +92,31 @@ func (p *ConnectionPool) SendRaw(ctx context.Context, envelope ravenmail.Envelop
 // RFC 2852. Direct-MX delivery uses it so a message stays deliverable to a
 // final host that lacks the extension, while the task deadline still enforces
 // the accepted window locally.
-func (p *ConnectionPool) SendRawOptionalDeliveryBy(ctx context.Context, envelope ravenmail.Envelope, data io.Reader, opts ravenclient.SendOptions) (*ravenclient.SendResult, error) {
+func (p *ConnectionPool) SendRawOptionalDeliveryBy(ctx context.Context, envelope ravenmail.Envelope, data io.Reader, opts ravenclient.SendOptions) (*ravenclient.SendResult, bool, error) {
 	return p.sendRaw(ctx, envelope, data, opts, true)
 }
 
-func (p *ConnectionPool) sendRaw(ctx context.Context, envelope ravenmail.Envelope, data io.Reader, opts ravenclient.SendOptions, optionalDeliveryBy bool) (*ravenclient.SendResult, error) {
+func (p *ConnectionPool) sendRaw(ctx context.Context, envelope ravenmail.Envelope, data io.Reader, opts ravenclient.SendOptions, optionalDeliveryBy bool) (*ravenclient.SendResult, bool, error) {
 	entry, err := p.get(ctx)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	if optionalDeliveryBy && envelope.DeliveryBy != nil && !deliveryByAcceptedBy(entry.client, envelope.DeliveryBy) {
 		envelope.DeliveryBy = nil
 	}
 	if err := validateRequiredExtensions(entry.client, envelope, opts); err != nil {
 		p.put(entry)
-		return nil, err
+		return nil, false, err
 	}
+	tlsActive := entry.client.IsTLS()
 	result, err := entry.client.SendRawWithOptions(envelope, data, opts)
 	if err != nil {
 		p.closeEntry(entry, false)
-		return result, err
+		return result, tlsActive, err
 	}
 	entry.sent++
 	p.put(entry)
-	return result, nil
+	return result, tlsActive, nil
 }
 
 func (p *ConnectionPool) get(ctx context.Context) (*pooledSMTPClient, error) {

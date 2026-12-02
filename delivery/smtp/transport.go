@@ -33,9 +33,13 @@ type DeliveryResult struct {
 	EnhancedCode string
 	Message      string
 	RemoteHost   string
-	RetryAfter   time.Duration
-	Reason       DeliveryReason
-	Attempts     []DeliveryAttempt
+	// TLS reports whether the session that sent the message used TLS. It is
+	// set for an attempt that failed after the handshake too, so a TLS failure
+	// is not mistaken for a plaintext one.
+	TLS        bool
+	RetryAfter time.Duration
+	Reason     DeliveryReason
+	Attempts   []DeliveryAttempt
 }
 
 // ReachedRemote reports whether any server the task tried produced an SMTP
@@ -66,6 +70,8 @@ type DeliveryAttempt struct {
 	SMTPCode     int
 	EnhancedCode string
 	Message      string
+	// TLS reports whether this attempt's session used TLS.
+	TLS bool
 }
 
 func attemptFromResult(result DeliveryResult) DeliveryAttempt {
@@ -76,6 +82,7 @@ func attemptFromResult(result DeliveryResult) DeliveryAttempt {
 		SMTPCode:     result.SMTPCode,
 		EnhancedCode: result.EnhancedCode,
 		Message:      result.Message,
+		TLS:          result.TLS,
 	}
 }
 
@@ -415,13 +422,16 @@ func (t *RavenTransport) send(ctx context.Context, task *events.SmtpEgressTask, 
 		ChunkSize:  t.cfg.BDATChunkBytes,
 	}
 	var result *ravenclient.SendResult
+	var tlsActive bool
 	if deliveryByOptional(task) {
-		result, err = pool.SendRawOptionalDeliveryBy(ctx, envelope, data, opts)
+		result, tlsActive, err = pool.SendRawOptionalDeliveryBy(ctx, envelope, data, opts)
 	} else {
-		result, err = pool.SendRaw(ctx, envelope, data, opts)
+		result, tlsActive, err = pool.SendRaw(ctx, envelope, data, opts)
 	}
 	if err != nil {
-		return classifySendError(err, result)
+		delivery := classifySendError(err, result)
+		delivery.TLS = tlsActive
+		return delivery
 	}
 	if result != nil && result.Response != nil {
 		return DeliveryResult{
@@ -430,9 +440,10 @@ func (t *RavenTransport) send(ctx context.Context, task *events.SmtpEgressTask, 
 			EnhancedCode: result.Response.EnhancedCode,
 			Message:      result.Response.Message,
 			Reason:       ReasonDelivered,
+			TLS:          tlsActive,
 		}
 	}
-	return DeliveryResult{Status: DeliveryStatusDelivered, Reason: ReasonDelivered}
+	return DeliveryResult{Status: DeliveryStatusDelivered, Reason: ReasonDelivered, TLS: tlsActive}
 }
 
 func (t *RavenTransport) getPool(target dialTarget) *ConnectionPool {

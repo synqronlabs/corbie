@@ -19,11 +19,12 @@ type fakeSMTPDialer struct {
 	dials   int
 	block   chan struct{}
 	entered chan struct{}
+	tls     bool
 }
 
 func (d *fakeSMTPDialer) Dial(context.Context) (smtpClient, error) {
 	d.dials++
-	client := &fakeSMTPClient{block: d.block, entered: d.entered}
+	client := &fakeSMTPClient{block: d.block, entered: d.entered, tls: d.tls}
 	d.clients = append(d.clients, client)
 	return client, nil
 }
@@ -50,6 +51,7 @@ type fakeSMTPClient struct {
 	exts      map[ravenmail.Extension]bool
 	extParams map[ravenmail.Extension]string
 	envelopes []ravenmail.Envelope
+	tls       bool
 }
 
 func (c *fakeSMTPClient) SendRawWithOptions(envelope ravenmail.Envelope, _ io.Reader, _ ravenclient.SendOptions) (*ravenclient.SendResult, error) {
@@ -83,6 +85,8 @@ func (c *fakeSMTPClient) GetExtensionParam(ext ravenmail.Extension) string {
 	return c.extParams[ext]
 }
 
+func (c *fakeSMTPClient) IsTLS() bool { return c.tls }
+
 func (c *fakeSMTPClient) Quit() error {
 	c.quits++
 	return nil
@@ -96,9 +100,9 @@ func (c *fakeSMTPClient) Close() error {
 func TestSMTPConnectionPoolReusesConnection(t *testing.T) {
 	pool := newTestSMTPConnectionPool(10, time.Minute)
 
-	_, err := pool.SendRaw(context.Background(), ravenmail.Envelope{}, strings.NewReader("a"), ravenclient.SendOptions{})
+	_, _, err := pool.SendRaw(context.Background(), ravenmail.Envelope{}, strings.NewReader("a"), ravenclient.SendOptions{})
 	require.NoError(t, err)
-	_, err = pool.SendRaw(context.Background(), ravenmail.Envelope{}, strings.NewReader("b"), ravenclient.SendOptions{})
+	_, _, err = pool.SendRaw(context.Background(), ravenmail.Envelope{}, strings.NewReader("b"), ravenclient.SendOptions{})
 	require.NoError(t, err)
 
 	require.Len(t, pool.dialer.clients, 1)
@@ -109,11 +113,11 @@ func TestSMTPConnectionPoolReusesConnection(t *testing.T) {
 func TestSMTPConnectionPoolClosesAtMaxMessages(t *testing.T) {
 	pool := newTestSMTPConnectionPool(2, time.Minute)
 
-	_, err := pool.SendRaw(context.Background(), ravenmail.Envelope{}, strings.NewReader("a"), ravenclient.SendOptions{})
+	_, _, err := pool.SendRaw(context.Background(), ravenmail.Envelope{}, strings.NewReader("a"), ravenclient.SendOptions{})
 	require.NoError(t, err)
-	_, err = pool.SendRaw(context.Background(), ravenmail.Envelope{}, strings.NewReader("b"), ravenclient.SendOptions{})
+	_, _, err = pool.SendRaw(context.Background(), ravenmail.Envelope{}, strings.NewReader("b"), ravenclient.SendOptions{})
 	require.NoError(t, err)
-	_, err = pool.SendRaw(context.Background(), ravenmail.Envelope{}, strings.NewReader("c"), ravenclient.SendOptions{})
+	_, _, err = pool.SendRaw(context.Background(), ravenmail.Envelope{}, strings.NewReader("c"), ravenclient.SendOptions{})
 	require.NoError(t, err)
 
 	require.Len(t, pool.dialer.clients, 2)
@@ -124,10 +128,10 @@ func TestSMTPConnectionPoolClosesAtMaxMessages(t *testing.T) {
 func TestSMTPConnectionPoolDiscardsIdleConnection(t *testing.T) {
 	pool := newTestSMTPConnectionPool(10, time.Nanosecond)
 
-	_, err := pool.SendRaw(context.Background(), ravenmail.Envelope{}, strings.NewReader("a"), ravenclient.SendOptions{})
+	_, _, err := pool.SendRaw(context.Background(), ravenmail.Envelope{}, strings.NewReader("a"), ravenclient.SendOptions{})
 	require.NoError(t, err)
 	time.Sleep(time.Millisecond)
-	_, err = pool.SendRaw(context.Background(), ravenmail.Envelope{}, strings.NewReader("b"), ravenclient.SendOptions{})
+	_, _, err = pool.SendRaw(context.Background(), ravenmail.Envelope{}, strings.NewReader("b"), ravenclient.SendOptions{})
 	require.NoError(t, err)
 
 	require.Len(t, pool.dialer.clients, 2)
@@ -139,11 +143,11 @@ func TestSMTPConnectionPoolClosesOnSendError(t *testing.T) {
 	pool := newTestSMTPConnectionPool(10, time.Minute)
 	sendErr := fmt.Errorf("send failed")
 
-	_, err := pool.SendRaw(context.Background(), ravenmail.Envelope{}, strings.NewReader("a"), ravenclient.SendOptions{})
+	_, _, err := pool.SendRaw(context.Background(), ravenmail.Envelope{}, strings.NewReader("a"), ravenclient.SendOptions{})
 	require.NoError(t, err)
 	pool.dialer.clients[0].fail = sendErr
 
-	_, err = pool.SendRaw(context.Background(), ravenmail.Envelope{}, strings.NewReader("b"), ravenclient.SendOptions{})
+	_, _, err = pool.SendRaw(context.Background(), ravenmail.Envelope{}, strings.NewReader("b"), ravenclient.SendOptions{})
 	require.ErrorIs(t, err, sendErr)
 
 	assert.Equal(t, 1, pool.dialer.clients[0].closes)
@@ -158,14 +162,14 @@ func TestSMTPConnectionPoolCapsLiveConnections(t *testing.T) {
 
 	firstDone := make(chan error, 1)
 	go func() {
-		_, err := pool.SendRaw(context.Background(), ravenmail.Envelope{}, strings.NewReader("a"), ravenclient.SendOptions{})
+		_, _, err := pool.SendRaw(context.Background(), ravenmail.Envelope{}, strings.NewReader("a"), ravenclient.SendOptions{})
 		firstDone <- err
 	}()
 	<-dialer.entered
 
 	secondDone := make(chan error, 1)
 	go func() {
-		_, err := pool.SendRaw(context.Background(), ravenmail.Envelope{}, strings.NewReader("b"), ravenclient.SendOptions{})
+		_, _, err := pool.SendRaw(context.Background(), ravenmail.Envelope{}, strings.NewReader("b"), ravenclient.SendOptions{})
 		secondDone <- err
 	}()
 
@@ -189,14 +193,14 @@ func TestSMTPConnectionPoolHonorsContextWhileWaitingForSlot(t *testing.T) {
 
 	firstDone := make(chan error, 1)
 	go func() {
-		_, err := pool.SendRaw(context.Background(), ravenmail.Envelope{}, strings.NewReader("a"), ravenclient.SendOptions{})
+		_, _, err := pool.SendRaw(context.Background(), ravenmail.Envelope{}, strings.NewReader("a"), ravenclient.SendOptions{})
 		firstDone <- err
 	}()
 	<-dialer.entered
 
 	ctx, cancel := context.WithTimeout(context.Background(), time.Millisecond)
 	defer cancel()
-	_, err := pool.SendRaw(ctx, ravenmail.Envelope{}, strings.NewReader("b"), ravenclient.SendOptions{})
+	_, _, err := pool.SendRaw(ctx, ravenmail.Envelope{}, strings.NewReader("b"), ravenclient.SendOptions{})
 	require.ErrorIs(t, err, context.DeadlineExceeded)
 	assert.Equal(t, 1, dialer.dials)
 }
@@ -229,7 +233,7 @@ func TestSMTPConnectionPoolRejectsUnsupportedRequiredExtensions(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			pool := newTestSMTPConnectionPool(10, time.Minute)
 
-			_, err := pool.SendRaw(context.Background(), tt.envelope, strings.NewReader("a"), tt.options)
+			_, _, err := pool.SendRaw(context.Background(), tt.envelope, strings.NewReader("a"), tt.options)
 
 			require.ErrorIs(t, err, ravenclient.ErrExtensionNotSupported)
 			require.ErrorIs(t, err, tt.want)
@@ -245,7 +249,7 @@ func TestSMTPConnectionPoolDropsOptionalDeliveryByWhenUnsupported(t *testing.T) 
 	pool := newTestSMTPConnectionPool(10, time.Minute)
 	envelope := ravenmail.Envelope{DeliveryBy: &ravenmail.DeliveryBy{Seconds: 300, Mode: ravenmail.DeliveryByModeReturn}}
 
-	_, err := pool.SendRawOptionalDeliveryBy(context.Background(), envelope, strings.NewReader("a"), ravenclient.SendOptions{})
+	_, _, err := pool.SendRawOptionalDeliveryBy(context.Background(), envelope, strings.NewReader("a"), ravenclient.SendOptions{})
 
 	require.NoError(t, err)
 	require.Len(t, pool.dialer.clients, 1)
@@ -256,12 +260,12 @@ func TestSMTPConnectionPoolDropsOptionalDeliveryByWhenUnsupported(t *testing.T) 
 
 func TestSMTPConnectionPoolSendsOptionalDeliveryByWhenAdvertised(t *testing.T) {
 	pool := newTestSMTPConnectionPool(10, time.Minute)
-	_, err := pool.SendRaw(context.Background(), ravenmail.Envelope{}, strings.NewReader("prime"), ravenclient.SendOptions{})
+	_, _, err := pool.SendRaw(context.Background(), ravenmail.Envelope{}, strings.NewReader("prime"), ravenclient.SendOptions{})
 	require.NoError(t, err)
 	pool.dialer.clients[0].exts = map[ravenmail.Extension]bool{ravenmail.ExtDeliverBy: true}
 	deliveryBy := &ravenmail.DeliveryBy{Seconds: 300, Mode: ravenmail.DeliveryByModeReturn}
 
-	_, err = pool.SendRawOptionalDeliveryBy(context.Background(), ravenmail.Envelope{DeliveryBy: deliveryBy}, strings.NewReader("a"), ravenclient.SendOptions{})
+	_, _, err = pool.SendRawOptionalDeliveryBy(context.Background(), ravenmail.Envelope{DeliveryBy: deliveryBy}, strings.NewReader("a"), ravenclient.SendOptions{})
 
 	require.NoError(t, err)
 	require.Len(t, pool.dialer.clients[0].envelopes, 2)
@@ -270,12 +274,12 @@ func TestSMTPConnectionPoolSendsOptionalDeliveryByWhenAdvertised(t *testing.T) {
 
 func TestSMTPConnectionPoolDropsOptionalDeliveryByBelowServerMinimum(t *testing.T) {
 	pool := newTestSMTPConnectionPool(10, time.Minute)
-	_, err := pool.SendRaw(context.Background(), ravenmail.Envelope{}, strings.NewReader("prime"), ravenclient.SendOptions{})
+	_, _, err := pool.SendRaw(context.Background(), ravenmail.Envelope{}, strings.NewReader("prime"), ravenclient.SendOptions{})
 	require.NoError(t, err)
 	pool.dialer.clients[0].exts = map[ravenmail.Extension]bool{ravenmail.ExtDeliverBy: true}
 	pool.dialer.clients[0].extParams = map[ravenmail.Extension]string{ravenmail.ExtDeliverBy: "600"}
 
-	_, err = pool.SendRawOptionalDeliveryBy(context.Background(), ravenmail.Envelope{
+	_, _, err = pool.SendRawOptionalDeliveryBy(context.Background(), ravenmail.Envelope{
 		DeliveryBy: &ravenmail.DeliveryBy{Seconds: 300, Mode: ravenmail.DeliveryByModeReturn},
 	}, strings.NewReader("a"), ravenclient.SendOptions{})
 
@@ -288,7 +292,7 @@ func TestSMTPConnectionPoolKeepsRequiredDeliveryBy(t *testing.T) {
 	pool := newTestSMTPConnectionPool(10, time.Minute)
 	deliveryBy := &ravenmail.DeliveryBy{Seconds: 300, Mode: ravenmail.DeliveryByModeReturn}
 
-	_, err := pool.SendRaw(context.Background(), ravenmail.Envelope{DeliveryBy: deliveryBy}, strings.NewReader("a"), ravenclient.SendOptions{})
+	_, _, err := pool.SendRaw(context.Background(), ravenmail.Envelope{DeliveryBy: deliveryBy}, strings.NewReader("a"), ravenclient.SendOptions{})
 
 	require.NoError(t, err)
 	require.Len(t, pool.dialer.clients[0].envelopes, 1)
@@ -297,7 +301,7 @@ func TestSMTPConnectionPoolKeepsRequiredDeliveryBy(t *testing.T) {
 
 func TestSMTPConnectionPoolSendsWhenRequiredExtensionsSupported(t *testing.T) {
 	pool := newTestSMTPConnectionPool(10, time.Minute)
-	_, err := pool.SendRaw(context.Background(), ravenmail.Envelope{}, strings.NewReader("prime"), ravenclient.SendOptions{})
+	_, _, err := pool.SendRaw(context.Background(), ravenmail.Envelope{}, strings.NewReader("prime"), ravenclient.SendOptions{})
 	require.NoError(t, err)
 	pool.dialer.clients[0].exts = map[ravenmail.Extension]bool{
 		ravenmail.Ext8BitMIME:   true,
@@ -306,11 +310,41 @@ func TestSMTPConnectionPoolSendsWhenRequiredExtensionsSupported(t *testing.T) {
 		ravenmail.ExtSMTPUTF8:   true,
 	}
 
-	_, err = pool.SendRaw(context.Background(), ravenmail.Envelope{
+	_, _, err = pool.SendRaw(context.Background(), ravenmail.Envelope{
 		BodyType: ravenmail.BodyTypeBinaryMIME,
 		SMTPUTF8: true,
 	}, strings.NewReader("a"), ravenclient.SendOptions{PreferBDAT: true})
 
 	require.NoError(t, err)
 	assert.Equal(t, 2, pool.dialer.clients[0].sends)
+}
+
+func TestSMTPConnectionPoolReportsTLSOfTheConnectionThatSent(t *testing.T) {
+	pool := newTestSMTPConnectionPool(1, time.Minute)
+	pool.dialer.tls = true
+
+	_, tlsActive, err := pool.SendRaw(context.Background(), ravenmail.Envelope{}, strings.NewReader("a"), ravenclient.SendOptions{})
+	require.NoError(t, err)
+	assert.True(t, tlsActive)
+
+	// The first connection is recycled at its message limit, so the second send uses a fresh
+	// plaintext connection and must report that session's state, not the first's.
+	pool.dialer.tls = false
+	_, tlsActive, err = pool.SendRaw(context.Background(), ravenmail.Envelope{}, strings.NewReader("b"), ravenclient.SendOptions{})
+	require.NoError(t, err)
+	assert.False(t, tlsActive)
+	require.Len(t, pool.dialer.clients, 2)
+}
+
+func TestSMTPConnectionPoolReportsTLSWhenTheSendFailsAfterTheHandshake(t *testing.T) {
+	pool := newTestSMTPConnectionPool(10, time.Minute)
+	pool.dialer.tls = true
+	_, _, err := pool.SendRaw(context.Background(), ravenmail.Envelope{}, strings.NewReader("a"), ravenclient.SendOptions{})
+	require.NoError(t, err)
+
+	pool.dialer.clients[0].fail = fmt.Errorf("connection lost after the handshake")
+	_, tlsActive, err := pool.SendRaw(context.Background(), ravenmail.Envelope{}, strings.NewReader("b"), ravenclient.SendOptions{})
+
+	require.Error(t, err)
+	assert.True(t, tlsActive, "a failed send still reports the TLS state it used")
 }
