@@ -396,21 +396,35 @@ func bootstrapPublish(profile bus.StreamProfile) []string {
 }
 
 func controlPlanePublish() []string {
-	return append(
-		[]string{
-			bus.DNSVerificationSubject, bus.TenantReconciliationSubject,
-			"$JS.API.STREAM.INFO." + bus.ReconciliationStreamName,
-			"$JS.API.STREAM.INFO." + bus.ClientNotifyStreamName,
-			"$JS.API.CONSUMER.CREATE." + bus.ClientNotifyStreamName + ".*." + bus.ClientNotifySubjectWildcard,
-			"$JS.API.CONSUMER.INFO." + bus.ClientNotifyStreamName + ".*",
-			"$JS.API.CONSUMER.DELETE." + bus.ClientNotifyStreamName + ".*",
-			"$JS.API.STREAM.NAMES",
-			"$JS.API.CONSUMER.NAMES." + bus.ClientNotifyStreamName,
-			"$JS.API.CONSUMER.MSG.NEXT." + bus.ClientNotifyStreamName + ".>",
-			"$JS.ACK." + bus.ClientNotifyStreamName + ".>",
-		},
-		kvWriteGrant(bus.EdgeHoldsBucket)...,
+	publish := []string{
+		bus.DNSVerificationSubject, bus.TenantReconciliationSubject,
+		"$JS.API.STREAM.INFO." + bus.ReconciliationStreamName,
+		"$JS.API.STREAM.INFO." + bus.ClientNotifyStreamName,
+		"$JS.API.CONSUMER.CREATE." + bus.ClientNotifyStreamName + ".*." + bus.ClientNotifySubjectWildcard,
+		"$JS.API.CONSUMER.INFO." + bus.ClientNotifyStreamName + ".*",
+		"$JS.API.CONSUMER.DELETE." + bus.ClientNotifyStreamName + ".*",
+		"$JS.API.STREAM.NAMES",
+		"$JS.API.CONSUMER.NAMES." + bus.ClientNotifyStreamName,
+		"$JS.API.CONSUMER.MSG.NEXT." + bus.ClientNotifyStreamName + ".>",
+		"$JS.ACK." + bus.ClientNotifyStreamName + ".>",
+	}
+	publish = append(publish, kvWriteGrant(bus.EdgeHoldsBucket)...)
+	// The pool journal projects agent configuration and suppression lists into their buckets, and
+	// reconciles drift by listing the buckets' keys.
+	publish = append(publish, kvWriteGrant(bus.EdgeAgentsBucket)...)
+	publish = append(publish, kvWriteGrant(bus.SuppressionBucket)...)
+	// The journal converges one dynamic EGRESS_<pool> stream per pool. NATS cannot express a
+	// prefix inside a token, so the control plane needs the stream API rather than exact names.
+	publish = append(publish,
+		"$JS.API.STREAM.NAMES",
+		"$JS.API.STREAM.CREATE.>", "$JS.API.STREAM.UPDATE.>",
+		"$JS.API.STREAM.INFO.>", "$JS.API.STREAM.DELETE.>",
+		"$JS.API.CONSUMER.CREATE.>", "$JS.API.CONSUMER.INFO.>",
+		"$JS.API.CONSUMER.DELETE.>",
 	)
+	// The agent report consumer reads the fleet's reports.
+	publish = append(publish, consumerGrant(bus.EdgeReportsStreamName, "controlplane-reports", bus.EdgeReportsSubjectPrefix+">")...)
+	return publish
 }
 
 func schedulerPublish() []string {

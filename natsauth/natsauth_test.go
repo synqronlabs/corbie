@@ -120,6 +120,10 @@ func TestEverySpoolWriterAndReaderIsAccountedFor(t *testing.T) {
 	assert.NotContains(t, serviceBlock("scheduler"), `$O.SPOOL.C.>`)
 	assert.Contains(t, serviceBlock("scheduler"), `"$KV.EDGE_HOLDS.>"`)
 	assert.Contains(t, serviceBlock("controlplane"), `"$KV.EDGE_HOLDS.>"`)
+	assert.Contains(t, serviceBlock("controlplane"), `"$KV.EDGE_AGENTS.>"`)
+	assert.Contains(t, serviceBlock("controlplane"), `"$KV.SUPPRESSION.>"`)
+	assert.Contains(t, serviceBlock("controlplane"), `"$JS.API.STREAM.UPDATE.>"`)
+	assert.Contains(t, serviceBlock("controlplane"), `"$JS.API.CONSUMER.CREATE.EDGE_REPORTS.controlplane-reports.edge.reports.>"`)
 	assert.Contains(t, serviceBlock("archive"), `"$JS.API.CONSUMER.CREATE.S3_EGRESS.>"`)
 	assert.Contains(t, serviceBlock("outcomes"), `"$JS.API.CONSUMER.CREATE.OUTCOMES.outcomes.outcomes.>"`)
 }
