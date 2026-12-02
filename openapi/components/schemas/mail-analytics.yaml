@@ -37,7 +37,7 @@ MailAnalyticsMetrics:
       type: integer
       format: int64
       minimum: 0
-      description: Usage units carried by ledger facts in the interval.
+      description: Usage units carried by egress-task-created ledger facts in the interval. Acceptance scan units are not included.
     terminal_outcomes: { $ref: "#/MailAnalyticsTerminalOutcomes" }
     delivery_success_rate: { $ref: "#/MailAnalyticsRate" }
     smtp_responses: { $ref: "#/MailAnalyticsSMTPResponses" }

@@ -1,8 +1,8 @@
 package analytics
 
 // Metrics is the fixed aggregate metric catalog the overview reports. Every field is a count or a
-// byte total over the analytics interval; UsageUnits sums the ledger's neutral usage units, which
-// core records and cloud may read.
+// byte total over the analytics interval; UsageUnits sums the usage units on egress-task-created
+// ledger facts. Acceptance scan units are accounted for separately and are not part of this total.
 type Metrics struct {
 	AcceptedSubmission  int64
 	AcceptedMTA         int64
