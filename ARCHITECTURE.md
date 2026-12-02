@@ -298,7 +298,9 @@ cannot be built from these.
    its own owner token lives in cloud code. The platform hold API sets and releases only the
    `operator` owner's holds. Every change is recorded in `tenant_hold_events` and then published to
    `EDGE_HOLDS`; a change that commits but is not published answers `503 hold_publish_failed`, and
-   repeating it publishes it.
+   repeating it publishes it. Cloud also provisions the core limit profile a plan grants, assigns
+   it to the workspace, and sets the per-workspace feature switches, by explicit writes in its own
+   schema set; no trigger changes a core row, and no core code names a plan.
 4. **Usage is a ledger fact.** Ledger events carry neutral usage units. Cloud prices them.
 5. **Delivery outcomes.** Edge agents publish one outcome per task to the `OUTCOMES` stream, carrying
    the spool key, the size and digest, the envelope, and the task's per-recipient header block, so a
