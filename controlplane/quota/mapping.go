@@ -107,7 +107,6 @@ func toUsageAPI(row db.GetTenantQuotaUsageRow) gen.TenantQuotaUsage {
 		StorageIntegrations:      gen.NonNegativeInt64(row.StorageIntegrations),
 		HTTPEndpoints:            gen.NonNegativeInt64(row.HTTPEndpoints),
 		AutoReplyTemplates:       gen.NonNegativeInt64(row.AutoReplyTemplates),
-		IdentityProviders:        0,
 		ManualTenantSuppressions: gen.NonNegativeInt64(row.ManualTenantSuppressions),
 		RecipientSets:            gen.NonNegativeInt64(row.RecipientSets),
 		RecipientSetMembers:      gen.NonNegativeInt64(row.RecipientSetMembers),
@@ -279,19 +278,7 @@ func rejectUnsupportedLimits(values gen.QuotaValues) error {
 		name string
 		set  bool
 	}{
-		{"max_identity_providers", values.MaxIdentityProviders.IsSet()},
 		{"mta_rspamd_scanning_enabled", values.MtaRspamdScanningEnabled.IsSet()},
-		{"abuse_control_enabled", values.AbuseControlEnabled.IsSet()},
-		{"abuse_auto_pause_enabled", values.AbuseAutoPauseEnabled.IsSet()},
-		{"abuse_evaluation_window_seconds", values.AbuseEvaluationWindowSeconds.IsSet()},
-		{"abuse_min_egress_tasks", values.AbuseMinEgressTasks.IsSet()},
-		{"abuse_suppressed_send_rate_threshold", values.AbuseSuppressedSendRateThreshold.IsSet()},
-		{"abuse_suppression_applied_rate_threshold", values.AbuseSuppressionAppliedRateThreshold.IsSet()},
-		{"abuse_spam_complaint_rate_threshold", values.AbuseSpamComplaintRateThreshold.IsSet()},
-		{"abuse_hard_bounce_rate_threshold", values.AbuseHardBounceRateThreshold.IsSet()},
-		{"abuse_policy_violation_rate_threshold", values.AbusePolicyViolationRateThreshold.IsSet()},
-		{"abuse_unsubscribe_rate_threshold", values.AbuseUnsubscribeRateThreshold.IsSet()},
-		{"abuse_low_reputation_score_threshold", values.AbuseLowReputationScoreThreshold.IsSet()},
 	}
 	for _, field := range unsupported {
 		if field.set {

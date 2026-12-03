@@ -126,8 +126,6 @@ func TestSearchTypesAllowList(t *testing.T) {
 			requested: []string{"suppression", "domain"}, want: []string{"domain", "suppression"}},
 		{name: "requested types are normalized", principal: owner,
 			requested: []string{" DOMAIN "}, want: []string{"domain"}},
-		{name: "identity providers are never searchable", principal: administrator,
-			requested: []string{"identity_provider"}, want: []string{}},
 		{name: "unknown type is refused", principal: owner, requested: []string{"mailbox"}, wantErr: ErrUnsupportedResourceType},
 	}
 

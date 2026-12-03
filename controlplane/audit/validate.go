@@ -138,8 +138,7 @@ type searchScope struct {
 }
 
 // searchScopes is the contract's searchable types with the scope each needs, in the contract's
-// order. identity_provider is in the contract's enum but core stores no identity providers, so no
-// scope grants it: every search omits it.
+// order.
 var searchScopes = []searchScope{
 	{resourceType: "domain", scope: "domains.read"},
 	{resourceType: "inbound_route", scope: "domains.read"},
@@ -148,7 +147,6 @@ var searchScopes = []searchScope{
 	{resourceType: "smtp_relay", scope: "smtp_relays.read"},
 	{resourceType: "storage_integration", scope: "storage_integrations.read"},
 	{resourceType: "webhook_endpoint", scope: "webhook_endpoints.read"},
-	{resourceType: "identity_provider", scope: ""},
 	{resourceType: "auto_reply_template", scope: "auto_reply_templates.read"},
 	{resourceType: "recipient_set", scope: "tenant.read"},
 	{resourceType: "suppression", scope: "tenant.read"},

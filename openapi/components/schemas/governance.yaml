@@ -50,7 +50,7 @@ TenantDedicatedIPPool:
 
 TenantSearchResourceType:
   type: string
-  enum: [domain, inbound_route, listener, listener_credential, smtp_relay, storage_integration, webhook_endpoint, identity_provider, auto_reply_template, recipient_set, suppression]
+  enum: [domain, inbound_route, listener, listener_credential, smtp_relay, storage_integration, webhook_endpoint, auto_reply_template, recipient_set, suppression]
 
 TenantResourceSearchResult:
   type: object

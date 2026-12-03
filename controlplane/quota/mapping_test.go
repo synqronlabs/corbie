@@ -103,8 +103,6 @@ func TestQuotaValuesAPIIncludesEveryStoredLimit(t *testing.T) {
 	} {
 		assert.True(t, opt.IsSet(), "%s must be set", name)
 	}
-	assert.False(t, values.MaxIdentityProviders.IsSet())
-	assert.False(t, values.AbuseControlEnabled.IsSet())
 }
 
 func TestToEffectiveAPILeavesRemovedFieldsUnset(t *testing.T) {
@@ -116,9 +114,7 @@ func TestToEffectiveAPILeavesRemovedFieldsUnset(t *testing.T) {
 	domains, ok := response.MaxDomains.Get()
 	require.True(t, ok)
 	assert.EqualValues(t, -1, domains)
-	assert.False(t, response.MaxIdentityProviders.IsSet())
 	assert.False(t, response.MtaRspamdScanningEnabled.IsSet())
-	assert.False(t, response.AbuseControlEnabled.IsSet())
 }
 
 func mustListenerUsage(t *testing.T, usage int64, listenerID uuid.UUID, displayName string) []byte {

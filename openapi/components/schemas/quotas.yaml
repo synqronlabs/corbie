@@ -23,7 +23,6 @@ QuotaValues:
     max_storage_integrations: { $ref: "#/QuotaLimitInt32" }
     max_http_endpoints: { $ref: "#/QuotaLimitInt32" }
     max_auto_reply_templates: { $ref: "#/QuotaLimitInt32" }
-    max_identity_providers: { $ref: "#/QuotaLimitInt32" }
     max_manual_tenant_suppressions: { $ref: "#/QuotaLimitInt32" }
     max_recipient_sets: { $ref: "#/QuotaLimitInt32" }
     max_recipient_set_members: { $ref: "#/QuotaLimitInt32" }
@@ -50,17 +49,6 @@ QuotaValues:
     reputation_unsubscribe_threshold: { $ref: "#/NonNegativeInt64" }
     reputation_recovery_quiet_period_seconds: { $ref: "#/NonNegativeInt64" }
     reputation_recovery_successes_per_point: { $ref: "#/PositiveInt64" }
-    abuse_control_enabled: { type: boolean }
-    abuse_auto_pause_enabled: { type: boolean }
-    abuse_evaluation_window_seconds: { $ref: "#/PositiveInt64" }
-    abuse_min_egress_tasks: { $ref: "#/NonNegativeInt64" }
-    abuse_suppressed_send_rate_threshold: { $ref: "#/NonNegativeNumber" }
-    abuse_suppression_applied_rate_threshold: { $ref: "#/NonNegativeNumber" }
-    abuse_spam_complaint_rate_threshold: { $ref: "#/NonNegativeNumber" }
-    abuse_hard_bounce_rate_threshold: { $ref: "#/NonNegativeNumber" }
-    abuse_policy_violation_rate_threshold: { $ref: "#/NonNegativeNumber" }
-    abuse_unsubscribe_rate_threshold: { $ref: "#/NonNegativeNumber" }
-    abuse_low_reputation_score_threshold: { $ref: "#/ScoreInt32" }
 
 TenantGuardrailProfileRequest:
   type: object
@@ -119,7 +107,7 @@ TenantQuota:
     usage:
       type: object
       additionalProperties: false
-      required: [submission_listeners, mta_listeners, domains, inbound_routes, listener_credentials, script_source_bytes, smtp_relays, storage_integrations, http_endpoints, auto_reply_templates, identity_providers, manual_tenant_suppressions, recipient_sets, recipient_set_members, dedicated_ip_leases, dedicated_ip_addresses]
+      required: [submission_listeners, mta_listeners, domains, inbound_routes, listener_credentials, script_source_bytes, smtp_relays, storage_integrations, http_endpoints, auto_reply_templates, manual_tenant_suppressions, recipient_sets, recipient_set_members, dedicated_ip_leases, dedicated_ip_addresses]
       properties:
         submission_listeners: { $ref: "#/NonNegativeInt64" }
         mta_listeners: { $ref: "#/NonNegativeInt64" }
@@ -131,7 +119,6 @@ TenantQuota:
         storage_integrations: { $ref: "#/NonNegativeInt64" }
         http_endpoints: { $ref: "#/NonNegativeInt64" }
         auto_reply_templates: { $ref: "#/NonNegativeInt64" }
-        identity_providers: { $ref: "#/NonNegativeInt64" }
         manual_tenant_suppressions: { $ref: "#/NonNegativeInt64" }
         recipient_sets: { $ref: "#/NonNegativeInt64" }
         recipient_set_members: { $ref: "#/NonNegativeInt64" }
@@ -190,7 +177,6 @@ EffectiveTenantQuotas:
     max_storage_integrations: { $ref: "#/QuotaLimitInt32" }
     max_http_endpoints: { $ref: "#/QuotaLimitInt32" }
     max_auto_reply_templates: { $ref: "#/QuotaLimitInt32" }
-    max_identity_providers: { $ref: "#/QuotaLimitInt32" }
     max_manual_tenant_suppressions: { $ref: "#/QuotaLimitInt32" }
     max_recipient_sets: { $ref: "#/QuotaLimitInt32" }
     max_recipient_set_members: { $ref: "#/QuotaLimitInt32" }
@@ -217,17 +203,6 @@ EffectiveTenantQuotas:
     reputation_unsubscribe_threshold: { $ref: "#/NonNegativeInt64" }
     reputation_recovery_quiet_period_seconds: { $ref: "#/NonNegativeInt64" }
     reputation_recovery_successes_per_point: { $ref: "#/PositiveInt64" }
-    abuse_control_enabled: { type: boolean }
-    abuse_auto_pause_enabled: { type: boolean }
-    abuse_evaluation_window_seconds: { $ref: "#/PositiveInt64" }
-    abuse_min_egress_tasks: { $ref: "#/NonNegativeInt64" }
-    abuse_suppressed_send_rate_threshold: { $ref: "#/NonNegativeNumber" }
-    abuse_suppression_applied_rate_threshold: { $ref: "#/NonNegativeNumber" }
-    abuse_spam_complaint_rate_threshold: { $ref: "#/NonNegativeNumber" }
-    abuse_hard_bounce_rate_threshold: { $ref: "#/NonNegativeNumber" }
-    abuse_policy_violation_rate_threshold: { $ref: "#/NonNegativeNumber" }
-    abuse_unsubscribe_rate_threshold: { $ref: "#/NonNegativeNumber" }
-    abuse_low_reputation_score_threshold: { $ref: "#/ScoreInt32" }
 
 AssignTenantGuardrailProfileRequest:
   type: object

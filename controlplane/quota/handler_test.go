@@ -67,7 +67,7 @@ func TestCreateProfileRejectsRemovedLimitField(t *testing.T) {
 	handler := newTestHandler(t, &fakeStore{}, &fakeQuerier{})
 	req := &gen.TenantGuardrailProfileRequest{
 		ProfileRef: "standard", DisplayName: "Standard",
-		Limits: gen.NewOptQuotaValues(gen.QuotaValues{AbuseControlEnabled: gen.NewOptBool(true)}),
+		Limits: gen.NewOptQuotaValues(gen.QuotaValues{MtaRspamdScanningEnabled: gen.NewOptBool(true)}),
 	}
 
 	res, err := handler.CreateTenantGuardrailProfile(context.Background(), req)

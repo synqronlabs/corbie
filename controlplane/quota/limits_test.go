@@ -139,12 +139,12 @@ func TestLimitsFromAPIRoundTripsExplicitValues(t *testing.T) {
 }
 
 func TestLimitsFromAPIRejectsRemovedFields(t *testing.T) {
-	values := gen.QuotaValues{MaxDomains: optLimit(1), MaxIdentityProviders: optLimit(-1)}
+	values := gen.QuotaValues{MaxDomains: optLimit(1), MtaRspamdScanningEnabled: gen.NewOptBool(true)}
 
 	_, err := limitsFromAPI(values)
 	var invalid *api.ValidationError
 	require.ErrorAs(t, err, &invalid)
-	assert.Contains(t, err.Error(), "max_identity_providers")
+	assert.Contains(t, err.Error(), "mta_rspamd_scanning_enabled")
 }
 
 func TestIsCheckViolation(t *testing.T) {
