@@ -145,13 +145,17 @@ Rules:
   capped so that a lost replica can be rebuilt from its peers inside the recovery target: rebuild
   copy time, not disk, is what bounds the spool. Size from `accepted messages/day × average size ×
   retention days`, multiplied by the stream replica count.
-- **Storage is node-local NVMe, not network block storage.** An object is written as sequential
-  128 KiB chunk commits, so a 100 MiB message is roughly 800 synchronous commits before `250`.
-  Network block storage at a few thousand IOPS turns that into a queue; a local device does not. The
-  chunk size is the knob if the commit count ever dominates.
-- **Bodies are encrypted at rest on the bus and edge hosts** (LUKS or equivalent on the data
-  directory). Node-local disks have no provider-managed encryption, and every workspace's mail
-  passes across them.
+- **Storage latency bounds large messages.** An object is written as sequential 128 KiB chunk
+  commits, so a 100 MiB message is roughly 800 synchronous commits before `250`. Network block
+  storage at a few thousand IOPS (gp3's baseline) turns that into a queue at volume; node-local
+  NVMe does not. The hosted environments start on network block storage (an OCI block volume on
+  staging, gp3 on production), which is enough at launch volume, and move JetStream to node-local
+  NVMe when accept latency for large messages or sustained write IOPS says so. The chunk size is
+  the knob if the commit count ever dominates.
+- **Bodies are encrypted at rest on the bus and edge hosts.** Network block storage uses the
+  provider's volume encryption; a node-local disk needs LUKS or equivalent on the data directory,
+  because it has none and every workspace's mail passes across it. Edge agents keep in-flight
+  copies on a tmpfs, never on disk.
 - `rawmessage` authorizes a download and streams the object.
 - No cleaner service exists: expired objects leave through the bucket's maximum age, including an
   object written before a publish that then failed.
@@ -315,7 +319,7 @@ All of it lives in the edge agent that holds the IP, which is the only process s
 | --- | --- |
 | Which IPs exist, on which agent, bind and public address, PTR, FCrDNS result, sent counts | Reported by the agent |
 | Pool membership, `active` or `paused`, warmup schedule and start date, dedicated leases | Operator, through the API |
-| VMs, IPs, and PTR records at providers | OpenTofu or the provider console |
+| VMs, IPs, and PTR records at providers | OpenTofu, or the provider console for retained machines; edge hosts are converged by Ansible |
 
 Schema (core):
 
@@ -415,7 +419,7 @@ its own, because no IP lives in compute.
   survives a crash. With three replicas, replication provides durability.
 - Losing a node loses one replica and JetStream copies a replacement from a peer. That copy is what
   bounds the spool's byte budget, so node replacement is one host at a time, waiting for a healthy
-  replica count, and the JetStream node group is never preemptible.
+  replica count, and no node that runs JetStream is preemptible.
 
 ## Changed from mxRaven
 
@@ -430,7 +434,7 @@ its own, because no IP lives in compute.
 - **Suppression is re-checked on retry** through a key-value projection instead of a database read per
   attempt.
 - **Warmup is a named schedule** with an intra-day rate, not per-IP rate parameters and burst settings.
-- **The spool is a JetStream object store on its own cluster**, not a shared SeaweedFS filesystem, and
+- **The spool is a JetStream object store on the bus**, not a shared SeaweedFS filesystem, and
   one message is stored once instead of once per recipient.
 - **Pool choice is weighted**, so capacity can move between providers gradually.
 
@@ -446,7 +450,7 @@ its own, because no IP lives in compute.
 ## To verify before relying on it
 
 1. Object store throughput for 100 MiB messages (the configured maximum), written and read
-   concurrently, and the accept latency of ~800 chunk commits on the chosen NVMe.
+   concurrently, and the accept latency of ~800 chunk commits on each environment's storage.
 2. Time from `250` to the remote server's reply, with an edge agent pulling over the internet in the
    same region as compute.
 3. Two agents on one pool with different warmup states: fetch shares follow their allowances, and an
