@@ -34,8 +34,8 @@ The module boundary is the open-core boundary, and the compiler enforces it: `co
 ## Services
 
 Every service is a subcommand of one binary. Core builds `corbie`; cloud builds `corbie-cloud`,
-which contains every core subcommand plus the cloud ones. `build/Dockerfile` builds either image,
-and Kubernetes runs one image with different arguments. `corbie version` prints the build version.
+which contains every core subcommand plus the cloud ones. `build/Dockerfile` builds the `corbie`
+image from `core/` alone (the monorepo's root `build/Dockerfile` builds `corbie-cloud`), and Kubernetes runs one image with different arguments. `corbie version` prints the build version.
 
 | Subcommand | Package | Does |
 | --- | --- | --- |
@@ -349,7 +349,8 @@ node-local NVMe.
 - inbound SMTP exposed through port mappings.
 
 `make dev-up` creates the cluster, builds and loads the image, applies the overlay, runs migrations,
-and prints the URLs. Staging and production overlays, edge agent machines, and infrastructure code
+and prints the URLs. `Makefile` holds every target core needs on its own: generation, build, the
+image, lint, tests, and the local stack. Staging and production overlays, edge agent machines, and infrastructure code
 live in `cloud/`.
 
 ## Terms

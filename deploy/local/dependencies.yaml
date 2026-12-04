@@ -1,0 +1,228 @@
+# Local dependencies that the base deliberately does not create: Postgres, OpenBao in dev
+# mode, Dex, Mailpit, the authoritative DNS server, and the validating resolver. They are
+# applied before the base so OpenBao can hold the AppRoles and service secrets the base
+# services read at startup.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: postgres
+  labels: {app.kubernetes.io/name: postgres, app.kubernetes.io/part-of: corbie-local}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app.kubernetes.io/name: postgres}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: postgres, app.kubernetes.io/part-of: corbie-local}
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:18-alpine
+          env:
+            - {name: POSTGRES_DB, value: corbie}
+            - {name: POSTGRES_USER, value: corbie}
+            - name: POSTGRES_PASSWORD
+              valueFrom: {secretKeyRef: {name: postgres-auth, key: password}}
+            - {name: PGDATA, value: /var/lib/postgresql/data/pgdata}
+          ports:
+            - {name: postgres, containerPort: 5432}
+          readinessProbe:
+            exec: {command: [pg_isready, -U, corbie, -d, corbie]}
+            initialDelaySeconds: 3
+            periodSeconds: 3
+          livenessProbe:
+            exec: {command: [pg_isready, -U, corbie, -d, corbie]}
+            initialDelaySeconds: 15
+            periodSeconds: 10
+          resources:
+            requests: {cpu: 50m, memory: 128Mi}
+            limits: {cpu: 500m, memory: 512Mi}
+          volumeMounts:
+            - {name: data, mountPath: /var/lib/postgresql/data}
+      volumes:
+        - name: data
+          persistentVolumeClaim: {claimName: postgres-data}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: postgres-data
+  labels: {app.kubernetes.io/part-of: corbie-local}
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: {requests: {storage: 2Gi}}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres
+  labels: {app.kubernetes.io/name: postgres, app.kubernetes.io/part-of: corbie-local}
+spec:
+  selector: {app.kubernetes.io/name: postgres}
+  ports:
+    - {name: postgres, port: 5432, targetPort: postgres}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: openbao
+  labels: {app.kubernetes.io/name: openbao, app.kubernetes.io/part-of: corbie-local}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app.kubernetes.io/name: openbao}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: openbao, app.kubernetes.io/part-of: corbie-local}
+    spec:
+      containers:
+        - name: openbao
+          image: openbao/openbao:2.7.3
+          args: [server, -dev, -dev-root-token-id=root, -dev-listen-address=0.0.0.0:8200]
+          env:
+            - {name: BAO_LOG_LEVEL, value: info}
+            - {name: HOME, value: /tmp}
+          ports:
+            - {name: http, containerPort: 8200}
+          readinessProbe:
+            httpGet: {path: /v1/sys/health, port: http}
+            initialDelaySeconds: 2
+            periodSeconds: 2
+            failureThreshold: 30
+          livenessProbe:
+            httpGet: {path: /v1/sys/health, port: http}
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          resources:
+            requests: {cpu: 50m, memory: 128Mi}
+            limits: {cpu: 500m, memory: 512Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: openbao
+  labels: {app.kubernetes.io/name: openbao, app.kubernetes.io/part-of: corbie-local}
+spec:
+  selector: {app.kubernetes.io/name: openbao}
+  ports:
+    - {name: http, port: 8200, targetPort: http}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: dex-config
+  labels: {app.kubernetes.io/name: dex, app.kubernetes.io/part-of: corbie-local}
+data:
+  config.yaml: |
+    issuer: https://dex.corbie.localhost:8443/dex
+    storage:
+      type: memory
+    web:
+      http: 0.0.0.0:5556
+    enablePasswordDB: true
+    oauth2:
+      skipApprovalScreen: true
+    staticClients:
+      - id: corbie
+        name: Corbie
+        secretEnv: CORBIE_CLIENT_SECRET
+        redirectURIs:
+          - https://api.corbie.localhost:8443/v1/auth/providers/dex/callback
+    staticPasswords:
+      - email: dev@corbie.localhost
+        username: dev
+        userID: 6b2f9e7a-3c1d-4f6e-9a55-0d3f0c5e1a11
+        hash: $2b$10$J3VLX7t3QF0AQoeBNztS5Oh2pofsBAVIgnvQoDpiNVjljhJmmVbqC
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: dex
+  labels: {app.kubernetes.io/name: dex, app.kubernetes.io/part-of: corbie-local}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app.kubernetes.io/name: dex}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: dex, app.kubernetes.io/part-of: corbie-local}
+    spec:
+      containers:
+        - name: dex
+          image: dexidp/dex:v2.46.1-alpine
+          args: [dex, serve, /etc/dex/config.yaml]
+          env:
+            - name: CORBIE_CLIENT_SECRET
+              valueFrom: {secretKeyRef: {name: dex-auth, key: client-secret}}
+          ports:
+            - {name: http, containerPort: 5556}
+          readinessProbe:
+            httpGet: {path: /dex/healthz, port: http}
+            initialDelaySeconds: 3
+            periodSeconds: 5
+          resources:
+            requests: {cpu: 25m, memory: 64Mi}
+            limits: {cpu: 200m, memory: 192Mi}
+          volumeMounts:
+            - {name: config, mountPath: /etc/dex, readOnly: true}
+      volumes:
+        - name: config
+          configMap: {name: dex-config}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: dex
+  labels: {app.kubernetes.io/name: dex, app.kubernetes.io/part-of: corbie-local}
+spec:
+  selector: {app.kubernetes.io/name: dex}
+  ports:
+    - {name: http, port: 5556, targetPort: http}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mailpit
+  labels: {app.kubernetes.io/name: mailpit, app.kubernetes.io/part-of: corbie-local}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app.kubernetes.io/name: mailpit}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: mailpit, app.kubernetes.io/part-of: corbie-local}
+    spec:
+      containers:
+        - name: mailpit
+          image: axllent/mailpit:v1.34.1
+          ports:
+            - {name: smtp, containerPort: 1025}
+            - {name: http, containerPort: 8025}
+          readinessProbe:
+            httpGet: {path: /readyz, port: http}
+            initialDelaySeconds: 2
+            periodSeconds: 5
+          resources:
+            requests: {cpu: 10m, memory: 32Mi}
+            limits: {cpu: 200m, memory: 128Mi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mailpit
+  labels: {app.kubernetes.io/name: mailpit, app.kubernetes.io/part-of: corbie-local}
+spec:
+  clusterIP: 10.43.0.54
+  selector: {app.kubernetes.io/name: mailpit}
+  ports:
+    - {name: smtp, port: 25, targetPort: smtp}
+    - {name: http, port: 8025, targetPort: http}

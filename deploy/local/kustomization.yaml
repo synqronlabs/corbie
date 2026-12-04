@@ -1,0 +1,224 @@
+# The k3d development overlay. It is the generic base plus the dependencies the base leaves to
+# an overlay: Postgres, OpenBao in dev mode, Dex, Mailpit, DNS, and one edge agent. Everything
+# that carries a platform secret reads it from OpenBao through its own AppRole, exactly as
+# staging does, so the local stack exercises the real secret path. The local environment keeps
+# that secret path and permits private simulation endpoints.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: corbie
+
+resources:
+  - namespace.yaml
+  - ../base
+  - dependencies.yaml
+  - dns.yaml
+  - ingress.yaml
+  - edge.yaml
+  - sink.yaml
+
+images:
+  - name: corbie
+    newName: docker.io/library/corbie
+    newTag: local
+
+patches:
+  # Replace the base configuration with the local one. The base ConfigMap is one file, so a
+  # strategic merge replaces its config.yaml value and keeps its labels.
+  - path: configmap.yaml
+
+  # The base is production-shaped; the local stack must use the secret provider and the
+  # environment profile that accepts a local, plain-HTTP OpenBao.
+  - target:
+      kind: Deployment
+      labelSelector: app.kubernetes.io/part-of=corbie
+    patch: |-
+      - op: replace
+        path: /spec/template/spec/containers/0/env/0/value
+        value: local
+      - op: replace
+        path: /spec/template/spec/containers/0/env/4/value
+        value: http://openbao:8200
+  - target: {kind: Job, name: nats}
+    patch: |-
+      - op: replace
+        path: /spec/template/spec/containers/0/env/0/value
+        value: local
+      - op: replace
+        path: /spec/template/spec/containers/0/env/4/value
+        value: http://openbao:8200
+  - target: {kind: Job, name: migrate}
+    patch: |-
+      - op: replace
+        path: /spec/template/spec/containers/0/env/0/value
+        value: local
+      - op: replace
+        path: /spec/template/spec/containers/0/env/4/value
+        value: http://openbao:8200
+      - op: replace
+        path: /spec/backoffLimit
+        value: 5
+
+  # The host ports 2525 and 2587 map to these LoadBalancer services.
+  - target: {kind: Service, name: mta}
+    patch: |-
+      - op: add
+        path: /spec/type
+        value: LoadBalancer
+  - target: {kind: Service, name: submission}
+    patch: |-
+      - op: add
+        path: /spec/type
+        value: LoadBalancer
+
+  # The control plane calls the Dex issuer over TLS. The local CA must be in its trust store;
+  # Go reads SSL_CERT_FILE. The Dex host alias is added by dev-up because the ingress
+  # controller's ClusterIP is allocated by the cluster.
+  - target: {kind: Deployment, name: controlplane}
+    patch: |-
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value: {name: SSL_CERT_FILE, value: /etc/corbie-ca/ca.crt}
+      - op: add
+        path: /spec/template/spec/containers/0/volumeMounts/-
+        value: {name: corbie-ca, mountPath: /etc/corbie-ca, readOnly: true}
+      - op: add
+        path: /spec/template/spec/volumes/-
+        value: {name: corbie-ca, secret: {secretName: corbie-root-ca, items: [{key: ca.crt, path: ca.crt}]}}
+
+  # The SMTP services run routing scripts, whose corbie.http calls reach the sink over the local
+  # TLS ingress. They need the same CA trust as the control plane.
+  - target: {kind: Deployment, name: "mta|submission"}
+    patch: |-
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value: {name: SSL_CERT_FILE, value: /etc/corbie-ca/ca.crt}
+      - op: add
+        path: /spec/template/spec/containers/0/volumeMounts/-
+        value: {name: corbie-ca, mountPath: /etc/corbie-ca, readOnly: true}
+      - op: add
+        path: /spec/template/spec/volumes/-
+        value: {name: corbie-ca, secret: {secretName: corbie-root-ca, items: [{key: ca.crt, path: ca.crt}]}}
+
+  # These services clear their scratch directory at startup; the emptyDir is mounted at
+  # /var/lib/corbie/scratch, so the configured work subdirectories must exist first.
+  - target: {kind: Deployment, name: "mta|submission|outcomes|archive"}
+    patch: |-
+      - op: add
+        path: /spec/template/spec/initContainers/-
+        value:
+          name: prepare-scratch
+          image: busybox:1.37.0
+          command: [sh, -ec, "mkdir -p /var/lib/corbie/scratch/accept /var/lib/corbie/scratch/s3"]
+          volumeMounts: [{name: scratch, mountPath: /var/lib/corbie/scratch}]
+  # Archive names its filtered consumer after the pod. A rolling update would leave the old
+  # consumer on the work-queue stream while the new pod starts, and NATS refuses a second
+  # filtered consumer; Recreate makes the handover empty.
+  - target: {kind: Deployment, name: archive}
+    patch: |-
+      - op: replace
+        path: /spec/strategy
+        value: {type: Recreate}
+
+  # The local stack scans nothing; Rspamd and ClamAV would add minutes to startup and need
+  # another gigabyte. The MTA path is still the production code path with scanning disabled.
+  - target: {kind: Deployment, name: clamav}
+    patch: |-
+      $patch: delete
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata: {name: clamav}
+  - target: {kind: Deployment, name: rspamd}
+    patch: |-
+      $patch: delete
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata: {name: rspamd}
+  - target: {kind: Service, name: clamav}
+    patch: |-
+      $patch: delete
+      apiVersion: v1
+      kind: Service
+      metadata: {name: clamav}
+  - target: {kind: Service, name: rspamd}
+    patch: |-
+      $patch: delete
+      apiVersion: v1
+      kind: Service
+      metadata: {name: rspamd}
+  - target: {kind: PersistentVolumeClaim, name: clamav-db}
+    patch: |-
+      $patch: delete
+      apiVersion: v1
+      kind: PersistentVolumeClaim
+      metadata: {name: clamav-db}
+  - target: {kind: PersistentVolumeClaim, name: rspamd-data}
+    patch: |-
+      $patch: delete
+      apiVersion: v1
+      kind: PersistentVolumeClaim
+      metadata: {name: rspamd-data}
+  - target: {kind: PersistentVolumeClaim, name: rspamd-logs}
+    patch: |-
+      $patch: delete
+      apiVersion: v1
+      kind: PersistentVolumeClaim
+      metadata: {name: rspamd-logs}
+
+  # The edge agent dials the hub by its fully qualified Service name, so the certificate must
+  # name that host too. The base names only the short service names.
+  - target: {kind: Certificate, name: nats-server}
+    patch: |-
+      - op: add
+        path: /spec/dnsNames/-
+        value: nats.corbie.svc.cluster.local
+      - op: add
+        path: /spec/dnsNames/-
+        value: nats-client-headless
+      - op: add
+        path: /spec/dnsNames/-
+        value: nats-client-headless.corbie.svc.cluster.local
+
+  # Keep the local ClickHouse pair small enough for a laptop; the operator's defaults are
+  # production-sized.
+  - target: {kind: ClickHouseCluster, name: corbie}
+    patch: |-
+      - op: replace
+        path: /spec/containerTemplate/resources/requests/memory
+        value: 512Mi
+      - op: replace
+        path: /spec/containerTemplate/resources/limits/memory
+        value: 2Gi
+      - op: replace
+        path: /spec/containerTemplate/resources/limits/cpu
+        value: "1"
+      - op: replace
+        path: /spec/dataVolumeClaimSpec/resources/requests/storage
+        value: 4Gi
+  - target: {kind: KeeperCluster, name: corbie}
+    patch: |-
+      - op: replace
+        path: /spec/dataVolumeClaimSpec/resources/requests/storage
+        value: 1Gi
+
+  # The client-tier ingress is a public SDK endpoint. Locally it uses the local CA and a
+  # `.localhost` host; the websocket advertise remains a placeholder until T22b.
+  - target: {kind: Certificate, name: nats-client-public}
+    patch: |-
+      - op: replace
+        path: /spec/issuerRef/name
+        value: corbie-ca
+      - op: replace
+        path: /spec/issuerRef/kind
+        value: Issuer
+      - op: replace
+        path: /spec/dnsNames/0
+        value: nats.corbie.localhost
+  - target: {kind: Ingress, name: nats-client}
+    patch: |-
+      - op: replace
+        path: /spec/tls/0/hosts/0
+        value: nats.corbie.localhost
+      - op: replace
+        path: /spec/rules/0/host
+        value: nats.corbie.localhost

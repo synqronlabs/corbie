@@ -1,0 +1,7 @@
+# build/Dockerfile needs the Go module and its generated trees; keep the rest out of the context.
+.cache/
+.git/
+bin/
+deploy/
+docs/
+**/charts/
