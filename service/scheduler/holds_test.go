@@ -67,6 +67,10 @@ func (b *fakeBucket) Delete(_ context.Context, key string, _ ...jetstream.KVDele
 }
 
 func (b *fakeBucket) Keys(context.Context, ...jetstream.WatchOpt) ([]string, error) {
+	// As *jetstream.KeyValue does, an empty bucket is an error rather than an empty list.
+	if len(b.values) == 0 {
+		return nil, jetstream.ErrNoKeysFound
+	}
 	keys := make([]string, 0, len(b.values))
 	for key := range b.values {
 		keys = append(keys, key)
@@ -105,6 +109,15 @@ func TestHoldReconcileRepublishesAndPrunes(t *testing.T) {
 	assert.Equal(t, 1, bucket.deletes)
 	assert.NotContains(t, bucket.values, bus.HoldKey(stale))
 	assert.Contains(t, bucket.values, "agents.config")
+}
+
+// With no held workspace the bucket is empty, which is the normal state, not a failed scan.
+func TestHoldReconcileAcceptsAnEmptyBucket(t *testing.T) {
+	bucket := newFakeBucket()
+	driver := newHoldReconcileDriver(slog.New(slog.DiscardHandler), fakeHoldStore{}, bucket)
+
+	require.NoError(t, driver.Scan(context.Background(), nil))
+	assert.Zero(t, bucket.deletes)
 }
 
 func TestHoldReconcilePublishesNewHolds(t *testing.T) {

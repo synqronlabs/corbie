@@ -106,6 +106,9 @@ func (d *holdReconcileDriver) publish(ctx context.Context, row db.ListEffectiveT
 // key whose workspace was removed.
 func (d *holdReconcileDriver) prune(ctx context.Context, held map[uuid.UUID]struct{}) error {
 	keys, err := d.bucket.Keys(ctx)
+	if errors.Is(err, jetstream.ErrNoKeysFound) {
+		return nil
+	}
 	if err != nil {
 		return fmt.Errorf("list hold entries: %w", err)
 	}
