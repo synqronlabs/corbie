@@ -86,10 +86,14 @@ func (s *Store) ListenerBreakdown(ctx context.Context, tenantID uuid.UUID, windo
 		[]any{tenantID, window.Start.UTC(), window.End.UTC(), limit},
 		func(rows chdriver.Rows) error {
 			for rows.Next() {
-				var listenerID uuid.UUID
+				var listenerText string
 				var tasks, total uint64
-				if err := rows.Scan(&listenerID, &tasks, &total); err != nil {
+				if err := rows.Scan(&listenerText, &tasks, &total); err != nil {
 					return fmt.Errorf("scan tenant mail analytics listener-breakdown row: %w", err)
+				}
+				listenerID, err := uuid.Parse(listenerText)
+				if err != nil {
+					return fmt.Errorf("parse tenant mail analytics listener ID: %w", err)
 				}
 				taskCount, err := int64Count("listener task count", tasks)
 				if err != nil {

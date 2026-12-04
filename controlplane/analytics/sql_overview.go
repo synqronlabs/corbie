@@ -114,10 +114,11 @@ ORDER BY bucket_start`,
 }
 
 // listenerBreakdownSQL ranks listeners by created egress tasks, deterministically by descending
-// tasks and ascending listener ID, with the tenant's complete total beside the page.
+// tasks and ascending listener ID, with the tenant's complete total beside the page. The ID is
+// selected as text: the driver scans a UUID column only into its own UUID types.
 func listenerBreakdownSQL(database string) string {
 	return fmt.Sprintf(`SELECT
-    listener_id,
+    toString(listener_id),
     count() AS egress_tasks,
     sum(count()) OVER () AS total_egress_tasks
 FROM %s.%s FINAL
