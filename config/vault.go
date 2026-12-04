@@ -3,18 +3,20 @@ package config
 import (
 	"context"
 	"fmt"
+	"os"
 	"strings"
 	"sync"
 	"time"
 
 	vaultapi "github.com/hashicorp/vault/api"
+	kubernetesauth "github.com/hashicorp/vault/api/auth/kubernetes"
 
 	"corbie.sh/secrets"
 )
 
-// ManagedVaultClient owns a Vault API client and, for AppRole authentication,
-// keeps the token usable by renewing it or re-authenticating before the lease
-// reaches its grace window.
+// ManagedVaultClient owns a Vault API client and, for AppRole or Kubernetes
+// authentication, keeps the token usable by renewing it or logging in again
+// before the lease reaches its grace window.
 type ManagedVaultClient struct {
 	client *vaultapi.Client
 	cancel context.CancelFunc
@@ -22,9 +24,35 @@ type ManagedVaultClient struct {
 	once   sync.Once
 }
 
-// NewManagedVaultClient connects to Vault with AppRole, renewing the token
-// in the background. Without a role ID it returns a plain token client with
-// no renewal. The caller owns Close.
+// vaultAuth logs in with one Vault auth method. method names the method in
+// error messages.
+type vaultAuth struct {
+	method string
+	login  func(ctx context.Context, client *vaultapi.Client) (*vaultapi.Secret, error)
+}
+
+// vaultAuthFor returns the auth method vc configures. It reports false when
+// neither is configured, so the client uses the token from VAULT_TOKEN.
+func vaultAuthFor(vc VaultBoot) (vaultAuth, bool) {
+	if role := strings.TrimSpace(vc.KubernetesRole); role != "" {
+		mountPath := strings.TrimSpace(vc.KubernetesMountPath)
+		tokenFile := strings.TrimSpace(vc.KubernetesTokenFile)
+		return vaultAuth{method: "kubernetes", login: func(ctx context.Context, client *vaultapi.Client) (*vaultapi.Secret, error) {
+			return loginKubernetesSecret(ctx, client, role, mountPath, tokenFile)
+		}}, true
+	}
+	if roleID := strings.TrimSpace(vc.RoleID); roleID != "" {
+		secretID := strings.TrimSpace(vc.SecretID)
+		return vaultAuth{method: "approle", login: func(ctx context.Context, client *vaultapi.Client) (*vaultapi.Secret, error) {
+			return loginAppRoleSecret(ctx, client, roleID, secretID)
+		}}, true
+	}
+	return vaultAuth{}, false
+}
+
+// NewManagedVaultClient connects to Vault with Kubernetes auth or AppRole,
+// renewing the token in the background. With neither configured it returns a
+// plain token client with no renewal. The caller owns Close.
 func NewManagedVaultClient(ctx context.Context, boot *Bootstrap) (*ManagedVaultClient, error) {
 	if boot == nil {
 		return nil, fmt.Errorf("config: bootstrap config is nil")
@@ -37,23 +65,24 @@ func NewManagedVaultClient(ctx context.Context, boot *Bootstrap) (*ManagedVaultC
 	if err != nil {
 		return nil, fmt.Errorf("creating vault client: %w", err)
 	}
+	return startManagedVaultClient(ctx, client, boot)
+}
 
-	roleID := strings.TrimSpace(boot.Vault.RoleID)
-	if roleID == "" {
+// startManagedVaultClient logs client in with the method boot configures and
+// starts the goroutine that keeps its token usable.
+func startManagedVaultClient(ctx context.Context, client *vaultapi.Client, boot *Bootstrap) (*ManagedVaultClient, error) {
+	auth, ok := vaultAuthFor(boot.Vault)
+	if !ok {
 		done := make(chan struct{})
 		close(done)
 		return &ManagedVaultClient{client: client, done: done}, nil
 	}
 
-	secret, err := loginAppRoleSecret(ctx, client, roleID, strings.TrimSpace(boot.Vault.SecretID))
+	requireRenewable := !strings.EqualFold(strings.TrimSpace(boot.Env), "development")
+	secret, err := loginManaged(ctx, client, auth, requireRenewable)
 	if err != nil {
 		return nil, err
 	}
-	requireRenewable := !strings.EqualFold(strings.TrimSpace(boot.Env), "development")
-	if err := validateManagedAppRoleSecret(secret, requireRenewable); err != nil {
-		return nil, err
-	}
-	client.SetToken(secret.Auth.ClientToken)
 
 	renewCtx, cancel := context.WithCancel(ctx)
 	managed := &ManagedVaultClient{
@@ -61,8 +90,22 @@ func NewManagedVaultClient(ctx context.Context, boot *Bootstrap) (*ManagedVaultC
 		cancel: cancel,
 		done:   make(chan struct{}),
 	}
-	go managed.runAppRoleLifetime(renewCtx, boot.Vault, secret, requireRenewable)
+	go managed.runLifetime(renewCtx, auth, boot.Vault.RenewIncrementSeconds, secret, requireRenewable)
 	return managed, nil
+}
+
+// loginManaged logs in, checks the token is one the lifetime loop can keep,
+// and sets it on client.
+func loginManaged(ctx context.Context, client *vaultapi.Client, auth vaultAuth, requireRenewable bool) (*vaultapi.Secret, error) {
+	secret, err := auth.login(ctx, client)
+	if err != nil {
+		return nil, err
+	}
+	if err := validateManagedSecret(auth.method, secret, requireRenewable); err != nil {
+		return nil, err
+	}
+	client.SetToken(secret.Auth.ClientToken)
+	return secret, nil
 }
 
 // Client returns the underlying Vault API client, or nil when unset.
@@ -90,7 +133,7 @@ func (m *ManagedVaultClient) Close() error {
 	return nil
 }
 
-func (m *ManagedVaultClient) runAppRoleLifetime(ctx context.Context, vc VaultBoot, initial *vaultapi.Secret, requireRenewable bool) {
+func (m *ManagedVaultClient) runLifetime(ctx context.Context, auth vaultAuth, increment int, initial *vaultapi.Secret, requireRenewable bool) {
 	defer close(m.done)
 
 	secret := initial
@@ -100,7 +143,7 @@ func (m *ManagedVaultClient) runAppRoleLifetime(ctx context.Context, vc VaultBoo
 			return
 		}
 		if secret == nil || secret.Auth == nil || strings.TrimSpace(secret.Auth.ClientToken) == "" {
-			next, ok := m.retryAppRoleLogin(ctx, vc, retryDelay, requireRenewable)
+			next, ok := m.retryLogin(ctx, auth, retryDelay, requireRenewable)
 			if !ok {
 				return
 			}
@@ -110,10 +153,10 @@ func (m *ManagedVaultClient) runAppRoleLifetime(ctx context.Context, vc VaultBoo
 
 		watcher, err := m.client.NewLifetimeWatcher(&vaultapi.LifetimeWatcherInput{
 			Secret:    secret,
-			Increment: vc.RenewIncrementSeconds,
+			Increment: increment,
 		})
 		if err != nil {
-			next, ok := m.retryAppRoleLogin(ctx, vc, retryDelay, requireRenewable)
+			next, ok := m.retryLogin(ctx, auth, retryDelay, requireRenewable)
 			if !ok {
 				return
 			}
@@ -129,7 +172,7 @@ func (m *ManagedVaultClient) runAppRoleLifetime(ctx context.Context, vc VaultBoo
 		if renewed {
 			retryDelay = time.Second
 		}
-		next, ok := m.retryAppRoleLogin(ctx, vc, retryDelay, requireRenewable)
+		next, ok := m.retryLogin(ctx, auth, retryDelay, requireRenewable)
 		if !ok {
 			return
 		}
@@ -160,25 +203,15 @@ func watchLifetime(ctx context.Context, watcher *vaultapi.LifetimeWatcher) (rene
 	}
 }
 
-func (m *ManagedVaultClient) retryAppRoleLogin(ctx context.Context, vc VaultBoot, delay time.Duration, requireRenewable bool) (*vaultapi.Secret, bool) {
+// retryLogin logs in until it succeeds, backing off from delay between
+// attempts. It returns false when ctx ends first.
+func (m *ManagedVaultClient) retryLogin(ctx context.Context, auth vaultAuth, delay time.Duration, requireRenewable bool) (*vaultapi.Secret, bool) {
 	for {
 		if ctx.Err() != nil {
 			return nil, false
 		}
-		secret, err := loginAppRoleSecret(ctx, m.client, strings.TrimSpace(vc.RoleID), strings.TrimSpace(vc.SecretID))
+		secret, err := loginManaged(ctx, m.client, auth, requireRenewable)
 		if err == nil {
-			if err := validateManagedAppRoleSecret(secret, requireRenewable); err != nil {
-				timer := time.NewTimer(delay)
-				select {
-				case <-ctx.Done():
-					timer.Stop()
-					return nil, false
-				case <-timer.C:
-					delay = nextVaultRetryDelay(delay)
-				}
-				continue
-			}
-			m.client.SetToken(secret.Auth.ClientToken)
 			return secret, true
 		}
 		timer := time.NewTimer(delay)
@@ -192,15 +225,15 @@ func (m *ManagedVaultClient) retryAppRoleLogin(ctx context.Context, vc VaultBoot
 	}
 }
 
-func validateManagedAppRoleSecret(secret *vaultapi.Secret, requireRenewable bool) error {
+func validateManagedSecret(method string, secret *vaultapi.Secret, requireRenewable bool) error {
 	if secret == nil || secret.Auth == nil {
-		return fmt.Errorf("approle login returned no auth info")
+		return fmt.Errorf("%s login returned no auth info", method)
 	}
 	if secret.Auth.LeaseDuration <= 0 {
-		return fmt.Errorf("approle login returned a token without a lease duration")
+		return fmt.Errorf("%s login returned a token without a lease duration", method)
 	}
 	if requireRenewable && !secret.Auth.Renewable {
-		return fmt.Errorf("approle login returned a non-renewable token")
+		return fmt.Errorf("%s login returned a non-renewable token", method)
 	}
 	return nil
 }
@@ -219,14 +252,18 @@ func nextVaultRetryDelay(delay time.Duration) time.Duration {
 func validateVaultAuth(envName string, vc VaultBoot) error {
 	roleID := strings.TrimSpace(vc.RoleID)
 	secretID := strings.TrimSpace(vc.SecretID)
+	kubernetesRole := strings.TrimSpace(vc.KubernetesRole)
+	if err := validateOneVaultAuth(vc); err != nil {
+		return err
+	}
 	if roleID == "" && secretID != "" {
 		return fmt.Errorf("config: VAULT_SECRET_ID requires VAULT_ROLE_ID")
 	}
 	if roleID != "" && secretID == "" {
 		return fmt.Errorf("config: VAULT_SECRET_ID must be set when VAULT_ROLE_ID is set")
 	}
-	if roleID == "" && !strings.EqualFold(strings.TrimSpace(envName), "development") {
-		return fmt.Errorf("config: VAULT_ROLE_ID and VAULT_SECRET_ID must be set when APP_ENV is not development")
+	if roleID == "" && kubernetesRole == "" && !strings.EqualFold(strings.TrimSpace(envName), "development") {
+		return fmt.Errorf("config: VAULT_ROLE_ID and VAULT_SECRET_ID must be set when APP_ENV is not development, unless VAULT_KUBERNETES_ROLE is set")
 	}
 	if vc.RenewIncrementSeconds < 0 {
 		return fmt.Errorf("config: VAULT_RENEW_INCREMENT_SECONDS must be non-negative")
@@ -234,16 +271,30 @@ func validateVaultAuth(envName string, vc VaultBoot) error {
 	return nil
 }
 
+// validateOneVaultAuth refuses a configuration that names both auth methods,
+// since either choice would silently ignore the other.
+func validateOneVaultAuth(vc VaultBoot) error {
+	appRole := strings.TrimSpace(vc.RoleID) != "" || strings.TrimSpace(vc.SecretID) != ""
+	if appRole && strings.TrimSpace(vc.KubernetesRole) != "" {
+		return fmt.Errorf("config: set VAULT_KUBERNETES_ROLE or VAULT_ROLE_ID and VAULT_SECRET_ID, not both")
+	}
+	return nil
+}
+
 // NewVaultClient authenticates a Vault API client using the supplied bootstrap
-// parameters. Prefer NewManagedVaultClient for long-running services.
+// parameters, with Kubernetes auth, AppRole, or the token from VAULT_TOKEN.
+// Prefer NewManagedVaultClient for long-running services.
 func NewVaultClient(ctx context.Context, vc VaultBoot) (*vaultapi.Client, error) {
+	if err := validateOneVaultAuth(vc); err != nil {
+		return nil, err
+	}
 	client, err := vaultapi.NewClient(vaultapi.DefaultConfig())
 	if err != nil {
 		return nil, fmt.Errorf("creating vault client: %w", err)
 	}
 
-	if vc.RoleID != "" {
-		secret, err := loginAppRoleSecret(ctx, client, strings.TrimSpace(vc.RoleID), strings.TrimSpace(vc.SecretID))
+	if auth, ok := vaultAuthFor(vc); ok {
+		secret, err := auth.login(ctx, client)
 		if err != nil {
 			return nil, err
 		}
@@ -293,11 +344,57 @@ func loginAppRoleSecret(ctx context.Context, client *vaultapi.Client, roleID, se
 	if err != nil {
 		return nil, fmt.Errorf("approle login: %w", err)
 	}
+	return checkLoginResponse("approle", resp)
+}
+
+// loginKubernetesSecret logs in with the ServiceAccount token in tokenFile and
+// returns the auth secret. It reads the file on every call because projected
+// tokens rotate; empty mountPath and tokenFile take the Kubernetes defaults.
+func loginKubernetesSecret(ctx context.Context, client *vaultapi.Client, role, mountPath, tokenFile string) (*vaultapi.Secret, error) {
+	if mountPath == "" {
+		mountPath = DefaultVaultKubernetesMountPath
+	}
+	if tokenFile == "" {
+		tokenFile = DefaultVaultKubernetesTokenFile
+	}
+	jwt, err := readServiceAccountToken(tokenFile)
+	if err != nil {
+		return nil, err
+	}
+	auth, err := kubernetesauth.NewKubernetesAuth(role,
+		kubernetesauth.WithMountPath(mountPath),
+		kubernetesauth.WithServiceAccountToken(jwt))
+	if err != nil {
+		return nil, fmt.Errorf("kubernetes login: %w", err)
+	}
+	resp, err := auth.Login(ctx, client)
+	if err != nil {
+		return nil, fmt.Errorf("kubernetes login: %w", err)
+	}
+	return checkLoginResponse("kubernetes", resp)
+}
+
+// readServiceAccountToken reads the token itself rather than through the
+// library's file option, so that an empty file is an error instead of a
+// silent fallback to the default token path.
+func readServiceAccountToken(path string) (string, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return "", fmt.Errorf("kubernetes login: reading service account token: %w", err)
+	}
+	jwt := strings.TrimSpace(string(raw))
+	if jwt == "" {
+		return "", fmt.Errorf("kubernetes login: service account token file %s is empty", path)
+	}
+	return jwt, nil
+}
+
+func checkLoginResponse(method string, resp *vaultapi.Secret) (*vaultapi.Secret, error) {
 	if resp == nil || resp.Auth == nil {
-		return nil, fmt.Errorf("approle login returned no auth info")
+		return nil, fmt.Errorf("%s login returned no auth info", method)
 	}
 	if strings.TrimSpace(resp.Auth.ClientToken) == "" {
-		return nil, fmt.Errorf("approle login returned an empty client token")
+		return nil, fmt.Errorf("%s login returned an empty client token", method)
 	}
 	return resp, nil
 }

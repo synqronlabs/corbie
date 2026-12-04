@@ -36,7 +36,10 @@ store, and scratch space is each pod's own `emptyDir`.
 - **An image tag.** Overlays retag the `corbie` image with a kustomize `images:` entry.
 - **`corbie-approles`** with `<SERVICE>_ROLE_ID` and `<SERVICE>_SECRET_ID` for each subcommand
   (`MTA_ROLE_ID`, `NATS_SECRET_ID`, and so on). Each pod logs in to OpenBao with its own AppRole;
-  there is no Vault agent and no init container.
+  there is no Vault agent and no init container. An overlay may instead set
+  `VAULT_KUBERNETES_ROLE` on each workload, so the pod logs in with its ServiceAccount token
+  through OpenBao's Kubernetes auth and needs no Secret; it must then drop `VAULT_ROLE_ID` and
+  `VAULT_SECRET_ID`. `docs/concepts/configuration.md` describes the variables and the OpenBao role.
 - **`clickhouse-auth`** with the passwords `clickhouse-values.yaml` names: `default-password`,
   `corbie-password`, `ledger-writer-password`, `control-plane-analytics-password`,
   `smtp-feedback-password`.
