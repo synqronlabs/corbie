@@ -28,7 +28,9 @@ import (
 func TestGeneratedHubConfigAdmitsEveryServiceAndRefusesTheRest(t *testing.T) {
 	profile, err := bus.StreamProfileForEnvironment("development")
 	require.NoError(t, err)
-	credentials, err := natsauth.NewCredentials()
+	// An added user (extension point 9) is admitted and confined like core's services.
+	extra := natsauth.ServiceUser{Name: "worker-x", Publish: []string{"worker.x.events"}}
+	credentials, err := natsauth.NewCredentials(extra)
 	require.NoError(t, err)
 	credentials.HubCallout = "hub-callout"
 
@@ -46,7 +48,7 @@ func TestGeneratedHubConfigAdmitsEveryServiceAndRefusesTheRest(t *testing.T) {
 	require.NoError(t, err)
 
 	var rendered strings.Builder
-	require.NoError(t, natsauth.RenderHub(&rendered, profile, credentials))
+	require.NoError(t, natsauth.RenderHub(&rendered, profile, credentials, extra))
 
 	ctx := t.Context()
 	container, err := natsmod.Run(ctx, "nats:2.14.5-alpine",
@@ -58,7 +60,7 @@ func TestGeneratedHubConfigAdmitsEveryServiceAndRefusesTheRest(t *testing.T) {
 	url, err := container.ConnectionString(ctx)
 	require.NoError(t, err)
 
-	for _, service := range natsauth.ServiceNames() {
+	for _, service := range append(natsauth.ServiceNames(), extra.Name) {
 		t.Run(service, func(t *testing.T) {
 			errors := make(chan error, 4)
 			nc, err := nats.Connect(url, nats.UserInfo(service, credentials.Services[service]), nats.ErrorHandler(func(_ *nats.Conn, _ *nats.Subscription, err error) {
@@ -74,6 +76,9 @@ func TestGeneratedHubConfigAdmitsEveryServiceAndRefusesTheRest(t *testing.T) {
 			// A representative core subject from the table is allowed too; API-only
 			// identities rely on the inbox check above.
 			publish, _, ok := natsauth.ServicePermissions(service, profile)
+			if service == extra.Name {
+				publish, ok = extra.Publish, true
+			}
 			require.True(t, ok)
 			for _, subject := range publish {
 				if strings.HasPrefix(subject, "$") {

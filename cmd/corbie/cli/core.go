@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
 
+	"corbie.sh/natsauth"
 	pgmigrations "corbie.sh/store/postgres/migrations"
 	"corbie.sh/systemmail"
 	"corbie.sh/telemetry/probes"
@@ -49,6 +50,8 @@ type CoreOptions struct {
 	ControlPlane ControlPlaneExtension
 	// RegisterSystemMail adds cloud-owned templates to the scheduler's catalog.
 	RegisterSystemMail func(*systemmail.Catalog) error
+	// NATSUsers adds the binary's own bus users to the nats bootstrap job's table.
+	NATSUsers []natsauth.ServiceUser
 }
 
 // Core returns the subcommands of the core binary. Each service task adds its command here as it
@@ -77,7 +80,7 @@ func CoreWithOptions(opts CoreOptions) []Command {
 		migrateCommand(),
 		mtaCommand(),
 		natscalloutCommand(),
-		natsCommand(),
+		natsCommand(opts.NATSUsers),
 		outcomesCommand(),
 		platformAdminCommand(),
 		rawMessageCommand(),

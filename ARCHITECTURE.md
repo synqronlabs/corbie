@@ -268,7 +268,7 @@ private; its public form will be `docs/concepts/identity.md`. In short:
 | --- | --- | --- |
 | Postgres | All configuration and identity; workflow jobs; outboxes | Core and cloud migration sets with separate version tables; core first. Cloud tables reference core tables, never the reverse. |
 | ClickHouse | The mail ledger and analytics | Append-only. Cloud billing reads usage from it. |
-| NATS JetStream | Work between services; the spool; edge agent and hold configuration | One cluster of its own, on node-local NVMe. Fixed streams are created by `corbie nats bootstrap`; each `EGRESS_<pool>` stream and consumer is converged by the control plane's pool journal from the pool row. Messages are protobuf. Edge agents connect over a public TLS listener as users in the bus account with callout-minted per-agent permissions: JetStream is account-scoped, so an agent in a separate account could not pull its pools' streams. The client tier remains a leafnode with its own accounts and JetStream domain. |
+| NATS JetStream | Work between services; the spool; edge agent and hold configuration | Runs in the environment's Kubernetes cluster, on block storage sized for synchronous writes (`docs/design/delivery.md`). Fixed streams are created by `corbie nats bootstrap`; each `EGRESS_<pool>` stream and consumer is converged by the control plane's pool journal from the pool row. Messages are protobuf. Edge agents connect over a public TLS listener as users in the bus account with callout-minted per-agent permissions: JetStream is account-scoped, so an agent in a separate account could not pull its pools' streams. The client tier remains a leafnode with its own accounts and JetStream domain. |
 | JetStream object store (`SPOOL`) | Accepted messages until they expire | Retention is the bucket's maximum age. On a single node, JetStream syncs every write. |
 | Object storage (archives) | Archived messages | Workspace-configured S3-compatible buckets. |
 | OpenBao | Secrets: DKIM keys, workspace integration secrets, SSO client secrets | Vault-compatible API; rows hold references, never secret values. Development uses dev mode. |
@@ -318,6 +318,13 @@ cannot be built from these.
    `config.LoadSection`, into types in `cloud/config` that carry their own defaults, validation, and
    secret resolution through core's `config.SecretRef` and secret provider. Core names none of
    cloud's sections.
+9. **Bus identities.** Core's `nats` bootstrap job renders the hub's users and writes each service's
+   password to the cluster Secret and to `services/<name>/nats` in OpenBao. Cloud adds its workers'
+   users through `cli.CoreOptions.NATSUsers` (`natsauth.ServiceUser`): a name and the subjects it
+   may publish, built from `natsauth`'s grant helpers. Every such user subscribes only to its own
+   inbox, is exempt from the hub's auth callout like core's services, and keeps its password across
+   runs; a user added to a running deployment gets a new password on the next run. A cloud user
+   may not take a core user's name. Core names none of them.
 
 ## Configuration and secrets
 
@@ -328,9 +335,10 @@ authoritative description. Cloud's sections live in the same file (extension poi
 
 ## Deployment
 
-Compute and the bus run on Kubernetes; edge agents run on their own machines. The bus is a
-separate cluster because agents and client SDKs reach it from the internet and the spool is
-I/O-bound, so it gets its own node class with node-local NVMe instead of network block storage.
+Compute and the bus run on Kubernetes; edge agents run on their own machines and reach the bus
+over its public TLS listener. The bus shares the environment's cluster. The spool is I/O-bound, so
+its storage latency bounds large messages; `docs/design/delivery.md` says when it moves to
+node-local NVMe.
 `deploy/base` holds generic Kustomize manifests for every service and its dependencies.
 `deploy/local` is the k3d development overlay:
 

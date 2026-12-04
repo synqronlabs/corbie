@@ -9,7 +9,6 @@ import (
 	"strings"
 	"time"
 
-	"corbie.sh/config"
 	"corbie.sh/kube"
 	"corbie.sh/natsauth"
 )
@@ -28,7 +27,8 @@ const (
 
 // existingCredentials reads the credential Secret so a reconcile or a second
 // run preserves passwords and seeds instead of rotating them.
-func existingCredentials(ctx context.Context, client *kube.Client) (natsauth.Credentials, bool, error) {
+// An added service user missing from the Secret is left for natsauth.FillPasswords.
+func existingCredentials(ctx context.Context, client *kube.Client, users []natsauth.ServiceUser) (natsauth.Credentials, bool, error) {
 	secret, found, err := client.Get(ctx, natsCredentialsSecret)
 	if err != nil || !found {
 		return natsauth.Credentials{}, false, err
@@ -41,6 +41,9 @@ func existingCredentials(ctx context.Context, client *kube.Client) (natsauth.Cre
 			return natsauth.Credentials{}, false, fmt.Errorf("nats: %s is missing %s_PASSWORD", natsCredentialsSecret, key)
 		}
 		c.Services[name] = value
+	}
+	for _, u := range users {
+		c.Services[u.Name] = strings.TrimSpace(string(secret[strings.ToUpper(u.Name)+"_PASSWORD"]))
 	}
 	for _, field := range []struct {
 		key    string
@@ -64,14 +67,14 @@ func existingCredentials(ctx context.Context, client *kube.Client) (natsauth.Cre
 	return c, true, nil
 }
 
-func writeKubeSecrets(ctx context.Context, client *kube.Client, hub, clientAuth []byte, c natsauth.Credentials) error {
+func writeKubeSecrets(ctx context.Context, client *kube.Client, hub, clientAuth []byte, c natsauth.Credentials, users []natsauth.ServiceUser) error {
 	if err := client.Upsert(ctx, natsAuthSecretName, kube.Secret{"auth.conf": hub}); err != nil {
 		return err
 	}
 	if err := client.Upsert(ctx, natsClientAuthSecret, kube.Secret{"auth.conf": clientAuth}); err != nil {
 		return err
 	}
-	if err := client.Upsert(ctx, natsCredentialsSecret, credentialsData(c)); err != nil {
+	if err := client.Upsert(ctx, natsCredentialsSecret, credentialsData(c, users...)); err != nil {
 		return err
 	}
 	ca, err := os.ReadFile(natsJobCAFile)
@@ -81,9 +84,9 @@ func writeKubeSecrets(ctx context.Context, client *kube.Client, hub, clientAuth 
 	return client.Upsert(ctx, natsCASecretName, kube.Secret{"ca.crt": ca})
 }
 
-func credentialsData(c natsauth.Credentials) kube.Secret {
+func credentialsData(c natsauth.Credentials, users ...natsauth.ServiceUser) kube.Secret {
 	data := kube.Secret{}
-	for _, name := range natsauth.ServiceNames() {
+	for _, name := range serviceUserNames(users) {
 		key := strings.ToUpper(name)
 		data[key+"_USERNAME"] = []byte(name)
 		data[key+"_PASSWORD"] = []byte(c.Services[name])
@@ -107,25 +110,25 @@ func credentialsData(c natsauth.Credentials) kube.Secret {
 
 // writeOpenBao writes the service credential paths the configuration already
 // references. It is idempotent; a failed path fails the job before bootstrap.
-func writeOpenBao(ctx context.Context, vault *config.ManagedVaultClient, boot *config.Bootstrap, c natsauth.Credentials, hubURL, tierURL string) error {
-	mount := strings.TrimSpace(boot.Vault.MountPath)
+func writeOpenBao(ctx context.Context, d *natsDeployment, opts natsRunOptions) error {
+	mount := strings.TrimSpace(d.boot.Vault.MountPath)
 	if mount == "" {
 		mount = "secret"
 	}
-	kv := vault.Client().KVv2(mount)
+	kv := d.vault.Client().KVv2(mount)
 	return writeOpenBaoPaths(ctx, func(ctx context.Context, path string, data map[string]any) error {
 		if _, err := kv.Put(ctx, path, data); err != nil {
 			return fmt.Errorf("write %s/%s: %w", mount, path, err)
 		}
 		return nil
-	}, c, hubURL, tierURL)
+	}, d.credentials, opts.hubURL, opts.tierURL, opts.users...)
 }
 
 type putSecretFunc func(context.Context, string, map[string]any) error
 
-func writeOpenBaoPaths(ctx context.Context, put putSecretFunc, c natsauth.Credentials, hubURL, tierURL string) error {
+func writeOpenBaoPaths(ctx context.Context, put putSecretFunc, c natsauth.Credentials, hubURL, tierURL string, users ...natsauth.ServiceUser) error {
 	write := func(path string, data map[string]any) error { return put(ctx, path, data) }
-	for _, name := range natsauth.ServiceNames() {
+	for _, name := range serviceUserNames(users) {
 		if err := write("services/"+name+"/nats", map[string]any{
 			"url": hubURL, "username": name, "password": c.Services[name],
 		}); err != nil {

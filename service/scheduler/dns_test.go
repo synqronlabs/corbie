@@ -228,3 +228,37 @@ func testDKIMMaterial(t *testing.T) (string, string) {
 
 	return privateKeyPEM, txt
 }
+
+type recordingLookup struct{ names []string }
+
+func (r *recordingLookup) LookupCNAME(_ context.Context, host string) (string, error) {
+	r.names = append(r.names, host)
+	return host, nil
+}
+
+func (r *recordingLookup) LookupMX(_ context.Context, name string) ([]*net.MX, error) {
+	r.names = append(r.names, name)
+	return nil, nil
+}
+
+func (r *recordingLookup) LookupTXT(_ context.Context, name string) ([]string, error) {
+	r.names = append(r.names, name)
+	return nil, nil
+}
+
+// A relative name would be tried under the pod's search domains first, and one of them answered
+// every TXT query with another organization's DMARC record, so verification never passed.
+func TestNetDNSCheckerLooksUpAbsoluteNames(t *testing.T) {
+	ctx := context.Background()
+	lookup := &recordingLookup{}
+	checker := &netResolverDNSChecker{resolver: lookup}
+
+	_, err := checker.LookupCNAME(ctx, "bounces.example.test")
+	require.NoError(t, err)
+	_, err = checker.LookupTXT(ctx, "token.bounces.corbie.mx.")
+	require.NoError(t, err)
+	_, err = checker.LookupMX(ctx, "token.bounces.corbie.mx")
+	require.NoError(t, err)
+
+	assert.Equal(t, []string{"bounces.example.test.", "token.bounces.corbie.mx.", "token.bounces.corbie.mx."}, lookup.names)
+}

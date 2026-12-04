@@ -265,7 +265,11 @@ func TestIntegrationRavenTransportDirectMXBindsSourceIP(t *testing.T) {
 	host, _, err := net.SplitHostPort(session.remoteAddr)
 	require.NoError(t, err)
 	assert.Equal(t, "127.0.0.1", host)
-	_, exists := transport.pools[directMXPoolKey("192.0.2.10", server.host(), server.port(), []netip.Addr{netip.MustParseAddr("8.8.8.8")})]
+	// staticMXResolver answers 8.8.8.8 for the MX host; the dialer override sends the connection to
+	// the fixture. No MTA-STS policy or DANE record applies, so the session is opportunistic.
+	key := directMXPoolKey("192.0.2.10", server.host(), server.port(), []netip.Addr{netip.MustParseAddr("8.8.8.8")}) +
+		tlsPoolKey(false, nil)
+	_, exists := transport.pools[key]
 	assert.True(t, exists, "connection pool must be keyed by the public reputation address")
 }
 

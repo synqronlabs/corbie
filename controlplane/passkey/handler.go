@@ -39,7 +39,7 @@ func (h *Handler) BeginPasskeyRegistration(ctx context.Context) (gen.BeginPasske
 	if err != nil {
 		return api.Fail[gen.BeginPasskeyRegistrationRes](ctx, h.errs, err), nil
 	}
-	options, err := freeform(started.Options)
+	options, err := freeform(started.Options.Response)
 	if err != nil {
 		return api.Fail[gen.BeginPasskeyRegistrationRes](ctx, h.errs, err), nil
 	}
@@ -78,7 +78,7 @@ func (h *Handler) BeginPasskeySignIn(ctx context.Context, req *gen.PasskeySignIn
 	if err != nil {
 		return api.Fail[gen.BeginPasskeySignInRes](ctx, h.errs, err), nil
 	}
-	options, err := freeform(started.Options)
+	options, err := freeform(started.Options.Response)
 	if err != nil {
 		return api.Fail[gen.BeginPasskeySignInRes](ctx, h.errs, err), nil
 	}
@@ -111,14 +111,21 @@ func (h *Handler) FinishPasskeySignIn(ctx context.Context, req *gen.PasskeySignI
 	}, nil
 }
 
+// freeform turns WebAuthn options into the contract's free-form object, one raw JSON value per
+// member. jx.Raw is a byte slice, which encoding/json would read as base64, so the members are
+// decoded as json.RawMessage first.
 func freeform(value any) (map[string]jx.Raw, error) {
 	data, err := json.Marshal(value)
 	if err != nil {
 		return nil, fmt.Errorf("passkey: encode options: %w", err)
 	}
-	out := map[string]jx.Raw{}
-	if err := json.Unmarshal(data, &out); err != nil {
+	members := map[string]json.RawMessage{}
+	if err := json.Unmarshal(data, &members); err != nil {
 		return nil, fmt.Errorf("passkey: decode options: %w", err)
+	}
+	out := make(map[string]jx.Raw, len(members))
+	for key, member := range members {
+		out[key] = jx.Raw(member)
 	}
 	return out, nil
 }

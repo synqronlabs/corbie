@@ -9,6 +9,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"io"
+	"regexp"
 	"sort"
 	"strings"
 
@@ -46,6 +47,43 @@ func ServiceNames() []string {
 	}
 }
 
+// ServiceUser is a hub user a binary built on core adds to core's table
+// (core/ARCHITECTURE.md, extension point 9). It may publish only Publish, built from the
+// grant helpers, and subscribe only to its own inbox.
+type ServiceUser struct {
+	Name    string
+	Publish []string
+}
+
+var serviceUserName = regexp.MustCompile(`^[a-z][a-z0-9-]{0,62}$`)
+
+// ValidateServiceUsers refuses an added user that would take a core or static user's
+// name, repeat another, or carry an empty or malformed grant.
+func ValidateServiceUsers(extra []ServiceUser) error {
+	taken := make(map[string]bool)
+	for _, name := range staticUserNames() {
+		taken[name] = true
+	}
+	for _, u := range extra {
+		if !serviceUserName.MatchString(u.Name) {
+			return fmt.Errorf("natsauth: service user name %q is not a lowercase name", u.Name)
+		}
+		if taken[u.Name] {
+			return fmt.Errorf("natsauth: service user %q is already defined", u.Name)
+		}
+		taken[u.Name] = true
+		if len(u.Publish) == 0 {
+			return fmt.Errorf("natsauth: service user %q has no grants", u.Name)
+		}
+		for _, subject := range u.Publish {
+			if subject == "" || strings.ContainsAny(subject, " \t\r\n") {
+				return fmt.Errorf("natsauth: service user %q has a malformed subject %q", u.Name, subject)
+			}
+		}
+	}
+	return nil
+}
+
 // Credentials is the material one render needs. Passwords are generated once per
 // bootstrap and preserved on reconciliation.
 type Credentials struct {
@@ -77,18 +115,13 @@ type Credentials struct {
 	HubPlaceholderPublic string
 }
 
-// NewCredentials generates every password. It does not generate the callout
-// seeds; the caller derives those with natskeys so the private half is printed
-// only when it is first created.
-func NewCredentials() (Credentials, error) {
-	names := ServiceNames()
-	c := Credentials{Services: make(map[string]string, len(names))}
-	for _, name := range names {
-		password, err := randomPassword()
-		if err != nil {
-			return Credentials{}, err
-		}
-		c.Services[name] = password
+// NewCredentials generates every password, core's services' and extra's. It does
+// not generate the callout seeds; the caller derives those with natskeys so the
+// private half is printed only when it is first created.
+func NewCredentials(extra ...ServiceUser) (Credentials, error) {
+	c := Credentials{}
+	if err := FillPasswords(&c, extra...); err != nil {
+		return Credentials{}, err
 	}
 	for _, target := range []*string{&c.ClientTier, &c.BootstrapTier, &c.ControlPlaneTier, &c.AuthCallout, &c.HubCallout} {
 		password, err := randomPassword()
@@ -98,6 +131,33 @@ func NewCredentials() (Credentials, error) {
 		*target = password
 	}
 	return c, nil
+}
+
+// FillPasswords generates a password for every service user, core's and extra's,
+// that has none, and keeps the rest; a user added to a running deployment gets one.
+func FillPasswords(c *Credentials, extra ...ServiceUser) error {
+	if c.Services == nil {
+		c.Services = make(map[string]string)
+	}
+	for _, name := range append(ServiceNames(), userNames(extra)...) {
+		if strings.TrimSpace(c.Services[name]) != "" {
+			continue
+		}
+		password, err := randomPassword()
+		if err != nil {
+			return err
+		}
+		c.Services[name] = password
+	}
+	return nil
+}
+
+func userNames(extra []ServiceUser) []string {
+	names := make([]string, len(extra))
+	for i, u := range extra {
+		names[i] = u.Name
+	}
+	return names
 }
 
 func randomPassword() (string, error) {
@@ -119,13 +179,22 @@ func ServicePermissions(name string, profile bus.StreamProfile) (publish, subscr
 	return nil, nil, false
 }
 
-// RenderHub writes the hub's authorization block. It must be valid for the
-// nats-server version the chart runs.
-func RenderHub(w io.Writer, profile bus.StreamProfile, c Credentials) error {
+// RenderHub writes the hub's authorization block, with core's services and extra's.
+// It must be valid for the nats-server version the chart runs.
+func RenderHub(w io.Writer, profile bus.StreamProfile, c Credentials, extra ...ServiceUser) error {
 	if err := validateHub(c); err != nil {
 		return err
 	}
+	if err := ValidateServiceUsers(extra); err != nil {
+		return err
+	}
 	users := hubUsers(profile, c)
+	for _, u := range extra {
+		if strings.TrimSpace(c.Services[u.Name]) == "" {
+			return fmt.Errorf("natsauth: no password for service %q", u.Name)
+		}
+		users = append(users, serviceUser(u.Name, c.Services[u.Name], u.Publish, nil))
+	}
 	users = append(users, hubCalloutUser(c), tierLeafnodeUser(c))
 	if _, err := io.WriteString(w, "accounts {\n  BUS {\n    jetstream: enabled\n    users = [\n"); err != nil {
 		return err
@@ -146,7 +215,7 @@ func RenderHub(w io.Writer, profile bus.StreamProfile, c Credentials) error {
 		return err
 	}
 	if _, err := fmt.Fprintf(w, "    issuer: %q\n    xkey: %q\n    account: BUS\n    auth_users: [%s]\n",
-		c.HubIssuerPublic, c.HubXKeyPublic, quotedList(staticUserNames())); err != nil {
+		c.HubIssuerPublic, c.HubXKeyPublic, quotedList(append(staticUserNames(), userNames(extra)...))); err != nil {
 		return err
 	}
 	_, err := io.WriteString(w, "  }\n}\n")
@@ -295,7 +364,7 @@ func hubUsers(profile bus.StreamProfile, c Credentials) []user {
 		serviceUser("outcomes", c.Services["outcomes"], outcomePublish(), nil),
 		serviceUser("feedback", c.Services["feedback"], feedbackPublish(), nil),
 		serviceUser("ledgerwriter", c.Services["ledgerwriter"], ledgerWriterPublish(), nil),
-		serviceUser("rawmessage", c.Services["rawmessage"], objectReadGrant(spool.Bucket), nil),
+		serviceUser("rawmessage", c.Services["rawmessage"], ObjectReadGrant(spool.Bucket), nil),
 	}
 }
 
@@ -408,11 +477,11 @@ func controlPlanePublish() []string {
 		"$JS.API.CONSUMER.MSG.NEXT." + bus.ClientNotifyStreamName + ".>",
 		"$JS.ACK." + bus.ClientNotifyStreamName + ".>",
 	}
-	publish = append(publish, kvWriteGrant(bus.EdgeHoldsBucket)...)
+	publish = append(publish, KVWriteGrant(bus.EdgeHoldsBucket)...)
 	// The pool journal projects agent configuration and suppression lists into their buckets, and
 	// reconciles drift by listing the buckets' keys.
-	publish = append(publish, kvWriteGrant(bus.EdgeAgentsBucket)...)
-	publish = append(publish, kvWriteGrant(bus.SuppressionBucket)...)
+	publish = append(publish, KVWriteGrant(bus.EdgeAgentsBucket)...)
+	publish = append(publish, KVWriteGrant(bus.SuppressionBucket)...)
 	// The journal converges one dynamic EGRESS_<pool> stream per pool. NATS cannot express a
 	// prefix inside a token, so the control plane needs the stream API rather than exact names.
 	publish = append(publish,
@@ -423,13 +492,13 @@ func controlPlanePublish() []string {
 		"$JS.API.CONSUMER.DELETE.>",
 	)
 	// The agent report consumer reads the fleet's reports.
-	publish = append(publish, consumerGrant(bus.EdgeReportsStreamName, "controlplane-reports", bus.EdgeReportsSubjectPrefix+">")...)
+	publish = append(publish, ConsumerGrant(bus.EdgeReportsStreamName, "controlplane-reports", bus.EdgeReportsSubjectPrefix+">")...)
 	return publish
 }
 
 func schedulerPublish() []string {
-	publish := consumerGrant(bus.ReconciliationStreamName, "reconcile-dns-verification", bus.DNSVerificationSubject)
-	publish = append(publish, kvWriteGrant(bus.EdgeHoldsBucket)...)
+	publish := ConsumerGrant(bus.ReconciliationStreamName, "reconcile-dns-verification", bus.DNSVerificationSubject)
+	publish = append(publish, KVWriteGrant(bus.EdgeHoldsBucket)...)
 	return publish
 }
 
@@ -459,13 +528,13 @@ func archivePublish() []string {
 		"$JS.API.STREAM.INFO." + bus.MailLedgerStreamName,
 		"$JS.API.STREAM.INFO." + bus.ClientNotifyStreamName,
 	}
-	publish = append(publish, objectReadGrant(spool.Bucket)...)
+	publish = append(publish, ObjectReadGrant(spool.Bucket)...)
 	return append(publish, consumerWildcardGrant(bus.S3EgressStreamName)...)
 }
 
 func ledgerWriterPublish() []string {
-	publish := consumerGrant(bus.MailLedgerStreamName, ledgerWriterConsumerName, bus.MailLedgerSubject)
-	return append(publish, consumerGrant(bus.MailLedgerStreamName, ledgerWriterConsumerName+"-batch", bus.MailLedgerBatchSubject)...)
+	publish := ConsumerGrant(bus.MailLedgerStreamName, ledgerWriterConsumerName, bus.MailLedgerSubject)
+	return append(publish, ConsumerGrant(bus.MailLedgerStreamName, ledgerWriterConsumerName+"-batch", bus.MailLedgerBatchSubject)...)
 }
 
 func outcomePublish() []string {
@@ -476,15 +545,15 @@ func outcomePublish() []string {
 		"$JS.API.STREAM.INFO." + bus.ClientNotifyStreamName,
 		"$JS.API.STREAM.INFO.>",
 	}
-	publish = append(publish, objectReadGrant(spool.Bucket)...)
-	return append(publish, consumerGrant(bus.OutcomesStreamName, "outcomes", bus.OutcomesSubjectWildcard)...)
+	publish = append(publish, ObjectReadGrant(spool.Bucket)...)
+	return append(publish, ConsumerGrant(bus.OutcomesStreamName, "outcomes", bus.OutcomesSubjectWildcard)...)
 }
 
 func feedbackPublish() []string {
 	publish := []string{bus.MailLedgerSubject}
-	publish = append(publish, consumerGrant(bus.SMTPFeedbackStreamName, feedbackConsumerName, bus.SMTPFeedbackSubject)...)
-	publish = append(publish, consumerGrant(bus.SMTPFeedbackStreamName, feedbackRawConsumerName, bus.SMTPFeedbackRawSubject)...)
-	publish = append(publish, consumerGrant(bus.MailLedgerStreamName, feedbackConsumerName+"-reputation", bus.MailLedgerSubject)...)
+	publish = append(publish, ConsumerGrant(bus.SMTPFeedbackStreamName, feedbackConsumerName, bus.SMTPFeedbackSubject)...)
+	publish = append(publish, ConsumerGrant(bus.SMTPFeedbackStreamName, feedbackRawConsumerName, bus.SMTPFeedbackRawSubject)...)
+	publish = append(publish, ConsumerGrant(bus.MailLedgerStreamName, feedbackConsumerName+"-reputation", bus.MailLedgerSubject)...)
 	return publish
 }
 
@@ -499,7 +568,8 @@ func consumerWildcardGrant(stream string) []string {
 	}
 }
 
-func consumerGrant(stream, consumer, filter string) []string {
+// ConsumerGrant lets a service create, read, and acknowledge one durable consumer.
+func ConsumerGrant(stream, consumer, filter string) []string {
 	return []string{
 		"$JS.API.STREAM.INFO." + stream,
 		"$JS.API.CONSUMER.CREATE." + stream + "." + consumer + "." + filter,
@@ -518,7 +588,8 @@ func objectWriteGrant(bucket string) []string {
 	}
 }
 
-func objectReadGrant(bucket string) []string {
+// ObjectReadGrant lets a service read an object-store bucket.
+func ObjectReadGrant(bucket string) []string {
 	return append(orderedReadGrant("OBJ_"+bucket, "$O."+bucket+".C.>"),
 		"$JS.API.DIRECT.GET.OBJ_"+bucket+".$O."+bucket+".M.*")
 }
@@ -533,7 +604,8 @@ func orderedReadGrant(stream, filter string) []string {
 	}
 }
 
-func kvWriteGrant(bucket string) []string {
+// KVWriteGrant lets a service read, write, and watch a key-value bucket.
+func KVWriteGrant(bucket string) []string {
 	return append(consumerWildcardGrant("KV_"+bucket), "$KV."+bucket+".>")
 }
 

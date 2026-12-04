@@ -62,7 +62,15 @@ type sendingIP struct {
 	tokens     float64
 	lastRefill time.Time
 	inFlight   int
-	lastSent   time.Time
+	// idle counts reservations no task has used yet. sent includes them, so the pacing and the cap
+	// hold their slots, but they are not sends until a task uses them.
+	idle     int
+	lastSent time.Time
+}
+
+// committed returns the day's sends without the reservations still waiting for a task.
+func (ip *sendingIP) committed() uint64 {
+	return ip.sent - min(ip.sent, uint64(ip.idle)) // #nosec G115 -- idle is never negative
 }
 
 func utcDate(now time.Time) string { return now.UTC().Format(time.DateOnly) }
@@ -119,6 +127,7 @@ func (ip *sendingIP) ready(now time.Time) (int, time.Duration) {
 func (ip *sendingIP) take(now time.Time) {
 	ip.sent++
 	ip.inFlight++
+	ip.idle++
 	ip.lastSent = now
 	if _, capped := ip.schedule.DailyCap(now); capped {
 		ip.tokens--
@@ -181,6 +190,22 @@ type Reservation struct {
 	Public, Bind netip.Addr
 	pool         *Pool
 	ip           *sendingIP
+	used         bool
+}
+
+// Use marks the reservation as carrying a task, which makes it one of the IP's sends for the day.
+func (r *Reservation) Use() {
+	r.pool.mu.Lock()
+	defer r.pool.mu.Unlock()
+	r.markUsed()
+}
+
+// markUsed ends the reservation's idle state. The caller holds the pool's lock.
+func (r *Reservation) markUsed() {
+	if !r.used {
+		r.used = true
+		r.ip.idle = max(r.ip.idle-1, 0)
+	}
 }
 
 // Reserve takes the IP with the most to spend, or returns how long until one may send. A zero wait
@@ -215,6 +240,7 @@ func (p *Pool) Reserve(now time.Time) (*Reservation, time.Duration, error) {
 func (r *Reservation) Release(now time.Time, refund bool) {
 	r.pool.mu.Lock()
 	r.ip.inFlight = max(r.ip.inFlight-1, 0)
+	r.markUsed()
 	if refund {
 		r.ip.roll(now)
 		if r.ip.sent > 0 {
@@ -238,7 +264,7 @@ func (p *Pool) SentToday(now time.Time) map[netip.Addr]uint64 {
 	counts := make(map[netip.Addr]uint64, len(p.ips))
 	for _, ip := range p.ips {
 		ip.roll(now)
-		counts[ip.public] = ip.sent
+		counts[ip.public] = ip.committed()
 	}
 	return counts
 }
@@ -258,7 +284,7 @@ func (p *Pool) IPs(now time.Time) []IPState {
 	states := make([]IPState, 0, len(p.ips))
 	for _, ip := range p.ips {
 		ip.roll(now)
-		states = append(states, IPState{Public: ip.public, Bind: ip.bind, SentToday: ip.sent, Date: ip.date, LastSent: ip.lastSent})
+		states = append(states, IPState{Public: ip.public, Bind: ip.bind, SentToday: ip.committed(), Date: ip.date, LastSent: ip.lastSent})
 	}
 	return states
 }
