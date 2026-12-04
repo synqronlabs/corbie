@@ -1,0 +1,244 @@
+# The authoritative server for the development platform zone, and the validating resolver
+# every local workload uses. The authoritative server reads records from the same etcd the
+# control plane writes; the resolver forwards the zone to it and everything else upstream.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: corbie-coredns
+  labels: {app.kubernetes.io/name: corbie-coredns, app.kubernetes.io/part-of: corbie-local}
+data:
+  Corefile: |
+    corbie.internal:53 {
+        file /etc/coredns/db.corbie.internal corbie.internal {
+            fallthrough
+        }
+        etcd corbie.internal {
+            path /skydns
+            endpoint {$COREDNS_ETCD_ENDPOINT}
+            min-lease-ttl 60
+            max-lease-ttl 1h
+        }
+        errors
+        log
+        prometheus :9153
+        cache 30
+    }
+
+    2.0.192.in-addr.arpa:53 {
+        file /etc/coredns/db.2.0.192.in-addr.arpa 2.0.192.in-addr.arpa {
+            fallthrough
+        }
+        etcd 2.0.192.in-addr.arpa {
+            path /skydns
+            endpoint {$COREDNS_ETCD_ENDPOINT}
+            min-lease-ttl 60
+            max-lease-ttl 1h
+        }
+        errors
+        log
+        prometheus :9153
+        cache 30
+    }
+  db.corbie.internal: |
+    $ORIGIN corbie.internal.
+    @ 300 IN SOA ns1.corbie.internal. hostmaster.corbie.internal. 2026120101 7200 1800 86400 300
+    @ 300 IN NS ns1.corbie.internal.
+    @ 300 IN A 10.43.0.53
+    ns1 300 IN A 10.43.0.53
+    smtp 300 IN A 10.43.0.53
+    mailpit 300 IN A 10.43.0.54
+    mailpit 300 IN MX 10 mailpit.corbie.internal.
+  db.2.0.192.in-addr.arpa: |
+    $ORIGIN 2.0.192.in-addr.arpa.
+    @ 300 IN SOA ns1.corbie.internal. hostmaster.corbie.internal. 2026120101 7200 1800 86400 300
+    @ 300 IN NS ns1.corbie.internal.
+    10 300 IN PTR mail.corbie.internal.
+    11 300 IN PTR mail.corbie.internal.
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: corbie-coredns
+  labels: {app.kubernetes.io/name: corbie-coredns, app.kubernetes.io/part-of: corbie-local}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app.kubernetes.io/name: corbie-coredns}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: corbie-coredns, app.kubernetes.io/part-of: corbie-local}
+    spec:
+      nodeSelector: {corbie.sh/role: cluster}
+      initContainers:
+        - name: wait-for-etcd
+          image: busybox:1.37.0
+          command: [sh, -ec, "until nc -z etcd 2379; do sleep 2; done"]
+      containers:
+        - name: coredns
+          image: coredns/coredns:1.14.3
+          args: [-conf, /etc/coredns/Corefile]
+          env:
+            - {name: COREDNS_ETCD_ENDPOINT, value: "http://etcd:2379"}
+          ports:
+            - {name: dns-udp, containerPort: 53, protocol: UDP}
+            - {name: dns-tcp, containerPort: 53, protocol: TCP}
+            - {name: metrics, containerPort: 9153}
+          readinessProbe:
+            tcpSocket: {port: dns-tcp}
+            initialDelaySeconds: 2
+            periodSeconds: 5
+          resources:
+            requests: {cpu: 25m, memory: 64Mi}
+            limits: {memory: 192Mi}
+          volumeMounts:
+            - {name: config, mountPath: /etc/coredns, readOnly: true}
+      volumes:
+        - name: config
+          configMap: {name: corbie-coredns}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: corbie-coredns
+  labels: {app.kubernetes.io/name: corbie-coredns, app.kubernetes.io/part-of: corbie-local}
+spec:
+  type: LoadBalancer
+  clusterIP: 10.43.0.53
+  selector: {app.kubernetes.io/name: corbie-coredns}
+  ports:
+    - {name: dns-udp, port: 53, targetPort: dns-udp, protocol: UDP}
+    - {name: dns-tcp, port: 53, targetPort: dns-tcp, protocol: TCP}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: unbound-validator-config
+  labels: {app.kubernetes.io/name: unbound, app.kubernetes.io/part-of: corbie-local}
+data:
+  unbound.conf: |
+    server:
+      directory: "/var/unbound"
+      username: ""
+      chroot: ""
+      interface: 0.0.0.0
+      port: 53
+      do-daemonize: no
+      do-ip4: yes
+      do-ip6: no
+      do-udp: yes
+      do-tcp: yes
+      logfile: ""
+      verbosity: 5
+      edns-buffer-size: 1232
+      hide-identity: yes
+      hide-version: yes
+      minimal-responses: yes
+      rrset-roundrobin: yes
+      qname-minimisation: yes
+      harden-glue: yes
+      harden-dnssec-stripped: yes
+      harden-below-nxdomain: yes
+      harden-algo-downgrade: yes
+      prefetch: yes
+      prefetch-key: yes
+      cache-max-negative-ttl: 0
+      access-control: 127.0.0.0/8 allow
+      access-control: 10.0.0.0/8 allow
+      access-control: 172.16.0.0/12 allow
+      access-control: 192.168.0.0/16 allow
+      domain-insecure: "cluster.local."
+      domain-insecure: "corbie.internal."
+      domain-insecure: "2.0.192.in-addr.arpa."
+      private-domain: "cluster.local."
+      local-zone: "corbie.internal." nodefault
+      local-zone: "2.0.192.in-addr.arpa." nodefault
+      auto-trust-anchor-file: "/var/unbound/root.key"
+      pidfile: ""
+
+    forward-zone:
+      name: "cluster.local."
+      forward-addr: 10.43.0.10@53
+
+    stub-zone:
+      name: "corbie.internal."
+      stub-addr: 10.43.0.53@53
+
+    stub-zone:
+      name: "2.0.192.in-addr.arpa."
+      stub-addr: 10.43.0.53@53
+
+    remote-control:
+      control-enable: no
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: unbound
+  labels: {app.kubernetes.io/name: unbound, app.kubernetes.io/part-of: corbie-local}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app.kubernetes.io/name: unbound}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: unbound, app.kubernetes.io/part-of: corbie-local}
+    spec:
+      nodeSelector: {corbie.sh/role: cluster}
+      securityContext:
+        fsGroup: 102
+        fsGroupChangePolicy: OnRootMismatch
+      initContainers:
+        - name: update-root-trust-anchor
+          image: klutchell/unbound:1.23.1
+          command: [unbound-anchor]
+          args: [-a, /var/unbound/root.key, -v]
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 101
+            runAsGroup: 102
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: state, mountPath: /var/unbound}
+      containers:
+        - name: unbound
+          image: klutchell/unbound:1.23.1
+          ports:
+            - {name: dns-udp, containerPort: 53, protocol: UDP}
+            - {name: dns-tcp, containerPort: 53, protocol: TCP}
+          readinessProbe:
+            exec: {command: [drill, localhost, "@127.0.0.1"]}
+            initialDelaySeconds: 3
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket: {port: dns-tcp}
+            periodSeconds: 30
+          resources:
+            requests: {cpu: 25m, memory: 64Mi}
+            limits: {memory: 192Mi}
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 101
+            runAsGroup: 102
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL], add: [NET_BIND_SERVICE]}
+          volumeMounts:
+            - {name: config, mountPath: /etc/unbound/unbound.conf, subPath: unbound.conf, readOnly: true}
+            - {name: state, mountPath: /var/unbound}
+      volumes:
+        - name: config
+          configMap: {name: unbound-validator-config}
+        - name: state
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: unbound
+  labels: {app.kubernetes.io/name: unbound, app.kubernetes.io/part-of: corbie-local}
+spec:
+  clusterIP: 10.43.0.55
+  selector: {app.kubernetes.io/name: unbound}
+  ports:
+    - {name: dns-udp, port: 53, targetPort: dns-udp, protocol: UDP}
+    - {name: dns-tcp, port: 53, targetPort: dns-tcp, protocol: TCP}

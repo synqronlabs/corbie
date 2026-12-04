@@ -1,0 +1,44 @@
+# The base is environment-neutral; this overlay switches it to the local dependencies.
+# All base workloads carry app.kubernetes.io/part-of: corbie, which keeps these patches off
+# the local dependency pods.
+- target:
+    kind: Deployment
+    labelSelector: app.kubernetes.io/part-of=corbie
+  patch: |-
+    - op: replace
+      path: /spec/template/spec/containers/0/env/0/value
+      value: local
+    - op: replace
+      path: /spec/template/spec/containers/0/env/4/value
+      value: http://openbao:8200
+- target: {kind: Job, name: nats}
+  patch: |-
+    - op: replace
+      path: /spec/template/spec/containers/0/env/0/value
+      value: local
+    - op: replace
+      path: /spec/template/spec/containers/0/env/4/value
+      value: http://openbao:8200
+- target: {kind: Job, name: migrate}
+  patch: |-
+    - op: replace
+      path: /spec/template/spec/containers/0/env/0/value
+      value: local
+    - op: replace
+      path: /spec/template/spec/containers/0/env/4/value
+      value: http://openbao:8200
+# MTA and submission are reached through the k3d load balancer's host ports 2525 and 2587.
+- target: {kind: Service, name: mta}
+  patch: |-
+    apiVersion: v1
+    kind: Service
+    metadata: {name: mta}
+    spec:
+      type: LoadBalancer
+- target: {kind: Service, name: submission}
+  patch: |-
+    apiVersion: v1
+    kind: Service
+    metadata: {name: submission}
+    spec:
+      type: LoadBalancer

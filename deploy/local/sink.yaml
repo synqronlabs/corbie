@@ -1,0 +1,60 @@
+# A programmable SMTP sink for negative delivery outcomes, plus the HTTP receiver the
+# webhook seed points at. Switching it between accept, reject, tempfail, and drop is a
+# POST to the control endpoint; no restart is needed.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: dev-sink
+  labels: {app.kubernetes.io/name: dev-sink, app.kubernetes.io/part-of: corbie-local}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app.kubernetes.io/name: dev-sink}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: dev-sink, app.kubernetes.io/part-of: corbie-local}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        runAsGroup: 65534
+      containers:
+        - name: dev-sink
+          image: corbie
+          imagePullPolicy: IfNotPresent
+          args: [dev-sink, --smtp-addr=:2525, --http-addr=:8080]
+          env:
+            - {name: APP_ENV, value: development}
+            - {name: APP_SERVICE_NAME, value: dev-sink}
+            - {name: APP_LOG_LEVEL, value: info}
+          ports:
+            - {name: smtp, containerPort: 2525}
+            - {name: http, containerPort: 8080}
+          readinessProbe:
+            httpGet: {path: /healthz, port: http}
+            initialDelaySeconds: 2
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: {path: /healthz, port: http}
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          resources:
+            requests: {cpu: 10m, memory: 32Mi}
+            limits: {cpu: 200m, memory: 128Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: dev-sink
+  labels: {app.kubernetes.io/name: dev-sink, app.kubernetes.io/part-of: corbie-local}
+spec:
+  clusterIP: 10.43.0.56
+  selector: {app.kubernetes.io/name: dev-sink}
+  ports:
+    - {name: smtp, port: 25, targetPort: smtp}
+    - {name: http, port: 8080, targetPort: http}

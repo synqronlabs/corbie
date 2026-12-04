@@ -1,0 +1,159 @@
+# The one configuration file for the local stack. It is the base configuration with the
+# local hosts, the Dex provider, and the local simulation settings. Every secret remains a
+# reference to OpenBao (APP_ENV=local), so secrets use the same Vault path as staging while the
+# local simulation endpoints may target private addresses.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: corbie-config
+  labels: {app.kubernetes.io/part-of: corbie}
+data:
+  config.yaml: |
+    db:
+      dsn_ref: {path: "services/{service}/database", field: dsn}
+      max_open_conns: 25
+      max_idle_conns: 5
+      conn_max_lifetime_seconds: 300
+
+    nats:
+      url_ref: {path: "services/{service}/nats", field: url}
+      username_ref: {path: "services/{service}/nats", field: username}
+      password_ref: {path: "services/{service}/nats", field: password}
+      inbox_prefix: "_INBOX.corbie.{service}"
+      tls_ca_file: /etc/nats/ca.crt
+      tls_server_name: nats
+      connect_timeout_seconds: 10
+
+    nats_client_tier:
+      url_ref: {path: "services/{service}/nats_client_tier", field: url}
+      username_ref: {path: "services/{service}/nats_client_tier", field: username}
+      password_ref: {path: "services/{service}/nats_client_tier", field: password}
+      origin_domain: corbie
+      connect_timeout_seconds: 10
+
+    clickhouse:
+      dsn_ref: {path: "services/{service}/clickhouse", field: dsn}
+
+    etcd:
+      endpoints: ["http://etcd:2379"]
+
+    accept:
+      scratch:
+        dir: /var/lib/corbie/scratch/accept
+        max_bytes: 4294967296
+      max_sessions: 500
+      platform_signing:
+        domain: forward.corbie.internal
+        arc:
+          selector: arc1
+          private_key_ref: {path: "services/platform/forwarding", field: arc_private_key_pem}
+        dsn:
+          selector: dsn1
+          private_key_ref: {path: "services/platform/forwarding", field: dsn_private_key_pem}
+        srs:
+          active_kid: primary
+          keys:
+            - kid: primary
+              secret_ref: {path: "services/platform/forwarding", field: srs_primary}
+      relay_grants:
+        active_kid: primary
+        keys:
+          - kid: primary
+            secret_ref: {path: "services/platform/relay-grants", field: primary}
+
+    script_http:
+      blocked_cidrs: []
+      allow_private_destinations: true
+
+    smtp_submission:
+      domain: smtp.corbie.internal
+      source_abuse:
+        backend: valkey
+        valkey: {addresses: ["valkey:6379"]}
+      reputation_throttle:
+        backend: valkey
+        valkey: {addresses: ["valkey:6379"]}
+
+    smtp_mta:
+      domain: smtp.corbie.internal
+      rate_limits:
+        backend: valkey
+        valkey: {addresses: ["valkey:6379"]}
+
+    nats_auth_callout:
+      issuer_seed_ref: {path: "services/{service}/keys", field: issuer_seed}
+      xkey_seed_ref: {path: "services/{service}/keys", field: xkey_seed}
+      valkey: {addresses: ["valkey:6379"]}
+      hub:
+        enabled: true
+        jwt_lifetime_seconds: 86400
+        url: tls://nats:4222
+        username: nats-auth-callout
+        password_ref: {path: "services/natscallout/hub", field: password}
+        issuer_seed_ref: {path: "services/natscallout/hub", field: issuer_seed}
+        xkey_seed_ref: {path: "services/natscallout/hub", field: xkey_seed}
+        tls_ca_file: /etc/nats/ca.crt
+        tls_server_name: nats
+
+    mail_notify:
+      raw_message_base_url: "https://api.corbie.localhost:8443"
+      signing:
+        active_kid: primary
+        keys:
+          - kid: primary
+            secret_ref: {path: "services/platform/signing", field: raw_message}
+
+    s3_egress:
+      scratch_dir: /var/lib/corbie/scratch/s3
+
+    raw_message:
+      signing:
+        active_kid: primary
+        keys:
+          - kid: primary
+            secret_ref: {path: "services/platform/signing", field: raw_message}
+
+    smtp_feedback:
+      report_domains: ["feedback.corbie.internal"]
+      one_click:
+        base_url: https://api.corbie.localhost:8443
+        signing:
+          active_kid: primary
+          keys:
+            - kid: primary
+              secret_ref: {path: "services/platform/signing", field: feedback}
+
+    rspamd:
+      enabled: false
+      addr: http://rspamd:11333
+      controller_addr: http://rspamd:11334
+
+    control_plane:
+      rate_limits:
+        backend: valkey
+        valkey: {addresses: ["valkey:6379"]}
+      dns:
+        platform_zone: corbie.internal
+        inbound_smtp_hostname: smtp.corbie.internal
+        record_ttl_seconds: 300
+        authorized_sending_sources: ["192.0.2.0/24"]
+      identity:
+        public_url: https://api.corbie.localhost:8443
+        dashboard_urls: ["https://app.corbie.localhost:8443"]
+        webauthn:
+          rp_id: corbie.localhost
+          rp_name: Corbie Local
+        providers:
+          - id: dex
+            kind: oidc
+            display_name: Local Dex
+            issuer: https://dex.corbie.localhost:8443/dex
+            client_id: corbie
+            client_secret_ref: {path: "services/controlplane/oidc/dex", field: secret}
+            scopes: [openid, email, profile]
+      connected_apps:
+        crypto_key_id: primary
+        dashboard_url: https://app.corbie.localhost:8443
+        crypto_key_ref: {path: "services/controlplane/connected_apps", field: key}
+      platform_mail:
+        enabled: false

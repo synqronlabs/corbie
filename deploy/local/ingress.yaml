@@ -1,0 +1,124 @@
+# The local API, identity provider, and Mailpit UI share the cluster's Traefik ingress on
+# 8443. Certificates come from cert-manager and the local root CA (certificates.yaml in the
+# base); T22b installs that CA in the developer's trust store.
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata: {name: corbie-local-api, namespace: corbie}
+spec:
+  secretName: corbie-local-api-tls
+  dnsNames: [api.corbie.localhost, app.corbie.localhost]
+  issuerRef: {name: corbie-ca, kind: Issuer}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata: {name: corbie-local-dex, namespace: corbie}
+spec:
+  secretName: corbie-local-dex-tls
+  dnsNames: [dex.corbie.localhost]
+  issuerRef: {name: corbie-ca, kind: Issuer}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata: {name: corbie-local-mailpit, namespace: corbie}
+spec:
+  secretName: corbie-local-mailpit-tls
+  dnsNames: [mailpit.corbie.localhost]
+  issuerRef: {name: corbie-ca, kind: Issuer}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata: {name: corbie-local-sink, namespace: corbie}
+spec:
+  secretName: corbie-local-sink-tls
+  dnsNames: [sink.corbie.localhost]
+  issuerRef: {name: corbie-ca, kind: Issuer}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: controlplane
+  labels: {app.kubernetes.io/name: controlplane, app.kubernetes.io/part-of: corbie}
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+    traefik.ingress.kubernetes.io/router.tls: "true"
+spec:
+  ingressClassName: traefik
+  tls:
+    - secretName: corbie-local-api-tls
+      hosts: [api.corbie.localhost, app.corbie.localhost]
+  rules:
+    - host: api.corbie.localhost
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend: {service: {name: controlplane, port: {name: http}}}
+    - host: app.corbie.localhost
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend: {service: {name: controlplane, port: {name: http}}}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: dex
+  labels: {app.kubernetes.io/name: dex, app.kubernetes.io/part-of: corbie-local}
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+    traefik.ingress.kubernetes.io/router.tls: "true"
+spec:
+  ingressClassName: traefik
+  tls:
+    - secretName: corbie-local-dex-tls
+      hosts: [dex.corbie.localhost]
+  rules:
+    - host: dex.corbie.localhost
+      http:
+        paths:
+          - path: /dex
+            pathType: Prefix
+            backend: {service: {name: dex, port: {name: http}}}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: mailpit
+  labels: {app.kubernetes.io/name: mailpit, app.kubernetes.io/part-of: corbie-local}
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+    traefik.ingress.kubernetes.io/router.tls: "true"
+spec:
+  ingressClassName: traefik
+  tls:
+    - secretName: corbie-local-mailpit-tls
+      hosts: [mailpit.corbie.localhost]
+  rules:
+    - host: mailpit.corbie.localhost
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend: {service: {name: mailpit, port: {name: http}}}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: dev-sink
+  labels: {app.kubernetes.io/name: dev-sink, app.kubernetes.io/part-of: corbie-local}
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+    traefik.ingress.kubernetes.io/router.tls: "true"
+spec:
+  ingressClassName: traefik
+  tls:
+    - secretName: corbie-local-sink-tls
+      hosts: [sink.corbie.localhost]
+  rules:
+    - host: sink.corbie.localhost
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend: {service: {name: dev-sink, port: {name: http}}}

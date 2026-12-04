@@ -1,0 +1,85 @@
+# One edge agent holding the development pool's address. Its credential is an nkey seed,
+# delivered as a Secret and copied to a 0600 file by the init container; it holds no platform
+# secrets and reaches only the hub, exactly like an agent on a real sending machine.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: edge
+  labels: {app.kubernetes.io/name: edge, app.kubernetes.io/part-of: corbie-local}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app.kubernetes.io/name: edge}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: edge, app.kubernetes.io/part-of: corbie-local}
+    spec:
+      automountServiceAccountToken: false
+      dnsPolicy: None
+      dnsConfig:
+        nameservers: ["10.43.0.55"]
+        searches: [corbie.test, corbie.svc.cluster.local, svc.cluster.local, cluster.local]
+        options:
+          - {name: ndots, value: "1"}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        runAsGroup: 65534
+        fsGroup: 65534
+      initContainers:
+        - name: copy-seed
+          image: busybox:1.37.0
+          command: [sh, -ec, "cp /seed/agent.nk /run/corbie-edge/agent.nk && chmod 0600 /run/corbie-edge/agent.nk"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: seed, mountPath: /seed, readOnly: true}
+            - {name: runtime, mountPath: /run/corbie-edge}
+      containers:
+        - name: edge
+          image: corbie
+          imagePullPolicy: IfNotPresent
+          args: [edge]
+          env:
+            - {name: APP_ENV, value: development}
+            - {name: APP_SERVICE_NAME, value: edge}
+            - {name: APP_LOG_LEVEL, value: debug}
+            - {name: APP_CONFIG_FILE, value: /etc/corbie-edge/config.yaml}
+          ports:
+            - {name: probes, containerPort: 8086}
+          readinessProbe:
+            httpGet: {path: /readyz, port: probes}
+            initialDelaySeconds: 5
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: {path: /healthz, port: probes}
+            initialDelaySeconds: 15
+            periodSeconds: 10
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+            limits: {cpu: 500m, memory: 256Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: config, mountPath: /etc/corbie-edge, readOnly: true}
+            - {name: runtime, mountPath: /run/corbie-edge}
+            - {name: nats-ca, mountPath: /etc/nats, readOnly: true}
+            - {name: data, mountPath: /var/lib/corbie/edge}
+      volumes:
+        - name: config
+          configMap: {name: corbie-edge-config}
+        - name: seed
+          secret:
+            secretName: edge-seed
+            defaultMode: 0444
+        - name: runtime
+          emptyDir: {}
+        - name: nats-ca
+          secret:
+            secretName: nats-ca
+            items: [{key: ca.crt, path: ca.crt}]
+        - name: data
+          emptyDir: {sizeLimit: 1Gi}
