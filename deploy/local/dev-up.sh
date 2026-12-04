@@ -95,7 +95,7 @@ clickhouse_feedback_dsn="clickhouse://smtp_feedback:${CH_FEEDBACK_PASSWORD}@corb
 echo "dev-up: building the corbie image"
 (
   cd "$root"
-  podman build -f build/Dockerfile --build-arg BINARY=corbie --build-arg VERSION=local -t corbie:local .
+  podman build -f build/Dockerfile --build-arg VERSION=local -t corbie:local .
   podman tag localhost/corbie:local docker.io/library/corbie:local
 )
 # A rootless Podman socket cannot be mounted into k3d's tools container, so import directly
