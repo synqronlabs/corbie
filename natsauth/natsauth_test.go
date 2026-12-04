@@ -127,3 +127,63 @@ func TestEverySpoolWriterAndReaderIsAccountedFor(t *testing.T) {
 	assert.Contains(t, serviceBlock("archive"), `"$JS.API.CONSUMER.CREATE.S3_EGRESS.>"`)
 	assert.Contains(t, serviceBlock("outcomes"), `"$JS.API.CONSUMER.CREATE.OUTCOMES.outcomes.outcomes.>"`)
 }
+
+func testServiceUser() ServiceUser {
+	return ServiceUser{Name: "worker-x", Publish: KVWriteGrant(bus.EdgeHoldsBucket)}
+}
+
+func TestAnAddedServiceUserIsRenderedWithItsGrantsAndInbox(t *testing.T) {
+	profile, err := bus.StreamProfileForEnvironment("development")
+	require.NoError(t, err)
+	extra := testServiceUser()
+	c, err := NewCredentials(extra)
+	require.NoError(t, err)
+	require.NotEmpty(t, c.Services[extra.Name])
+	c.HubCallout = "hub-callout-password"
+	c.HubIssuerPublic = "H" + strings.Repeat("A", 55)
+	c.HubXKeyPublic = "Y" + strings.Repeat("A", 55)
+	c.HubPlaceholderPublic = "U" + strings.Repeat("A", 55)
+
+	var out bytes.Buffer
+	require.NoError(t, RenderHub(&out, profile, c, extra))
+	config := out.String()
+	start := strings.Index(config, `user: "worker-x"`)
+	require.GreaterOrEqual(t, start, 0)
+	block := config[start : start+strings.Index(config[start:], "} }")]
+	assert.Contains(t, block, `"$KV.EDGE_HOLDS.>"`)
+	assert.Contains(t, block, `subscribe: { allow: ["_INBOX.corbie.worker-x.>"]`)
+	_, authUsers, found := strings.Cut(config, "auth_users:")
+	require.True(t, found)
+	authUsers, _, _ = strings.Cut(authUsers, "\n")
+	assert.Contains(t, authUsers, `"worker-x"`, "an added user is exempt from the callout")
+}
+
+func TestRenderHubRefusesAnAddedUserWithoutAPassword(t *testing.T) {
+	profile, err := bus.StreamProfileForEnvironment("development")
+	require.NoError(t, err)
+	var out bytes.Buffer
+	require.Error(t, RenderHub(&out, profile, testCredentials(t), testServiceUser()))
+}
+
+func TestFillPasswordsKeepsExistingAndAddsMissing(t *testing.T) {
+	c := testCredentials(t)
+	mta := c.Services["mta"]
+	require.NoError(t, FillPasswords(&c, testServiceUser()))
+	assert.Equal(t, mta, c.Services["mta"])
+	assert.NotEmpty(t, c.Services["worker-x"])
+}
+
+func TestValidateServiceUsersRefusesUnsafeUsers(t *testing.T) {
+	require.NoError(t, ValidateServiceUsers([]ServiceUser{testServiceUser()}))
+	for name, users := range map[string][]ServiceUser{
+		"core name":      {{Name: "mta", Publish: []string{"a"}}},
+		"static name":    {{Name: "nats-client-tier", Publish: []string{"a"}}},
+		"duplicate":      {testServiceUser(), testServiceUser()},
+		"bad name":       {{Name: "Worker X", Publish: []string{"a"}}},
+		"no grants":      {{Name: "worker-y"}},
+		"empty subject":  {{Name: "worker-y", Publish: []string{" "}}},
+		"spaced subject": {{Name: "worker-y", Publish: []string{"a b"}}},
+	} {
+		assert.Error(t, ValidateServiceUsers(users), name)
+	}
+}

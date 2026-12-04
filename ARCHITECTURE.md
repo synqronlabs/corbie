@@ -318,6 +318,13 @@ cannot be built from these.
    `config.LoadSection`, into types in `cloud/config` that carry their own defaults, validation, and
    secret resolution through core's `config.SecretRef` and secret provider. Core names none of
    cloud's sections.
+9. **Bus identities.** Core's `nats` bootstrap job renders the hub's users and writes each service's
+   password to the cluster Secret and to `services/<name>/nats` in OpenBao. Cloud adds its workers'
+   users through `cli.CoreOptions.NATSUsers` (`natsauth.ServiceUser`): a name and the subjects it
+   may publish, built from `natsauth`'s grant helpers. Every such user subscribes only to its own
+   inbox, is exempt from the hub's auth callout like core's services, and keeps its password across
+   runs; a user added to a running deployment gets a new password on the next run. A cloud user
+   may not take a core user's name. Core names none of them.
 
 ## Configuration and secrets
 

@@ -42,3 +42,20 @@ func TestOpenBaoPathsCoverEveryServiceAndCallout(t *testing.T) {
 	assert.Equal(t, "hub-issuer-seed", paths["services/natscallout/hub"]["issuer_seed"])
 	assert.Equal(t, "hub-xkey-seed", paths["services/natscallout/hub"]["xkey_seed"])
 }
+
+func TestOpenBaoPathsCoverAddedServiceUsers(t *testing.T) {
+	extra := natsauth.ServiceUser{Name: "worker-x", Publish: []string{"a.b"}}
+	credentials, err := natsauth.NewCredentials(extra)
+	require.NoError(t, err)
+	paths := map[string]map[string]any{}
+	err = writeOpenBaoPaths(context.Background(), func(_ context.Context, path string, data map[string]any) error {
+		paths[path] = data
+		return nil
+	}, credentials, "nats://nats:4222", "nats://nats-client-headless:4222", extra)
+	require.NoError(t, err)
+	data := paths["services/worker-x/nats"]
+	require.NotNil(t, data)
+	assert.Equal(t, "worker-x", data["username"])
+	assert.Equal(t, credentials.Services["worker-x"], data["password"])
+	assert.Equal(t, []byte(credentials.Services["worker-x"]), credentialsData(credentials, extra)["WORKER-X_PASSWORD"])
+}

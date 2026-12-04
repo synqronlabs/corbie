@@ -37,18 +37,22 @@ const (
 	natsFileMode   = 0o600
 )
 
-func natsCommand() Command {
+// natsCommand renders core's NATS users and the users a binary built on core adds
+// (core/ARCHITECTURE.md, extension point 9).
+func natsCommand(users []natsauth.ServiceUser) Command {
 	return Command{
 		Name:    natsService,
 		Summary: "render NATS auth configuration and service credentials",
-		Run:     runNats,
+		Run: func(ctx context.Context, env Env, args []string) error {
+			return runNats(ctx, env, args, users...)
+		},
 	}
 }
 
 // runNats renders the hub and client-tier authorization files and the service
 // credential file. It is the first half of T21a: the Kubernetes and OpenBao
 // writers consume the same values next.
-func runNats(ctx context.Context, env Env, args []string) error {
+func runNats(ctx context.Context, env Env, args []string, users ...natsauth.ServiceUser) error {
 	fs := flag.NewFlagSet(natsService, flag.ContinueOnError)
 	fs.SetOutput(env.Stderr)
 	printKeys := fs.Bool("print-keys", false, "print callout key material, then exit")
@@ -73,48 +77,49 @@ func runNats(ctx context.Context, env Env, args []string) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	if err := natsauth.ValidateServiceUsers(users); err != nil {
+		return err
+	}
 	if *printKeys {
 		return natskeys.WriteKeys(env.Stdout)
+	}
+	opts := natsRunOptions{
+		hubHost: *hubHost, caFile: *caFile, hubURL: *hubURL, tierURL: *tierURL,
+		spoolMaxAge: *spoolMaxAge, spoolMaxBytes: *spoolMaxBytes, ensurePool: *ensurePool,
+		edgeAgent: *edgeAgent, edgeIP: *edgeIP, edgePool: *edgePool, users: users,
 	}
 	if strings.TrimSpace(*outputDir) != "" {
 		profile, err := bus.StreamProfileForEnvironment(*envName)
 		if err != nil {
 			return err
 		}
-		credentials, err := natsauth.NewCredentials()
+		credentials, err := natsauth.NewCredentials(users...)
 		if err != nil {
 			return err
 		}
 		if err := fillCallout(&credentials); err != nil {
 			return err
 		}
-		return writeRendered(*outputDir, profile, credentials, *hubHost, *caFile, env)
+		return writeRendered(*outputDir, profile, credentials, opts, env)
 	}
-	return runNatsInCluster(ctx, env, natsRunOptions{
-		hubHost: *hubHost, caFile: *caFile, hubURL: *hubURL, tierURL: *tierURL,
-		spoolMaxAge: *spoolMaxAge, spoolMaxBytes: *spoolMaxBytes, ensurePool: *ensurePool,
-		edgeAgent: *edgeAgent, edgeIP: *edgeIP, edgePool: *edgePool,
-	})
+	return runNatsInCluster(ctx, env, opts)
 }
 
-func writeRendered(dir string, profile bus.StreamProfile, credentials natsauth.Credentials, hubHost, caFile string, env Env) error {
-	var hub, client bytes.Buffer
-	if err := natsauth.RenderHub(&hub, profile, credentials); err != nil {
-		return err
-	}
-	if err := natsauth.RenderClient(&client, credentials, hubHost, caFile); err != nil {
+func writeRendered(dir string, profile bus.StreamProfile, credentials natsauth.Credentials, opts natsRunOptions, env Env) error {
+	hub, client, err := renderNATS(profile, credentials, opts.hubHost, opts.caFile, opts.users)
+	if err != nil {
 		return err
 	}
 	if err := os.MkdirAll(dir, natsDirMode); err != nil {
 		return fmt.Errorf("create output directory: %w", err)
 	}
-	if err := writeSecretFile(filepath.Join(dir, natsAuthFile), hub.Bytes()); err != nil {
+	if err := writeSecretFile(filepath.Join(dir, natsAuthFile), hub); err != nil {
 		return err
 	}
-	if err := writeSecretFile(filepath.Join(dir, natsClientFile), client.Bytes()); err != nil {
+	if err := writeSecretFile(filepath.Join(dir, natsClientFile), client); err != nil {
 		return err
 	}
-	if err := writeSecretFile(filepath.Join(dir, natsCredsFile), credentialsFile(credentials)); err != nil {
+	if err := writeSecretFile(filepath.Join(dir, natsCredsFile), credentialsFile(credentials, opts.users)); err != nil {
 		return err
 	}
 	env.printf("wrote %s, %s, and %s\n", natsAuthFile, natsClientFile, natsCredsFile)
@@ -134,22 +139,23 @@ type natsRunOptions struct {
 	edgeAgent     string
 	edgeIP        string
 	edgePool      string
+	users         []natsauth.ServiceUser
 }
 
 func runNatsInCluster(ctx context.Context, env Env, opts natsRunOptions) error {
-	d, err := openNATSDeployment(ctx)
+	d, err := openNATSDeployment(ctx, opts.users)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = d.vault.Close() }()
-	hub, clientAuth, err := renderNATS(d.profile, d.credentials, opts.hubHost, opts.caFile)
+	hub, clientAuth, err := renderNATS(d.profile, d.credentials, opts.hubHost, opts.caFile, opts.users)
 	if err != nil {
 		return err
 	}
-	if err := writeOpenBao(ctx, d.vault, d.boot, d.credentials, opts.hubURL, opts.tierURL); err != nil {
+	if err := writeOpenBao(ctx, d, opts); err != nil {
 		return err
 	}
-	if err := writeKubeSecrets(ctx, d.client, hub, clientAuth, d.credentials); err != nil {
+	if err := writeKubeSecrets(ctx, d.client, hub, clientAuth, d.credentials, opts.users); err != nil {
 		return err
 	}
 	return d.bootstrap(ctx, env, opts)
@@ -165,7 +171,7 @@ type natsDeployment struct {
 	profile     bus.StreamProfile
 }
 
-func openNATSDeployment(ctx context.Context) (*natsDeployment, error) {
+func openNATSDeployment(ctx context.Context, users []natsauth.ServiceUser) (*natsDeployment, error) {
 	client, err := kube.InCluster()
 	if err != nil {
 		return nil, err
@@ -191,16 +197,18 @@ func openNATSDeployment(ctx context.Context) (*natsDeployment, error) {
 		_ = vault.Close()
 		return nil, fmt.Errorf("open secret provider: %w", err)
 	}
-	credentials, found, err := existingCredentials(ctx, client)
+	credentials, found, err := existingCredentials(ctx, client, users)
+	if err == nil {
+		// A first run generates every password; a later one keeps them and adds a new user's.
+		if !found {
+			credentials, err = natsauth.NewCredentials(users...)
+		} else {
+			err = natsauth.FillPasswords(&credentials, users...)
+		}
+	}
 	if err != nil {
 		_ = vault.Close()
 		return nil, err
-	}
-	if !found {
-		if credentials, err = natsauth.NewCredentials(); err != nil {
-			_ = vault.Close()
-			return nil, err
-		}
 	}
 	if err := fillCallout(&credentials); err != nil {
 		_ = vault.Close()
@@ -212,9 +220,9 @@ func openNATSDeployment(ctx context.Context) (*natsDeployment, error) {
 	}, nil
 }
 
-func renderNATS(profile bus.StreamProfile, credentials natsauth.Credentials, hubHost, caFile string) ([]byte, []byte, error) {
+func renderNATS(profile bus.StreamProfile, credentials natsauth.Credentials, hubHost, caFile string, users []natsauth.ServiceUser) ([]byte, []byte, error) {
 	var hub, client bytes.Buffer
-	if err := natsauth.RenderHub(&hub, profile, credentials); err != nil {
+	if err := natsauth.RenderHub(&hub, profile, credentials, users...); err != nil {
 		return nil, nil, err
 	}
 	if err := natsauth.RenderClient(&client, credentials, hubHost, caFile); err != nil {
@@ -410,9 +418,9 @@ func ensureKey(seed, envName string, curve bool) (string, string, error) {
 
 // credentialsFile is the same shell-assignable shape Corbie's script wrote,
 // so the existing population tooling and local scripts can read it.
-func credentialsFile(c natsauth.Credentials) []byte {
+func credentialsFile(c natsauth.Credentials, users []natsauth.ServiceUser) []byte {
 	var b strings.Builder
-	for _, name := range natsauth.ServiceNames() {
+	for _, name := range serviceUserNames(users) {
 		key := strings.ToUpper(strings.ReplaceAll(name, "-", "_"))
 		fmt.Fprintf(&b, "%s_USERNAME=%s\n%s_PASSWORD=%s\n", key, name, key, c.Services[name])
 	}
@@ -426,6 +434,15 @@ func credentialsFile(c natsauth.Credentials) []byte {
 	fmt.Fprintf(&b, "NATS_HUB_AUTH_CALLOUT_ISSUER_SEED=%s\n", c.HubIssuerSeed)
 	fmt.Fprintf(&b, "NATS_HUB_AUTH_CALLOUT_XKEY_SEED=%s\n", c.HubXKeySeed)
 	return []byte(b.String())
+}
+
+// serviceUserNames is core's service users, then the added ones.
+func serviceUserNames(users []natsauth.ServiceUser) []string {
+	names := natsauth.ServiceNames()
+	for _, u := range users {
+		names = append(names, u.Name)
+	}
+	return names
 }
 
 func writeSecretFile(path string, data []byte) error {
