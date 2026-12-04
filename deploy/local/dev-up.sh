@@ -181,23 +181,17 @@ kubectl -n "$namespace" apply -f "$root/deploy/local/dns.yaml" > /dev/null
 kubectl -n "$namespace" apply -f "$root/deploy/local/ingress.yaml" > /dev/null
 kubectl -n "$namespace" wait --for=condition=available deployment/openbao deployment/postgres deployment/dex deployment/mailpit --timeout=300s
 
-echo "dev-up: writing OpenBao policies, AppRoles, and service secrets"
+echo "dev-up: writing OpenBao policies, Kubernetes-auth roles, and service secrets"
 kubectl -n "$namespace" delete job openbao-bootstrap --ignore-not-found > /dev/null
 kubectl -n "$namespace" apply -f "$root/deploy/local/openbao-bootstrap.yaml" > /dev/null
 if ! kubectl -n "$namespace" wait --for=condition=complete job/openbao-bootstrap --timeout=300s; then
   kubectl -n "$namespace" logs job/openbao-bootstrap --tail=100 || true
   exit 1
 fi
-approles=()
-while read -r word service role secret; do
-  [[ "$word" == APPROLE ]] || continue
-  approles+=("--from-literal=${service^^}_ROLE_ID=$role" "--from-literal=${service^^}_SECRET_ID=$secret")
-done < <(kubectl -n "$namespace" logs job/openbao-bootstrap)
-if [[ ${#approles[@]} -eq 0 ]]; then
-  echo "dev-up: the OpenBao bootstrap produced no AppRoles" >&2
+if ! kubectl -n "$namespace" logs job/openbao-bootstrap | grep -qx 'OPENBAO BOOTSTRAP DONE'; then
+  echo "dev-up: the OpenBao bootstrap did not finish" >&2
   exit 1
 fi
-apply_secret corbie-approles "${approles[@]}"
 
 echo "dev-up: applying the base and local overlay"
 # A Job's pod template is immutable. Deleting the setup jobs lets a changed image or argument
@@ -314,14 +308,17 @@ spec:
             - {name: APP_LOG_LEVEL, value: info}
             - {name: APP_CONFIG_FILE, value: /etc/corbie/config.yaml}
             - {name: VAULT_ADDR, value: "http://openbao:8200"}
-            - name: VAULT_ROLE_ID
-              valueFrom: {secretKeyRef: {name: corbie-approles, key: NATS_ROLE_ID}}
-            - name: VAULT_SECRET_ID
-              valueFrom: {secretKeyRef: {name: corbie-approles, key: NATS_SECRET_ID}}
+            - {name: VAULT_KUBERNETES_ROLE, value: nats}
+            - {name: VAULT_KUBERNETES_TOKEN_FILE, value: /var/run/secrets/openbao/token}
           volumeMounts:
+            - {name: openbao-token, mountPath: /var/run/secrets/openbao, readOnly: true}
             - {name: config, mountPath: /etc/corbie, readOnly: true}
             - {name: nats-ca, mountPath: /etc/nats, readOnly: true}
       volumes:
+        - name: openbao-token
+          projected:
+            sources:
+              - serviceAccountToken: {audience: openbao, expirationSeconds: 3600, path: token}
         - name: config
           configMap: {name: corbie-config}
         - name: nats-ca

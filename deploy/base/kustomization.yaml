@@ -1,12 +1,9 @@
 # The generic Kubernetes base: every in-cluster subcommand and its dependencies, with no
 # environment values. An overlay sets the namespace, the image tag, the public
 # hostnames, and the Secrets the base references but never creates; it may patch
-# anything here. `make check-deploy` renders this directory with its charts and
-# validates every object.
-#
-# The charts are inflated here instead of installed by a script, at the versions
-# mxRaven's install scripts pinned. kustomize downloads them into charts/, which
-# is gitignored.
+# anything here. The Helm-packaged dependencies (NATS and ClickHouse) are in helm/, which
+# an overlay includes beside this directory or installs as Helm releases from the same
+# values files. `make check-deploy` renders both and validates every object.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 
@@ -19,6 +16,7 @@ resources:
   - networkpolicies.yaml
   - rspamd-config.yaml
   - scanning.yaml
+  - serviceaccounts.yaml
   - stateful.yaml
   - services/archive.yaml
   - services/controlplane.yaml
@@ -44,30 +42,3 @@ configMapGenerator:
   - name: coredns-corefile
     files:
       - coredns/Corefile
-
-helmCharts:
-  # The bus every service uses.
-  - name: nats
-    repo: https://nats-io.github.io/k8s/helm/charts
-    version: 2.14.5
-    releaseName: nats
-    valuesFile: nats-values.yaml
-  # The client-facing tier, a JetStream domain of its own behind a leafnode.
-  - name: nats
-    repo: https://nats-io.github.io/k8s/helm/charts
-    version: 2.14.5
-    releaseName: nats-client
-    valuesFile: nats-client-values.yaml
-  - name: clickhouse-operator-helm
-    repo: oci://ghcr.io/clickhouse
-    version: 0.0.7
-    releaseName: clickhouse-operator
-    valuesFile: clickhouse-operator-values.yaml
-    includeCRDs: true
-  # The charts render the ClickHouseCluster and KeeperCluster custom resources; the
-  # operator above provisions them.
-  - name: clickhouse-cluster-helm
-    repo: oci://ghcr.io/clickhouse
-    version: 0.0.7
-    releaseName: corbie
-    valuesFile: clickhouse-values.yaml

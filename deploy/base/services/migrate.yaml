@@ -15,6 +15,7 @@ spec:
       labels: {app.kubernetes.io/name: migrate, app.kubernetes.io/part-of: corbie}
     spec:
       restartPolicy: Never
+      serviceAccountName: migrate
       automountServiceAccountToken: false
       securityContext:
         runAsNonRoot: true
@@ -35,10 +36,8 @@ spec:
             - {name: APP_LOG_LEVEL, value: info}
             - {name: APP_CONFIG_FILE, value: /etc/corbie/config.yaml}
             - {name: VAULT_ADDR, value: "https://openbao:8200"}
-            - name: VAULT_ROLE_ID
-              valueFrom: {secretKeyRef: {name: corbie-approles, key: MIGRATE_ROLE_ID}}
-            - name: VAULT_SECRET_ID
-              valueFrom: {secretKeyRef: {name: corbie-approles, key: MIGRATE_SECRET_ID}}
+            - {name: VAULT_KUBERNETES_ROLE, value: migrate}
+            - {name: VAULT_KUBERNETES_TOKEN_FILE, value: /var/run/secrets/openbao/token}
           resources:
             requests: {cpu: 25m, memory: 32Mi}
             limits: {cpu: 500m, memory: 256Mi}
@@ -47,7 +46,14 @@ spec:
             readOnlyRootFilesystem: true
             capabilities: {drop: [ALL]}
           volumeMounts:
+            - {name: openbao-token, mountPath: /var/run/secrets/openbao, readOnly: true}
             - {name: config, mountPath: /etc/corbie, readOnly: true}
       volumes:
+        # The OpenBao login token: this pod's ServiceAccount, for the openbao audience only, so it
+        # is not a Kubernetes API credential.
+        - name: openbao-token
+          projected:
+            sources:
+              - serviceAccountToken: {audience: openbao, expirationSeconds: 3600, path: token}
         - name: config
           configMap: {name: corbie-config}

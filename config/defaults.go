@@ -163,10 +163,19 @@ const (
 	DefaultSchedulerProbeAddr                       = ":8082"
 )
 
+// OpenBao Kubernetes auth defaults: the auth method's conventional mount and
+// the path where Kubernetes mounts a pod's ServiceAccount token.
+const (
+	DefaultVaultKubernetesMountPath = "kubernetes"
+	DefaultVaultKubernetesTokenFile = "/var/run/secrets/kubernetes.io/serviceaccount/token"
+)
+
 var bootstrapDefaults = map[string]any{
-	"env":              "development",
-	"log_level":        "info",
-	"vault.mount_path": "secret",
+	"env":                         "development",
+	"log_level":                   "info",
+	"vault.mount_path":            "secret",
+	"vault.kubernetes_mount_path": DefaultVaultKubernetesMountPath,
+	"vault.kubernetes_token_file": DefaultVaultKubernetesTokenFile,
 }
 
 // appDefaults are every section's defaults; the edge section adds its delivery settings'.

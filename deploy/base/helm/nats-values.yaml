@@ -1,0 +1,87 @@
+fullnameOverride: nats
+
+config:
+  jetstream:
+    enabled: true
+    fileStore:
+      enabled: true
+      maxSize: 9Gi
+      pvc:
+        enabled: true
+        size: 10Gi
+    # The client tier is a separate JetStream system across the leafnode, so the
+    # hub needs a domain for a tier client to address it: a request without the
+    # domain in the JS API subject is clamped to the tier and never arrives here.
+    merge:
+      domain: corbie
+  nats:
+    tls:
+      enabled: true
+      secretName: nats-server-tls
+      merge:
+        ca_file: /etc/nats-ca-cert/ca.crt
+        verify: false
+        timeout: 5
+  # Leafnode listener for the client-facing tier. The tier dials out to this
+  # port as the nats-client-tier user, which is restricted to notification
+  # subjects, so no other traffic crosses the link.
+  leafnodes:
+    enabled: true
+    port: 7422
+    tls:
+      enabled: true
+      secretName: nats-server-tls
+      merge:
+        ca_file: /etc/nats-ca-cert/ca.crt
+        verify: false
+  monitor: {enabled: true}
+  merge:
+    max_payload: 2097152
+    # The accounts, users, and permissions the hub loads. `corbie nats` (the
+    # nats Job in services/) writes this Secret before the hub starts.
+    zzz$include: ./auth/auth.conf
+
+tlsCA:
+  enabled: true
+  # `corbie nats` copies the runtime CA into this Secret. The server certificate
+  # Secret keeps its private key to the hub alone.
+  secretName: nats-ca
+
+container:
+  resources:
+    requests: {cpu: 100m, memory: 256Mi}
+    limits: {cpu: "1", memory: 1Gi}
+  patch:
+    - op: add
+      path: /volumeMounts/-
+      value: {name: nats-auth, mountPath: /etc/nats-config/auth, readOnly: true}
+
+promExporter:
+  enabled: true
+  resources:
+    requests: {cpu: 20m, memory: 32Mi}
+    limits: {cpu: 200m, memory: 128Mi}
+
+podTemplate:
+  configChecksumAnnotation: true
+  merge:
+    spec:
+      nodeSelector: {corbie.sh/role: cluster}
+  patch:
+    - op: add
+      path: /spec/volumes/-
+      value:
+        name: nats-auth
+        secret: {secretName: nats-auth-config}
+
+podDisruptionBudget: {enabled: false}
+natsBox: {enabled: false}
+
+service:
+  ports:
+    nats: {enabled: true}
+    leafnodes: {enabled: true}
+    monitor: {enabled: true}
+  merge:
+    metadata:
+      labels: {corbie.sh/scrape: nats}

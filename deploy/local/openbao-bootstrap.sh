@@ -1,7 +1,7 @@
 #!/bin/sh
-# Writes the local OpenBao policies, AppRoles, and service secrets. It runs with the dev
-# server's root token, never with a service identity. The output lines are parsed by dev-up to
-# create the corbie-approles Secret.
+# Writes the local OpenBao policies, Kubernetes-auth roles, and service secrets. It runs with the
+# dev server's root token, never with a service identity. Each service logs in with its own
+# ServiceAccount's token for the openbao audience; OpenBao reviews it with its own account.
 set -eu
 
 export VAULT_ADDR="${VAULT_ADDR:-http://openbao:8200}"
@@ -10,7 +10,8 @@ export BAO_ADDR="$VAULT_ADDR"
 export BAO_TOKEN="$VAULT_TOKEN"
 
 bao secrets enable -path=secret kv-v2 > /dev/null 2>&1 || true
-bao auth enable approle > /dev/null 2>&1 || true
+bao auth enable kubernetes > /dev/null 2>&1 || true
+bao write auth/kubernetes/config kubernetes_host=https://kubernetes.default.svc > /dev/null
 
 services="archive controlplane feedback ledgerwriter migrate mta nats natscallout outcomes rawmessage scheduler submission"
 
@@ -51,11 +52,9 @@ path \"secret/data/services/platform/*\" { capabilities = [\"read\"] }"
       ;;
   esac
   write_policy "$service" "$policy"
-  bao write "auth/approle/role/$service" token_policies="$service" \
+  bao write "auth/kubernetes/role/$service" bound_service_account_names="$service" \
+    bound_service_account_namespaces=corbie audience=openbao token_policies="$service" \
     token_ttl=8h token_max_ttl=24h > /dev/null
-  role_id="$(bao read -field=role_id "auth/approle/role/$service/role-id")"
-  secret_id="$(bao write -f -field=secret_id "auth/approle/role/$service/secret-id")"
-  echo "APPROLE $service $role_id $secret_id"
 done
 
 kv_put() {

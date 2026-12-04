@@ -25,6 +25,23 @@ func TestLoadBootstrap_Defaults(t *testing.T) {
 	assert.Equal(t, "development", b.Env)
 	assert.Equal(t, "info", b.LogLevel)
 	assert.Equal(t, "secret", b.Vault.MountPath)
+	assert.Empty(t, b.Vault.KubernetesRole)
+	assert.Equal(t, "kubernetes", b.Vault.KubernetesMountPath)
+	assert.Equal(t, "/var/run/secrets/kubernetes.io/serviceaccount/token", b.Vault.KubernetesTokenFile)
+}
+
+func TestLoadBootstrap_KubernetesAuth(t *testing.T) {
+	t.Setenv("VAULT_KUBERNETES_ROLE", "corbie-mta")
+	t.Setenv("VAULT_KUBERNETES_MOUNT_PATH", "k8s-staging")
+	t.Setenv("VAULT_KUBERNETES_TOKEN_FILE", "/var/run/secrets/openbao/token")
+
+	b, err := LoadBootstrap()
+	require.NoError(t, err)
+
+	assert.Equal(t, "corbie-mta", b.Vault.KubernetesRole)
+	assert.Equal(t, "k8s-staging", b.Vault.KubernetesMountPath)
+	assert.Equal(t, "/var/run/secrets/openbao/token", b.Vault.KubernetesTokenFile)
+	assert.Empty(t, b.Vault.RoleID)
 }
 
 func TestLoadBootstrap_EnvOverrides(t *testing.T) {

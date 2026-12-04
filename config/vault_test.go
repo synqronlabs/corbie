@@ -49,6 +49,23 @@ func TestValidateVaultAuth(t *testing.T) {
 			env:   "production",
 			vault: VaultBoot{RoleID: "role", SecretID: "secret"},
 		},
+		{
+			name:  "non-development accepts kubernetes auth",
+			env:   "production",
+			vault: VaultBoot{KubernetesRole: "corbie-mta"},
+		},
+		{
+			name:    "kubernetes auth and approle are exclusive",
+			env:     "production",
+			vault:   VaultBoot{RoleID: "role", SecretID: "secret", KubernetesRole: "corbie-mta"},
+			wantErr: "set VAULT_KUBERNETES_ROLE or VAULT_ROLE_ID and VAULT_SECRET_ID, not both",
+		},
+		{
+			name:    "kubernetes auth and a lone secret id are exclusive",
+			env:     "development",
+			vault:   VaultBoot{SecretID: "secret", KubernetesRole: "corbie-mta"},
+			wantErr: "not both",
+		},
 	}
 
 	for _, tt := range tests {
@@ -75,26 +92,26 @@ func TestNewManagedVaultClient_DevelopmentTokenFallback(t *testing.T) {
 	require.NoError(t, client.Close())
 }
 
-func TestValidateManagedAppRoleSecret(t *testing.T) {
-	require.NoError(t, validateManagedAppRoleSecret(&vaultapi.Secret{Auth: &vaultapi.SecretAuth{
+func TestValidateManagedSecret(t *testing.T) {
+	require.NoError(t, validateManagedSecret("approle", &vaultapi.Secret{Auth: &vaultapi.SecretAuth{
 		ClientToken:   "token",
 		LeaseDuration: 3600,
 		Renewable:     true,
 	}}, true))
 
-	err := validateManagedAppRoleSecret(&vaultapi.Secret{Auth: &vaultapi.SecretAuth{
+	err := validateManagedSecret("approle", &vaultapi.Secret{Auth: &vaultapi.SecretAuth{
 		ClientToken:   "token",
 		LeaseDuration: 3600,
 		Renewable:     false,
 	}}, true)
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "non-renewable")
+	assert.Contains(t, err.Error(), "approle login returned a non-renewable token")
 
-	err = validateManagedAppRoleSecret(&vaultapi.Secret{Auth: &vaultapi.SecretAuth{
+	err = validateManagedSecret("kubernetes", &vaultapi.Secret{Auth: &vaultapi.SecretAuth{
 		ClientToken:   "token",
 		LeaseDuration: 0,
 		Renewable:     true,
 	}}, true)
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "without a lease duration")
+	assert.Contains(t, err.Error(), "kubernetes login returned a token without a lease duration")
 }

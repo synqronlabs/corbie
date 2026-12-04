@@ -3,8 +3,9 @@
 //  1. Bootstrap: read startup config from environment variables.
 //     APP_* vars populate application settings (APP_ENV, APP_SERVICE_NAME,
 //     APP_LOG_LEVEL, APP_CONFIG_FILE, APP_LOCAL_SECRET_FILE). Standard VAULT_* vars
-//     (VAULT_ADDR, VAULT_TOKEN) are consumed directly by the Vault SDK; VAULT_ROLE_ID,
-//     VAULT_SECRET_ID, and VAULT_MOUNT_PATH control how Vault-backed refs resolve.
+//     (VAULT_ADDR, VAULT_TOKEN) are consumed directly by the Vault SDK. VAULT_KUBERNETES_ROLE
+//     (with VAULT_KUBERNETES_MOUNT_PATH and VAULT_KUBERNETES_TOKEN_FILE) or VAULT_ROLE_ID and
+//     VAULT_SECRET_ID choose how to log in, and VAULT_MOUNT_PATH how Vault-backed refs resolve.
 //
 //  2. Settings: load non-sensitive YAML settings and SecretRef pointers. Services
 //     resolve sensitive values explicitly through a SecretProvider. Development
@@ -42,9 +43,15 @@ type Bootstrap struct {
 
 // VaultBoot contains the Vault parameters not handled natively by the Vault SDK.
 // VAULT_ADDR and VAULT_TOKEN are read directly by vaultapi.DefaultConfig().
+// A service logs in with Kubernetes auth when KubernetesRole is set, with
+// AppRole when RoleID is set, and otherwise uses VAULT_TOKEN; setting both
+// methods is an error.
 type VaultBoot struct {
 	RoleID                string `koanf:"role_id"`                 // VAULT_ROLE_ID   — AppRole auth
 	SecretID              string `koanf:"secret_id"`               // VAULT_SECRET_ID — AppRole auth
+	KubernetesRole        string `koanf:"kubernetes_role"`         // VAULT_KUBERNETES_ROLE — Kubernetes auth
+	KubernetesMountPath   string `koanf:"kubernetes_mount_path"`   // VAULT_KUBERNETES_MOUNT_PATH (default: "kubernetes")
+	KubernetesTokenFile   string `koanf:"kubernetes_token_file"`   // VAULT_KUBERNETES_TOKEN_FILE (default: the pod's ServiceAccount token)
 	MountPath             string `koanf:"mount_path"`              // VAULT_MOUNT_PATH (default: "secret")
 	RenewIncrementSeconds int    `koanf:"renew_increment_seconds"` // VAULT_RENEW_INCREMENT_SECONDS (optional)
 }
@@ -125,6 +132,9 @@ func LoadBootstrap() (*Bootstrap, error) {
 	for _, pair := range []struct{ envKey, cfgKey string }{
 		{"VAULT_ROLE_ID", "vault.role_id"},
 		{"VAULT_SECRET_ID", "vault.secret_id"},
+		{"VAULT_KUBERNETES_ROLE", "vault.kubernetes_role"},
+		{"VAULT_KUBERNETES_MOUNT_PATH", "vault.kubernetes_mount_path"},
+		{"VAULT_KUBERNETES_TOKEN_FILE", "vault.kubernetes_token_file"},
 		{"VAULT_MOUNT_PATH", "vault.mount_path"},
 		{"VAULT_RENEW_INCREMENT_SECONDS", "vault.renew_increment_seconds"},
 	} {
