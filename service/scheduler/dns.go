@@ -413,8 +413,20 @@ func (d *dnsVerificationDriver) lookupMX(ctx context.Context, host string) ([]*n
 	return records, nil
 }
 
+// netLookup is the part of *net.Resolver the checker uses.
+type netLookup interface {
+	LookupCNAME(ctx context.Context, host string) (string, error)
+	LookupMX(ctx context.Context, name string) ([]*net.MX, error)
+	LookupTXT(ctx context.Context, name string) ([]string, error)
+}
+
+// netResolverDNSChecker reads customer DNS through the system resolver. Every name is made
+// absolute first: a relative name with fewer dots than the resolver's ndots is tried under each
+// search domain before itself, and a search domain can answer for it. In a pod (ndots:5) on OCI,
+// the VCN's search domain is under oraclevcn.com, where public DNS answers every TXT query with
+// Oracle's DMARC record.
 type netResolverDNSChecker struct {
-	resolver *net.Resolver
+	resolver netLookup
 }
 
 func newNetDNSChecker() dnsChecker {
@@ -423,17 +435,23 @@ func newNetDNSChecker() dnsChecker {
 
 // LookupCNAME implements the LookupCNAME control-plane operation for the calling tenant.
 func (c *netResolverDNSChecker) LookupCNAME(ctx context.Context, host string) (string, error) {
-	return c.resolver.LookupCNAME(ctx, host)
+	return c.resolver.LookupCNAME(ctx, absoluteName(host))
 }
 
 // LookupMX implements the LookupMX control-plane operation for the calling tenant.
 func (c *netResolverDNSChecker) LookupMX(ctx context.Context, host string) ([]*net.MX, error) {
-	return c.resolver.LookupMX(ctx, host)
+	return c.resolver.LookupMX(ctx, absoluteName(host))
 }
 
 // LookupTXT implements the LookupTXT control-plane operation for the calling tenant.
 func (c *netResolverDNSChecker) LookupTXT(ctx context.Context, host string) ([]string, error) {
-	return c.resolver.LookupTXT(ctx, host)
+	return c.resolver.LookupTXT(ctx, absoluteName(host))
+}
+
+// absoluteName returns name with exactly one trailing dot, which tells the resolver not to apply
+// its search list.
+func absoluteName(name string) string {
+	return strings.TrimRight(strings.TrimSpace(name), ".") + "."
 }
 
 func normalizeHostname(value string) string {
