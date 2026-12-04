@@ -142,3 +142,20 @@ spec:
     - ports:
         - {protocol: UDP, port: 53}
         - {protocol: TCP, port: 53}
+---
+# Both NATS tiers' exporters, to the overlay's metrics scraper: any pod, in any namespace, that
+# carries corbie.sh/metrics-scraper=true.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: nats-metrics-ingress
+  labels: {app.kubernetes.io/part-of: corbie}
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/name: nats}}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector: {}
+          podSelector: {matchLabels: {corbie.sh/metrics-scraper: "true"}}
+      ports:
+        - {protocol: TCP, port: 7777}

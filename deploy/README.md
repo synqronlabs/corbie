@@ -21,7 +21,7 @@ charts into `helm/charts/`, which is gitignored.
 | `certificates.yaml` | cert-manager Issuer and Certificate for the platform CA and the NATS hub's server certificate (`nats-server-tls`, whose `ca.crt` every pod verifies the hub with). |
 | `stateful.yaml` | etcd (the authoritative DNS records) and Valkey (rate limits and callout budgets), each single-replica with its own volume. |
 | `scanning.yaml`, `rspamd-config.yaml` | ClamAV and Rspamd for inbound scanning, with the Rspamd local configuration. |
-| `networkpolicies.yaml` | ingress policies for the base's dependencies, plus the public DNS port of the authoritative CoreDNS. |
+| `networkpolicies.yaml` | ingress policies for the base's dependencies, plus the public DNS port of the authoritative CoreDNS and the NATS exporters' port for pods labelled `corbie.sh/metrics-scraper=true`. |
 | `dependency-observability.yaml` | the metric Services for both NATS tiers. |
 | `serviceaccounts.yaml` | one ServiceAccount per subcommand, named after it. A pod logs in to OpenBao as its ServiceAccount; none mounts the API token. |
 | `helm/` | the Helm charts, at pinned versions, with their values files (`nats-*-values.yaml`, `clickhouse-*-values.yaml`). |
