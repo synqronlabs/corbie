@@ -110,6 +110,7 @@ func TestReleaseRefundsAnAttemptNoServerAnswered(t *testing.T) {
 	reservation, _, err := pool.Reserve(now)
 	require.NoError(t, err)
 	require.NotNil(t, reservation)
+	reservation.Use()
 	assert.Equal(t, uint64(50), pool.SentToday(now)[ipA])
 
 	reservation.Release(now, true)
@@ -122,4 +123,26 @@ func TestReleaseRefundsAnAttemptNoServerAnswered(t *testing.T) {
 func TestPoolWithoutIPs(t *testing.T) {
 	_, _, err := NewPool(time.Now(), nil).Ready(time.Now())
 	require.ErrorIs(t, err, errNoIPs)
+}
+
+// A reservation waiting for a task is not a send. The fetch loop holds one per free slot while it
+// waits for tasks, and counting them reported sends that never happened: the control plane
+// republished the inflated count, a restarted pool seeded itself from it, and the count grew on
+// every report.
+func TestPoolCountsOnlyReservationsThatCarryATask(t *testing.T) {
+	now := time.Date(2027, 1, 5, 18, 0, 0, 0, time.UTC)
+	pool := NewPool(now, []PoolIP{{Public: ipA, Bind: ipA, MaxInFlight: 10, SentToday: 7}})
+
+	idle, _, err := pool.Reserve(now)
+	require.NoError(t, err)
+	used, _, err := pool.Reserve(now)
+	require.NoError(t, err)
+	used.Use()
+
+	assert.Equal(t, uint64(8), pool.SentToday(now)[ipA])
+	assert.Equal(t, uint64(8), pool.IPs(now)[0].SentToday)
+
+	idle.Release(now, true)
+	used.Release(now, false)
+	assert.Equal(t, uint64(8), pool.SentToday(now)[ipA])
 }

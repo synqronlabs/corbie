@@ -155,6 +155,7 @@ func (a *Agent) fetch(ctx context.Context, consumer jetstream.Consumer, poolID u
 	}
 	for msg := range batch.Messages() {
 		reservation := reservations[used]
+		reservation.Use()
 		used++
 		deliveries.Go(func() {
 			defer a.slots.give(1)
