@@ -12,6 +12,7 @@ spec:
     metadata:
       labels: {app.kubernetes.io/name: scheduler, app.kubernetes.io/part-of: corbie}
     spec:
+      serviceAccountName: scheduler
       automountServiceAccountToken: false
       securityContext:
         runAsNonRoot: true
@@ -32,10 +33,8 @@ spec:
             - {name: APP_LOG_LEVEL, value: info}
             - {name: APP_CONFIG_FILE, value: /etc/corbie/config.yaml}
             - {name: VAULT_ADDR, value: "https://openbao:8200"}
-            - name: VAULT_ROLE_ID
-              valueFrom: {secretKeyRef: {name: corbie-approles, key: SCHEDULER_ROLE_ID}}
-            - name: VAULT_SECRET_ID
-              valueFrom: {secretKeyRef: {name: corbie-approles, key: SCHEDULER_SECRET_ID}}
+            - {name: VAULT_KUBERNETES_ROLE, value: scheduler}
+            - {name: VAULT_KUBERNETES_TOKEN_FILE, value: /var/run/secrets/openbao/token}
           ports:
             - {name: probes, containerPort: 8082}
           readinessProbe:
@@ -54,9 +53,16 @@ spec:
             readOnlyRootFilesystem: true
             capabilities: {drop: [ALL]}
           volumeMounts:
+            - {name: openbao-token, mountPath: /var/run/secrets/openbao, readOnly: true}
             - {name: config, mountPath: /etc/corbie, readOnly: true}
             - {name: nats-ca, mountPath: /etc/nats, readOnly: true}
       volumes:
+        # The OpenBao login token: this pod's ServiceAccount, for the openbao audience only, so it
+        # is not a Kubernetes API credential.
+        - name: openbao-token
+          projected:
+            sources:
+              - serviceAccountToken: {audience: openbao, expirationSeconds: 3600, path: token}
         - name: config
           configMap: {name: corbie-config}
         - name: nats-ca

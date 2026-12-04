@@ -114,13 +114,15 @@ lint: check-toolchain ## Run golangci-lint, including the depguard dependency ru
 check-boundary: ## Fail if core names a commercial term
 	@$(GO) run ./tools/checkboundary
 
-# deploy/base renders, with its Helm charts, into objects that are valid Kubernetes. Custom
+# deploy/base and its Helm charts (deploy/base/helm) render into objects that are valid Kubernetes. Custom
 # resources (cert-manager, the ClickHouse operator) have no bundled schema and are skipped by kind.
 # kustomize downloads the charts into each kustomization's charts/ directory, which is gitignored.
 .PHONY: check-deploy
 check-deploy: ## Render the Kubernetes base, validate every object, and check ClickHouse
 	@rendered="$$(mktemp)"; trap 'rm -f "$$rendered"' EXIT; \
-	$(KUSTOMIZE) build --enable-helm --helm-command $(HELM) deploy/base > "$$rendered"; \
+	$(KUSTOMIZE) build deploy/base > "$$rendered"; \
+	echo --- >> "$$rendered"; \
+	$(KUSTOMIZE) build --enable-helm --helm-command $(HELM) deploy/base/helm >> "$$rendered"; \
 	$(KUBECONFORM) -strict -summary -ignore-missing-schemas < "$$rendered"; \
 	$(GO) run ./tools/checkclickhouse < "$$rendered"
 

@@ -31,7 +31,7 @@ make dev-down PURGE=1
 
 `dev-up` creates a one-server k3d cluster labelled `corbie.sh/role: cluster`, builds and imports
 `docker.io/library/corbie:local`, installs cert-manager, starts the dependencies, writes the
-OpenBao policies/AppRoles/service secrets, applies the base and this overlay, seeds the simulated
+OpenBao policies, Kubernetes-auth roles, and service secrets, applies the base and this overlay, seeds the simulated
 edge agent and pools, signs in as the Dex test user, creates the demo workspace, domain, MTA and
 submission listeners, routing script, auto-reply template, and webhook endpoint through the
 control-plane API, and then publishes the simulation DNS and waits for the scheduler to verify it.

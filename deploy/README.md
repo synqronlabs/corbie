@@ -5,9 +5,12 @@ written as generic Kustomize manifests with no environment values. `deploy/local
 overlay, documented in its README), `cloud/deploy/staging`, and `cloud/deploy/production` are overlays on this directory; they
 add a namespace, a tag, secrets, hostnames, and any patching they need.
 
-`make check-deploy` renders the base with its Helm charts and validates every object with
+The base's Helm charts (both NATS tiers, the ClickHouse operator, and the ClickHouse cluster) are a
+separate kustomization, `deploy/base/helm`, so an overlay can either inflate them with kustomize
+(`deploy/local` does) or install them as Helm releases from the same values files (the hosted
+overlays do, through Flux). `make check-deploy` renders both and validates every object with
 `kubeconform` (custom resources are skipped: they have no bundled schema). kustomize downloads the
-charts into `charts/`, which is gitignored.
+charts into `helm/charts/`, which is gitignored.
 
 ## What the base contains
 
@@ -20,7 +23,8 @@ charts into `charts/`, which is gitignored.
 | `scanning.yaml`, `rspamd-config.yaml` | ClamAV and Rspamd for inbound scanning, with the Rspamd local configuration. |
 | `networkpolicies.yaml` | ingress policies for the base's dependencies, plus the public DNS port of the authoritative CoreDNS. |
 | `dependency-observability.yaml` | the metric Services for both NATS tiers. |
-| `nats-*-values.yaml`, `clickhouse-*-values.yaml`, `kustomization.yaml` | the Helm charts the base inflates, at pinned versions. |
+| `serviceaccounts.yaml` | one ServiceAccount per subcommand, named after it. A pod logs in to OpenBao as its ServiceAccount; none mounts the API token. |
+| `helm/` | the Helm charts, at pinned versions, with their values files (`nats-*-values.yaml`, `clickhouse-*-values.yaml`). |
 | `clickhouse-database-job.yaml` | creates the ClickHouse database the ledger writes to. |
 | `nats-client-ingress.yaml` | the public websocket Ingress for the client NATS tier, with a placeholder host. |
 | `coredns/Corefile` | the zone file for the authoritative CoreDNS, exposed as the `coredns-corefile` ConfigMap for the overlay that runs the server. |
@@ -34,12 +38,12 @@ store, and scratch space is each pod's own `emptyDir`.
 - **A namespace.** No object names one; the overlay's `namespace:` sets it. The ClickHouse operator
   chart renders its namespaced objects into `default` until that transformer runs.
 - **An image tag.** Overlays retag the `corbie` image with a kustomize `images:` entry.
-- **`corbie-approles`** with `<SERVICE>_ROLE_ID` and `<SERVICE>_SECRET_ID` for each subcommand
-  (`MTA_ROLE_ID`, `NATS_SECRET_ID`, and so on). Each pod logs in to OpenBao with its own AppRole;
-  there is no Vault agent and no init container. An overlay may instead set
-  `VAULT_KUBERNETES_ROLE` on each workload, so the pod logs in with its ServiceAccount token
-  through OpenBao's Kubernetes auth and needs no Secret; it must then drop `VAULT_ROLE_ID` and
-  `VAULT_SECRET_ID`. `docs/concepts/configuration.md` describes the variables and the OpenBao role.
+- **OpenBao's Kubernetes auth method**, mounted at `kubernetes`, with one role per subcommand,
+  named after it and bound to its ServiceAccount in the overlay's namespace, with the audience
+  `openbao`. Each pod logs in with a projected ServiceAccount token
+  (`/var/run/secrets/openbao/token`); there is no Vault agent, init container, or Secret. OpenBao
+  needs `system:auth-delegator` to review the tokens. `docs/concepts/configuration.md` describes
+  the variables and the role's policy.
 - **`clickhouse-auth`** with the passwords `clickhouse-values.yaml` names: `default-password`,
   `corbie-password`, `ledger-writer-password`, `control-plane-analytics-password`,
   `smtp-feedback-password`.
@@ -52,7 +56,7 @@ store, and scratch space is each pod's own `emptyDir`.
   service's own material, and `services/platform/…` for what they share (ARC and DSN keys, the SRS
   ring, the relay-grant key, the token signing keys).
 - **Hostnames.** The public NATS host in `nats-client-ingress.yaml` and the tier's `advertise`
-  value in `nats-client-values.yaml` (both `nats.example.invalid`), the hosts in the example
+  value in `helm/nats-client-values.yaml` (both `nats.example.invalid`), the hosts in the example
   configuration, and the platform zone.
 - **`control_plane.dns.authorized_sending_sources`**, the installation's own sending addresses;
   the scheduler refuses to start without at least one.
@@ -68,8 +72,9 @@ store, and scratch space is each pod's own `emptyDir`.
 
 ```sh
 make check-deploy                     # render and validate the base
-kustomize build --enable-helm core/deploy/base
+kustomize build core/deploy/base
+kustomize build --enable-helm core/deploy/base/helm
 ```
 
-An overlay adds `core/deploy/base` as a resource, sets `namespace:` and `images:`, and patches what
-it changes.
+An overlay adds `core/deploy/base` (and `core/deploy/base/helm`, unless it installs the charts
+itself) as a resource, sets `namespace:` and `images:`, and patches what it changes.

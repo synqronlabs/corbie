@@ -1,0 +1,17 @@
+# No watchNamespaces: the operator's own namespace is the overlay's, and it
+# watches every namespace by default.
+manager:
+  nodeSelector: {corbie.sh/role: cluster}
+  resources:
+    requests: {cpu: 25m, memory: 64Mi}
+    limits: {cpu: 500m, memory: 256Mi}
+
+metrics:
+  enabled: true
+  secure: false
+
+prometheus:
+  scraping_annotations: true
+
+networkPolicy:
+  enabled: true

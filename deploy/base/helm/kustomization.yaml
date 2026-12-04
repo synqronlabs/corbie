@@ -1,0 +1,35 @@
+# The base's Helm-packaged dependencies: the NATS hub and client tier, and the ClickHouse
+# operator and cluster, at the versions and values the rest of the base expects. kustomize
+# inflates them for an overlay that includes this directory (`kustomize build --enable-helm`)
+# and downloads them into charts/, which is gitignored. A GitOps tool that cannot inflate charts
+# installs the same charts as Helm releases with these values files instead, with each release
+# named as below.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+helmCharts:
+  # The bus every service uses.
+  - name: nats
+    repo: https://nats-io.github.io/k8s/helm/charts
+    version: 2.14.5
+    releaseName: nats
+    valuesFile: nats-values.yaml
+  # The client-facing tier, a JetStream domain of its own behind a leafnode.
+  - name: nats
+    repo: https://nats-io.github.io/k8s/helm/charts
+    version: 2.14.5
+    releaseName: nats-client
+    valuesFile: nats-client-values.yaml
+  - name: clickhouse-operator-helm
+    repo: oci://ghcr.io/clickhouse
+    version: 0.0.7
+    releaseName: clickhouse-operator
+    valuesFile: clickhouse-operator-values.yaml
+    includeCRDs: true
+  # The charts render the ClickHouseCluster and KeeperCluster custom resources; the
+  # operator above provisions them.
+  - name: clickhouse-cluster-helm
+    repo: oci://ghcr.io/clickhouse
+    version: 0.0.7
+    releaseName: corbie
+    valuesFile: clickhouse-values.yaml

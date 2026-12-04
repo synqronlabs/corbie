@@ -1,0 +1,100 @@
+imageTag: "26.3"
+
+keeper:
+  meta:
+    name: corbie
+    labels: {app.kubernetes.io/part-of: corbie}
+  spec:
+    replicas: 1
+    upgradeChannel: "26.3"
+    podTemplate:
+      nodeSelector: {corbie.sh/role: cluster}
+    containerTemplate:
+      resources:
+        requests: {cpu: 50m, memory: 256Mi}
+        limits: {cpu: 500m, memory: 512Mi}
+    dataVolumeClaimSpec:
+      accessModes: [ReadWriteOnce]
+      resources:
+        requests: {storage: 2Gi}
+    settings:
+      logger: {logToFile: false, jsonLogs: true, level: information}
+
+clickhouse:
+  meta:
+    name: corbie
+    labels: {app.kubernetes.io/part-of: corbie}
+  spec:
+    replicas: 1
+    shards: 1
+    upgradeChannel: "26.3"
+    keeperClusterRef: {name: corbie}
+    podTemplate:
+      nodeSelector: {corbie.sh/role: cluster}
+    containerTemplate:
+      env:
+        - name: CORBIE_CLICKHOUSE_PASSWORD
+          valueFrom: {secretKeyRef: {name: clickhouse-auth, key: corbie-password}}
+        - name: LEDGER_WRITER_CLICKHOUSE_PASSWORD
+          valueFrom: {secretKeyRef: {name: clickhouse-auth, key: ledger-writer-password}}
+        - name: CONTROL_PLANE_ANALYTICS_CLICKHOUSE_PASSWORD
+          valueFrom: {secretKeyRef: {name: clickhouse-auth, key: control-plane-analytics-password}}
+        - name: SMTP_FEEDBACK_CLICKHOUSE_PASSWORD
+          valueFrom: {secretKeyRef: {name: clickhouse-auth, key: smtp-feedback-password}}
+      resources:
+        requests: {cpu: 250m, memory: 1Gi}
+        limits: {cpu: "2", memory: 8Gi}
+    dataVolumeClaimSpec:
+      accessModes: [ReadWriteOnce]
+      resources:
+        requests: {storage: 20Gi}
+    settings:
+      defaultUserPassword:
+        passwordType: password
+        secret: {name: clickhouse-auth, key: default-password}
+      enableDatabaseSync: true
+      logger: {logToFile: false, jsonLogs: true, level: information}
+      extraUsersConfig:
+        users:
+          corbie:
+            password:
+              - '@from_env': CORBIE_CLICKHOUSE_PASSWORD
+            profile: default
+            quota: default
+            grants:
+              query:
+                - GRANT ALL ON default.*
+          ledger_writer:
+            password:
+              - '@from_env': LEDGER_WRITER_CLICKHOUSE_PASSWORD
+            profile: default
+            quota: default
+            grants:
+              query:
+                - GRANT SHOW TABLES ON default.*
+                - GRANT SHOW COLUMNS ON default.*
+                - GRANT SELECT ON default.goose_db_version
+                - GRANT INSERT ON default.mail_events
+                - GRANT SELECT (tenant_id, accepted_eml_sha256, rendered_eml_sha256, body_sha256, listener_id, direction, stream_type, occurred_at, event_id, schema_version, message_ref, task_id) ON default.mail_events
+          control_plane_analytics:
+            password:
+              - '@from_env': CONTROL_PLANE_ANALYTICS_CLICKHOUSE_PASSWORD
+            profile: default
+            quota: default
+            grants:
+              query:
+                - GRANT SHOW TABLES ON default.*
+                - GRANT SHOW COLUMNS ON default.*
+                - GRANT SELECT ON default.goose_db_version
+                - GRANT SELECT ON default.mail_events
+          smtp_feedback:
+            password:
+              - '@from_env': SMTP_FEEDBACK_CLICKHOUSE_PASSWORD
+            profile: default
+            quota: default
+            grants:
+              query:
+                - GRANT SHOW TABLES ON default.*
+                - GRANT SHOW COLUMNS ON default.*
+                - GRANT SELECT ON default.goose_db_version
+                - GRANT SELECT ON default.mail_event_hashes

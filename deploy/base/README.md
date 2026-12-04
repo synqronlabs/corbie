@@ -28,4 +28,4 @@ An overlay that does not satisfy it either fails to schedule or starts with the 
   websocket `advertise` is an overlay value; the base placeholder must not reach production.
 - **ClickHouse.** One `ClickHouseCluster` and one `KeeperCluster` named `corbie`; the service users'
   passwords come from `clickhouse-auth`, and each user's grants are the exact lists in
-  `checkclickhouse`. Any change to `clickhouse-values.yaml` updates the check in the same commit.
+  `checkclickhouse`. Any change to `helm/clickhouse-values.yaml` updates the check in the same commit.

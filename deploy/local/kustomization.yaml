@@ -1,6 +1,6 @@
 # The k3d development overlay. It is the generic base plus the dependencies the base leaves to
 # an overlay: Postgres, OpenBao in dev mode, Dex, Mailpit, DNS, and one edge agent. Everything
-# that carries a platform secret reads it from OpenBao through its own AppRole, exactly as
+# that carries a platform secret reads it from OpenBao with its own ServiceAccount (Kubernetes auth), exactly as
 # staging does, so the local stack exercises the real secret path. The local environment keeps
 # that secret path and permits private simulation endpoints.
 apiVersion: kustomize.config.k8s.io/v1beta1
@@ -11,6 +11,7 @@ namespace: corbie
 resources:
   - namespace.yaml
   - ../base
+  - ../base/helm
   - dependencies.yaml
   - dns.yaml
   - ingress.yaml

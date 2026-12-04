@@ -1,0 +1,109 @@
+# Client-facing NATS tier for first-party SDK clients.
+#
+# The tier terminates no public TLS itself: Traefik terminates TLS at the
+# ingress, so the websocket listener runs plaintext inside the cluster and
+# advertises the public host clients actually reach. `advertise` matters because
+# without it the server hands clients its local pod address, which they cannot
+# reach on reconnect.
+#
+# The tier runs a JetStream domain of its own, because a leafnode is a JetStream
+# boundary. It holds exactly one stream, the `CLIENT_NOTIFY` mirror, plus the
+# per-listener consumers clients read through, so a client names the tier's own
+# domain in its JetStream API subjects and both its pull and its acknowledgement are
+# answered here; only server-side mirror replication crosses the leafnode.
+#
+# Accounts keep the auth callout service separate from client connections:
+# AUTH holds only the callout user, CLIENT holds client connections and is the
+# account the leaf remote binds bridged interest to.
+fullnameOverride: nats-client
+
+config:
+  cluster: {enabled: false}
+  # The store holds the mirror and the consumers on it, and it is persistent. An
+  # acknowledgement position cannot be rebuilt from the hub, so a restart that lost
+  # this store would leave every enabled listener's consumer missing until someone
+  # disabled and re-enabled it — silently, because the setting still reads as enabled.
+  # The mirror could re-sync from the hub's 24-hour origin, but the consumers cannot,
+  # and one store keeps both. The stream's own budget is 256 MiB, so maxSize is well
+  # above it and the volume leaves JetStream room for metadata and consumer state.
+  jetstream:
+    enabled: true
+    fileStore:
+      enabled: true
+      maxSize: 1Gi
+      pvc:
+        enabled: true
+        size: 2Gi
+    merge:
+      domain: corbie-client
+  websocket:
+    enabled: true
+    port: 8080
+    merge:
+      no_tls: true
+      # Overlays set the public host here; it must match the Ingress and its
+      # certificate in nats-client-ingress.yaml. The placeholder cannot resolve.
+      advertise: "nats.example.invalid:443"
+  monitor: {enabled: true}
+  merge:
+    max_payload: 2097152
+    # The tier's accounts and the leafnode remote to the hub. `corbie nats` (the
+    # nats Job in services/) writes this Secret before the tier starts.
+    zzz$include: ./auth/auth.conf
+
+container:
+  resources:
+    requests: {cpu: 50m, memory: 128Mi}
+    limits: {cpu: 500m, memory: 512Mi}
+  patch:
+    - op: add
+      path: /volumeMounts/-
+      value: {name: nats-client-auth, mountPath: /etc/nats-config/auth, readOnly: true}
+    - op: add
+      path: /volumeMounts/-
+      value: {name: nats-ca, mountPath: /etc/nats-ca-cert, readOnly: true}
+
+promExporter:
+  enabled: true
+  resources:
+    requests: {cpu: 10m, memory: 32Mi}
+    limits: {cpu: 100m, memory: 128Mi}
+
+podTemplate:
+  configChecksumAnnotation: true
+  merge:
+    metadata:
+      # A tier-specific label: the chart's own pod labels are identical for both
+      # NATS releases, so the leafnode NetworkPolicy needs something to select.
+      labels: {corbie.sh/tier: client}
+    spec:
+      nodeSelector: {corbie.sh/role: cluster}
+  patch:
+    - op: add
+      path: /spec/volumes/-
+      value:
+        name: nats-client-auth
+        secret: {secretName: nats-client-auth-config}
+    # The runtime CA the tier verifies the hub's leafnode certificate with.
+    # `corbie nats` writes only ca.crt into this Secret, so the tier never mounts
+    # the hub's server certificate and private key.
+    - op: add
+      path: /spec/volumes/-
+      value:
+        name: nats-ca
+        secret: {secretName: nats-ca}
+
+podDisruptionBudget: {enabled: false}
+natsBox: {enabled: false}
+
+service:
+  ports:
+    # The published client path is websocket only; the ingress routes nothing
+    # else. The chart's headless Service still exposes the plain client port
+    # in-cluster, which is reachable only from inside the namespace.
+    nats: {enabled: false}
+    websocket: {enabled: true}
+    monitor: {enabled: true}
+  merge:
+    metadata:
+      labels: {corbie.sh/scrape: nats}
