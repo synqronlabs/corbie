@@ -174,7 +174,7 @@ func (a *Agent) Run(ctx context.Context) error {
 	return err
 }
 
-// watchConfig follows the agent's configuration entry, restarting the fetch loops on each change,
+// watchConfig follows the agent's configuration entry, restarting the fetch loops when it changes,
 // until ctx ends or the generation changes.
 func (a *Agent) watchConfig(ctx context.Context, kv jetstream.KeyValue, deliveries *sync.WaitGroup) error {
 	watcher, err := kv.Watch(ctx, messaging.AgentConfigKey(a.cfg.AgentID))
@@ -184,6 +184,9 @@ func (a *Agent) watchConfig(ctx context.Context, kv jetstream.KeyValue, deliveri
 	defer func() { _ = watcher.Stop() }()
 	stopLoops := func() {}
 	defer func() { stopLoops() }()
+	// The control plane republishes the entry after every report, so most updates are the
+	// configuration the pools already run; restarting them would interrupt every consumer.
+	var running *events.EdgeAgentConfig
 	for {
 		select {
 		case <-ctx.Done():
@@ -196,13 +199,14 @@ func (a *Agent) watchConfig(ctx context.Context, kv jetstream.KeyValue, deliveri
 			if err != nil {
 				return err
 			}
-			if config == nil {
+			if config == nil || proto.Equal(config, running) {
 				continue
 			}
 			stopLoops()
 			if stopLoops, err = a.startPools(ctx, config, deliveries); err != nil {
 				return err
 			}
+			running = config
 		}
 	}
 }

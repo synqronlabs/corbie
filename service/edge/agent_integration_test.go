@@ -154,6 +154,7 @@ func (noDNS) LookupNetIP(context.Context, string, string) ([]netip.Addr, error) 
 }
 
 type runningAgent struct {
+	agent  *Agent
 	conn   *nats.Conn
 	cancel context.CancelFunc
 	done   chan error
@@ -187,7 +188,7 @@ func (b *edgeBus) startAgent(t *testing.T, agentID uuid.UUID, ip string, transpo
 	}, js, sender, publisher, holds, nil)
 	require.NoError(t, err)
 	ctx, cancel := context.WithCancel(context.Background())
-	running := &runningAgent{conn: conn, cancel: cancel, done: make(chan error, 1)}
+	running := &runningAgent{agent: agent, conn: conn, cancel: cancel, done: make(chan error, 1)}
 	go func() { running.done <- agent.Run(ctx) }()
 	t.Cleanup(func() {
 		cancel()
@@ -221,6 +222,27 @@ func receive(t *testing.T, started <-chan string) string {
 		t.Fatal("no delivery started")
 		return ""
 	}
+}
+
+// The control plane republishes an agent's configuration after every report. An identical entry
+// leaves the running pools alone; restarting them on each report interrupted every consumer.
+func TestAgentKeepsItsPoolsForAnUnchangedConfiguration(t *testing.T) {
+	b := newEdgeBus(t)
+	agentID := uuid.New()
+	running := b.startAgent(t, agentID, "192.0.2.1", &blockingTransport{})
+	var first *Pool
+	require.Eventually(t, func() bool {
+		first = running.agent.Pools()[b.poolID]
+		return first != nil
+	}, 30*time.Second, 50*time.Millisecond, "the agent starts its pool")
+
+	b.configure(t, agentID, "192.0.2.1")
+	require.Never(t, func() bool { return running.agent.Pools()[b.poolID] != first },
+		2*time.Second, 50*time.Millisecond, "an identical configuration does not restart the pool")
+
+	b.configure(t, agentID, "192.0.2.9")
+	require.Eventually(t, func() bool { return running.agent.Pools()[b.poolID] != first },
+		30*time.Second, 50*time.Millisecond, "a changed configuration still does")
 }
 
 // An agent that dies holding a task leaves it to be redelivered to another agent, not lost.
