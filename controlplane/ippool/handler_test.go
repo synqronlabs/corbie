@@ -39,7 +39,9 @@ func TestCreateIPPoolReturns201WithLocation(t *testing.T) {
 	assert.Equal(t, gen.IPPoolPoolTypeShared, created.Response.PoolType, "a pool is dedicated only when leased")
 }
 
-func TestListIPAddressesKeepsStoredStatesTheContractOmits(t *testing.T) {
+// The server validates every response against the contract, so a new address must be a valid
+// response: in provisioning, with the max_concurrency the warmup schedule replaced, as zero.
+func TestListIPAddressesReturnsANewAddressTheContractAccepts(t *testing.T) {
 	poolID := uuid.New()
 	store := &fakeStore{
 		pool: db.IpPool{ID: poolID, Status: poolStatusActive},
@@ -55,8 +57,8 @@ func TestListIPAddressesKeepsStoredStatesTheContractOmits(t *testing.T) {
 	ok, isOK := res.(*gen.ListIPAddressesOKHeaders)
 	require.True(t, isOK, "got %T", res)
 	require.Len(t, ok.Response, 1)
-	assert.Equal(t, gen.IPAddressStatus(addressStatusProvisioning), ok.Response[0].Status,
-		"the stored provisioning state is passed through; the contract must add it")
+	assert.Equal(t, gen.IPAddressStatusProvisioning, ok.Response[0].Status)
+	assert.NoError(t, ok.Response[0].Validate())
 }
 
 func TestUpdateIPAddressReputationScoreMapsTo422(t *testing.T) {

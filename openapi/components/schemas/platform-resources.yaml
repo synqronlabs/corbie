@@ -36,13 +36,23 @@ IPAddress:
     id: { type: string, format: uuid }
     ip_address: { type: string, minLength: 7, maxLength: 45 }
     pool_id: { type: string, format: uuid }
-    status: { type: string, enum: [active, paused] }
+    status:
+      type: string
+      enum: [provisioning, active, paused]
+      description: >-
+        An added address is provisioning until an administrator activates it, which needs an edge
+        agent to have reported it with a passing forward-confirmed reverse DNS check. Only an
+        active address sends.
     reputation_score: { type: integer, format: int32 }
     warmup_started_at: { type: string, format: date-time, nullable: true }
     warmup_start_rate_per_day: { type: number, format: double, minimum: 0 }
     warmup_max_rate_per_day: { type: number, format: double, minimum: 0 }
     warmup_duration_seconds: { type: integer, format: int64, minimum: 0 }
-    max_concurrency: { type: integer, format: int32, minimum: 1 }
+    max_concurrency:
+      type: integer
+      format: int32
+      minimum: 0
+      description: Zero. Concurrency now comes from the pool's warmup schedule.
 
 CreateIPAddressRequest:
   type: object
