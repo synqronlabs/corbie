@@ -3,7 +3,8 @@
 
 -- name: ReportIPAddress :one
 -- Records what an agent reports about an IP. An IP reported for the first time is provisioning with
--- no pool; a report never changes the operator's facts.
+-- no pool; a report never changes the operator's facts. A report without a day (an address the
+-- agent declares before its pools are configured) keeps the day's count the warmup cap reads.
 INSERT INTO ip_addresses (
     ip_address,
     bind_address,
@@ -30,8 +31,8 @@ SET bind_address = EXCLUDED.bind_address,
     ptr_hostname = EXCLUDED.ptr_hostname,
     fcrdns_checked_at = EXCLUDED.fcrdns_checked_at,
     last_sent_at = COALESCE(EXCLUDED.last_sent_at, ip_addresses.last_sent_at),
-    sent_today = EXCLUDED.sent_today,
-    sent_today_date = EXCLUDED.sent_today_date
+    sent_today = CASE WHEN EXCLUDED.sent_today_date IS NULL THEN ip_addresses.sent_today ELSE EXCLUDED.sent_today END,
+    sent_today_date = COALESCE(EXCLUDED.sent_today_date, ip_addresses.sent_today_date)
 RETURNING *;
 
 -- name: AssignIPAddress :one

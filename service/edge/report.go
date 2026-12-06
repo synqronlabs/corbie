@@ -74,6 +74,7 @@ func (a *Agent) Report(ctx context.Context, now time.Time) *events.EdgeAgentRepo
 			ActiveDeliveries:        uint32(max(a.cfg.MaxConcurrent-a.slots.idle(), 0)), // #nosec G115 -- bounded by it
 		},
 	}
+	inPools := make(map[netip.Addr]bool)
 	for _, pool := range a.Pools() {
 		for _, ip := range pool.IPs(now) {
 			reported := &events.ReportedIP{
@@ -82,15 +83,32 @@ func (a *Agent) Report(ctx context.Context, now time.Time) *events.EdgeAgentRepo
 			if !ip.LastSent.IsZero() {
 				reported.LastSentAtUnixMs = ip.LastSent.UnixMilli()
 			}
-			if a.resolver != nil {
-				result := a.fcrdns.check(ctx, a.resolver, ip.Public, now)
-				reported.PtrHostname, reported.FcrdnsOk, reported.FcrdnsCheckedAtUnixMs = result.ptr, result.ok, result.checkedAt.UnixMilli()
-			}
+			a.checkFCrDNS(ctx, reported, ip.Public, now)
 			report.Ips = append(report.Ips, reported)
+			inPools[ip.Public] = true
 		}
+	}
+	// The control plane assigns an address to the agent that reports it, so an address the agent
+	// declares is reported before any pool holds it.
+	for public, bind := range a.cfg.Binds {
+		if inPools[public] {
+			continue
+		}
+		reported := &events.ReportedIP{PublicIp: public.String(), BindIp: bind.String()}
+		a.checkFCrDNS(ctx, reported, public, now)
+		report.Ips = append(report.Ips, reported)
 	}
 	slices.SortFunc(report.GetIps(), func(x, y *events.ReportedIP) int { return strings.Compare(x.GetPublicIp(), y.GetPublicIp()) })
 	return report
+}
+
+// checkFCrDNS fills in the address's FCrDNS result.
+func (a *Agent) checkFCrDNS(ctx context.Context, reported *events.ReportedIP, public netip.Addr, now time.Time) {
+	if a.resolver == nil {
+		return
+	}
+	result := a.fcrdns.check(ctx, a.resolver, public, now)
+	reported.PtrHostname, reported.FcrdnsOk, reported.FcrdnsCheckedAtUnixMs = result.ptr, result.ok, result.checkedAt.UnixMilli()
 }
 
 // report publishes the agent's report every interval until done is closed.

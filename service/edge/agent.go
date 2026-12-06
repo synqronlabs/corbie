@@ -27,7 +27,8 @@ var ErrReconfigured = errors.New("edge: the agent's configuration generation cha
 // AgentConfig is the agent's local configuration.
 type AgentConfig struct {
 	AgentID uuid.UUID
-	// Binds maps a public address to the local address that sends as it, where they differ.
+	// Binds maps each sending address the machine holds to the local address that sends as it. The
+	// agent reports them all, so the control plane can assign them to it.
 	Binds map[netip.Addr]netip.Addr
 	// MaxConcurrent bounds the deliveries in flight on the machine, across its pools.
 	MaxConcurrent int

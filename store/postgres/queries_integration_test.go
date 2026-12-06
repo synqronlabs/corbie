@@ -4,12 +4,14 @@ package postgres_test
 
 import (
 	"context"
+	"net/netip"
 	"testing"
 	"time"
 
 	"uuid"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -225,4 +227,27 @@ func TestIntegrationIdentityQueries(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "pending", locked.Status, "an acceptance awaiting confirmation stays pending")
 	assert.True(t, locked.AcceptedBy != nil)
+}
+
+// An agent reports an address it declares before any pool holds it, without a day's count; that
+// report must not reset the count the warmup cap reads.
+func TestIntegrationReportWithoutADayKeepsTheCount(t *testing.T) {
+	ctx := context.Background()
+	pool := testutil.NewPostgresPool(t)
+	q := db.New(pool)
+	var agentID uuid.UUID
+	require.NoError(t, pool.QueryRow(ctx,
+		`INSERT INTO edge_agents (name, status, credential_ref) VALUES ('edge-1', 'active', 'U1') RETURNING id`).Scan(&agentID))
+	address := netip.MustParseAddr("203.0.113.9")
+	day := pgtype.Date{Time: time.Date(2026, 12, 6, 0, 0, 0, 0, time.UTC), Valid: true}
+
+	_, err := q.ReportIPAddress(ctx, db.ReportIPAddressParams{
+		IpAddress: address, AgentID: &agentID, SentToday: 42, SentTodayDate: day,
+	})
+	require.NoError(t, err)
+	got, err := q.ReportIPAddress(ctx, db.ReportIPAddressParams{IpAddress: address, AgentID: &agentID})
+	require.NoError(t, err)
+
+	assert.Equal(t, int64(42), got.SentToday)
+	assert.Equal(t, day, got.SentTodayDate)
 }

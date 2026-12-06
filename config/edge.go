@@ -18,7 +18,8 @@ type Edge struct {
 	// an encrypted volume.
 	DataDir string   `koanf:"data_dir"`
 	NATS    EdgeNATS `koanf:"nats"`
-	// Binds maps a public sending address to the local address that sends as it, where they differ.
+	// Binds declares the machine's sending addresses: each public address and the local address that
+	// sends as it (the same address when there is no NAT). The agent reports every one.
 	Binds []EdgeBind `koanf:"binds"`
 	// MaxConcurrent bounds the deliveries in flight on the machine, and MaxInFlightPerIP those from
 	// one IP.

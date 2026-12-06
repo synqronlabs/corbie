@@ -399,7 +399,8 @@ swap. DKIM keys live in OpenBao and do not move with the IPs.
 ## Operator experience
 
 1. Buy a VM and IPs and set their PTR records.
-2. On the VM: `corbie edge enroll <token>`. The agent reports its IPs and checks their FCrDNS.
+2. On the VM: `corbie edge enroll <token>`. The agent reports the sending addresses its
+   configuration declares (`edge.binds`) and checks their FCrDNS.
 3. In the dashboard or CLI: create a pool or pick one, add the discovered IPs, choose a warmup
    schedule.
 
