@@ -399,6 +399,9 @@ func tierLeafnodeUser(c Credentials) user {
 			"$JS.corbie.API.INFO",
 			"$JS.corbie.API.STREAM.INFO.CLIENT_NOTIFY",
 			"$JS.corbie.API.CONSUMER.INFO.CLIENT_NOTIFY.>",
+			// A mirror without a filter creates its consumer on the bare subject, which the
+			// wildcard below does not match.
+			"$JS.corbie.API.CONSUMER.CREATE.CLIENT_NOTIFY",
 			"$JS.corbie.API.CONSUMER.CREATE.CLIENT_NOTIFY.>",
 			"$JS.corbie.API.CONSUMER.DELETE.CLIENT_NOTIFY.*",
 			"$JS.FC.CLIENT_NOTIFY.>",

@@ -155,8 +155,8 @@ websocket advertise are the SDK-facing path; this example is the local verificat
 - The dashboard application is not part of the core image; `app.corbie.localhost` currently
   reaches the API. The dashboard is built with the apps work.
 - The client-tier websocket `advertise` remains the base placeholder; in-cluster clients use the
-  headless Service, and the notification example consumes the hub. The leafnode mirror and the
-  public websocket are not proven locally: first-party SDK notifications are not launch-critical
-  for the mail path, so this waits for T48, which sets `advertise` and adds the mirror proof.
+  headless Service, and the notification example consumes the hub. The leafnode mirror is proven
+  by `TestClientTierMirrorFollowsTheHub` (`core/natsauth`, integration test); the
+  overlays set `advertise`.
 - Archiving a message creates a filtered consumer named after the pod. A rerun on the same cluster
   can leave the old consumer on `S3_EGRESS`; `dev-down && dev-up` starts clean.
