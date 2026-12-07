@@ -1,0 +1,83 @@
+diff --git a/plugin/dnssec/black_lies.go b/plugin/dnssec/black_lies.go
+index d01fa7c..f28136a 100644
+--- a/plugin/dnssec/black_lies.go
++++ b/plugin/dnssec/black_lies.go
+@@ -35,7 +35,7 @@ func (d Dnssec) nsec(state request.Request, mt response.Type, ttl, incep, expir
+ 			nsec.NextDomain = strings.Join(labels, ".") + "."
+ 		}
+ 	} else {
+-		nsec.TypeBitMap = filter14(state.QType(), zoneBitmap, mt)
++		nsec.TypeBitMap = filter20(state.QType(), zoneBitmap, mt)
+ 	}
+ 
+ 	sigs, err := d.sign([]dns.RR{nsec}, state.Zone, ttl, incep, expir, server)
+@@ -47,14 +47,19 @@ func (d Dnssec) nsec(state request.Request, mt response.Type, ttl, incep, expir
+ }
+ 
+ // The NSEC bit maps we return.
++//
++// zoneBitmap claims the types a name below the apex commonly holds, so that a NODATA proof for one
++// type does not deny another type the name has: validators with aggressive negative caching
++// (RFC 8198) answer later queries from it. CNAME stays out, since a NODATA proof whose bitmap has
++// CNAME is not valid, and so does NS, which without SOA marks a delegation.
+ var (
+ 	delegationBitmap = [...]uint16{dns.TypeA, dns.TypeNS, dns.TypeHINFO, dns.TypeTXT, dns.TypeAAAA, dns.TypeLOC, dns.TypeSRV, dns.TypeCERT, dns.TypeSSHFP, dns.TypeRRSIG, dns.TypeNSEC, dns.TypeTLSA, dns.TypeHIP, dns.TypeOPENPGPKEY, dns.TypeSPF}
+-	zoneBitmap       = [...]uint16{dns.TypeA, dns.TypeHINFO, dns.TypeTXT, dns.TypeAAAA, dns.TypeLOC, dns.TypeSRV, dns.TypeCERT, dns.TypeSSHFP, dns.TypeRRSIG, dns.TypeNSEC, dns.TypeTLSA, dns.TypeHIP, dns.TypeOPENPGPKEY, dns.TypeSPF}
++	zoneBitmap       = [...]uint16{dns.TypeA, dns.TypePTR, dns.TypeHINFO, dns.TypeMX, dns.TypeTXT, dns.TypeAAAA, dns.TypeLOC, dns.TypeSRV, dns.TypeNAPTR, dns.TypeCERT, dns.TypeSSHFP, dns.TypeRRSIG, dns.TypeNSEC, dns.TypeTLSA, dns.TypeHIP, dns.TypeOPENPGPKEY, dns.TypeSVCB, dns.TypeHTTPS, dns.TypeSPF, dns.TypeCAA}
+ 	apexBitmap       = [...]uint16{dns.TypeA, dns.TypeNS, dns.TypeSOA, dns.TypeHINFO, dns.TypeMX, dns.TypeTXT, dns.TypeAAAA, dns.TypeLOC, dns.TypeSRV, dns.TypeCERT, dns.TypeSSHFP, dns.TypeRRSIG, dns.TypeNSEC, dns.TypeDNSKEY, dns.TypeTLSA, dns.TypeHIP, dns.TypeOPENPGPKEY, dns.TypeSPF}
+ )
+ 
+-// filter14 filters out t from bitmap (if it exists). If mt is not an NODATA response, just return the entire bitmap.
+-func filter14(t uint16, bitmap [14]uint16, mt response.Type) []uint16 {
++// filter20 filters out t from bitmap (if it exists). If mt is not an NODATA response, just return the entire bitmap.
++func filter20(t uint16, bitmap [20]uint16, mt response.Type) []uint16 {
+ 	if mt != response.NoData && mt != response.NameError || t == dns.TypeNSEC {
+ 		return zoneBitmap[:]
+ 	}
+diff --git a/plugin/dnssec/black_lies_bitmap_test.go b/plugin/dnssec/black_lies_bitmap_test.go
+index 4e9a10c..d84a209 100644
+--- a/plugin/dnssec/black_lies_bitmap_test.go
++++ b/plugin/dnssec/black_lies_bitmap_test.go
+@@ -62,3 +62,42 @@ func testTLSAMsg() *dns.Msg {
+ 		Ns:       []dns.RR{test.SOA("example.org.	1800	IN	SOA	linode.example.org. miek.example.org. 1461471181 14400 3600 604800 14400")},
+ 	}
+ }
++
++// A NODATA answer below the apex must not deny the types a name commonly holds. Validators with
++// aggressive negative caching (RFC 8198) use the NSEC of an A NODATA to answer later queries.
++func TestBlackLiesBitmapNoDataKeepsCommonTypes(t *testing.T) {
++	d, rm1, rm2 := newDnssec(t, []string{"example.org."})
++	defer rm1()
++	defer rm2()
++
++	m := testTLSAMsg()
++	m.Question[0] = dns.Question{Name: "host.example.org.", Qclass: dns.ClassINET, Qtype: dns.TypeA}
++	state := request.Request{Req: m, Zone: "example.org."}
++	m = d.Sign(state, time.Now().UTC(), server)
++
++	var nsec *dns.NSEC
++	for _, r := range m.Ns {
++		if r.Header().Rrtype == dns.TypeNSEC {
++			nsec = r.(*dns.NSEC)
++		}
++	}
++	if nsec == nil {
++		t.Fatal("Expected NSEC, got none")
++	}
++	present := map[uint16]bool{}
++	for _, b := range nsec.TypeBitMap {
++		present[b] = true
++	}
++	for _, want := range []uint16{dns.TypeMX, dns.TypeCAA, dns.TypePTR, dns.TypeNAPTR, dns.TypeSVCB, dns.TypeHTTPS, dns.TypeTXT, dns.TypeAAAA} {
++		if !present[want] {
++			t.Errorf("Type %s should be present in the type bitmap: %v", dns.TypeToString[want], nsec.TypeBitMap)
++		}
++	}
++	// The queried type is denied. CNAME would invalidate the NODATA proof, and NS without SOA
++	// would mark a delegation.
++	for _, deny := range []uint16{dns.TypeA, dns.TypeCNAME, dns.TypeNS, dns.TypeSOA} {
++		if present[deny] {
++			t.Errorf("Type %s should not be present in the type bitmap: %v", dns.TypeToString[deny], nsec.TypeBitMap)
++		}
++	}
++}
