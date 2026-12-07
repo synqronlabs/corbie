@@ -53,32 +53,57 @@ func newEdgeBus(t *testing.T) *edgeBus {
 	require.NoError(t, spool.CreateBucket(ctx, js, spool.BucketConfig{MaxAge: time.Hour, MaxBytes: 64 << 20, Replicas: 1}))
 	store, err := spool.Open(ctx, js)
 	require.NoError(t, err)
+	b := &edgeBus{client: client, url: url, js: js, spool: store}
+	b.poolID = b.addPool(t)
+	return b
+}
+
+// addPool creates a pool stream and its shared consumer.
+func (b *edgeBus) addPool(t *testing.T) uuid.UUID {
+	t.Helper()
+	ctx := t.Context()
 	poolID := uuid.New()
-	require.NoError(t, client.EnsurePoolStream(ctx, poolID))
+	require.NoError(t, b.client.EnsurePoolStream(ctx, poolID))
 	consumer := messaging.PoolConsumerConfig()
 	consumer.AckWait = ackWait
-	stream, err := js.Stream(ctx, messaging.PoolStreamName(poolID))
+	stream, err := b.js.Stream(ctx, messaging.PoolStreamName(poolID))
 	require.NoError(t, err)
 	_, err = stream.CreateOrUpdateConsumer(ctx, consumer)
 	require.NoError(t, err)
-	return &edgeBus{client: client, url: url, js: js, spool: store, poolID: poolID}
+	return poolID
 }
 
 // configure writes an agent's configuration: one active IP in the bus's pool.
 func (b *edgeBus) configure(t *testing.T, agentID uuid.UUID, ip string) {
 	t.Helper()
+	b.configurePools(t, agentID, map[string]uuid.UUID{ip: b.poolID})
+}
+
+// configurePools writes an agent's configuration: each active IP in its pool.
+func (b *edgeBus) configurePools(t *testing.T, agentID uuid.UUID, pools map[string]uuid.UUID) {
+	t.Helper()
 	kv, err := b.js.KeyValue(t.Context(), messaging.EdgeAgentsBucket)
 	require.NoError(t, err)
-	value, err := proto.Marshal(&events.EdgeAgentConfig{AgentId: agentID.String(), Generation: 1, Ips: []*events.AgentIP{{
-		PublicIp: ip, PoolId: b.poolID.String(), Status: events.AgentIPStatus_AGENT_IP_STATUS_ACTIVE,
-	}}})
+	config := &events.EdgeAgentConfig{AgentId: agentID.String(), Generation: 1}
+	for ip, poolID := range pools {
+		config.Ips = append(config.Ips, &events.AgentIP{
+			PublicIp: ip, PoolId: poolID.String(), Status: events.AgentIPStatus_AGENT_IP_STATUS_ACTIVE,
+		})
+	}
+	value, err := proto.Marshal(config)
 	require.NoError(t, err)
 	_, err = kv.Put(t.Context(), messaging.AgentConfigKey(agentID), value)
 	require.NoError(t, err)
 }
 
-// publishTask stores a message and publishes its task to the pool.
+// publishTask stores a message and publishes its task to the bus's pool.
 func (b *edgeBus) publishTask(t *testing.T, tenantID uuid.UUID) *events.SmtpEgressTask {
+	t.Helper()
+	return b.publishTaskTo(t, b.poolID, tenantID)
+}
+
+// publishTaskTo stores a message and publishes its task to a pool.
+func (b *edgeBus) publishTaskTo(t *testing.T, poolID, tenantID uuid.UUID) *events.SmtpEgressTask {
 	t.Helper()
 	messageID := uuid.New()
 	key := objectkey.SpoolKey(tenantID, time.Now(), messageID)
@@ -95,7 +120,7 @@ func (b *edgeBus) publishTask(t *testing.T, tenantID uuid.UUID) *events.SmtpEgre
 		DeliveryTarget: &events.SmtpDeliveryTarget{Target: &events.SmtpDeliveryTarget_DirectMx{DirectMx: &events.DirectMxDelivery{}}},
 		HeaderBlock:    []byte("Message-ID: <" + messageID.String() + "@example.com>\r\n"),
 	}
-	require.NoError(t, b.client.Publish(t.Context(), messaging.PoolSubject(b.poolID), task))
+	require.NoError(t, b.client.Publish(t.Context(), messaging.PoolSubject(poolID), task))
 	return task
 }
 
@@ -164,6 +189,12 @@ type runningAgent struct {
 func (b *edgeBus) startAgent(t *testing.T, agentID uuid.UUID, ip string, transport smtp.Transport) *runningAgent {
 	t.Helper()
 	b.configure(t, agentID, ip)
+	return b.runAgent(t, agentID, transport, 4)
+}
+
+// runAgent runs an already configured agent with maxConcurrent slots, 4 in flight per IP.
+func (b *edgeBus) runAgent(t *testing.T, agentID uuid.UUID, transport smtp.Transport, maxConcurrent int) *runningAgent {
+	t.Helper()
 	conn, err := nats.Connect(b.url)
 	require.NoError(t, err)
 	t.Cleanup(conn.Close)
@@ -183,7 +214,7 @@ func (b *edgeBus) startAgent(t *testing.T, agentID uuid.UUID, ip string, transpo
 	})
 	require.NoError(t, err)
 	agent, err := NewAgent(AgentConfig{
-		AgentID: agentID, MaxConcurrent: 4, MaxInFlightPerIP: 4, FetchWait: time.Second, TaskTimeout: 3 * time.Second,
+		AgentID: agentID, MaxConcurrent: maxConcurrent, MaxInFlightPerIP: 4, FetchWait: time.Second, TaskTimeout: 3 * time.Second,
 		ReportInterval: time.Minute, CountersInterval: time.Minute, Resolver: noDNS{},
 	}, js, sender, publisher, holds, nil)
 	require.NoError(t, err)
@@ -243,6 +274,28 @@ func TestAgentKeepsItsPoolsForAnUnchangedConfiguration(t *testing.T) {
 	b.configure(t, agentID, "192.0.2.9")
 	require.Eventually(t, func() bool { return running.agent.Pools()[b.poolID] != first },
 		30*time.Second, 50*time.Millisecond, "a changed configuration still does")
+}
+
+// Idle pools must not hold the machine's slots between them: with three pools whose IPs could
+// each take 4 deliveries and only 4 slots on the machine, a task in the third pool is still
+// delivered while the other two pools' streams stay empty.
+func TestAgentIdlePoolsLeaveSlotsForABusyOne(t *testing.T) {
+	b := newEdgeBus(t)
+	quiet1, quiet2 := b.addPool(t), b.addPool(t)
+	agentID := uuid.New()
+	b.configurePools(t, agentID, map[string]uuid.UUID{"192.0.2.1": quiet1, "192.0.2.2": quiet2, "192.0.2.3": b.poolID})
+	transport := &blockingTransport{started: make(chan string, 1), result: smtp.DeliveryResult{Status: smtp.DeliveryStatusDelivered}}
+	running := b.runAgent(t, agentID, transport, 4)
+	require.Eventually(t, func() bool { return len(running.agent.Pools()) == 3 },
+		30*time.Second, 50*time.Millisecond, "the agent starts its three pools")
+
+	task := b.publishTask(t, uuid.New())
+	select {
+	case id := <-transport.started:
+		assert.Equal(t, task.GetMetadata().GetTaskId(), id)
+	case <-time.After(20 * time.Second):
+		t.Fatal("the busy pool's task was not delivered while two idle pools held the machine's slots")
+	}
 }
 
 // An agent that dies holding a task leaves it to be redelivered to another agent, not lost.

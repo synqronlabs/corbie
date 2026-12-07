@@ -3,6 +3,7 @@ package edge
 import (
 	"context"
 	"errors"
+	"math"
 	"sync"
 	"time"
 
@@ -67,9 +68,14 @@ func (s *slots) give(n int) {
 }
 
 // fetchLoop delivers one pool's tasks until ctx ends.
+//
+// A pool whose last fetch found nothing reserves one slot for the next, not as many as its IPs
+// may send: the machine's slots are shared by every pool, and an idle pool that held them all
+// through each wait would starve the others.
 func (a *Agent) fetchLoop(ctx context.Context, poolID uuid.UUID, pool *Pool, deliveries *sync.WaitGroup) {
 	logger := a.logger.With("pool_id", poolID.String())
 	var consumer jetstream.Consumer
+	idle := true
 	for ctx.Err() == nil {
 		if consumer == nil {
 			var err error
@@ -79,11 +85,17 @@ func (a *Agent) fetchLoop(ctx context.Context, poolID uuid.UUID, pool *Pool, del
 				continue
 			}
 		}
-		reservations := a.reserve(ctx, poolID, pool)
+		limit := math.MaxInt
+		if idle {
+			limit = 1
+		}
+		reservations := a.reserve(ctx, poolID, pool, limit)
 		if len(reservations) == 0 {
 			continue
 		}
-		if err := a.fetch(ctx, consumer, poolID, reservations, deliveries); err != nil {
+		fetched, err := a.fetch(ctx, consumer, poolID, reservations, deliveries)
+		idle = fetched == 0
+		if err != nil {
 			logger.WarnContext(ctx, "edge fetch failed", "err", err)
 			sleep(ctx, fetchErrorWait)
 		}
@@ -91,15 +103,15 @@ func (a *Agent) fetchLoop(ctx context.Context, poolID uuid.UUID, pool *Pool, del
 }
 
 // reserve waits until the pool may send and the machine has room, then reserves an IP and a slot
-// for each task it may start now. It returns nothing when ctx ends.
-func (a *Agent) reserve(ctx context.Context, poolID uuid.UUID, pool *Pool) []*Reservation {
+// for each task it may start now, at most limit. It returns nothing when ctx ends.
+func (a *Agent) reserve(ctx context.Context, poolID uuid.UUID, pool *Pool, limit int) []*Reservation {
 	for ctx.Err() == nil {
 		ready, wait, err := pool.Ready(a.now())
 		if err != nil {
 			sleep(ctx, idleWait)
 			continue
 		}
-		taken := a.slots.take(ready)
+		taken := a.slots.take(min(ready, limit))
 		var reservations []*Reservation
 		for range taken {
 			reservation, _, err := pool.Reserve(a.now())
@@ -140,8 +152,8 @@ func (a *Agent) waitForCapacity(ctx context.Context, pool *Pool, ready int, wait
 }
 
 // fetch fetches up to one task per reservation and starts a delivery for each, returning the
-// reservations no task arrived for.
-func (a *Agent) fetch(ctx context.Context, consumer jetstream.Consumer, poolID uuid.UUID, reservations []*Reservation, deliveries *sync.WaitGroup) error {
+// reservations no task arrived for. It returns how many tasks it fetched.
+func (a *Agent) fetch(ctx context.Context, consumer jetstream.Consumer, poolID uuid.UUID, reservations []*Reservation, deliveries *sync.WaitGroup) (int, error) {
 	used := 0
 	defer func() {
 		for _, unused := range reservations[used:] {
@@ -151,7 +163,7 @@ func (a *Agent) fetch(ctx context.Context, consumer jetstream.Consumer, poolID u
 	}()
 	batch, err := consumer.Fetch(len(reservations), jetstream.FetchMaxWait(a.cfg.FetchWait))
 	if err != nil {
-		return err
+		return 0, err
 	}
 	for msg := range batch.Messages() {
 		reservation := reservations[used]
@@ -169,9 +181,9 @@ func (a *Agent) fetch(ctx context.Context, consumer jetstream.Consumer, poolID u
 		})
 	}
 	if err := batch.Error(); err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, jetstream.ErrNoMessages) {
-		return err
+		return used, err
 	}
-	return nil
+	return used, nil
 }
 
 // reservedSource is a reserved IP as the delivery core's source.

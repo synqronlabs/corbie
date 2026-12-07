@@ -218,7 +218,9 @@ binary. It depends on NATS only.
 - **One fetch loop per pool** it holds IPs in. A loop sends only from that pool's IPs and fetches only
   as many tasks as those IPs' warmup allowance, per-destination throttles, and free capacity
   permit. Machine-wide resources (CPU, file descriptors, connections) have their own caps, so one
-  busy pool cannot starve another on the same machine.
+  busy pool cannot starve another on the same machine. A loop whose last fetch found nothing
+  reserves one delivery slot for the next fetch rather than one per task its IPs may send, so idle
+  pools cannot hold every slot between them.
 - **Delivering a task.** Read the message from `SPOOL`, resolve MX, open or reuse a connection from
   the chosen IP with raven, apply TLS requirements (STARTTLS, `REQUIRETLS`, MTA-STS, DANE), and
   stream the task's header block followed by the stored message. Send in-progress acknowledgements
