@@ -101,6 +101,18 @@ func TestRunSkipsDownloadedCharts(t *testing.T) {
 	}
 }
 
+func TestRunSkipsLocalStackState(t *testing.T) {
+	n, out := runTree(t, map[string]string{
+		termsFile:                         testTerms,
+		"deploy/local/.state/local.yaml":  "billing: true\n",
+		"deploy/local/kustomization.yaml": "resources: []\n",
+		"deploy/other/.state/config.yaml": "billing: true\n",
+	})
+	if n != 1 || !strings.Contains(out, "deploy/other/.state/config.yaml") {
+		t.Fatalf("want only the local stack's generated state skipped; got %d:\n%s", n, out)
+	}
+}
+
 func TestRunRejectsAllowEntryWithoutReason(t *testing.T) {
 	root := writeTree(t, map[string]string{termsFile: testTerms, allowFile: "bus/** | billing |\n"})
 	if _, err := run(root); err == nil {

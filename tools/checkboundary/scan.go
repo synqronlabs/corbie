@@ -38,6 +38,10 @@ func downloadedDir(rel string, d fs.DirEntry) bool {
 	return d.IsDir() && d.Name() == "charts" && strings.HasPrefix(rel, "deploy/")
 }
 
+// localStateDir is where make dev-up writes the local stack's generated keys and rendered
+// manifests. It is gitignored, and the third-party CRDs rendered into it are not core's code.
+const localStateDir = "deploy/local/.state"
+
 // A finding is one occurrence of a term on one line of one file.
 type finding struct {
 	path string // slash-separated, relative to the core root
@@ -57,7 +61,8 @@ func scanTree(root string, terms []term) ([]finding, error) {
 			return err
 		}
 		rel = filepath.ToSlash(rel)
-		if exempt[rel] || (d.IsDir() && skippedDirs[d.Name()]) || downloadedDir(rel, d) {
+		if exempt[rel] || (d.IsDir() && skippedDirs[d.Name()]) || downloadedDir(rel, d) ||
+			rel == localStateDir {
 			if d.IsDir() {
 				return filepath.SkipDir
 			}
