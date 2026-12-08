@@ -141,10 +141,13 @@ Rules:
   it. This is the spool content contract.
 - **Retention and bytes are separate budgets, and both are pinned.** Retention is at least the maximum
   task lifetime plus the raw-message download window plus a day of margin, because object chunks
-  expire individually and a late retry must never read a partially expired object. `MaxBytes` is
-  capped so that a lost replica can be rebuilt from its peers inside the recovery target: rebuild
-  copy time, not disk, is what bounds the spool. Size from `accepted messages/day × average size ×
-  retention days`, multiplied by the stream replica count.
+  expire individually and a late retry must never read a partially expired object. The default is 96
+  hours: a 24 hour task lifetime, the 25 hour raw-message download token, and a day of margin. The
+  hosted scanner reads the spool when it consumes `OUTCOMES`, so its backlog must stay inside that
+  window; an object that expired before the scan is a lost sample. `MaxBytes` is capped so that a
+  lost replica can be rebuilt from its peers inside the recovery target: rebuild copy time, not
+  disk, is what bounds the spool. Size from `accepted messages/day × average size × retention days`,
+  multiplied by the stream replica count.
 - **Storage latency bounds large messages.** An object is written as sequential 128 KiB chunk
   commits, so a 100 MiB message is roughly 800 synchronous commits before `250`. Network block
   storage at a few thousand IOPS (gp3's baseline) turns that into a queue at volume; node-local

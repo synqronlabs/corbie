@@ -6,10 +6,12 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"corbie.sh/config"
 	"corbie.sh/natsauth"
 )
 
@@ -77,4 +79,14 @@ func TestNatsCommandRefusesAnInvalidServiceUser(t *testing.T) {
 	cmd := natsCommand([]natsauth.ServiceUser{{Name: "mta", Publish: []string{"a.b"}}})
 	err := cmd.Run(context.Background(), Env{Program: "corbie", Stdout: &stdout, Stderr: &stderr}, []string{"--output-dir", t.TempDir()})
 	require.Error(t, err)
+}
+
+// The spool must outlast every reader plus a day of margin, or an object chunk can expire
+// while a task or a raw-message download still needs it (core/docs/design/delivery.md,
+// "The spool"). The longest readers are the 24 hour egress and archive tasks and the
+// 25 hour raw-message download token.
+func TestDefaultSpoolMaxAgeOutlastsTheLongestReader(t *testing.T) {
+	const longestTaskAge = 24 * time.Hour
+	downloadWindow := time.Duration(config.DefaultMailNotifyTokenTTLSeconds) * time.Second
+	assert.GreaterOrEqual(t, defaultSpoolMaxAge, longestTaskAge+downloadWindow+24*time.Hour)
 }

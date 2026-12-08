@@ -35,6 +35,12 @@ const (
 	natsCredsFile  = "credentials.env"
 	natsDirMode    = 0o700
 	natsFileMode   = 0o600
+
+	// defaultSpoolMaxAge is the SPOOL object-store retention. It must outlast the
+	// longest reader plus a day of margin (core/docs/design/delivery.md, "The spool"):
+	// the 24 hour egress and archive task lifetime, the 25 hour raw-message download
+	// token, and a day.
+	defaultSpoolMaxAge = 96 * time.Hour
 )
 
 // natsCommand renders core's NATS users and the users a binary built on core adds
@@ -62,7 +68,7 @@ func runNats(ctx context.Context, env Env, args []string, users ...natsauth.Serv
 	caFile := fs.String("ca-file", natsTierCAFile, "CA file the client tier uses for the hub")
 	hubURL := fs.String("hub-url", "nats://nats:4222", "hub URL written to the service credentials")
 	tierURL := fs.String("tier-url", "nats://nats-client-headless:4222", "client tier URL written to the service credentials")
-	spoolMaxAge := fs.Duration("spool-max-age", 14*24*time.Hour, "SPOOL object-store retention")
+	spoolMaxAge := fs.Duration("spool-max-age", defaultSpoolMaxAge, "SPOOL object-store retention")
 	spoolMaxBytes := fs.Int64("spool-max-bytes", 2<<30, "SPOOL object-store byte budget")
 	ensurePool := fs.String("ensure-pool", "", "create these comma-separated pool egress streams and consumers after bootstrap")
 	edgeAgent := fs.String("edge-agent", "", "seed this edge agent's configuration (with --edge-ip and --edge-pool)")
