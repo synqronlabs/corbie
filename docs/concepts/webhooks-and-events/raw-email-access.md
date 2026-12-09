@@ -1,0 +1,123 @@
+---
+title: Event Payloads & Raw Email Access
+description: Inspect the shared v1 acceptance payload and download full RFC 5322 (.eml) messages using single-message scoped Bearer JWTs.
+sidebar:
+  order: 4
+---
+
+`accepted` events on the [Client Notification Stream](client-notification-stream.md) use the v1 JSON payload below for both listener types; only MTA listeners carry the `raw_email` block.
+
+Rather than stuffing multi-megabyte attachments into JSON bodies, Corbie delivers structured metadata, decoded headers, and a **`raw_email` access block** containing a signed, single-message `Bearer` JWT so your workers can stream the original `.eml` bytes on demand.
+
+## Example `accepted` payload
+
+```json
+{
+  "task_id": "01958f45-1200-7a10-9c00-abcdef123456",
+  "tenant_id": "01958f00-1111-7000-8000-abcdef012345",
+  "listener_id": "01958f12-4b00-7e00-8a00-556677889900",
+  "message_ref": "01958f45-11f0-7a10-9c00-abcdef654321",
+  "attempt": 1,
+  "accepted_at_utc": 1760544100,
+  "occurred_at_utc": 1760544101,
+  "routing_decision": {
+    "terminal_action": "TERMINAL_ACTION_TYPE_RELAY",
+    "used_listener_default": false,
+    "script_revision_id": "01958f20-0001-7000-8000-111122223333",
+    "script_revision": 7,
+    "intents": [{ "kind": "archive.s3", "ref": "inbound-archive", "key": "support/2026/10/msg.eml" }],
+    "log": ["score 0.4 from sender.org"]
+  },
+  "verdicts": {
+    "action": "no action",
+    "score": 0.4,
+    "required_score": 6.0,
+    "is_spam": false,
+    "has_malware": false,
+    "malware_names": [],
+    "is_skipped": false,
+    "error": ""
+  },
+  "envelope": {
+    "mail_from": "customer@sender.org",
+    "rcpt_to": ["support@acme.com"]
+  },
+  "message": {
+    "subject": "Question about invoice #2049",
+    "from": ["Pat Taylor <customer@sender.org>"],
+    "to": ["Acme Support <support@acme.com>"],
+    "message_id": "<9f8a7b6c@sender.org>",
+    "date": "Thu, 16 Oct 2026 16:01:40 +0000"
+  },
+  "headers": [
+    { "name": "Content-Type", "value": "multipart/mixed; boundary=\"bcaec5\"" },
+    { "name": "Date", "value": "Thu, 16 Oct 2026 16:01:40 +0000" },
+    { "name": "From", "value": "Pat Taylor <customer@sender.org>" },
+    { "name": "Message-ID", "value": "<9f8a7b6c@sender.org>" },
+    { "name": "Subject", "value": "Question about invoice #2049" },
+    { "name": "To", "value": "Acme Support <support@acme.com>" }
+  ],
+  "raw_email": {
+    "url": "@@RAW_EMAIL_BASE_URL@@/messages/01958f45-1200-7a10-9c00-abcdef123456.eml",
+    "token_type": "Bearer",
+    "access_token": "<single-message JWT>",
+    "expires_at_utc": 1760634101,
+    "size_bytes": 48290,
+    "sha256_hex": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "content_type": "multipart/mixed"
+  }
+}
+```
+
+## Downloading and verifying the raw `.eml` message
+
+On MTA listeners, both `headers[]` and the downloadable `.eml` include an `Authentication-Results` header prepended by the receiving MTA. Its authserv-id is the listener's `smtp_mta.domain` (for example `@@SMTP_SUBMISSION_HOST@@`), and it reports exactly the SPF, DKIM, DMARC, and ARC verdicts the routing script saw in `mail.auth`. Only that authserv-id is authoritative; any `Authentication-Results` header already present in the message came from an earlier hop.
+
+The `raw_email` block is populated on **MTA listener** `accepted` events:
+
+- **Scoped to a single message:** The `access_token` is an HS256 JWT bound strictly to `(tenant_id, listener_id, task_id, sha256_hex)`. It cannot be used to read any other message.
+- **25-hour lifetime:** By default the token lives 25 hours (the operator of your installation can change it), deliberately longer than the 24-hour notification stream retention, so a worker catching up on a backlog can still download the raw message.
+- **Integrity check:** Always verify that the downloaded byte stream matches `raw_email.sha256_hex`. The first-party mail SDKs download, verify the declared size and SHA-256 digest, and parse the message in one call.
+
+```ts title="TypeScript (@corbie-js/mail/mime)"
+import { fetchAndParseRawEmail } from "@corbie-js/mail/mime";
+
+// `event.accepted.rawEmail` from an `accepted` notification event.
+const email = await fetchAndParseRawEmail(event.accepted.rawEmail);
+console.log(email.subject, email.attachments.length);
+```
+
+```python title="Python (corbie.mime)"
+from corbie.mime import fetch_and_parse_raw_email
+
+email = fetch_and_parse_raw_email(event.accepted.raw_email)
+print(email.subject, len(email.attachments))
+```
+
+```go title="Go (corbie-go/mail/mime)"
+email, err := mime.FetchAndParseRawEmail(ctx, event.Accepted.RawEmail, nil)
+if err != nil {
+    return err
+}
+for _, attachment := range email.Attachments {
+    log.Printf("%s (%s), inline=%t", attachment.Filename, attachment.ContentType, attachment.Inline)
+}
+```
+
+```java title="Java (sh.corbie:mail)"
+// `message` is the AcceptedMessage from an inbound `accepted` event.
+ParsedEmail parsed = message.parse();   // downloads, verifies size + SHA-256, and parses
+System.out.println(parsed.subject());
+for (Attachment file : parsed.attachments()) {
+    System.out.println(file.filename() + " (" + file.size() + " bytes)");
+}
+```
+
+```sh title="curl"
+curl -sS -fL "$RAW_EMAIL_URL" \
+  -H "Authorization: Bearer $RAW_EMAIL_ACCESS_TOKEN" \
+  -o message.eml
+
+# Verify SHA-256 integrity
+echo "$RAW_EMAIL_SHA256_HEX  message.eml" | sha256sum -c -
+```

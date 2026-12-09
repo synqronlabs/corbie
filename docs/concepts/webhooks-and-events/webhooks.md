@@ -1,0 +1,172 @@
+---
+title: Webhook Endpoints & Signatures
+description: Register HTTPS webhook endpoints that routing scripts call with corbie.http, verify HMAC-SHA256 request signatures, and rotate signing secrets.
+sidebar:
+  order: 3
+---
+
+A **Webhook Endpoint** (`webhook_ref`) is an HTTPS URL plus a signing secret, registered in your workspace. A [routing script](../routing-and-actions/routing-scripts.md) names it under `deps.endpoint` and calls it with `corbie.http` to ask your service for a decision while a message is being received, for example a risk score, a mailbox lookup, or a custom notification.
+
+> [!NOTE]
+> **Delivering mail to your application**
+>
+> Endpoints are not a delivery channel. To receive every accepted message (with a signed link to the raw `.eml`) and every delivery attempt, read the listener's durable [Client Notification Stream](client-notification-stream.md). The earlier `DELIVER_WEBHOOK` and `NOTIFY_WEBHOOK` routing actions were replaced by that stream.
+
+## Destination safety requirements
+
+Every endpoint URL must:
+
+- Use **`https://`** with a publicly routable hostname. TLS certificates are always verified.
+- Never resolve to loopback (`127.0.0.0/8`, `::1`), private RFC 1918/4193 ranges, link-local, or cloud metadata ranges (checked at configuration time and again at connection time, after resolving).
+- Answer directly: HTTP `3xx` redirects are never followed.
+
+A script chooses the method, query parameters, body (up to 32 KiB), and a small set of request headers (`accept`, `accept-language`, `content-type`, `idempotency-key`, and `x-*` names other than `x-corbie-*`). It can never change the URL, and it never sees the signing secret.
+
+## What a call looks like
+
+Each `corbie.http` call is one signed request, made while the SMTP client waits:
+
+| Header | Example | Meaning |
+| --- | --- | --- |
+| `X-Corbie-Webhook-ID` | `01958f40-9a10-7c22-8f00-112233445566` | A unique ID for this request. |
+| `X-Corbie-Timestamp` | `1760544002` | Unix timestamp (seconds) when the request was signed. |
+| `X-Corbie-Signature-Kid` | `whk_01958f3a` | Identifier of the signing secret version used. |
+| `X-Corbie-Signature` | `sha256=8f4c...` | Hex-encoded HMAC-SHA256 digest of the canonical request string. |
+| `X-Corbie-Listener` | `01958f30-...` | The listener whose script made the call. Not signed. |
+| `X-Corbie-Revision` | `01958f31-...` | The script revision that made the call. Not signed. |
+
+Answer within the script's `timeout_ms` (100 ms by default, at most 800 ms). Corbie reads at most 64 KiB of the response and parses it as JSON when it can. A per-endpoint circuit breaker stops calling an endpoint that keeps failing, so the script's `error` branch runs at once instead of waiting for a timeout on every message.
+
+## Signature verification
+
+Corbie computes the HMAC-SHA256 digest using your endpoint's 256-bit signing secret over six newline-separated (`\n`) components:
+
+```text
+<X-Corbie-Timestamp>\n
+<X-Corbie-Webhook-ID>\n
+<HTTP-Method-Uppercase>\n
+<Lowercase-Host[:Port]>\n
+<Escaped-Path[?Raw-Query]>\n
+<Lowercase-SHA256-Hex-Of-Raw-Request-Body>
+```
+
+The examples below answer the `risk-check` call from [Writing Routing Scripts](../routing-and-actions/routing-scripts.md#calling-your-service-with-corbiehttp). The first-party mail SDKs implement this check, including the timestamp window (±5 minutes by default), a body-size limit, constant-time comparison, and per-key secrets for rotation. Pass them the **raw** request body and the **public** URL the request was sent to:
+
+```ts title="TypeScript (@corbie-js/mail/webhook)"
+import { Hono } from "hono";
+import { Verifier, WebhookError } from "@corbie-js/mail/webhook";
+
+const verifier = new Verifier({ secret: process.env.CORBIE_ENDPOINT_SECRET! });
+const app = new Hono();
+
+app.post("/corbie/risk-check", async (c) => {
+  try {
+    await verifier.verify(c.req.raw); // any Fetch API Request
+  } catch (error) {
+    return c.body(null, error instanceof WebhookError ? error.status : 500);
+  }
+  // The body is whatever your script sent: here, { from } from the risk-check example.
+  const { from } = await c.req.json();
+  return c.json({ verdict: (await isBlocked(from)) ? "block" : "allow" });
+});
+```
+
+```python title="Python (corbie.webhook)"
+import os
+
+from flask import Flask, request
+from corbie.errors import InvalidSignatureError, WebhookError
+from corbie.webhook import Verifier, WebhookRequest
+
+verifier = Verifier(secret=os.environ["CORBIE_ENDPOINT_SECRET"])
+app = Flask(__name__)
+
+@app.post("/corbie/risk-check")
+def risk_check():
+    try:
+        verifier.verify(WebhookRequest.create(
+            method=request.method,
+            url=request.url,
+            headers=dict(request.headers),
+            body=request.get_data(),
+        ))
+    except InvalidSignatureError:
+        return "", 401
+    except WebhookError:
+        return "", 400
+    sender = request.get_json()["from"]
+    return {"verdict": "block" if is_blocked(sender) else "allow"}
+```
+
+```go title="Go (corbie-go/mail/webhook)"
+verifier, err := webhook.NewVerifier(webhook.WithSecret(os.Getenv("CORBIE_ENDPOINT_SECRET")))
+if err != nil {
+    log.Fatal(err)
+}
+
+http.HandleFunc("POST /corbie/risk-check", func(w http.ResponseWriter, r *http.Request) {
+    if err := verifier.Verify(r); err != nil {
+        status := http.StatusBadRequest
+        switch {
+        case errors.Is(err, webhook.ErrInvalidSignature):
+            status = http.StatusUnauthorized
+        case errors.Is(err, webhook.ErrBodyTooLarge):
+            status = http.StatusRequestEntityTooLarge
+        }
+        http.Error(w, "invalid request", status)
+        return
+    }
+    // Verify leaves the body readable; your script decides its schema.
+    var check struct {
+        From string `json:"from"`
+    }
+    if err := json.NewDecoder(r.Body).Decode(&check); err != nil {
+        http.Error(w, "bad payload", http.StatusBadRequest)
+        return
+    }
+    verdict := "allow"
+    if isBlocked(check.From) {
+        verdict = "block"
+    }
+    json.NewEncoder(w).Encode(map[string]string{"verdict": verdict})
+})
+```
+
+```java title="Java (sh.corbie:mail)"
+WebhookVerifier verifier = WebhookVerifier.builder()
+        .secret(System.getenv("CORBIE_ENDPOINT_SECRET"))
+        .build();
+
+// In your handler: the method, public URL, headers, and exact raw body.
+try {
+    verifier.verify(method, requestUri, headers, rawBody);
+} catch (InvalidSignatureException e) {
+    return; // answer 401 Unauthorized
+}
+// The body is yours to decode after verification.
+```
+
+Without an SDK, check that `X-Corbie-Timestamp` is within an acceptable window (such as ±300 seconds), recompute the digest over the exact bytes you received, and compare it to `X-Corbie-Signature` in constant time. The signing secret is used as literal key bytes; do not base64-decode it.
+
+Behind a proxy, rebuild the public host and path the request was sent to before verifying. `X-Corbie-Listener` and `X-Corbie-Revision` are useful for logging and routing your own handler, but they are outside the signature, so never authorize on them alone.
+
+## Calling a third-party API
+
+Some services you may want a script to ask, such as a hosted classification model, are not yours to change: they authenticate with an API key and cannot verify Corbie's signature. Store the key on the endpoint instead:
+
+```bash
+curl -X PUT "@@CONTROL_PLANE_BASE_URL@@/v1/tenants/${slug}/webhook-endpoints/${endpoint_id}/credential" \
+  -H "Authorization: Bearer $CORBIE_API_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"header": "Authorization", "value": "Bearer '"$VENDOR_API_KEY"'"}'
+```
+
+From then on, every `corbie.http` call to that endpoint carries the stored header and is **not signed**, and no `X-Corbie-` headers are sent to the third party. The header is `Authorization` (the default) or an `X-` header such as `X-API-Key`. The value is write-only: scripts cannot read or override it, it never appears in simulation traces or logs, and the API never returns it. On the dashboard, use **Set API credential** in the endpoint's menu. Setting it again replaces it, `DELETE …/credential` removes it so calls are signed again, and either change reaches running listeners within 30 seconds. Both need the `webhook_endpoints.write` and `credentials.write` scopes.
+
+Only point a credentialed endpoint at a service you trust with the content your script sends it.
+
+## Secret rotation
+
+Rotate an endpoint's signing secret with `POST /v1/tenants/{slug}/webhook-endpoints/{endpoint_id}/rotate-secret`. The new secret is shown once. During cutover, configure the verifier with both secrets keyed by their `X-Corbie-Signature-Kid` (`keys` in TypeScript and Python, `WithKey` in Go, `.key(kid, secret)` in Java), then drop the old one once traffic has moved.
+
+While a published routing script declares an endpoint, it cannot be deactivated or deleted. Remove it from the script's `deps` and publish first.

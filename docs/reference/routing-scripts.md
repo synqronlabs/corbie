@@ -1,0 +1,136 @@
+---
+title: Routing Scripts Reference
+description: The deps manifest, the corbie/mail/v1 facts, every corbie effect and helper with its arguments, the limits, and the routing script API.
+sidebar:
+  order: 2
+---
+
+This reference lists everything a routing script can use. For the model and worked examples, see [Writing Routing Scripts](../concepts/routing-and-actions/routing-scripts.md).
+
+A script is Lua 5.4 source that defines `function handle(mail, corbie)`. The standard `string`, `table`, `math`, and `utf8` libraries are available; `os`, `io`, `package`, `debug`, `require`, `load`, `dofile`, and `coroutine` are not.
+
+## `deps` manifest
+
+The first statement may declare `local deps = { … }`, a literal table whose keys are kinds and whose values are lists of string literals:
+
+| Kind | Resolves to | Checked on save and publish |
+| --- | --- | --- |
+| `forward` | SMTP forward destinations (`destination_ref`) | verified |
+| `relay` | SMTP relays (`relay_ref`) | active |
+| `storage` | storage integrations (`storage_ref`) | active |
+| `endpoint` | webhook endpoints (`webhook_ref`) | active |
+| `template` | auto-reply templates (`template_ref`) | active, with a DKIM-verified exact `From` domain |
+| `pool` | dedicated IP pools, by lease `ref` | leased to the workspace, on the listener's traffic class |
+| `sets` | recipient sets (`set_ref`) | exists |
+
+Names use letters, digits, `.`, `_`, and `-`. An effect that names something not declared under its kind faults.
+
+## Facts: `mail` (`corbie/mail/v1`)
+
+| Field | Type | Listener |
+| --- | --- | --- |
+| `mail.schema` | `string` | both |
+| `mail.listener.id` / `.type` / `.stream` / `.display_name` | `string` | both |
+| `mail.tenant.id` / `.slug` | `string` | both |
+| `mail.message.ref` | `string` | both |
+| `mail.message.size_bytes` / `.header_bytes` / `.body_bytes` | `integer` | both |
+| `mail.message.subject` / `.message_id` / `.date` / `.body_type` | `string` | both |
+| `mail.message.has_8bit` / `.is_mime` | `boolean` | both |
+| `mail.message.recipient_count` | `integer` | both |
+| `mail.envelope.mail_from` | `string` | both |
+| `mail.envelope.rcpt_to` | `string[]` | both |
+| `mail.envelope.rcpt` | `string` | MTA |
+| `mail.sender.domain` / `.local_part` | `string` | both |
+| `mail.from.address` / `.domain` / `.local_part` | `string` | both |
+| `mail.from.count` | `integer` | both |
+| `mail.headers:get(name)` | `string?` (first value) | both |
+| `mail.headers:all(name)` | `string[]` | both |
+| `mail.headers:count(name)` | `integer` | both |
+| `mail.headers:names()` | `string[]` | both |
+| `mail.session.remote_addr` / `.tls_version` / `.ehlo_name` | `string` | both |
+| `mail.session.tls_active` | `boolean` | both |
+| `mail.received_at.unix` / `.yyyy` / `.mm` / `.dd` / `.hh` / `.weekday` | message receipt time | both |
+| `mail.route.domain` / `.local_part` | `string` | MTA |
+| `mail.auth.spf` | `status`, `domain`, `identity`, `mechanism`, `explanation`, `record_authentic`, `error` | MTA |
+| `mail.auth.dkim` | `status`, `any_pass`, `any_aligned_pass`, `results[]` (`status`, `domain`, `selector`, `identity`, `signed_headers`), `error`, and `:covers(name)` | MTA |
+| `mail.auth.dmarc` / `mail.auth.arc` | verification results | MTA |
+| `mail.verdicts` | `action`, `score`, `required_score`, `is_spam`, `has_malware`, `malware_names`, `is_skipped`, `error` | MTA |
+| `mail.body:text(max_bytes)` | up to 64 KiB of decoded `text/plain`, or the text of the `text/html` part when there is none | MTA with body access |
+| `mail.body:attachments()` | up to 32 `{ filename, content_type, size_bytes, inline }` | MTA with body access |
+| `mail.body:links()` | `{ urls, hosts, mismatched }`: up to 64 URLs, 32 hosts, and 16 `{ text_host, href_host }` links whose visible domain differs from their target | MTA with body access |
+
+Header names are case-insensitive.
+
+## Effects
+
+Non-terminal effects run in the order they are staged. The first terminal call wins; a second one faults.
+
+| Effect | Listener | Arguments |
+| --- | --- | --- |
+| `corbie.header:set(name, value)` | both | `name` an RFC 5322 field name (at most 76 bytes, not protected); `value` at most 900 bytes, no line breaks |
+| `corbie.header:append(name, value)` | both | as `set`; not for single-instance headers such as `Subject` or `To` |
+| `corbie.header:remove(name)` | both | as `set` |
+| `corbie.recipients:add(address)` | submission | a mailbox address |
+| `corbie.archive:s3{ ref, key }` | MTA | `ref` a declared `storage`; `key` ends in `.eml`, at most 1,024 bytes, `/`-separated, no empty, `.`, or `..` segments |
+| `corbie.forward:smtp{ ref }` | MTA | `ref` a declared `forward`; needs an aligned DKIM pass at run time |
+| `corbie.deliver:shared()` | submission | terminal |
+| `corbie.deliver:dedicated{ pool }` | submission | terminal; `pool` a declared `pool` |
+| `corbie.deliver:smarthost{ ref, pool }` | submission | terminal; `ref` a declared `relay`; `pool` optional |
+| `corbie.relay:smtp{ ref, pool }` | MTA | terminal; `ref` a declared `relay`; `pool` optional |
+| `corbie.reply{ template }` | MTA | terminal; `template` a declared `template` |
+| `corbie.drop{ reason }` | both | terminal; `reason` optional, at most 200 bytes |
+| `corbie.reject{ code, enhanced, text, reason }` | both | terminal; `code` 5xx (default 550), `enhanced` `5.x.y` (default `5.7.1`), `text` at most 400 bytes |
+| `corbie.defer{ code, enhanced, text, reason }` | both | terminal; `code` 4xx (default 451), `enhanced` `4.x.y` (default `4.3.0`), `text` at most 400 bytes |
+
+Protected headers that can never be edited: `From`, `Sender`, `Return-Path`, `Delivered-To`, `Envelope-To`, `X-Envelope-To`, `Bcc`, `Message-ID`, `X-Corbie-ID`, `X-Corbie-Original-Message-ID`, `Received`, `MIME-Version`, `Content-Type`, `Content-Transfer-Encoding`, `Content-Disposition`, `DKIM-Signature`, `ARC-Seal`, `ARC-Message-Signature`, `ARC-Authentication-Results`, `Authentication-Results`, `Received-SPF`, `VBR-Info`, and the scanner headers `X-Spam-Status`, `X-Spam-Flag`, `X-Spam-Level`, `X-Spam-Score`, `X-Virus-Status`, and `X-Virus-Scanned`. On MTA listeners an edit to a header covered by a passing DKIM signature is skipped.
+
+At most 8 non-terminal effects and 16 header operations per call.
+
+## Helpers
+
+| Helper | Returns |
+| --- | --- |
+| `corbie.sets:contains(ref, address)` | `boolean` |
+| `corbie.sets:any(ref, addresses)` | `boolean` |
+| `corbie.cidr:contains(address, cidr)` | `boolean` |
+| `corbie.addr:domain(s)` / `:local(s)` / `:normalize(s)` | `string` |
+| `corbie.text:slugify(s)` | `string`, at most 64 bytes |
+| `corbie.text:matches(s, pattern)` | `boolean`; RE2 syntax, pattern at most 1,024 bytes |
+| `corbie.hash:sha256_hex(s)` | `string` |
+| `corbie.json:encode(value)` / `corbie.json:decode(s)` | `string` / value |
+| `corbie.log(line)` | records a log line |
+| `corbie.http{ ref, method, query, headers, body, timeout_ms }` | `{ status, headers, body, json, error }` |
+
+## Limits
+
+| Limit | Value |
+| --- | --- |
+| Source size | 128 KiB (and your workspace's `max_script_source_bytes`) |
+| Time per call | 1 s |
+| Time per inbound message, across recipients | 2 s |
+| Memory per call | 8 MiB |
+| `corbie.log` lines per call | 8, each at most 256 bytes |
+| `corbie.http` calls per call | 2 |
+| `corbie.http` timeout | 100 ms by default, at most 800 ms |
+| `corbie.http` request body / response body | 32 KiB / 64 KiB |
+| Quarantine | 20 faults in 5 minutes for one revision |
+| Revisions kept per listener | 50 (your workspace's `max_script_revisions_per_listener`) |
+
+## API
+
+All operations are under `/v1/tenants/{slug}/listeners/{listener_id}`:
+
+| Method | Path | Scope | Purpose |
+| --- | --- | --- | --- |
+| `GET` | `/script` | `rules.read` | The live revision and body-access setting |
+| `GET` | `/script/revisions` | `rules.read` | Revisions, newest first |
+| `POST` | `/script/revisions` | `rules.write` | Save a draft (`{ "source": "…" }`); returns its diagnostics |
+| `GET` | `/script/revisions/{revision}` | `rules.read` | One revision with its source |
+| `POST` | `/script/revisions/{revision}/simulate` | `rules.read` | Run against a synthesized message and HTTP stubs |
+| `POST` | `/script/revisions/{revision}/publish` | `rules.publish` | Make a draft without errors live |
+| `POST` | `/script/rollback` | `rules.publish` | Make an earlier live revision live again (`{ "revision": n }`) |
+| `DELETE` | `/script` | `rules.publish` | Remove the live script; the listener uses its default (MTA listeners drop mail). Revisions are kept for rollback |
+| `POST` | `/script/export` | `rules.read` | The live source and resolved dependencies |
+| `PUT` | `/script/body-access` | `listeners.write` | Allow the `mail.body` methods on an MTA listener |
+
+Field-level schemas are in the generated [control-plane reference](/docs/reference/api/).

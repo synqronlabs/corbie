@@ -1,0 +1,198 @@
+---
+title: Outbound Submission
+description: Authenticate with a Submission Listener over STARTTLS and send outbound email from your application.
+sidebar:
+  order: 2
+---
+
+A Corbie **Submission Listener** (`listener_type: "submission"`) accepts outbound email from your applications, validates sender authorization, runs your outbound routing script, and queues durable delivery tasks to send individual emails.
+
+## Connection & authentication requirements
+
+Every connection to a submission listener enforces strict security boundaries:
+
+1. **TLS is mandatory (`STARTTLS`):** TLS 1.2 or higher is required before authentication or mail commands are accepted. Plaintext `AUTH` is never advertised or permitted.
+2. **SASL `AUTH PLAIN` or `AUTH LOGIN`:** Authenticate using a listener credential:
+   - **Username:** The credential's `username`
+   - **Password:** The credential's `secret`
+   - If your SASL client supplies an authorization identity (`authzid` in `AUTH PLAIN`), it must be empty or match the `username`.
+3. **The credential** automatically binds the SMTP session to its owning workspace and submission listener.
+
+## Validation & Canonicalization
+
+Before returning `250 2.0.0 accepted; message_ref=<uuid>` at the end of `DATA` or `BDAT LAST`, Corbie repairs common RFC 5322 formatting quirks, validates the message, and canonicalizes headers:
+
+| Check | Rule |
+| --- | --- |
+| **Sending Domain Policy** | Both the non-empty `MAIL FROM` domain (null `MAIL FROM:<>` is not accepted on submission) and every mailbox in the visible `From:` header must be covered by a verified domain in the listener's [Sending Domain Policy](../domains/sending-policies.md). |
+| **Header Fixups & Validation** | Repairs common RFC 5322 issues (trace-header ordering, missing `Date`/`Message-ID`/`Sender`, empty or duplicate single-occurrence headers) and requires valid `From:` and `Date:` fields plus valid MIME structure. |
+| **Trust Header Stripping** | Strips client-supplied transport trust headers (`DKIM-Signature`, `ARC-*`, `Authentication-Results`, `Received-SPF`, `Return-Path`, and spam/virus verdict headers) before signing. |
+| **Correlation Headers** | Stamps `X-Corbie-ID` and a canonical `Message-ID`. When your client supplies a `Message-ID`, Corbie preserves it in `X-Corbie-Original-Message-ID` and uses it for best-effort deduplication. |
+| **Recipient Limit** | Up to **100** deduplicated recipients per transaction across `RCPT TO`, `Bcc`, and `corbie.recipients:add` in the routing script. |
+| **Loop Prevention** | At most **3** `Received:` headers total (meaning at most **2** existing `Received:` headers before Corbie adds its own). |
+| **Size Limit** | Up to the advertised `SIZE` limit (default **25 MiB**). |
+| **Automatic `Bcc` Stripping** | Any literal `Bcc:` header in the submitted message is merged into the recipient envelope and stripped from the stored RFC 5322 headers during canonicalization so recipients never see blind-copied addresses. |
+
+## Sending an email
+
+The first-party mail SDKs handle `STARTTLS`, `AUTH`, message serialization, and per-recipient results. Use whichever language your application is written in.
+
+```ts title="TypeScript (@corbie-js/mail)"
+import { Client, Message } from "@corbie-js/mail";
+
+const client = new Client({
+  host: "@@SMTP_SUBMISSION_HOST@@",
+  username: process.env.CORBIE_KEY_PREFIX!,
+  secret: process.env.CORBIE_KEY_SECRET!,
+});
+
+const result = await client.send(
+  new Message()
+    .from("Acme Security <security@acme.com>")
+    .to("alex@example.net")
+    .subject("New sign-in detected")
+    .header("X-Environment", "production")
+    .text("We noticed a new sign-in to your Acme account."),
+);
+
+console.log("Accepted:", result.messageRef);
+await client.close();
+```
+
+```python title="Python (corbie)"
+import os
+
+from corbie import Client, Message
+
+client = Client(
+    host="@@SMTP_SUBMISSION_HOST@@",
+    username=os.environ["CORBIE_KEY_PREFIX"],
+    secret=os.environ["CORBIE_KEY_SECRET"],
+)
+try:
+    result = client.send(
+        Message()
+        .from_("Acme Security <security@acme.com>")
+        .to("alex@example.net")
+        .subject("New sign-in detected")
+        .header("X-Environment", "production")
+        .text("We noticed a new sign-in to your Acme account.")
+    )
+    print("Accepted:", result.message_ref)
+finally:
+    client.close()
+```
+
+```go title="Go (corbie-go/mail)"
+client, err := mail.New(
+    mail.WithAddress("@@SMTP_SUBMISSION_HOST@@", mail.DefaultAddressPort),
+    mail.WithCredentials(os.Getenv("CORBIE_KEY_PREFIX"), os.Getenv("CORBIE_KEY_SECRET")),
+)
+if err != nil {
+    return err
+}
+defer client.Close()
+
+result, err := client.Send(ctx, mail.NewMessage().
+    From("Acme Security <security@acme.com>").
+    To("alex@example.net").
+    Subject("New sign-in detected").
+    Header("X-Environment", "production").
+    Text("We noticed a new sign-in to your Acme account."))
+if err != nil {
+    return err
+}
+log.Printf("accepted as %s", result.MessageRef)
+```
+
+```java title="Java (sh.corbie:mail)"
+SmtpConfig config = SmtpConfig.builder()
+        .host("@@SMTP_SUBMISSION_HOST@@")
+        .port(@@SMTP_SUBMISSION_PORT@@)
+        .startTls()
+        .credentials(System.getenv("CORBIE_KEY_PREFIX"), System.getenv("CORBIE_KEY_SECRET"))
+        .build();
+
+Mail mail = MailBuilder.create()
+        .from("Acme Security <security@acme.com>")
+        .to("alex@example.net")
+        .subject("New sign-in detected")
+        .header("X-Environment", "production")
+        .textBody("We noticed a new sign-in to your Acme account.")
+        .build();
+
+try (SmtpClient client = SmtpClient.connect(config)) {
+    SendResult result = client.send(mail);
+    System.out.println("accepted=" + result.success() + " " + result.message());
+}
+```
+
+## Handling SMTP reply codes from Submission
+
+| Reply class | What it means | Recommended client behavior |
+| --- | --- | --- |
+| **`2xx`** | Final `250 2.0.0 accepted; message_ref=<uuid>` after `DATA` or `BDAT LAST` means Corbie durably queued the message. | Record the `message_ref`; do not re-submit. (Note: `250` after `RCPT TO` only accepts that recipient command, not the message itself.) |
+| **`4xx`** | Temporary condition (such as a burst rate-limit guardrail or transient dependency failure). | Keep the message in your local job queue and retry with exponential backoff and jitter. |
+| **`5xx`** | Permanent rejection (such as an unverified `From` domain, invalid syntax, or a `corbie.reject` in the routing script). | Do **not** retry without fixing the sender identity, message format, or routing policy. |
+
+## Idempotent retries & best-effort `Message-ID` deduplication
+
+In distributed SMTP systems, a network connection can drop *after* Corbie has durably queued your message tasks but *before* your application receives the final `250 2.0.0` reply, or a multi-recipient submission can encounter a temporary failure partway through task publication. When your client retries that send, you want to avoid queuing duplicate emails.
+
+Submission listeners provide **best-effort `Message-ID` deduplication** out of the box:
+
+1. **Supply a deterministic `Message-ID` header:** Generate a stable RFC 5322 `Message-ID` per logical send in your application (for example, `<order-9042-receipt@acme.com>`) and reuse that exact `Message-ID` if your job worker retries the submission.
+2. **Scoped per-recipient deduplication key:** Within Corbie's **24-hour deduplication window**, Corbie derives both a deterministic `message_ref` and a per-recipient deduplication key scoped to your workspace, the listener, your `Message-ID`, and the recipient. Each recipient in a multi-recipient message gets its own deduplication key, so a multi-recipient submission still creates one task per recipient while collapsing duplicate retries for any recipient whose task was already published.
+3. **Stable `message_ref` & header preservation:** Retries with the same `Message-ID` on the same listener return the **same logical `message_ref`** (`250 2.0.0 accepted; message_ref=<uuid>`). Corbie preserves your original header in `X-Corbie-Original-Message-ID` while stamping its own transport `Message-ID` and `X-Corbie-ID`.
+
+Set a deterministic `Message-ID` on the message so a retried send collapses onto the same deduplication key:
+
+```ts title="TypeScript (@corbie-js/mail)"
+await client.send(
+  new Message()
+    .from("Acme Billing <receipts@acme.com>")
+    .to("alex@example.net")
+    .subject("Your receipt for Order #9042")
+    .messageId("<order-9042-receipt@acme.com>")
+    .text("Thank you for your order."),
+);
+```
+
+```python title="Python (corbie)"
+client.send(
+    Message()
+    .from_("Acme Billing <receipts@acme.com>")
+    .to("alex@example.net")
+    .subject("Your receipt for Order #9042")
+    .message_id("<order-9042-receipt@acme.com>")
+    .text("Thank you for your order.")
+)
+```
+
+```go title="Go (corbie-go/mail)"
+_, err := client.Send(ctx, mail.NewMessage().
+    From("Acme Billing <receipts@acme.com>").
+    To("alex@example.net").
+    Subject("Your receipt for Order #9042").
+    MessageID("<order-9042-receipt@acme.com>").
+    Text("Thank you for your order."))
+```
+
+```java title="Java (sh.corbie:mail)"
+Mail mail = MailBuilder.create()
+        .from("Acme Billing <receipts@acme.com>")
+        .to("alex@example.net")
+        .subject("Your receipt for Order #9042")
+        .messageId("<order-9042-receipt@acme.com>")
+        .textBody("Thank you for your order.")
+        .build();
+
+client.send(mail);
+```
+
+> [!WARNING]
+> **Important deduplication boundaries**
+>
+> - **Best-effort at the submission boundary:** `Message-ID` deduplication suppresses duplicate task publication into Corbie's outbound delivery queue within the 24-hour deduplication window. It is **not** an end-to-end exactly-once guarantee across external internet MX servers.
+> - **No deduplication without a client `Message-ID`:** If your message omits `Message-ID`, Corbie generates a fresh identifier for each transaction and does not deduplicate across retries.
+> - **Never reuse a `Message-ID` for different mail:** Corbie deduplicates by key rather than comparing message bodies. Never reuse the same `Message-ID` for different content or a modified recipient list.

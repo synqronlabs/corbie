@@ -58,7 +58,7 @@ type SimulationAttachment struct {
 	Inline      bool
 }
 
-// HTTPStub is the response an mx.http call to Endpoint receives. A simulation never performs a
+// HTTPStub is the response an corbie.http call to Endpoint receives. A simulation never performs a
 // real request.
 type HTTPStub struct {
 	Endpoint string
@@ -68,7 +68,7 @@ type HTTPStub struct {
 	Error    string
 }
 
-// Simulate runs a revision in the production sandbox against a synthesized fixture. mx.http
+// Simulate runs a revision in the production sandbox against a synthesized fixture. corbie.http
 // answers from the supplied stubs and recipient sets come from the request: a simulation never
 // performs a real request, reads workspace mail, or delivers anything.
 func (s *Service) Simulate(ctx context.Context, t tenant.Tenant, listenerID uuid.UUID, revision int32, in SimulationInput) (*policy.Outcome, error) {
@@ -228,10 +228,10 @@ func applyOverrides[T any](target *T, overrides map[string]json.RawMessage) erro
 	return decoder.Decode(target)
 }
 
-// simulationHTTP answers mx.http from request stubs, by endpoint, in order.
+// simulationHTTP answers corbie.http from request stubs, by endpoint, in order.
 type simulationHTTP []HTTPStub
 
-// Call answers an mx.http call from the request's stubs; a simulation never performs a real
+// Call answers an corbie.http call from the request's stubs; a simulation never performs a real
 // request.
 func (s simulationHTTP) Call(_ context.Context, request policy.HTTPRequest) policy.HTTPResponse {
 	for _, stub := range s {

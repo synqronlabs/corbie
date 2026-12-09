@@ -15,7 +15,7 @@ WebhookEndpoint:
       maxLength: 100
       description: >-
         The header that carries the endpoint's stored credential on routing-script
-        mx.http calls, or absent when the endpoint has none. The credential value is
+        corbie.http calls, or absent when the endpoint has none. The credential value is
         write-only and never returned.
     is_active: { type: boolean }
     created_at: { type: string, format: date-time }
@@ -38,7 +38,7 @@ IssuedWebhookEndpoint:
       maxLength: 100
       description: >-
         The header that carries the endpoint's stored credential on routing-script
-        mx.http calls, or absent when the endpoint has none. The credential value is
+        corbie.http calls, or absent when the endpoint has none. The credential value is
         write-only and never returned.
     is_active: { type: boolean }
     created_at: { type: string, format: date-time }
@@ -71,7 +71,7 @@ SetWebhookEndpointCredentialRequest:
   additionalProperties: false
   required: [value]
   description: >-
-    A credential for a third-party API called with mx.http, such as
+    A credential for a third-party API called with corbie.http, such as
     `{"header": "Authorization", "value": "Bearer sk-123"}`. The value is stored
     in Vault and never returned.
   properties:

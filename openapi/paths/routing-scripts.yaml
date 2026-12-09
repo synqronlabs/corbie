@@ -126,7 +126,7 @@ listenerScriptRevisionSimulate:
     operationId: simulateListenerScriptRevision
     summary: Simulate a routing script revision
     description: >-
-      Runs the revision in the production sandbox against a synthesized fixture and returns the terminal outcome, intents, skipped intents, log lines, and host-call trace. No real HTTP request is made: mx.http answers from the supplied stubs, and recipient sets come from the request. Nothing is delivered or stored.
+      Runs the revision in the production sandbox against a synthesized fixture and returns the terminal outcome, intents, skipped intents, log lines, and host-call trace. No real HTTP request is made: corbie.http answers from the supplied stubs, and recipient sets come from the request. Nothing is delivered or stored.
     x-tenant-bound: true
     x-required-scopes: [rules.read]
     requestBody: {required: true, content: {application/json: {schema: {$ref: "../components/schemas/routing-scripts.yaml#/SimulateScriptRevisionRequest"}}}}

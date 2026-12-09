@@ -74,7 +74,7 @@ data:
           - kid: primary
             secret_ref: {path: "services/platform/relay-grants", field: primary}
 
-    # Routing-script mx.http calls leave mta and submission directly. Non-public
+    # Routing-script corbie.http calls leave mta and submission directly. Non-public
     # ranges are always refused; blocked_cidrs adds to that list.
     script_http:
       blocked_cidrs: []

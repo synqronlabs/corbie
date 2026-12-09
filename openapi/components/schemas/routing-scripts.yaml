@@ -101,7 +101,7 @@ CreateScriptRevisionRequest:
       type: string
       minLength: 1
       maxLength: 131072
-      description: Lua 5.4 source defining function handle(mail, mx).
+      description: Lua 5.4 source defining function handle(mail, corbie).
 
 RollbackListenerScriptRequest:
   type: object
@@ -191,7 +191,7 @@ SimulationFixture:
 SimulationHTTPStub:
   type: object
   additionalProperties: false
-  description: The response an mx.http call to endpoint receives. The simulator never performs a real request.
+  description: The response an corbie.http call to endpoint receives. The simulator never performs a real request.
   required: [endpoint]
   properties:
     endpoint: { type: string, minLength: 1, maxLength: 100 }

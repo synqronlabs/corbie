@@ -1,0 +1,70 @@
+---
+title: IP Pools, Warmup & Outbound Delivery
+description: How Corbie isolates sending streams in IP pools, delivers from edge agents, warms up IPs on a schedule, and retries destination MX failures.
+sidebar:
+  order: 5
+---
+
+Once a message is accepted and its routing script chooses an outbound delivery (`corbie.deliver:shared`, `corbie.deliver:dedicated`, `corbie.deliver:smarthost`, `corbie.relay:smtp`, or `corbie.forward:smtp`), Corbie has already done everything that needs your configuration: the pool is chosen, the message is DKIM-signed, and its delivery tasks are durably queued. Only then does your client receive `250`.
+
+Delivery itself happens on **edge agents**: small Corbie processes on the machines that hold the sending IP addresses. Each agent pulls tasks from the queues of the pools its IPs belong to and delivers them from its own IPs.
+
+```d2 title="From acceptance to the destination MX"
+direction: right
+
+accept: Acceptance (before 250) {
+  script: Routing script
+  pool: Pool choice + DKIM signing
+}
+queue: Pool queue (one per pool)
+edge: Edge agents (hold the pool's IPs)
+mx: Destination MX / smarthost
+
+accept.script -> accept.pool
+accept.pool -> queue: Delivery task
+queue -> edge: Pulled by one agent
+edge -> mx: SMTP from the pool's IPs
+```
+
+## Shared vs. dedicated IP pools
+
+Corbie routes outbound direct-to-MX traffic through separate IP pools, so bulk traffic never harms critical transactional mail:
+
+| Effect | IP pool used | Best for |
+| --- | --- | --- |
+| **`corbie.deliver:shared()`** | A shared platform pool for the listener's `stream_type` (`transactional` or `marketing`). | Most teams starting out or sending moderate volume who want warmed reputation without managing dedicated IPs. |
+| **`corbie.deliver:dedicated{ pool }`** | A dedicated IP pool leased to your workspace, named by its lease `ref`. | High-volume senders who want their IP reputation fully isolated, or who route specific domains or streams through specific IPs. |
+| **`corbie.deliver:smarthost{ ref, pool }`** | Your dedicated `pool` when you name one; otherwise a pool reserved for relay traffic. The connection goes to the authenticated upstream SMTP relay `ref`. | Routing specific recipient domains or legacy workloads through an external SMTP gateway. |
+
+When several shared pools serve one stream type, Corbie spreads recipients across them by weight. A newly added pool takes a small share and grows as its IPs warm up, so capacity can move between providers without a sudden change in where your mail comes from.
+
+You can list the dedicated pools leased to your workspace with `GET /v1/tenants/{slug}/dedicated-ip-pools` or on the dashboard. Pools, IPs, leases, and warmup schedules are managed by the operator of your Corbie installation.
+
+> [!NOTE]
+> **Dedicated pools are checked before acceptance**
+>
+> When a script names a dedicated pool, Corbie verifies that the pool is leased to your workspace before it accepts the message. A pool that is not yours is never queued for, so mail cannot be sent across workspace boundaries.
+
+## Warmup & destination throttling
+
+Mailbox providers (Gmail, Yahoo, Outlook) watch traffic from new IP addresses closely and throttle aggressive senders with `421` or `4.7.x` deferrals. Warmup and throttling run on the edge agent that holds each IP, because it is the only process sending from that IP:
+
+1. **Warmup schedules:** Each IP follows a named schedule of daily caps that rise day by day from its start date. The day's cap is spent as a steady rate across the day, with a bounded burst, never in one lump. An IP that has not sent for 14 full days steps back one stage of its schedule and resumes its ramp from there.
+2. **Warmup as backpressure:** An agent whose IPs are young fetches fewer tasks, and other agents on the same pool take the rest. Your mail waits in the pool's queue rather than being pushed through a cold IP.
+3. **Destination throttling:** Agents track responses per destination domain, remote MX host, and sending IP. When a remote MX signals backpressure (`421`, `450–452`, or `4.7.x` enhanced codes), the agent slows down to that destination, and pauses one IP for one destination automatically when its deferrals cross a threshold.
+
+Smarthost relays judge credentials, not the sending IP's reputation, so relay traffic is not subject to warmup and does not spend any other pool's daily caps.
+
+## Retries & terminal failures
+
+When an attempt cannot be completed immediately, Corbie distinguishes between transient conditions that should be retried and permanent conditions that should fail fast:
+
+| Condition | Outcome | Why |
+| --- | --- | --- |
+| `4xx` SMTP response, DNS temporary error (`dns_temporary`), TCP connect timeout (`connect_failure`, `timeout`), or `destination_throttled` | **Deferred (`deferred`)** | Retried automatically with jittered exponential backoff until whichever comes first: 24 hours after acceptance or the `DELIVERBY` deadline. A retry may come from another agent in the same pool. |
+| `5xx` SMTP response (`smtp_permanent`) or no MX records (`no_mx_records`) | **Terminal failure (`failed`)** | Retrying will not succeed; recorded immediately and fed into bounce and suppression handling. |
+| Remote MX lacks a required extension (`extension_smtputf8`, `extension_8bitmime`, `require_tls_unsupported`) | **Terminal failure (`failed`)** | If your message requires `SMTPUTF8` or `REQUIRETLS` and the recipient's MX does not support it, Corbie fails on the first attempt instead of retrying an impossible handoff for 24 hours. |
+
+Suppression is checked again before every retry, so an address suppressed while a message waits is not sent to.
+
+Every attempt, whether `delivered`, `deferred`, `failed`, `expired`, or `suppressed`, is published in real time to your [Client Notification Stream](../webhooks-and-events/client-notification-stream.md) and recorded in [Mail Analytics](../deliverability/analytics.md).

@@ -117,13 +117,13 @@ message RoutingDecision {
   repeated RoutingIntent intents = 6;
   repeated RoutingSkippedIntent skipped = 7;
 
-  // Bounded, escaped mx.log lines, plus a synthesized line for a fault.
+  // Bounded, escaped corbie.log lines, plus a synthesized line for a fault.
   repeated string log = 8;
 
   // Set when the script faulted and the listener-type default applied.
   optional RoutingFault fault = 9;
 
-  // Every mx.http call the invocation made. Response bodies are never kept.
+  // Every corbie.http call the invocation made. Response bodies are never kept.
   repeated RoutingHTTPCall http_calls = 10;
 }
 
@@ -157,7 +157,7 @@ message RoutingFault {
   int32 line = 3;
 }
 
-// RoutingHTTPCall is the audit record of one mx.http call.
+// RoutingHTTPCall is the audit record of one corbie.http call.
 message RoutingHTTPCall {
   string endpoint = 1;
   int32 status = 2;

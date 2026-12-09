@@ -171,7 +171,7 @@ webhookEndpointCredential:
     operationId: setWebhookEndpointCredential
     summary: Set a webhook endpoint credential
     description: >-
-      Stores a credential that routing-script mx.http calls to this endpoint send
+      Stores a credential that routing-script corbie.http calls to this endpoint send
       as a header, for a third-party API that authenticates with a key instead of
       verifying Corbie's signature. The value is write-only. While a credential is
       set, calls carry only the script's headers and the credential: they are not
@@ -199,7 +199,7 @@ webhookEndpointCredential:
     operationId: deleteWebhookEndpointCredential
     summary: Remove a webhook endpoint credential
     description: >-
-      Removes the stored credential, so mx.http calls are signed with the
+      Removes the stored credential, so corbie.http calls are signed with the
       endpoint's signing secret again. Idempotent.
     x-tenant-bound: true
     x-required-scopes: [webhook_endpoints.write, credentials.write]

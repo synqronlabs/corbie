@@ -239,7 +239,7 @@ Rules every resource follows. `controlplane/domain` is the worked example:
 
 Corbie relies on external identity providers and holds no secret credentials: a passkey is stored as
 a public key. The design record is `docs/design/identity.md` at the repository root, which stays
-private; its public form will be `docs/concepts/identity.md`. In short:
+private; its public form is `docs/concepts/identity/`. In short:
 
 - A **user** is global, has one or more sign-in methods (a provider identity or a passkey), and is
   never keyed by email.
