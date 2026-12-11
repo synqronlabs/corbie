@@ -2,7 +2,8 @@
 title: Introduction to Listeners
 description: Listeners are the isolated entry points where email enters Corbie—either from your applications (Submission) or from the Internet (MTA).
 sidebar:
-  order: 1
+  label: Sending & Receiving
+  order: 3
 ---
 
 Every message that enters Corbie arrives through a **listener**. A listener is a logical workspace resource that defines:

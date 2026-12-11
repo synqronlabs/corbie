@@ -2,7 +2,8 @@
 title: Introduction to Routing Scripts
 description: How a listener's Lua routing script decides what happens to each message, with side effects and exactly one terminal outcome.
 sidebar:
-  order: 1
+  label: Routing Scripts
+  order: 4
 ---
 
 Once a listener accepts a message, Corbie runs that listener's **routing script**: one Lua program you write, with the message's facts as input and the platform's effects as output.

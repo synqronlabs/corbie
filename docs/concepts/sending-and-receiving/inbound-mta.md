@@ -22,7 +22,7 @@ Corbie evaluates **each accepted recipient as its own isolated routing context**
 
 1. **At `RCPT TO` time:** Each recipient domain is checked independently against verified Inbound Routes. An unknown or unverified domain is rejected immediately with `550` without aborting valid sibling recipients.
 2. **After `DATA` / `BDAT`:** The bound MTA listener's [routing script](../routing-and-actions/routing-scripts.md) runs once for each accepted recipient, independently.
-3. **Mixed outcomes are safe:** If the script relays mail for `support@acme.com` (`corbie.relay:smtp`) but rejects `spamtrap@acme.com` (`corbie.reject`), Corbie drops only the rejected recipient context, records a tenant-visible inbound routing outcome, and delivers the accepted sibling normally. A defer (`corbie.defer`) from any recipient defers the whole message, so the sender's retry never repeats a side effect.
+3. **Mixed outcomes are safe:** If the script relays mail for `support@acme.com` (`corbie.relay:smtp`) but rejects `spamtrap@acme.com` (`corbie.reject`), Corbie drops only the rejected recipient context, records a workspace-visible inbound routing outcome, and delivers the accepted sibling normally. A defer (`corbie.defer`) from any recipient defers the whole message, so the sender's retry never repeats a side effect.
 
 > [!TIP]
 > **Inspecting policy rejections**

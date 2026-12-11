@@ -43,5 +43,5 @@ The mail SDKs cover SMTP submission, signed endpoint-call verification, inbound 
 - [Routing Scripts](concepts/routing-and-actions/README.md): Decide what happens to every message in a few lines of sandboxed Lua: archive, forward, relay, reply, reject, or defer.
 - [Webhooks & Event Stream](concepts/webhooks-and-events/README.md): The pull-based notification stream, signed corbie.http calls to your services, and scoped JWT access to raw .eml messages.
 - [Deliverability & Analytics](concepts/deliverability/README.md): Bounce/ARF correlation, RFC 8058 one-click unsubscribes, automatic suppressions, and mail analytics.
-- [Control Plane API Reference](/docs/reference/api/): Complete OpenAPI v1 reference for tenants, listeners, domains, routing scripts, webhook endpoints, and analytics.
+- [Control Plane API Reference](/docs/reference/api/): Complete OpenAPI v1 reference for workspaces, listeners, domains, routing scripts, webhook endpoints, and analytics.
 - [Routing Scripts Reference](reference/routing-scripts.md): Every fact, effect, helper, and limit available to a routing script.

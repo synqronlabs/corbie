@@ -46,6 +46,12 @@ When a mail client POSTs to Corbie's one-click unsubscribe endpoint (`POST /v1/f
 2. It records the `unsubscribe` feedback event against your workspace.
 3. It immediately adds the recipient to your workspace suppression list (`reason: "unsubscribe"`) so future sends on your workspace are suppressed automatically.
 
+### Forwarding your own unsubscribe URL
+
+On a `marketing` stream Corbie adds its own one-click headers even when the submitted message already has them, so the recipient's client always has a working one-click option. If the message also carries `List-Unsubscribe` and `List-Unsubscribe-Post: List-Unsubscribe=One-Click`, Corbie keeps your existing header in the delivered message and records your URL in its signed token. When the recipient uses Corbie's URL, Corbie records the unsubscribe and applies the suppression, then best-effort `POST`s `List-Unsubscribe=One-Click` to your URL, so your subscription list learns about the opt-out even though the request went to Corbie.
+
+Corbie records at most two URLs from the message. Each must appear in angle brackets as an absolute `https` URL of at most 2048 bytes; `mailto:` links, plain `http`, and longer values are skipped. Without the matching `List-Unsubscribe-Post` header, Corbie collects nothing and only records the unsubscribe on its side. Forwarding is best-effort inside the request: Corbie waits for the destination within a short timeout, refuses redirects and private, loopback, and link-local destinations, and ignores failures, so the unsubscribe is recorded and the endpoint still returns `200` either way. On `transactional` and `system` streams Corbie adds no one-click headers and forwards nothing; forwarded mail and SRS returns carry no one-click headers at all.
+
 The mail SDKs expose the same unauthenticated unsubscribe call if you process the token yourself:
 
 ```ts title="TypeScript (@corbie-js/mail/feedback)"
@@ -145,8 +151,8 @@ feedback.learnHam(rawMessage);
 > [!NOTE]
 > **Privacy by design at SynqronLabs**
 >
-> Privacy and security are a core principle at SynqronLabs, and message bodies are the most sensitive data Corbie touches. Spooled `.eml` files are deliberately short-lived: temporary work files become eligible for deletion once they are 3 hours old, and final spool files once they are **48 hours** old, regardless of delivery outcome. Cleanup runs on a fixed schedule, so a file is removed at the next sweep after it crosses that threshold. Corbie does not retain message bodies beyond it.
+> Privacy and security are a core principle at SynqronLabs, and message bodies are the most sensitive data Corbie touches. Corbie keeps them only while delivery needs them. The accept path writes each message to the service's scratch volume and removes that copy once the message is accepted; in the shipped deployment the volume is ephemeral, so nothing outlives the pod. The accepted message is stored in the spool, and the object store expires it after the installation's spool age, **96 hours (four days)** by default and set by the operator, regardless of delivery outcome. There is no separate cleanup job: the object store removes each object when its age passes. Corbie keeps no message body beyond that, except the raw `.eml` a routing script copies to the workspace's own S3-compatible storage, whose retention the workspace controls.
 >
-> Rather than retaining your message bodies to prove a training sample is genuine, the mail ledger already stores a SHA-256 of every accepted and every rendered `.eml`. The learning endpoint hashes the bytes you submit, then looks that hash up in the ledger's hash index scoped to your workspace.
+> Rather than retaining your message bodies to prove a training sample is genuine, the mail ledger stores a SHA-256 of every accepted and every rendered `.eml`. The learning endpoint hashes the bytes you submit, then looks that hash up in the ledger's hash index scoped to your workspace. Hash rows are kept for 730 days.
 >
 > A match confirms the submitted bytes correspond to an accepted or rendered message recorded for your workspace, so only your own mail can train the classifier, and training keeps working long after the spooled file itself is gone.

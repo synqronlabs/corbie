@@ -2,7 +2,8 @@
 title: Introduction to Real-Time Events
 description: How Corbie delivers mail events to your application through the Client Notification Stream, and how routing scripts call your services with signed HTTP requests.
 sidebar:
-  order: 1
+  label: Webhooks & Events
+  order: 5
 ---
 
 Corbie connects to your application in two directions:

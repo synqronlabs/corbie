@@ -1,12 +1,12 @@
 ---
 title: API Conventions
-description: Cross-cutting behavior shared by the tenant control-plane API.
+description: Cross-cutting behavior shared by the workspace control-plane API.
 sidebar:
   order: 1
 ---
 
-The Corbie control plane exposes JSON APIs under `/v1`. Tenant routes use the
-tenant slug in the path and require a bearer token (a workspace API token or a session) with the scopes
+The Corbie control plane exposes JSON APIs under `/v1`. Workspace routes carry
+the workspace slug in the path (`/v1/tenants/{slug}/...`) and require a bearer token (a workspace API token or a session) with the scopes
 declared for that operation. The generated [control-plane reference](/docs/reference/api/)
 is the authoritative list of request and response schemas.
 
@@ -21,7 +21,7 @@ The following collections also support search and filters:
 | --- | --- | --- |
 | Domains | domain name | `status`, `spf_verified`, `dkim_verified`, `dmarc_verified` |
 | Inbound routes | domain name | `mta_listener_id`, `is_verified` |
-| Tenant suppressions | email address | `reason` |
+| Workspace suppressions | email address | `reason` |
 | Recipient sets | set ref, display name, description | none |
 | Recipient-set members | email address | `added_from`, `added_to` |
 | Audit log | actor ID, action, resource type, resource ID | `actor_kind`, `actor_id`, `action`, `resource_type`, `status`, `created_from`, `created_to` |
@@ -63,7 +63,7 @@ New submission listeners start with an empty policy. `PUT` atomically replaces
 the complete list, and an empty `grants` array disables every sending identity
 for that listener.
 
-Each grant contains a tenant-owned `domain_id` and one of these scopes:
+Each grant contains a workspace-owned `domain_id` and one of these scopes:
 
 - `exact`: authorize only the configured domain.
 - `include_subdomains`: also authorize child sender domains.

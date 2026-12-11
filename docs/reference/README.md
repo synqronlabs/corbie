@@ -8,6 +8,6 @@ streams. The [Concepts](../README.md) and [Guides](../guides/README.md) topics e
 to use them; these pages state what each field is.
 
 - [API Conventions](api-conventions.md): Base URL, authentication, pagination, error codes, and idempotency shared by every control-plane endpoint.
-- [Control Plane API](/docs/reference/api/): Generated OpenAPI v1 reference for tenants, listeners, domains, routing scripts, suppressions, and analytics.
+- [Control Plane API](/docs/reference/api/): Generated OpenAPI v1 reference for workspaces, listeners, domains, routing scripts, suppressions, and analytics.
 - [Routing Scripts](routing-scripts.md): The deps manifest, the mail facts, every corbie effect and helper, the limits, and the script API.
 - [Stream Payloads & Signing](webhooks.md): Event fields and the routing decision on the client notification stream, and the signed headers on corbie.http requests.

@@ -90,5 +90,5 @@ curl -sS -X POST "@@CONTROL_PLANE_BASE_URL@@/v1/tenants/acme-prod/inbound-routes
 
 Like outbound domains, inbound routes move through `pending`, `verified`, and `suspended` states:
 
-- While a route is **`pending`** or **`suspended`**, Corbie's MTA servers reject `RCPT TO` commands for that domain with a generic `550` response so external senders never see internal tenant state.
+- While a route is **`pending`** or **`suspended`**, Corbie's MTA servers reject `RCPT TO` commands for that domain with a generic `550` response so external senders never see internal workspace state.
 - As soon as both the `TXT` challenge and `MX` record pass verification (`is_verified: true`), the bound MTA listener begins accepting mail for the domain and running its routing script. Publish the listener's script first: without one, an MTA listener accepts and drops mail.

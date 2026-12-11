@@ -2,7 +2,8 @@
 title: Introduction to Deliverability
 description: How Corbie tracks bounces, complaints, one-click unsubscribes, automatic suppressions, and real-time analytics to protect your sender reputation.
 sidebar:
-  order: 1
+  label: Deliverability & Analytics
+  order: 6
 ---
 
 Sending an email does not end when a destination MX returns `250 OK`. A recipient's mailbox provider may reject the message later with an asynchronous bounce (DSN), a user may click "Report Spam" (generating an ARF complaint), or a subscriber may trigger a one-click unsubscribe ([RFC 8058](https://www.rfc-editor.org/rfc/rfc8058.html)).
@@ -32,7 +33,7 @@ later.unsubscribe -> feedback
 feedback -> result
 ```
 
-## Four pillars of deliverability in Corbie
+## Deliverability in Corbie
 
 - [Bounces, Complaints & Unsubscribes](bounces-and-complaints.md): Understand synchronous vs. asynchronous DSN bounces, ARF complaint correlation, and RFC 8058 one-click unsubscribes.
 - [Suppressions & Reputation](suppressions.md): Manage automatic and manual address suppressions, and see how workspace reputation protects your domains.

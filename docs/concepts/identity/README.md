@@ -3,7 +3,7 @@ title: Users, Workspaces & Members
 description: How people, workspaces, and roles fit together in Corbie, and how members join, change roles, and leave.
 sidebar:
   label: Identity
-  order: 1
+  order: 7
 ---
 
 Corbie has two kinds of things in its identity model: **users**, which are people, and **workspaces**, which hold everything you configure. A user takes part in a workspace through a **membership** with a role.

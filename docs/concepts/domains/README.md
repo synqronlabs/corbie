@@ -2,7 +2,8 @@
 title: Introduction to Domains
 description: How Corbie separates outbound sending domains, per-listener sending policies, and inbound MX routes.
 sidebar:
-  order: 1
+  label: Domains
+  order: 2
 ---
 
 In an email address like `receipts@acme.com`, the domain is `acme.com`. It connects your organization's public DNS identity to the servers that send and receive mail on its behalf.

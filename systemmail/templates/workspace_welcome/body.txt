@@ -9,11 +9,11 @@ Steps to get started
 
 1. Add the domain you send from. Publish the SPF, DKIM, and DMARC records we
    generate; Corbie verifies them as soon as they resolve.
-   {{.SiteURL}}/docs/concepts/domains/introduction/
+   {{.SiteURL}}/docs/concepts/domains/
 
 2. Create a listener. A listener is the endpoint your application submits to,
    and it carries its own sending policy and listener credentials.
-   {{.SiteURL}}/docs/concepts/sending-and-receiving/introduction/
+   {{.SiteURL}}/docs/concepts/sending-and-receiving/
 
 3. Send a test message. The Corbie SDK covers submission, webhook
    verification, and the notification stream.
@@ -24,7 +24,7 @@ Useful reading
 - How email works at Corbie:
   {{.SiteURL}}/docs/concepts/start-here/how-email-works/
 - Workspaces and owners:
-  {{.SiteURL}}/docs/concepts/workspaces/
+  {{.SiteURL}}/docs/concepts/identity/
 - Quotas, guardrails, and abuse control:
   {{.SiteURL}}/docs/concepts/deliverability/quotas-and-guardrails/
 - Analytics:

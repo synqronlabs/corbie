@@ -2,6 +2,8 @@ package systemmail
 
 import (
 	"io/fs"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -400,6 +402,49 @@ func TestRenderAllowsExternalKindWithoutDashboard(t *testing.T) {
 	require.NoError(t, err)
 	require.NotContains(t, rendered.HTML, "atlas")
 	require.NotContains(t, rendered.Text, "atlas")
+}
+
+// TestDocLinksResolve keeps the notices' documentation links honest. Every
+// /docs/ path a rendered message links to must be a published page of
+// core/docs, the source the site renders, so renaming a page cannot ship a dead
+// link to a new customer.
+func TestDocLinksResolve(t *testing.T) {
+	links := 0
+	for kind, data := range fixtures() {
+		message, err := catalog(t).Render(kind, data)
+		require.NoError(t, err)
+		for _, href := range hrefs(t, message.HTML) {
+			path, isDoc := strings.CutPrefix(href, fixtureSite+"/docs/")
+			if !isDoc {
+				continue
+			}
+			links++
+			require.Contains(t, message.Text, href, "%s: the text part must carry the same link", kind)
+			require.True(t, publishedDocPage(path), "%s links to %q, which is not a published page in core/docs", kind, href)
+		}
+	}
+	require.Positive(t, links, "the notices must link to the documentation")
+}
+
+// publishedDocPage reports whether a site path under /docs/ names a page the
+// site publishes from core/docs: a file in one of the three served sections,
+// or a folder's README, and not an underscore draft.
+func publishedDocPage(sitePath string) bool {
+	sitePath = strings.TrimSuffix(sitePath, "/")
+	section, _, _ := strings.Cut(sitePath, "/")
+	if section != "concepts" && section != "guides" && section != "reference" {
+		return false
+	}
+	if strings.HasPrefix(filepath.Base(sitePath), "_") {
+		return false
+	}
+	page := filepath.Join("..", "docs", filepath.FromSlash(sitePath))
+	for _, candidate := range []string{page + ".md", filepath.Join(page, "README.md")} {
+		if _, err := os.Stat(candidate); err == nil {
+			return true
+		}
+	}
+	return false
 }
 
 // hrefs returns every href target in an HTML body.

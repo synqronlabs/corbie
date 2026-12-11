@@ -12,7 +12,7 @@ Corbie's **Client Notification Stream** solves this with a pull-based **event st
 - **Zero new credentials:** Authenticate with the **exact same credential** (`username` and `secret`) you already use for SMTP submission on that listener (and you can mint credentials on MTA listeners specifically for stream consumption).
 - **Pre-created durable consumer:** Enabling notifications on a listener automatically provisions a durable pull consumer (`notify-<listener_id>`) with **24-hour retention**.
 - **Explicit acknowledgement & work-queue scaling:** Each event is redelivered until your worker calls `Ack()`. Multiple workers connecting with the same listener credential automatically share the durable consumer as a load-balanced work queue.
-- **Strict tenant isolation:** Corbie issues a short-lived, least-privilege token scoped strictly to your listener's durable consumer and inbox prefix.
+- **Strict workspace isolation:** Corbie issues a short-lived, least-privilege token scoped strictly to your listener's durable consumer and inbox prefix.
 
 ```d2 title="Client Notification Stream architecture"
 direction: down
