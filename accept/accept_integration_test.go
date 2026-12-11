@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"uuid"
+
 	"github.com/nats-io/nats.go/jetstream"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -23,6 +25,12 @@ import (
 	"corbie.sh/bus"
 	"corbie.sh/store/spool"
 )
+
+type integrationNoSuppression struct{}
+
+func (integrationNoSuppression) SuppressedRecipients(context.Context, uuid.UUID, []string) (map[string]accept.Suppression, error) {
+	return nil, nil
+}
 
 func TestIntegrationAcceptOverJetStream(t *testing.T) {
 	ctx := context.Background()
@@ -46,19 +54,19 @@ func TestIntegrationAcceptOverJetStream(t *testing.T) {
 	egress, err := js.UpdateStream(ctx, small)
 	require.NoError(t, err)
 	f.message.Path = writeScratch(t, "Subject: hello\r\n\r\nbody\r\n")
-	a, err := accept.New("mta", store, client, f.pools, f.signer)
+	a, err := accept.New("mta", store, client, f.pools, f.signer, integrationNoSuppression{})
 	require.NoError(t, err)
 
 	task := f.outboundTask("r@example.net")
-	object, err := a.Accept(ctx, f.message, []*accept.Task{task})
+	result, err := a.Accept(ctx, f.message, []*accept.Task{task})
 	require.NoError(t, err)
 
 	msg, err := egress.GetLastMsgForSubject(ctx, bus.PoolSubject(f.pool.ID))
 	require.NoError(t, err)
 	var got corbiev1.SmtpEgressTask
 	require.NoError(t, proto.Unmarshal(msg.Data, &got))
-	assert.Equal(t, object.Key, got.GetPayload().GetSpoolKey())
-	assert.Equal(t, object.SHA256, got.GetPayload().GetSha256())
+	assert.Equal(t, result.Object.Key, got.GetPayload().GetSpoolKey())
+	assert.Equal(t, result.Object.SHA256, got.GetPayload().GetSha256())
 
 	var body bytes.Buffer
 	_, err = store.Get(ctx, got.GetPayload().GetSpoolKey(), &body)

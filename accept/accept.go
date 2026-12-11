@@ -26,6 +26,7 @@ import (
 	"corbie.sh/bus"
 	"corbie.sh/egresspool"
 	"corbie.sh/ledger"
+	"corbie.sh/mail/mailaddr"
 	"corbie.sh/store/objectkey"
 	"corbie.sh/store/spool"
 )
@@ -64,6 +65,40 @@ type Message struct {
 	Path string
 }
 
+// Suppression is one recipient suppression the accept path found for a task.
+type Suppression struct {
+	Cause         corbiev1.SuppressionCause
+	Scope         string
+	Reason        string
+	FeedbackCount uint64
+}
+
+// SuppressionReader looks up the tenant's and the global suppressions among
+// canonical recipients. The result is keyed by canonical recipient. A global
+// suppression takes precedence when both lists contain the same recipient.
+type SuppressionReader interface {
+	SuppressedRecipients(ctx context.Context, tenantID uuid.UUID, canonicalRecipients []string) (map[string]Suppression, error)
+}
+
+// Suppressed is a task the accept path did not publish because its recipient is
+// suppressed. TaskID and Recipient let the caller omit the task from the
+// acceptance notifications it publishes after Accept returns.
+type Suppressed struct {
+	TaskID        string
+	Recipient     string
+	Cause         corbiev1.SuppressionCause
+	Scope         string
+	Reason        string
+	FeedbackCount uint64
+}
+
+// Result is a completed acceptance: the stored object and the tasks that were
+// suppressed before they were queued.
+type Result struct {
+	Object     spool.Object
+	Suppressed []Suppressed
+}
+
 // Task is one task to publish for a message.
 type Task struct {
 	// Message is the task. Accept sets its payload's spool key, size, and digest.
@@ -87,31 +122,34 @@ type Outbound struct {
 
 // Acceptor accepts messages. It is safe for concurrent use.
 type Acceptor struct {
-	source string
-	spool  Spool
-	pub    bus.Publisher
-	pools  egresspool.Pools
-	signer Signer
+	source      string
+	spool       Spool
+	pub         bus.Publisher
+	pools       egresspool.Pools
+	signer      Signer
+	suppression SuppressionReader
 }
 
 // New returns an Acceptor for the named source service, which the ledger records.
-func New(source string, s Spool, pub bus.Publisher, pools egresspool.Pools, signer Signer) (*Acceptor, error) {
-	if strings.TrimSpace(source) == "" || s == nil || pub == nil || pools == nil || signer == nil {
-		return nil, errors.New("accept: source, spool, publisher, pools, and signer are required")
+func New(source string, s Spool, pub bus.Publisher, pools egresspool.Pools, signer Signer, suppression SuppressionReader) (*Acceptor, error) {
+	if strings.TrimSpace(source) == "" || s == nil || pub == nil || pools == nil || signer == nil || suppression == nil {
+		return nil, errors.New("accept: source, spool, publisher, pools, signer, and suppression reader are required")
 	}
-	return &Acceptor{source: source, spool: s, pub: pub, pools: pools, signer: signer}, nil
+	return &Acceptor{
+		source: source, spool: s, pub: pub, pools: pools, signer: signer, suppression: suppression,
+	}, nil
 }
 
-// Accept accepts msg with its tasks, and returns the stored object.
-func (a *Acceptor) Accept(ctx context.Context, msg Message, tasks []*Task) (spool.Object, error) {
+// Accept accepts msg with its tasks, and returns the stored object and the tasks it suppressed.
+func (a *Acceptor) Accept(ctx context.Context, msg Message, tasks []*Task) (Result, error) {
 	prepared, err := a.Prepare(ctx, msg, tasks)
 	if err != nil {
-		return spool.Object{}, err
+		return Result{}, err
 	}
 	if err := a.Publish(ctx, prepared); err != nil {
-		return spool.Object{}, err
+		return Result{}, err
 	}
-	return prepared.Object, nil
+	return Result{Object: prepared.Object, Suppressed: prepared.Suppressed()}, nil
 }
 
 // Prepared is a message accepted up to publication: every task routed and signed, and the message
@@ -119,10 +157,20 @@ func (a *Acceptor) Accept(ctx context.Context, msg Message, tasks []*Task) (spoo
 // stores each task with its subject and publishes later; otherwise it calls Publish.
 type Prepared struct {
 	// Object is the stored message.
-	Object   spool.Object
-	tasks    []*Task
-	built    []TaskMessage
-	subjects []string
+	Object     spool.Object
+	tasks      []*Task
+	built      []TaskMessage
+	subjects   []string
+	acceptedAt time.Time
+	suppressed []suppressedTask
+}
+
+// suppressedTask is a task removed before publication because its recipient is suppressed.
+type suppressedTask struct {
+	built       TaskMessage
+	channel     corbiev1.MailDeliveryChannel
+	recipient   string
+	suppression Suppression
 }
 
 // Subject returns the subject task i is published to.
@@ -130,42 +178,210 @@ func (p *Prepared) Subject(i int) string {
 	return p.subjects[i]
 }
 
+// Suppressed returns the tasks the acceptance suppressed before they were queued.
+func (p *Prepared) Suppressed() []Suppressed {
+	out := make([]Suppressed, len(p.suppressed))
+	for i, s := range p.suppressed {
+		out[i] = Suppressed{
+			TaskID: s.built.GetMetadata().GetTaskId(), Recipient: s.recipient,
+			Cause: s.suppression.Cause, Scope: s.suppression.Scope,
+			Reason: s.suppression.Reason, FeedbackCount: s.suppression.FeedbackCount,
+		}
+	}
+	return out
+}
+
 // Prepare routes and signs msg's tasks and stores msg, without publishing anything.
 func (a *Acceptor) Prepare(ctx context.Context, msg Message, tasks []*Task) (*Prepared, error) {
 	if err := validate(msg, tasks); err != nil {
 		return nil, err
 	}
-	subjects, err := a.subjects(ctx, msg.TenantID, tasks)
+	kept, suppressed, err := a.splitSuppressed(ctx, msg.TenantID, tasks)
+	if err != nil {
+		return nil, err
+	}
+	subjects, err := a.subjects(ctx, msg.TenantID, kept)
 	if err != nil {
 		return nil, err
 	}
 	// The ledger records each task as its service built it: signing rewrites the reverse path to a
 	// bounce or SRS address, which is not the sender the workspace sees.
-	built := make([]TaskMessage, len(tasks))
-	for i, task := range tasks {
+	built := make([]TaskMessage, len(kept))
+	for i, task := range kept {
 		built[i] = proto.CloneOf(task.Message)
 		if err := a.signer.Sign(ctx, msg, task); err != nil {
 			return nil, fmt.Errorf("accept: sign: %w", err)
 		}
+	}
+	suppressedBuilt := make([]TaskMessage, len(suppressed))
+	for i, candidate := range suppressed {
+		suppressedBuilt[i] = proto.CloneOf(candidate.task.Message)
 	}
 	key := objectkey.SpoolKey(msg.TenantID, msg.AcceptedAt, msg.MessageID)
 	object, err := a.spool.PutFile(ctx, key, msg.Path)
 	if err != nil {
 		return nil, fmt.Errorf("accept: store: %w", err)
 	}
-	for i, task := range tasks {
+	for i, task := range kept {
 		for _, payload := range []*corbiev1.Payload{task.Message.GetPayload(), built[i].GetPayload()} {
 			payload.SpoolKey = object.Key
 			payload.SizeBytes = object.Size
 			payload.Sha256 = object.SHA256
 		}
 	}
-	return &Prepared{Object: object, tasks: tasks, built: built, subjects: subjects}, nil
+	for _, task := range suppressedBuilt {
+		payload := task.GetPayload()
+		payload.SpoolKey = object.Key
+		payload.SizeBytes = object.Size
+		payload.Sha256 = object.SHA256
+	}
+	preparedSuppressed := make([]suppressedTask, len(suppressed))
+	for i, candidate := range suppressed {
+		preparedSuppressed[i] = suppressedTask{
+			built: suppressedBuilt[i], channel: candidate.task.Channel,
+			recipient: candidate.recipient, suppression: candidate.suppression,
+		}
+	}
+	return &Prepared{
+		Object: object, tasks: kept, built: built, subjects: subjects,
+		acceptedAt: msg.AcceptedAt, suppressed: preparedSuppressed,
+	}, nil
 }
 
 // Publish publishes a prepared message's tasks and waits for every acknowledgement.
 func (a *Acceptor) Publish(ctx context.Context, prepared *Prepared) error {
-	return a.publish(ctx, prepared.tasks, prepared.built, prepared.subjects)
+	if err := a.publish(ctx, prepared.tasks, prepared.built, prepared.subjects); err != nil {
+		return err
+	}
+	return a.publishSuppressed(ctx, prepared)
+}
+
+// suppressedCandidate is one task that must not be published because its recipient is suppressed.
+type suppressedCandidate struct {
+	task        *Task
+	recipient   string
+	suppression Suppression
+}
+
+// splitSuppressed looks up every eligible recipient in one batch and separates the tasks whose
+// recipient is suppressed. A lookup failure is temporary: the caller answers 451 and retries.
+func (a *Acceptor) splitSuppressed(ctx context.Context, tenantID uuid.UUID, tasks []*Task) ([]*Task, []suppressedCandidate, error) {
+	candidates := make(map[int]struct {
+		canonical string
+		recipient string
+	})
+	canonicalSet := make(map[string]struct{})
+	for i, task := range tasks {
+		if !suppressionEligible(task) {
+			continue
+		}
+		canonical, recipient, err := suppressionRecipient(task)
+		if err != nil {
+			return nil, nil, fmt.Errorf("accept: task %d: %w", i, err)
+		}
+		candidates[i] = struct {
+			canonical string
+			recipient string
+		}{canonical: canonical, recipient: recipient}
+		canonicalSet[canonical] = struct{}{}
+	}
+	if len(candidates) == 0 {
+		return tasks, nil, nil
+	}
+	canonicalRecipients := make([]string, 0, len(canonicalSet))
+	for canonical := range canonicalSet {
+		canonicalRecipients = append(canonicalRecipients, canonical)
+	}
+	found, err := a.suppression.SuppressedRecipients(ctx, tenantID, canonicalRecipients)
+	if err != nil {
+		return nil, nil, fmt.Errorf("accept: suppression lookup: %w", err)
+	}
+	if len(found) == 0 {
+		return tasks, nil, nil
+	}
+	kept := make([]*Task, 0, len(tasks))
+	suppressed := make([]suppressedCandidate, 0)
+	for i, task := range tasks {
+		candidate, ok := candidates[i]
+		if !ok {
+			kept = append(kept, task)
+			continue
+		}
+		suppression, ok := found[candidate.canonical]
+		if !ok {
+			kept = append(kept, task)
+			continue
+		}
+		suppressed = append(suppressed, suppressedCandidate{
+			task: task, recipient: candidate.recipient, suppression: suppression,
+		})
+	}
+	return kept, suppressed, nil
+}
+
+// suppressionEligible reports whether a task's recipient is subject to suppression. Archive tasks
+// have no recipient, and protocol-generated mail returned to a sender is never suppressed.
+func suppressionEligible(task *Task) bool {
+	if task.Channel != corbiev1.MailDeliveryChannel_MAIL_DELIVERY_CHANNEL_SMTP {
+		return false
+	}
+	metadata := task.Message.GetMetadata()
+	if metadata == nil {
+		return false
+	}
+	if len(task.Message.GetPayload().GetEnvelope().GetRcptTo()) != 1 {
+		return false
+	}
+	action := metadata.GetRoutingDecision().GetTerminalAction()
+	return action != corbiev1.TerminalActionType_TERMINAL_ACTION_TYPE_SRS_RETURN &&
+		action != corbiev1.TerminalActionType_TERMINAL_ACTION_TYPE_LOCAL_DSN
+}
+
+// suppressionRecipient returns a task's recipient as shown and as the canonical lookup key.
+func suppressionRecipient(task *Task) (string, string, error) {
+	recipients := task.Message.GetPayload().GetEnvelope().GetRcptTo()
+	if len(recipients) != 1 {
+		return "", "", fmt.Errorf("task has %d recipients, want 1", len(recipients))
+	}
+	recipient := strings.TrimSpace(recipients[0].GetAddress())
+	mailbox, err := mailaddr.ParseEnvelope(recipient)
+	if err != nil {
+		return "", "", fmt.Errorf("parse recipient %q: %w", recipient, err)
+	}
+	canonical := mailaddr.CanonicalString(mailbox)
+	if canonical == "" {
+		return "", "", fmt.Errorf("recipient %q has no canonical form", recipient)
+	}
+	return canonical, recipient, nil
+}
+
+// publishSuppressed records a suppressed task as created and then suppressed. The created fact
+// carries no usage units, so the task never counts as outbound usage.
+func (a *Acceptor) publishSuppressed(ctx context.Context, prepared *Prepared) error {
+	for _, task := range prepared.suppressed {
+		messageRef := task.built.GetMetadata().GetMessageRef()
+		if err := ledger.PublishSuppressedTaskCreated(ctx, a.pub, task.channel, a.source, task.built, messageRef); err != nil {
+			return fmt.Errorf("accept: publish suppressed task-created event: %w", err)
+		}
+		event, err := ledger.ExecutionEvent(ledger.ExecutionInput{
+			Channel:                  task.channel,
+			EventType:                corbiev1.MailEventType_MAIL_EVENT_TYPE_EGRESS_DELIVERY_SUPPRESSED,
+			SourceService:            a.source,
+			Task:                     task.built,
+			Attempt:                  1,
+			SuppressionScope:         task.suppression.Scope,
+			SuppressionReason:        task.suppression.Reason,
+			SuppressionFeedbackCount: task.suppression.FeedbackCount,
+			OccurredAt:               prepared.acceptedAt,
+		})
+		if err != nil {
+			return fmt.Errorf("accept: build suppressed event: %w", err)
+		}
+		if err := ledger.PublishEvent(ctx, a.pub, event); err != nil {
+			return fmt.Errorf("accept: publish suppressed event: %w", err)
+		}
+	}
+	return nil
 }
 
 func validate(msg Message, tasks []*Task) error {

@@ -319,7 +319,7 @@ func (s *session) droppedAcceptanceTasks(ctx context.Context, scratch *scratchCo
 	if len(tasks) == 0 {
 		return nil
 	}
-	if err := scratch.accept(ctx, s.egressPublisher.acceptor, input.acceptedAt, nil); err != nil {
+	if _, err := scratch.accept(ctx, s.egressPublisher.acceptor, input.acceptedAt, nil); err != nil {
 		s.logger.WarnContext(ctx, "failed to store dropped message for its acceptance notifications", "err", err)
 		return nil
 	}

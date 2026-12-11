@@ -383,6 +383,13 @@ func charSender(t *testing.T, transport smtp.Transport, stored *spooltest.Spool,
 	return sender
 }
 
+// acceptNoSuppression finds no suppressed recipients for the accept path.
+type acceptNoSuppression struct{}
+
+func (acceptNoSuppression) SuppressedRecipients(context.Context, uuid.UUID, []string) (map[string]accept.Suppression, error) {
+	return nil, nil
+}
+
 // noSuppression suppresses no recipient.
 type noSuppression struct{}
 
@@ -471,7 +478,7 @@ func charAcceptor(t *testing.T, stored *spooltest.Spool, recorder *characterize.
 	if err != nil {
 		t.Fatal(err)
 	}
-	acceptor, err := accept.New(source, stored, recorder, charStore{}, signer)
+	acceptor, err := accept.New(source, stored, recorder, charStore{}, signer, acceptNoSuppression{})
 	if err != nil {
 		t.Fatal(err)
 	}

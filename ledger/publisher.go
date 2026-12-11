@@ -122,6 +122,33 @@ func PublishTaskCreated(ctx context.Context, pub Publisher, channel corbiev1.Mai
 	return publish(ctx, pub, event)
 }
 
+// PublishSuppressedTaskCreated publishes the task-created fact for a task the
+// accept path suppressed before it was queued. It records no usage, because the
+// task was never deliverable and must not count as outbound usage.
+func PublishSuppressedTaskCreated(ctx context.Context, pub Publisher, channel corbiev1.MailDeliveryChannel, sourceService string, task EgressTask, messageRef string) error {
+	originatedAt, err := TaskOriginatedAt(task)
+	if err != nil {
+		return err
+	}
+	event, err := SuppressedTaskCreatedEvent(channel, sourceService, task, messageRef, originatedAt)
+	if err != nil {
+		return err
+	}
+	return publish(ctx, pub, event)
+}
+
+// SuppressedTaskCreatedEvent builds the task-created fact for a task suppressed
+// at acceptance. The task is visible to analytics but carries no usage units.
+func SuppressedTaskCreatedEvent(channel corbiev1.MailDeliveryChannel, sourceService string, task EgressTask, messageRef string, now time.Time) (*corbiev1.MailEvent, error) {
+	event, err := TaskCreatedEvent(channel, sourceService, task, messageRef, now)
+	if err != nil {
+		return nil, err
+	}
+	event.UsageMetric = ""
+	event.UsageUnits = 0
+	return event, nil
+}
+
 // PublishAcceptanceBatchRequired retries one prebuilt acceptance batch until
 // JetStream confirms it or the SMTP transaction context is canceled.
 func PublishAcceptanceBatchRequired(ctx context.Context, pub Publisher, batchID string, inputs []AcceptanceInput) error {

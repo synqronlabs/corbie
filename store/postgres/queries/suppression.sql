@@ -138,6 +138,18 @@ FROM tenants
 WHERE id = $1
 FOR UPDATE;
 
+-- name: ListSuppressedRecipients :many
+-- The accept path's batch check: every tenant or global suppression among these canonical
+-- recipients. The caller treats a global match as the stronger one when both lists contain it.
+SELECT canonical_email_address, reason, feedback_count, 'tenant'::text AS scope
+FROM tenant_suppression_list
+WHERE tenant_id = sqlc.arg('tenant_id')
+  AND canonical_email_address = ANY(sqlc.arg('canonical_email_addresses')::text[])
+UNION ALL
+SELECT canonical_email_address, reason, feedback_count, 'global'::text AS scope
+FROM global_suppression_list
+WHERE canonical_email_address = ANY(sqlc.arg('canonical_email_addresses')::text[]);
+
 -- name: UpdateTenantSuppression :one
 UPDATE tenant_suppression_list
 SET reason = sqlc.narg('reason')::text,

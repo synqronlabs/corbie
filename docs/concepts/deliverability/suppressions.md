@@ -7,7 +7,7 @@ sidebar:
 
 Continuing to send mail to non-existent addresses, users who clicked "Report Spam", or users who unsubscribed is the fastest way to damage your domain and IP reputation with Gmail, Outlook, and Yahoo.
 
-Corbie enforces **Suppressions** before an outbound SMTP connection is ever opened: when a recipient address is suppressed, Corbie skips network delivery immediately, marks the task **`suppressed`** (`status: "suppressed"`), and does **not** bill the task as an outbound delivery overage.
+Corbie checks **Suppressions** before it answers `250`, and the edge checks them again before every delivery attempt. A recipient suppressed when the message is accepted gets no queued task: Corbie records it as created and suppressed, carries no usage units for it, and never opens an outbound connection. A recipient suppressed after acceptance is stopped by the edge before its next attempt; that task was already counted as created when it was accepted.
 
 ## Suppression scopes
 

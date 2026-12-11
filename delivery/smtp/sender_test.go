@@ -305,19 +305,15 @@ func TestHandleDefersWhenHoldsCannotBeRead(t *testing.T) {
 	assert.Equal(t, []string{"nak, redeliver in 1m0s"}, msg.actions)
 }
 
-func TestHandleChecksSuppressionOnlyOnARetry(t *testing.T) {
+func TestHandleChecksSuppressionOnEveryAttempt(t *testing.T) {
 	f := newDeliverFixture(t)
 	f.suppression.cause, f.suppression.reason = events.SuppressionCause_SUPPRESSION_CAUSE_GLOBAL_LIST, "hard_bounce"
 	f.suppression.feedback = 4
 
-	f.handle(t, f.task(t), 1)
-	assert.Zero(t, f.suppression.calls, "accept checked it at acceptance")
-	assert.Len(t, f.transport.sent, 1)
-
-	msg, _ := f.handle(t, f.task(t), 2)
+	msg, _ := f.handle(t, f.task(t), 1)
 	assert.Equal(t, 1, f.suppression.calls)
-	assert.Len(t, f.transport.sent, 1, "a suppressed recipient is not sent to")
-	outcome := f.outcomes.outcomes[1]
+	assert.Empty(t, f.transport.sent, "a suppressed recipient is not sent to")
+	outcome := f.outcomes.outcomes[0]
 	assert.Equal(t, events.DeliveryResult_DELIVERY_RESULT_SUPPRESSED, outcome.GetResult())
 	assert.Equal(t, events.SuppressionCause_SUPPRESSION_CAUSE_GLOBAL_LIST, outcome.GetSuppressionCause())
 	assert.Equal(t, uint64(4), outcome.GetSuppressionFeedbackCount())

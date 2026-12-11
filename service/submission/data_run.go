@@ -18,6 +18,7 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 
+	"corbie.sh/accept"
 	events "corbie.sh/api/proto/gen/corbie/v1"
 	mailledger "corbie.sh/ledger"
 	"corbie.sh/mail/mailbody"
@@ -476,8 +477,9 @@ func (r *submissionRun) queueTasks(ctx context.Context) error {
 	}
 	r.span.SetAttributes(attribute.Int("corbie.smtp.egress_task_count", r.egressTasks))
 	acceptTasks, err := s.egressPublisher.acceptTasks(ctx, tasks, r.terminalAction.smtpDelivery, s.listener.StreamType, submissionDedupeSource(r.clientMessageID, r.transactionRef))
+	var result accept.Result
 	if err == nil {
-		err = r.scratch.accept(ctx, s.egressPublisher.acceptor, r.acceptedAt, acceptTasks)
+		result, err = r.scratch.accept(ctx, s.egressPublisher.acceptor, r.acceptedAt, acceptTasks)
 	}
 	if err != nil {
 		return r.reject(ctx, dataRejection{
@@ -495,6 +497,7 @@ func (r *submissionRun) queueTasks(ctx context.Context) error {
 			},
 		})
 	}
+	r.excludeSuppressed(result.Suppressed)
 	r.canonicalMessageBytes = r.scratch.object.Size
 	r.span.SetAttributes(
 		attribute.String("corbie.smtp.payload_storage", "spool"),
@@ -502,6 +505,33 @@ func (r *submissionRun) queueTasks(ctx context.Context) error {
 		attribute.String("corbie.smtp.spool_key", r.scratch.object.Key),
 	)
 	return nil
+}
+
+// excludeSuppressed removes tasks the accept path suppressed from the counts and the acceptance
+// notifications. The ledger already records them as created and suppressed.
+func (r *submissionRun) excludeSuppressed(suppressed []accept.Suppressed) {
+	if len(suppressed) == 0 {
+		return
+	}
+	ids := make(map[string]struct{}, len(suppressed))
+	for _, task := range suppressed {
+		ids[task.TaskID] = struct{}{}
+	}
+	kept := r.notificationTasks[:0]
+	for _, task := range r.notificationTasks {
+		if _, ok := ids[task.GetMetadata().GetTaskId()]; ok {
+			continue
+		}
+		kept = append(kept, task)
+	}
+	r.notificationTasks = kept
+	for id := range ids {
+		delete(r.recipientHeaders, id)
+	}
+	r.egressTasks -= len(suppressed)
+	if r.egressTasks < 0 {
+		r.egressTasks = 0
+	}
 }
 
 // publishAcceptance records the acceptance fact.

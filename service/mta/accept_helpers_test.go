@@ -14,7 +14,6 @@ import (
 	"corbie.sh/bus"
 	mailledger "corbie.sh/ledger"
 	db "corbie.sh/store/postgres/gen"
-	"corbie.sh/store/spool"
 	"corbie.sh/testutil/spooltest"
 )
 
@@ -23,6 +22,13 @@ import (
 type noopSigner struct{}
 
 func (noopSigner) Sign(context.Context, accept.Message, *accept.Task) error { return nil }
+
+// noSuppression finds no suppressed recipients: these tests are about what mta builds.
+type noSuppression struct{}
+
+func (noSuppression) SuppressedRecipients(context.Context, uuid.UUID, []string) (map[string]accept.Suppression, error) {
+	return nil, nil
+}
 
 // sharedPoolsOnly chooses among the shared pools the routes list, for a workspace without leases.
 type sharedPoolsOnly struct {
@@ -53,16 +59,16 @@ type sessionAcceptor struct {
 	spool *spooltest.Spool
 }
 
-func (a *sessionAcceptor) Accept(ctx context.Context, msg accept.Message, tasks []*accept.Task) (spool.Object, error) {
-	acceptor, err := accept.New(mailledger.SourceSMTPMTA, a.spool, a.sess.publisher, sharedPoolsOnly{a.sess.routes}, noopSigner{})
+func (a *sessionAcceptor) Accept(ctx context.Context, msg accept.Message, tasks []*accept.Task) (accept.Result, error) {
+	acceptor, err := accept.New(mailledger.SourceSMTPMTA, a.spool, a.sess.publisher, sharedPoolsOnly{a.sess.routes}, noopSigner{}, noSuppression{})
 	if err != nil {
-		return spool.Object{}, err
+		return accept.Result{}, err
 	}
 	return acceptor.Accept(ctx, msg, tasks)
 }
 
 func (a *sessionAcceptor) Prepare(ctx context.Context, msg accept.Message, tasks []*accept.Task) (*accept.Prepared, error) {
-	acceptor, err := accept.New(mailledger.SourceSMTPMTA, a.spool, a.sess.publisher, sharedPoolsOnly{a.sess.routes}, noopSigner{})
+	acceptor, err := accept.New(mailledger.SourceSMTPMTA, a.spool, a.sess.publisher, sharedPoolsOnly{a.sess.routes}, noopSigner{}, noSuppression{})
 	if err != nil {
 		return nil, err
 	}

@@ -22,7 +22,7 @@ import (
 
 // MessageAcceptor accepts a generated message with its tasks. *accept.Acceptor implements it.
 type MessageAcceptor interface {
-	Accept(ctx context.Context, msg accept.Message, tasks []*accept.Task) (spool.Object, error)
+	Accept(ctx context.Context, msg accept.Message, tasks []*accept.Task) (accept.Result, error)
 }
 
 // MessageReader reads a stored message. *spool.Spool implements it.

@@ -120,6 +120,10 @@ Rules:
   with the hold as its reason (`outbound_hold`, or `access_hold` where an edge agent catches an
   `access` hold), and the workspace's owners are told once. No DSN goes to the external sender: a
   billing problem must not become a reputation problem.
+- **A suppressed recipient queues nothing.** The accept path looks up every outbound recipient in
+  one batch before `250`; a suppressed task is recorded as created and suppressed with no usage
+  units, and is not published. The edge checks suppression again before every attempt, which closes
+  the window after acceptance.
 - Each pod has a scratch size limit and a session cap, and answers `421` to new sessions when either
   runs out, rather than failing a transfer midway.
 - Messages Corbie generates (auto-replies, DSNs, SRS returns) take the same path: build, sign, store,
@@ -233,10 +237,11 @@ binary. It depends on NATS only.
   asked for). A task past its maximum lifetime becomes a terminal failure. The outcome records
   whether the sending session used TLS, and for a suppressed task how many feedback signals recorded
   the suppression.
-- **Suppression is checked again on retry.** The accept path has already checked it; before a retry
-  attempt the agent looks up `suppress.g.<sha256>` and `suppress.t.<tenant_id>.<sha256>` in the
-  key-value bucket. Postgres stays authoritative and a scheduler job reconciles drift. This closes
-  the window where a recipient is suppressed while a task waits out a retry delay.
+- **Suppression is checked again before every attempt.** The accept path checked it when the message
+  was accepted; before each attempt the agent looks up `suppress.g.<sha256>` and
+  `suppress.t.<tenant_id>.<sha256>` in the key-value bucket. Postgres stays authoritative and a
+  scheduler job reconciles drift. This closes the window where a recipient is suppressed after
+  acceptance or while a task waits out a retry delay.
 - **Held workspaces.** A task for a workspace under an `access` or `outbound` hold is acknowledged as
   suppressed with the hold as its reason, not sent, and not retried. Nothing is queued for a held
   workspace at acceptance, so this only catches tasks published in the seconds before the hold.
@@ -262,7 +267,7 @@ Permission is deny by default: the table is the whole grant, and everything else
 | Read the spool | create, pull from, look up, and delete ordered ephemeral consumers on the object store stream, filtered to its chunk subjects; direct get of object metadata; and stream info for it |
 | Watch its own configuration | the same ordered consumers on the agent key-value stream, filtered to `agents.<agent_id>.>`, and direct get of its own keys |
 | Watch held workspaces | the same on the hold key-value stream, filtered to `holds.>` |
-| Read suppression on retry | message-get on the suppression key-value stream |
+| Read suppression before an attempt | message-get on the suppression key-value stream |
 | Publish results | the `OUTCOMES` stream on `outcomes.<agent_id>`, and `EDGE_REPORTS` on `edge.reports.<agent_id>` |
 | Fetch a smarthost credential | request on `relay.credentials.<agent_id>`, answered by the control plane |
 | Use its inbox | `_INBOX.corbie.edge.<agent_id>.>` |
@@ -437,8 +442,8 @@ its own, because no IP lives in compute.
 - **Holds are suppressed at acceptance.** mxRaven published the task and dropped it at egress; nothing
   is queued for a held workspace now, and a task caught by a hold is acknowledged rather than
   redelivered.
-- **Suppression is re-checked on retry** through a key-value projection instead of a database read per
-  attempt.
+- **Suppression is re-checked before every attempt** through a key-value projection instead of a
+  database read per attempt.
 - **Warmup is a named schedule** with an intra-day rate, not per-IP rate parameters and burst settings.
 - **The spool is a JetStream object store on the bus**, not a shared SeaweedFS filesystem, and
   one message is stored once instead of once per recipient.
@@ -467,6 +472,6 @@ its own, because no IP lives in compute.
    changes, and a denied read outside its own pools.
 7. Accept-time cost of per-recipient DKIM signatures at the 100-recipient ceiling.
 8. Inbound port 25 on each candidate compute provider.
-9. Key-value lookup latency for suppression on a retry, at the expected suppression count.
+9. Key-value lookup latency for suppression before an attempt, at the expected suppression count.
 10. Weighted pool shares: a new pool at 5% takes about 5%, and a release takes effect on the next
     attempt.

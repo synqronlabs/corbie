@@ -23,7 +23,7 @@ import (
 // messageAcceptor stores a message and publishes its tasks, or only prepares them for an outbox to
 // publish. *accept.Acceptor implements it.
 type messageAcceptor interface {
-	Accept(ctx context.Context, msg accept.Message, tasks []*accept.Task) (spool.Object, error)
+	Accept(ctx context.Context, msg accept.Message, tasks []*accept.Task) (accept.Result, error)
 	Prepare(ctx context.Context, msg accept.Message, tasks []*accept.Task) (*accept.Prepared, error)
 }
 
@@ -31,25 +31,25 @@ type messageAcceptor interface {
 // tasks were accepted. A copy no task carries is stored only when an accepted event links to it;
 // otherwise, as for a copy only withheld tasks carried, nothing needs it. Any error leaves the transaction unaccepted: the client retries, and the dedupe ID
 // keeps a retried copy's tasks from being queued twice.
-func acceptEgressTasks(ctx context.Context, acceptor messageAcceptor, copies *scratchCopies, tasks []egressPublishTask, transactionRef string) (int, error) {
+func acceptEgressTasks(ctx context.Context, acceptor messageAcceptor, copies *scratchCopies, tasks []egressPublishTask, transactionRef string) (int, int, error) {
 	ctx, span := otel.Tracer(instrumentationName).Start(ctx, "smtp.mta.accept_egress_tasks",
 		trace.WithAttributes(attribute.Int("corbie.smtp.egress_task_count", len(tasks))))
 	defer span.End()
 	if acceptor == nil {
-		return 0, errors.New("smtp mta acceptor is nil")
+		return 0, 0, errors.New("smtp mta acceptor is nil")
 	}
 	grouped, err := tasksByCopy(copies, tasks, transactionRef)
 	if err != nil {
 		recordSpanError(span, err)
-		return 0, err
+		return 0, 0, err
 	}
-	accepted := 0
+	accepted, suppressed := 0, 0
 	for _, prepared := range copies.pending() {
 		copyTasks := grouped[prepared]
 		if len(copyTasks) == 0 && !prepared.linked {
 			continue
 		}
-		object, err := acceptor.Accept(ctx, accept.Message{
+		result, err := acceptor.Accept(ctx, accept.Message{
 			TenantID:   prepared.tenantID,
 			MessageID:  prepared.messageID,
 			AcceptedAt: copies.acceptedAt,
@@ -58,13 +58,17 @@ func acceptEgressTasks(ctx context.Context, acceptor messageAcceptor, copies *sc
 		if err != nil {
 			span.SetAttributes(attribute.Int("corbie.smtp.published_task_count", accepted))
 			recordSpanError(span, err)
-			return accepted, err
+			return accepted, suppressed, err
 		}
-		prepared.object = object
-		accepted += len(copyTasks)
+		prepared.object = result.Object
+		accepted += len(copyTasks) - len(result.Suppressed)
+		suppressed += len(result.Suppressed)
 	}
-	span.SetAttributes(attribute.Int("corbie.smtp.published_task_count", accepted))
-	return accepted, nil
+	span.SetAttributes(
+		attribute.Int("corbie.smtp.published_task_count", accepted),
+		attribute.Int("corbie.smtp.suppressed_task_count", suppressed),
+	)
+	return accepted, suppressed, nil
 }
 
 // tasksByCopy groups the tasks by the prepared copy their payload names.

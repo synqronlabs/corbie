@@ -98,6 +98,24 @@ func (f *fakePools) ListIPPoolsByStreamType(context.Context, string) ([]db.IpPoo
 	return f.shared, nil
 }
 
+type noSuppression struct{}
+
+func (noSuppression) SuppressedRecipients(context.Context, uuid.UUID, []string) (map[string]accept.Suppression, error) {
+	return nil, nil
+}
+
+type fixedSuppression map[string]accept.Suppression
+
+func (f fixedSuppression) SuppressedRecipients(context.Context, uuid.UUID, []string) (map[string]accept.Suppression, error) {
+	return f, nil
+}
+
+type failingSuppression struct{ err error }
+
+func (f failingSuppression) SuppressedRecipients(context.Context, uuid.UUID, []string) (map[string]accept.Suppression, error) {
+	return nil, f.err
+}
+
 type fakeSigner struct {
 	rec *recorder
 	err error
@@ -148,7 +166,7 @@ func newFixture(t *testing.T) *fixture {
 
 func (f *fixture) acceptor(t *testing.T) *accept.Acceptor {
 	t.Helper()
-	a, err := accept.New("mta", f.spool, f.pub, f.pools, f.signer)
+	a, err := accept.New("mta", f.spool, f.pub, f.pools, f.signer, noSuppression{})
 	require.NoError(t, err)
 	return a
 }
@@ -185,12 +203,12 @@ func TestAcceptSignsStoresOnceThenPublishesEveryTask(t *testing.T) {
 	f := newFixture(t)
 	outbound, store := f.outboundTask("first@example.net"), f.storeTask()
 
-	object, err := f.acceptor(t).Accept(t.Context(), f.message, []*accept.Task{outbound, store})
+	result, err := f.acceptor(t).Accept(t.Context(), f.message, []*accept.Task{outbound, store})
 	require.NoError(t, err)
 
 	key := objectkey.SpoolKey(f.tenant, f.message.AcceptedAt, f.message.MessageID)
 	assert.Equal(t, []string{key}, f.spool.keys, "the message is stored once, under its spool key")
-	assert.Equal(t, key, object.Key)
+	assert.Equal(t, key, result.Object.Key)
 	assert.Equal(t, []string{"sign", "sign", "put /scratch/message.eml"}, f.rec.calls[:3], "every task is signed before the message is stored")
 
 	for _, task := range []*accept.Task{outbound, store} {
@@ -205,6 +223,64 @@ func TestAcceptSignsStoresOnceThenPublishesEveryTask(t *testing.T) {
 	assert.Equal(t, []byte("DKIM-Signature: test\r\n"), egress[0].msg.(*corbiev1.SmtpEgressTask).GetHeaderBlock())
 	assert.Len(t, f.pub.bySubject(bus.S3EgressSubject), 1)
 	assert.Len(t, f.pub.bySubject("mail.events."), 2, "each task is followed by its task-created ledger fact")
+}
+
+func TestAcceptSuppressesARecipientBeforePublishingItsTask(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	outbound, store := f.outboundTask("r@example.net"), f.storeTask()
+	reader := fixedSuppression{
+		"r@example.net": {
+			Cause:         corbiev1.SuppressionCause_SUPPRESSION_CAUSE_TENANT_LIST,
+			Scope:         "tenant",
+			Reason:        "bounce",
+			FeedbackCount: 3,
+		},
+	}
+	acceptor, err := accept.New("mta", f.spool, f.pub, f.pools, f.signer, reader)
+	require.NoError(t, err)
+
+	result, err := acceptor.Accept(t.Context(), f.message, []*accept.Task{outbound, store})
+	require.NoError(t, err)
+	require.Len(t, result.Suppressed, 1)
+	assert.Equal(t, "r@example.net", result.Suppressed[0].Recipient)
+	assert.Equal(t, outbound.Message.GetMetadata().GetTaskId(), result.Suppressed[0].TaskID)
+	assert.Equal(t, []string{objectkey.SpoolKey(f.tenant, f.message.AcceptedAt, f.message.MessageID)}, f.spool.keys)
+
+	assert.Empty(t, f.pub.bySubject(bus.SMTPEgressSubjectPrefix), "the suppressed task is not queued")
+	assert.Len(t, f.pub.bySubject(bus.S3EgressSubject), 1, "an unsuppressed task is still queued")
+
+	var created, suppressed *corbiev1.MailEvent
+	for _, published := range f.pub.bySubject(bus.MailLedgerSubject) {
+		event, ok := published.msg.(*corbiev1.MailEvent)
+		require.True(t, ok)
+		switch {
+		case event.GetTaskId() == result.Suppressed[0].TaskID &&
+			event.GetEventType() == corbiev1.MailEventType_MAIL_EVENT_TYPE_EGRESS_TASK_CREATED:
+			created = event
+		case event.GetTaskId() == result.Suppressed[0].TaskID &&
+			event.GetEventType() == corbiev1.MailEventType_MAIL_EVENT_TYPE_EGRESS_DELIVERY_SUPPRESSED:
+			suppressed = event
+		}
+	}
+	require.NotNil(t, created, "the suppressed task is recorded as created")
+	assert.Zero(t, created.GetUsageUnits(), "a suppressed task carries no usage")
+	require.NotNil(t, suppressed, "the suppressed task has a terminal suppressed fact")
+	assert.Equal(t, "tenant", suppressed.GetSuppressionScope())
+	assert.Equal(t, "bounce", suppressed.GetSuppressionReason())
+	assert.Equal(t, uint64(3), suppressed.GetSuppressionFeedbackCount())
+}
+
+func TestAcceptDefersWhenSuppressionCannotBeRead(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	acceptor, err := accept.New("mta", f.spool, f.pub, f.pools, f.signer, failingSuppression{err: errors.New("database unavailable")})
+	require.NoError(t, err)
+
+	_, err = acceptor.Accept(t.Context(), f.message, []*accept.Task{f.outboundTask("r@example.net")})
+	require.ErrorContains(t, err, "suppression lookup")
+	assert.Empty(t, f.spool.keys, "nothing is stored before the suppression check succeeds")
+	assert.Empty(t, f.pub.msgs, "nothing is published before the suppression check succeeds")
 }
 
 func TestAcceptRefusesALeasingWorkspaceWhosePoolsCannotSend(t *testing.T) {
@@ -303,9 +379,11 @@ func TestAcceptRejectsMalformedInput(t *testing.T) {
 func TestNewRequiresItsDependencies(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
-	_, err := accept.New("", f.spool, f.pub, f.pools, f.signer)
+	_, err := accept.New("", f.spool, f.pub, f.pools, f.signer, noSuppression{})
 	require.Error(t, err)
-	_, err = accept.New("mta", f.spool, f.pub, f.pools, nil)
+	_, err = accept.New("mta", f.spool, f.pub, f.pools, nil, noSuppression{})
+	require.Error(t, err)
+	_, err = accept.New("mta", f.spool, f.pub, f.pools, f.signer, nil)
 	require.Error(t, err)
 }
 

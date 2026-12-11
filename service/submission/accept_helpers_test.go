@@ -5,6 +5,8 @@ import (
 	"context"
 	"testing"
 
+	"uuid"
+
 	"github.com/stretchr/testify/require"
 	"github.com/synqronlabs/raven/mail"
 
@@ -20,6 +22,13 @@ import (
 type noopSigner struct{}
 
 func (noopSigner) Sign(context.Context, accept.Message, *accept.Task) error { return nil }
+
+// noSuppression finds no suppressed recipients: these tests are about what submission builds.
+type noSuppression struct{}
+
+func (noSuppression) SuppressedRecipients(context.Context, uuid.UUID, []string) (map[string]accept.Suppression, error) {
+	return nil, nil
+}
 
 // sharedPoolsOnly chooses among the shared pools the querier lists, for a workspace without leases.
 type sharedPoolsOnly struct {
@@ -39,7 +48,7 @@ func (p sharedPoolsOnly) ListIPPoolsByStreamType(ctx context.Context, streamType
 func testEgressPublisher(t *testing.T, pub publisher, pools ipPoolQuerier) (*egressTaskPublisher, *spooltest.Spool) {
 	t.Helper()
 	stored := &spooltest.Spool{}
-	acceptor, err := accept.New(mailledger.SourceSMTPSubmission, stored, pub, sharedPoolsOnly{pools}, noopSigner{})
+	acceptor, err := accept.New(mailledger.SourceSMTPSubmission, stored, pub, sharedPoolsOnly{pools}, noopSigner{}, noSuppression{})
 	require.NoError(t, err)
 	return newEgressTaskPublisher(pub, pools, acceptor), stored
 }

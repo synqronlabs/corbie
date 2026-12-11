@@ -251,3 +251,37 @@ func TestIntegrationReportWithoutADayKeepsTheCount(t *testing.T) {
 	assert.Equal(t, int64(42), got.SentToday)
 	assert.Equal(t, day, got.SentTodayDate)
 }
+
+func TestIntegrationListSuppressedRecipientsReturnsOnlyTheCallersTenantAndGlobal(t *testing.T) {
+	ctx := context.Background()
+	pool := testutil.NewPostgresPool(t)
+	q := db.New(pool)
+
+	newTenant := func(slug string) uuid.UUID {
+		var id uuid.UUID
+		require.NoError(t, pool.QueryRow(ctx, `INSERT INTO tenants (slug) VALUES ($1) RETURNING id`, slug).Scan(&id))
+		return id
+	}
+	tenant, other := newTenant("suppression-lookup"), newTenant("suppression-other")
+	_, err := pool.Exec(ctx, `INSERT INTO tenant_suppression_list
+		(tenant_id, email_address, canonical_email_address, reason)
+		VALUES ($1, 'tenant@example.net', 'tenant@example.net', 'bounce'),
+		       ($2, 'other@example.net', 'other@example.net', 'unsubscribe')`, tenant, other)
+	require.NoError(t, err)
+	_, err = pool.Exec(ctx, `INSERT INTO global_suppression_list
+		(email_address, canonical_email_address, reason)
+		VALUES ('global@example.net', 'global@example.net', 'spam_complaint')`)
+	require.NoError(t, err)
+
+	rows, err := q.ListSuppressedRecipients(ctx, db.ListSuppressedRecipientsParams{
+		TenantID: tenant,
+		CanonicalEmailAddresses: []string{
+			"tenant@example.net", "global@example.net", "other@example.net", "missing@example.net",
+		},
+	})
+	require.NoError(t, err)
+	require.Len(t, rows, 2)
+	assert.ElementsMatch(t, []string{"tenant", "global"}, []string{rows[0].Scope, rows[1].Scope})
+	assert.ElementsMatch(t, []string{"tenant@example.net", "global@example.net"},
+		[]string{rows[0].CanonicalEmailAddress, rows[1].CanonicalEmailAddress})
+}

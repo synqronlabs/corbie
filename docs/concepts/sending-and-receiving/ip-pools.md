@@ -65,6 +65,6 @@ When an attempt cannot be completed immediately, Corbie distinguishes between tr
 | `5xx` SMTP response (`smtp_permanent`) or no MX records (`no_mx_records`) | **Terminal failure (`failed`)** | Retrying will not succeed; recorded immediately and fed into bounce and suppression handling. |
 | Remote MX lacks a required extension (`extension_smtputf8`, `extension_8bitmime`, `require_tls_unsupported`) | **Terminal failure (`failed`)** | If your message requires `SMTPUTF8` or `REQUIRETLS` and the recipient's MX does not support it, Corbie fails on the first attempt instead of retrying an impossible handoff for 24 hours. |
 
-Suppression is checked again before every retry, so an address suppressed while a message waits is not sent to.
+Suppression is checked when the message is accepted and again before every attempt, so an address suppressed while a message waits is not sent to.
 
 Every attempt, whether `delivered`, `deferred`, `failed`, `expired`, or `suppressed`, is published in real time to your [Client Notification Stream](../webhooks-and-events/client-notification-stream.md) and recorded in [Mail Analytics](../deliverability/analytics.md).

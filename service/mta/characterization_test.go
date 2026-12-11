@@ -303,7 +303,7 @@ func charAcceptor(t *testing.T, store *charStore, pub *characterize.Recorder, st
 	if err != nil {
 		t.Fatal(err)
 	}
-	acceptor, err := accept.New(mailledger.SourceSMTPMTA, stored, pub, store, signer)
+	acceptor, err := accept.New(mailledger.SourceSMTPMTA, stored, pub, store, signer, noSuppression{})
 	if err != nil {
 		t.Fatal(err)
 	}

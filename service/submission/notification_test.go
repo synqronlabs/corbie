@@ -14,6 +14,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"corbie.sh/accept"
 	events "corbie.sh/api/proto/gen/corbie/v1"
 	messaging "corbie.sh/bus"
 	"corbie.sh/config"
@@ -32,6 +33,22 @@ func (r *notificationRecorder) PublishBytes(_ context.Context, subject string, b
 	r.subject = subject
 	r.body = append([]byte(nil), body...)
 	return nil
+}
+
+func TestExcludeSuppressedRemovesTheTaskFromNotificationsAndCounts(t *testing.T) {
+	first := &events.SmtpEgressTask{Metadata: &events.EgressMetadata{TaskId: "task-1"}}
+	second := &events.SmtpEgressTask{Metadata: &events.EgressMetadata{TaskId: "task-2"}}
+	run := &submissionRun{
+		egressTasks:       2,
+		notificationTasks: []*events.SmtpEgressTask{first, second},
+		recipientHeaders:  map[string]string{"task-1": "first", "task-2": "second"},
+	}
+
+	run.excludeSuppressed([]accept.Suppressed{{TaskID: "task-1"}})
+
+	require.Equal(t, []*events.SmtpEgressTask{second}, run.notificationTasks)
+	require.Equal(t, map[string]string{"task-2": "second"}, run.recipientHeaders)
+	require.Equal(t, 1, run.egressTasks)
 }
 
 func TestSubmissionAcceptanceNotificationHasNoRawEmailAndHonorsSetting(t *testing.T) {

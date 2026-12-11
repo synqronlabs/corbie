@@ -294,7 +294,10 @@ func (d *dataRun) taskInput(recipientContext recipientContext, effectiveRecipien
 // publishTasks publishes the accepted tasks and records the withheld ones.
 func (d *dataRun) publishTasks(ctx context.Context) error {
 	s := d.s
-	publishedTasks, err := acceptEgressTasks(ctx, s.acceptor, d.copies, d.egressTasks, d.transactionRef)
+	publishedTasks, suppressedTasks, err := acceptEgressTasks(ctx, s.acceptor, d.copies, d.egressTasks, d.transactionRef)
+	if err == nil {
+		d.suppressedTasks = suppressedTasks
+	}
 	if err != nil {
 		d.commandReason = "task_publish_failed"
 		d.failureCause = err
@@ -394,6 +397,16 @@ func (d *dataRun) acceptanceInputs() []mailledger.AcceptanceInput {
 	return inputs
 }
 
+// publishedEgressTaskCount is the number of tasks the accept path queued, excluding the ones it
+// suppressed at acceptance.
+func (d *dataRun) publishedEgressTaskCount() int {
+	published := len(d.egressTasks) - d.suppressedTasks
+	if published < 0 {
+		return 0
+	}
+	return published
+}
+
 // recordAcceptanceTelemetry records the accepted span event and the debug log.
 func (d *dataRun) recordAcceptanceTelemetry() {
 	s := d.s
@@ -403,7 +416,8 @@ func (d *dataRun) recordAcceptanceTelemetry() {
 	)
 	d.span.SetAttributes(
 		attribute.Int("corbie.smtp.context_count", len(d.contexts)),
-		attribute.Int("corbie.smtp.egress_task_count", len(d.egressTasks)),
+		attribute.Int("corbie.smtp.egress_task_count", d.publishedEgressTaskCount()),
+		attribute.Int("corbie.smtp.suppressed_task_count", d.suppressedTasks),
 		attribute.Int("corbie.smtp.relay_task_count", d.relayTaskCount),
 		attribute.Int("corbie.smtp.auto_reply_task_count", d.autoReplyTaskCount),
 		attribute.Int("corbie.smtp.forward_task_count", d.forwardTaskCount),
@@ -417,7 +431,8 @@ func (d *dataRun) recordAcceptanceTelemetry() {
 			attribute.Int64("corbie.smtp.message_bytes", d.messageBytes),
 			attribute.Int("corbie.smtp.recipient_count", len(s.acceptedRecipients)),
 			attribute.Int("corbie.smtp.context_count", len(d.contexts)),
-			attribute.Int("corbie.smtp.egress_task_count", len(d.egressTasks)),
+			attribute.Int("corbie.smtp.egress_task_count", d.publishedEgressTaskCount()),
+			attribute.Int("corbie.smtp.suppressed_task_count", d.suppressedTasks),
 			attribute.Int("corbie.smtp.suppressed_context_count", d.suppressedContexts),
 		))
 	}
@@ -425,7 +440,8 @@ func (d *dataRun) recordAcceptanceTelemetry() {
 		"message_ref", d.transactionRef,
 		"recipient_count", len(s.acceptedRecipients),
 		"context_count", len(d.contexts),
-		"egress_task_count", len(d.egressTasks),
+		"egress_task_count", d.publishedEgressTaskCount(),
+		"suppressed_task_count", d.suppressedTasks,
 		"relay_task_count", d.relayTaskCount,
 		"auto_reply_task_count", d.autoReplyTaskCount,
 		"forward_task_count", d.forwardTaskCount,

@@ -7,6 +7,7 @@ import (
 	"uuid"
 
 	"corbie.sh/accept"
+	events "corbie.sh/api/proto/gen/corbie/v1"
 	"corbie.sh/bus"
 	"corbie.sh/config"
 	"corbie.sh/delivery/relaygrant"
@@ -59,11 +60,56 @@ func (d acceptorDeps) newAcceptor(ctx context.Context, source string, cfg *confi
 	if err != nil {
 		return nil, fmt.Errorf("configure signer: %w", err)
 	}
-	acceptor, err := accept.New(source, store, d.bus, d.queries, signer)
+	acceptor, err := accept.New(source, store, d.bus, d.queries, signer, suppressionLookup{queries: d.queries})
 	if err != nil {
 		return nil, fmt.Errorf("configure accept path: %w", err)
 	}
 	return acceptor, nil
+}
+
+// suppressionQuerier is the generated query the accept path's suppression check needs.
+type suppressionQuerier interface {
+	ListSuppressedRecipients(ctx context.Context, arg db.ListSuppressedRecipientsParams) ([]db.ListSuppressedRecipientsRow, error)
+}
+
+// suppressionLookup reads the accept path's batch suppression check from Postgres.
+type suppressionLookup struct {
+	queries suppressionQuerier
+}
+
+// SuppressedRecipients returns the tenant and global suppressions among canonicalRecipients. A
+// global suppression wins when both lists contain the recipient, matching the edge agent's order.
+func (l suppressionLookup) SuppressedRecipients(ctx context.Context, tenantID uuid.UUID, canonicalRecipients []string) (map[string]accept.Suppression, error) {
+	rows, err := l.queries.ListSuppressedRecipients(ctx, db.ListSuppressedRecipientsParams{
+		TenantID: tenantID, CanonicalEmailAddresses: canonicalRecipients,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list suppressed recipients: %w", err)
+	}
+	out := make(map[string]accept.Suppression, len(rows))
+	for _, row := range rows {
+		suppression := accept.Suppression{
+			Scope:         row.Scope,
+			FeedbackCount: uint64(row.FeedbackCount), // #nosec G115 -- feedback_count is a non-negative DB count
+		}
+		if row.Reason != nil {
+			suppression.Reason = *row.Reason
+		}
+		switch row.Scope {
+		case "global":
+			suppression.Cause = events.SuppressionCause_SUPPRESSION_CAUSE_GLOBAL_LIST
+		case "tenant":
+			suppression.Cause = events.SuppressionCause_SUPPRESSION_CAUSE_TENANT_LIST
+		default:
+			continue
+		}
+		if existing, ok := out[row.CanonicalEmailAddress]; ok &&
+			existing.Cause == events.SuppressionCause_SUPPRESSION_CAUSE_GLOBAL_LIST {
+			continue
+		}
+		out[row.CanonicalEmailAddress] = suppression
+	}
+	return out, nil
 }
 
 // newRelayGrantSigner builds the signer of relay grants from its key ring.

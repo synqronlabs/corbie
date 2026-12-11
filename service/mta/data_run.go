@@ -70,6 +70,7 @@ type dataRun struct {
 	autoReplyReservations []pendingRateLimitReservation
 	taskCountsByListener  map[uuid.UUID]int
 	suppressedContexts    int
+	suppressedTasks       int
 	relayTaskCount        int
 	autoReplyTaskCount    int
 	forwardTaskCount      int

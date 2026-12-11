@@ -254,12 +254,12 @@ func (d *Sender) checkHolds(ctx context.Context, r *run, now time.Time) (verdict
 	return verdict{}, false
 }
 
-// checkSuppression looks the recipient up again before a retry: accept checked it at acceptance,
-// and this closes the window in which it was suppressed while the task waited. Mail Corbie returns
-// to a sender (SRS returns, local DSNs) is never suppressed.
+// checkSuppression looks the recipient up before every attempt: accept checked it at acceptance,
+// and this closes the window in which it was suppressed while the task waited or after it was
+// accepted. Mail Corbie returns to a sender (SRS returns, local DSNs) is never suppressed.
 func (d *Sender) checkSuppression(ctx context.Context, r *run, now time.Time) (verdict, bool) {
 	action := r.task.GetMetadata().GetRoutingDecision().GetTerminalAction()
-	if r.attempt <= 1 || action == events.TerminalActionType_TERMINAL_ACTION_TYPE_SRS_RETURN || action == events.TerminalActionType_TERMINAL_ACTION_TYPE_LOCAL_DSN {
+	if action == events.TerminalActionType_TERMINAL_ACTION_TYPE_SRS_RETURN || action == events.TerminalActionType_TERMINAL_ACTION_TYPE_LOCAL_DSN {
 		return verdict{}, false
 	}
 	tenantID, err := uuid.Parse(r.task.GetMetadata().GetTenantId())
@@ -268,7 +268,7 @@ func (d *Sender) checkSuppression(ctx context.Context, r *run, now time.Time) (v
 	}
 	recipients := r.task.GetPayload().GetEnvelope().GetRcptTo()
 	if len(recipients) != 1 {
-		return d.invalid(r, fmt.Errorf("a task has one recipient, not %d", len(recipients))), true
+		return verdict{}, false
 	}
 	mailbox, err := mailaddr.ParseEnvelope(recipients[0].GetAddress())
 	if err != nil || mailaddr.CanonicalString(mailbox) == "" {

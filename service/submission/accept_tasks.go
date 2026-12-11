@@ -21,7 +21,7 @@ import (
 
 // messageAcceptor stores a message and publishes its tasks. *accept.Acceptor implements it.
 type messageAcceptor interface {
-	Accept(ctx context.Context, msg accept.Message, tasks []*accept.Task) (spool.Object, error)
+	Accept(ctx context.Context, msg accept.Message, tasks []*accept.Task) (accept.Result, error)
 }
 
 // scratchCopy is a transaction's one copy of the message in scratch: the headers every recipient
@@ -59,18 +59,18 @@ func (c *scratchCopy) remove() {
 
 // accept stores the copy with tasks and publishes them, waiting for every acknowledgement. With no
 // tasks it only stores the copy, for an accepted event that links to it.
-func (c *scratchCopy) accept(ctx context.Context, acceptor messageAcceptor, acceptedAt time.Time, tasks []*accept.Task) error {
+func (c *scratchCopy) accept(ctx context.Context, acceptor messageAcceptor, acceptedAt time.Time, tasks []*accept.Task) (accept.Result, error) {
 	if acceptor == nil {
-		return errors.New("smtp submission acceptor is nil")
+		return accept.Result{}, errors.New("smtp submission acceptor is nil")
 	}
-	object, err := acceptor.Accept(ctx, accept.Message{
+	result, err := acceptor.Accept(ctx, accept.Message{
 		TenantID: c.tenantID, MessageID: c.messageID, AcceptedAt: acceptedAt, Path: c.path,
 	}, tasks)
 	if err != nil {
-		return err
+		return accept.Result{}, err
 	}
-	c.object = object
-	return nil
+	c.object = result.Object
+	return result, nil
 }
 
 // headers reads the copy's headers, with a recipient's own headers before them.

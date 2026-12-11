@@ -197,13 +197,13 @@ type recordedAcceptor struct {
 	err      error
 }
 
-func (a *recordedAcceptor) Accept(_ context.Context, msg accept.Message, tasks []*accept.Task) (spool.Object, error) {
+func (a *recordedAcceptor) Accept(_ context.Context, msg accept.Message, tasks []*accept.Task) (accept.Result, error) {
 	raw, err := os.ReadFile(msg.Path)
 	if err != nil {
-		return spool.Object{}, err
+		return accept.Result{}, err
 	}
 	a.messages, a.raws, a.tasks = append(a.messages, msg), append(a.raws, raw), append(a.tasks, tasks)
-	return spool.Object{}, a.err
+	return accept.Result{}, a.err
 }
 
 type storedMessages map[string][]byte
