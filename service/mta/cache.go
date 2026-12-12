@@ -80,7 +80,7 @@ type cachedInboundRouteResolver struct {
 	routes              *expirable.LRU[string, cachedInboundRoute]
 	forwardDestinations *expirable.LRU[db.GetVerifiedSMTPForwardDestinationByRefParams, db.SmtpForwardDestination]
 	domains             *expirable.LRU[db.GetDomainByNameParams, db.Domain]
-	ipPools             *expirable.LRU[string, []db.IpPool]
+	ipPools             *expirable.LRU[string, []db.ListIPPoolsByStreamTypeRow]
 }
 
 type cachedInboundRoute struct {
@@ -106,7 +106,7 @@ func newCachedInboundRouteResolverWithAuthorizationTTL(queries inboundRouteResol
 		forwardDestinations: expirable.NewLRU[db.GetVerifiedSMTPForwardDestinationByRefParams, db.SmtpForwardDestination](
 			mtaAuthorizationCacheSize, nil, authorizationTTL),
 		domains: expirable.NewLRU[db.GetDomainByNameParams, db.Domain](mtaAuthorizationCacheSize, nil, authorizationTTL),
-		ipPools: expirable.NewLRU[string, []db.IpPool](mtaIPPoolCacheSize, nil, mtaIPPoolTTL),
+		ipPools: expirable.NewLRU[string, []db.ListIPPoolsByStreamTypeRow](mtaIPPoolCacheSize, nil, mtaIPPoolTTL),
 	}
 }
 
@@ -272,7 +272,7 @@ func (c *cachedInboundRouteResolver) GetListener(ctx context.Context, id uuid.UU
 }
 
 // ListIPPoolsByStreamType lists iP pools by stream type visible to the calling tenant.
-func (c *cachedInboundRouteResolver) ListIPPoolsByStreamType(ctx context.Context, streamType string) ([]db.IpPool, error) {
+func (c *cachedInboundRouteResolver) ListIPPoolsByStreamType(ctx context.Context, streamType string) ([]db.ListIPPoolsByStreamTypeRow, error) {
 	if cached, ok := c.ipPools.Get(streamType); ok {
 		return dbclone.IPPools(cached), nil
 	}

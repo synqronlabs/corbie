@@ -281,10 +281,9 @@ func TestSessionDataReturnsAuthenticatedSRSBounce(t *testing.T) {
 		ExpiresAt:          now.Add(srs.Validity),
 	}, nil).Once()
 	poolID := uuid.New()
-	queries.EXPECT().ListIPPoolsByStreamType(mock.Anything, "system").Return([]db.IpPool{{
-		ID:         poolID,
-		Weight:     1,
-		StreamType: "system",
+	queries.EXPECT().ListIPPoolsByStreamType(mock.Anything, "system").Return([]db.ListIPPoolsByStreamTypeRow{{
+		IpPool:          db.IpPool{ID: poolID, Weight: 1, StreamType: "system"},
+		EffectiveWeight: 1,
 	}}, nil).Once()
 
 	var outboxParams db.InsertSRSReturnReceiptAndOutboxParams
@@ -393,8 +392,8 @@ func TestSessionDataStoresSRSReturnBeforeItsReceipt(t *testing.T) {
 		ForwardRecipient: "owner@example.org", ExternalDsnAllowed: true,
 		MessageRef: "message-ref", ExpiresAt: now.Add(srs.Validity),
 	}, nil).Once()
-	queries.EXPECT().ListIPPoolsByStreamType(mock.Anything, "system").Return([]db.IpPool{{
-		ID: uuid.New(), Weight: 1, StreamType: "system",
+	queries.EXPECT().ListIPPoolsByStreamType(mock.Anything, "system").Return([]db.ListIPPoolsByStreamTypeRow{{
+		IpPool: db.IpPool{ID: uuid.New(), Weight: 1, StreamType: "system"}, EffectiveWeight: 1,
 	}}, nil).Once()
 	var receipt db.InsertSRSReturnReceiptAndOutboxParams
 	queries.EXPECT().InsertSRSReturnReceiptAndOutbox(mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, params db.InsertSRSReturnReceiptAndOutboxParams) (bool, error) {
@@ -830,10 +829,9 @@ func TestSessionDataPublishesAutoReplyTask(t *testing.T) {
 		DkimVerified:   &dkimVerified,
 		SendingEnabled: true,
 	}, nil).Once()
-	queries.EXPECT().ListIPPoolsByStreamType(mock.Anything, "system").Return([]db.IpPool{{
-		ID:         poolID,
-		Weight:     1,
-		StreamType: "system",
+	queries.EXPECT().ListIPPoolsByStreamType(mock.Anything, "system").Return([]db.ListIPPoolsByStreamTypeRow{{
+		IpPool:          db.IpPool{ID: poolID, Weight: 1, StreamType: "system"},
+		EffectiveWeight: 1,
 	}}, nil).Once()
 
 	var publishedTask *events.SmtpEgressTask
@@ -1293,10 +1291,9 @@ func TestSessionDataPublishesSMTPForwardSideEffectTask(t *testing.T) {
 	queries.EXPECT().GetVerifiedSMTPForwardDestinationByRef(mock.Anything, db.GetVerifiedSMTPForwardDestinationByRefParams{
 		TenantID: tenantID, DestinationRef: "owner",
 	}).Return(db.SmtpForwardDestination{TenantID: tenantID, DestinationRef: "owner", EmailAddress: "owner@example.net", VerificationStatus: "verified"}, nil).Once()
-	queries.EXPECT().ListIPPoolsByStreamType(mock.Anything, "system").Return([]db.IpPool{{
-		ID:         poolID,
-		Weight:     1,
-		StreamType: "system",
+	queries.EXPECT().ListIPPoolsByStreamType(mock.Anything, "system").Return([]db.ListIPPoolsByStreamTypeRow{{
+		IpPool:          db.IpPool{ID: poolID, Weight: 1, StreamType: "system"},
+		EffectiveWeight: 1,
 	}}, nil).Once()
 
 	var publishedTask *events.SmtpEgressTask
@@ -1380,10 +1377,9 @@ func TestSessionDataPublishesSMTPRelayAfterSMTPForwardToOriginalRecipient(t *tes
 	queries.EXPECT().GetVerifiedSMTPForwardDestinationByRef(mock.Anything, db.GetVerifiedSMTPForwardDestinationByRefParams{
 		TenantID: tenantID, DestinationRef: "owner",
 	}).Return(db.SmtpForwardDestination{TenantID: tenantID, DestinationRef: "owner", EmailAddress: "owner@example.net", VerificationStatus: "verified"}, nil).Once()
-	queries.EXPECT().ListIPPoolsByStreamType(mock.Anything, "system").Return([]db.IpPool{{
-		ID:         poolID,
-		Weight:     1,
-		StreamType: "system",
+	queries.EXPECT().ListIPPoolsByStreamType(mock.Anything, "system").Return([]db.ListIPPoolsByStreamTypeRow{{
+		IpPool:          db.IpPool{ID: poolID, Weight: 1, StreamType: "system"},
+		EffectiveWeight: 1,
 	}}, nil).Once()
 
 	var publishedForwardTask *events.SmtpEgressTask

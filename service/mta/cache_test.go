@@ -57,8 +57,8 @@ func TestCachedInboundRouteResolverCachesNonAuthorizationLookups(t *testing.T) {
 				IsActive:    &templateActive,
 			},
 		},
-		ipPoolsByStream: map[string][]db.IpPool{
-			"transactional": {{ID: uuid.New(), Name: "shared-a", StreamType: "transactional"}},
+		ipPoolsByStream: map[string][]db.ListIPPoolsByStreamTypeRow{
+			"transactional": {{IpPool: db.IpPool{ID: uuid.New(), Name: "shared-a", StreamType: "transactional"}}},
 		},
 		rspamdEntitlements: map[uuid.UUID]bool{tenantID: true},
 		recipientSetRows: map[uuid.UUID][]db.ListRecipientSetMembersByTenantRow{
@@ -104,11 +104,11 @@ func TestCachedInboundRouteResolverCachesNonAuthorizationLookups(t *testing.T) {
 	pools, err := cached.ListIPPoolsByStreamType(ctx, "transactional")
 	require.NoError(t, err)
 	require.Len(t, pools, 1)
-	pools[0].Name = "mutated"
+	pools[0].IpPool.Name = "mutated"
 
 	pools, err = cached.ListIPPoolsByStreamType(ctx, "transactional")
 	require.NoError(t, err)
-	assert.Equal(t, "shared-a", pools[0].Name)
+	assert.Equal(t, "shared-a", pools[0].IpPool.Name)
 
 	enabled, err := cached.GetTenantFeature(ctx, db.GetTenantFeatureParams{TenantID: tenantID, Feature: featureInboundSpamScan})
 	require.NoError(t, err)
@@ -199,7 +199,7 @@ type countingInboundRouteResolver struct {
 	listeners          map[uuid.UUID]db.Listener
 	domains            map[db.GetDomainByNameParams]db.Domain
 	autoReplyTemplates map[db.GetAutoReplyTemplateByRefParams]db.AutoReplyTemplate
-	ipPoolsByStream    map[string][]db.IpPool
+	ipPoolsByStream    map[string][]db.ListIPPoolsByStreamTypeRow
 	rspamdEntitlements map[uuid.UUID]bool
 	recipientSetRows   map[uuid.UUID][]db.ListRecipientSetMembersByTenantRow
 
@@ -226,7 +226,7 @@ func (c *countingInboundRouteResolver) GetListener(_ context.Context, id uuid.UU
 	return dbclone.Listener(c.listeners[id]), nil
 }
 
-func (c *countingInboundRouteResolver) ListIPPoolsByStreamType(_ context.Context, streamType string) ([]db.IpPool, error) {
+func (c *countingInboundRouteResolver) ListIPPoolsByStreamType(_ context.Context, streamType string) ([]db.ListIPPoolsByStreamTypeRow, error) {
 	c.ipPoolLookups++
 	return dbclone.IPPools(c.ipPoolsByStream[streamType]), nil
 }

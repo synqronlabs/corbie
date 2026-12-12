@@ -110,10 +110,12 @@ FROM ip_pools AS pools
 WHERE pools.id = sqlc.arg('pool_id');
 
 -- name: ListLeasedIPPoolsForStreamType :many
--- The workspace's leased pools of a stream type, each with whether it can take a task now: active
--- and holding at least one active IP.
+-- The workspace's leased pools of a stream type, each with whether it can take a task now (active
+-- and holding at least one active IP) and its effective weight: the stored weight times the pool's
+-- warmth, never below 5% of the weight.
 SELECT
-    pools.*,
+    sqlc.embed(pools),
+    (pools.weight * GREATEST(COALESCE(warmth.warmth, 1.0), 0.05))::double precision AS effective_weight,
     (
         pools.status = 'active'
         AND EXISTS (
@@ -125,6 +127,7 @@ SELECT
     )::boolean AS eligible
 FROM dedicated_ip_leases AS leases
 JOIN ip_pools AS pools ON pools.id = leases.pool_id
+LEFT JOIN ip_pool_warmth AS warmth ON warmth.pool_id = pools.id
 WHERE leases.tenant_id = sqlc.arg('tenant_id')
   AND pools.stream_type = sqlc.arg('stream_type')
 ORDER BY pools.id ASC;

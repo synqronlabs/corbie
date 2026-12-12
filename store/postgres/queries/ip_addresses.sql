@@ -48,7 +48,8 @@ WITH eligible_pool AS MATERIALIZED (
 UPDATE ip_addresses AS address
 SET pool_id = eligible_pool.id,
     warmup_schedule_id = sqlc.narg('warmup_schedule_id'),
-    warmup_started_at = sqlc.narg('warmup_started_at')
+    warmup_started_at = sqlc.narg('warmup_started_at'),
+    warmup_idle_through = NULL
 FROM eligible_pool
 WHERE address.id = sqlc.arg('id')
 RETURNING address.*;
@@ -118,7 +119,8 @@ RETURNING address.*;
 UPDATE ip_addresses
 SET pool_id = NULL,
     warmup_schedule_id = NULL,
-    warmup_started_at = NULL
+    warmup_started_at = NULL,
+    warmup_idle_through = NULL
 WHERE id = sqlc.arg('id')
   AND pool_id = sqlc.arg('pool_id')
   AND status = 'paused'
@@ -130,3 +132,28 @@ DELETE FROM ip_addresses
 WHERE id = $1
   AND status IN ('provisioning', 'paused')
 RETURNING id;
+
+-- name: ListWarmingIPAddresses :many
+-- The IPs on a warmup schedule, with the schedule's steps, for the idle step-back
+-- (store/postgres/migrations/00010_warmup_idle_and_warmth.sql).
+SELECT
+    address.id,
+    address.warmup_started_at,
+    address.warmup_idle_through,
+    address.last_sent_at,
+    schedule.steps
+FROM ip_addresses AS address
+JOIN warmup_schedules AS schedule ON schedule.id = address.warmup_schedule_id
+WHERE address.warmup_started_at IS NOT NULL
+ORDER BY address.id;
+
+-- name: StepBackIdleIPAddress :execrows
+-- Records an idle step-back. It applies only while the IP's warmup start, idle mark, and last send
+-- are the ones the scheduler read, so a send or a new placement in between wins.
+UPDATE ip_addresses
+SET warmup_started_at = sqlc.arg('new_started_at'),
+    warmup_idle_through = sqlc.arg('idle_through')
+WHERE id = sqlc.arg('id')
+  AND warmup_started_at = sqlc.arg('started_at')
+  AND warmup_idle_through IS NOT DISTINCT FROM sqlc.narg('previous_idle_through')
+  AND last_sent_at IS NOT DISTINCT FROM sqlc.narg('last_sent_at');

@@ -51,12 +51,12 @@ func InboundRoute(route db.InboundRoute) db.InboundRoute {
 
 // IPPools returns a shallow copy of IP pool rows so callers cannot mutate the
 // source slice. A nil input yields nil.
-func IPPools(pools []db.IpPool) []db.IpPool {
+func IPPools(pools []db.ListIPPoolsByStreamTypeRow) []db.ListIPPoolsByStreamTypeRow {
 	if pools == nil {
 		return nil
 	}
 
-	cloned := make([]db.IpPool, len(pools))
+	cloned := make([]db.ListIPPoolsByStreamTypeRow, len(pools))
 	copy(cloned, pools)
 	return cloned
 }

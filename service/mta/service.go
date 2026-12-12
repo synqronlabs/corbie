@@ -65,7 +65,7 @@ var errFeedbackReportTooLarge = errors.New("feedback report too large")
 type inboundRouteResolver interface {
 	GetInboundRouteByDomain(ctx context.Context, domainName string) (db.InboundRoute, error)
 	GetListener(ctx context.Context, id uuid.UUID) (db.Listener, error)
-	ListIPPoolsByStreamType(ctx context.Context, streamType string) ([]db.IpPool, error)
+	ListIPPoolsByStreamType(ctx context.Context, streamType string) ([]db.ListIPPoolsByStreamTypeRow, error)
 	GetAutoReplyTemplateByRef(ctx context.Context, arg db.GetAutoReplyTemplateByRefParams) (db.AutoReplyTemplate, error)
 	GetDomainByName(ctx context.Context, arg db.GetDomainByNameParams) (db.Domain, error)
 	GetFeedbackDeliveryRefByTokenHash(ctx context.Context, tokenHash []byte) (db.FeedbackDeliveryRef, error)

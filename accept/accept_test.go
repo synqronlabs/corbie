@@ -87,14 +87,14 @@ func (f *fakePublisher) bySubject(prefix string) []published {
 
 type fakePools struct {
 	leased []db.ListLeasedIPPoolsForStreamTypeRow
-	shared []db.IpPool
+	shared []db.ListIPPoolsByStreamTypeRow
 }
 
 func (f *fakePools) ListLeasedIPPoolsForStreamType(context.Context, db.ListLeasedIPPoolsForStreamTypeParams) ([]db.ListLeasedIPPoolsForStreamTypeRow, error) {
 	return f.leased, nil
 }
 
-func (f *fakePools) ListIPPoolsByStreamType(context.Context, string) ([]db.IpPool, error) {
+func (f *fakePools) ListIPPoolsByStreamType(context.Context, string) ([]db.ListIPPoolsByStreamTypeRow, error) {
 	return f.shared, nil
 }
 
@@ -153,7 +153,7 @@ func newFixture(t *testing.T) *fixture {
 		rec:    rec,
 		spool:  &fakeSpool{rec: rec},
 		pub:    &fakePublisher{rec: rec, fail: map[string]error{}},
-		pools:  &fakePools{shared: []db.IpPool{pool}},
+		pools:  &fakePools{shared: []db.ListIPPoolsByStreamTypeRow{{IpPool: pool, EffectiveWeight: 100}}},
 		signer: &fakeSigner{rec: rec},
 		pool:   pool,
 		tenant: tenant,
@@ -286,7 +286,7 @@ func TestAcceptDefersWhenSuppressionCannotBeRead(t *testing.T) {
 func TestAcceptRefusesALeasingWorkspaceWhosePoolsCannotSend(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
-	f.pools.leased = []db.ListLeasedIPPoolsForStreamTypeRow{{ID: uuid.New(), Status: "paused", Weight: 100}}
+	f.pools.leased = []db.ListLeasedIPPoolsForStreamTypeRow{{IpPool: db.IpPool{ID: uuid.New(), Status: "paused", Weight: 100}, EffectiveWeight: 100}}
 
 	_, err := f.acceptor(t).Accept(t.Context(), f.message, []*accept.Task{f.storeTask(), f.outboundTask("r@example.net")})
 	require.ErrorIs(t, err, egresspool.ErrLeasedPoolsUnavailable)
@@ -296,7 +296,7 @@ func TestAcceptRefusesALeasingWorkspaceWhosePoolsCannotSend(t *testing.T) {
 func TestAcceptSendsSharedPoolTasksPastTheWorkspaceLease(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
-	f.pools.leased = []db.ListLeasedIPPoolsForStreamTypeRow{{ID: uuid.New(), Status: "active", Weight: 100, Eligible: true}}
+	f.pools.leased = []db.ListLeasedIPPoolsForStreamTypeRow{{IpPool: db.IpPool{ID: uuid.New(), Status: "active", Weight: 100}, EffectiveWeight: 100, Eligible: true}}
 	task := f.outboundTask("r@example.net")
 	task.Outbound.SharedPools = true
 

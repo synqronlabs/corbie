@@ -267,13 +267,14 @@ func (s *developmentQueryStore) ListSubmissionListenerDomainGrants(_ context.Con
 }
 
 // ListIPPoolsByStreamType lists iP pools by stream type visible to the calling tenant.
-func (s *developmentQueryStore) ListIPPoolsByStreamType(_ context.Context, streamType string) ([]db.IpPool, error) {
-	pools := make([]db.IpPool, 0, len(s.pools))
+// A development pool has no IPs warming, so its effective weight is its weight.
+func (s *developmentQueryStore) ListIPPoolsByStreamType(_ context.Context, streamType string) ([]db.ListIPPoolsByStreamTypeRow, error) {
+	pools := make([]db.ListIPPoolsByStreamTypeRow, 0, len(s.pools))
 	for _, pool := range s.pools {
 		if streamType != "" && pool.StreamType != streamType {
 			continue
 		}
-		pools = append(pools, pool)
+		pools = append(pools, db.ListIPPoolsByStreamTypeRow{IpPool: pool, EffectiveWeight: float64(pool.Weight)})
 	}
 	return pools, nil
 }

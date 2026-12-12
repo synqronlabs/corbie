@@ -87,7 +87,11 @@ accepted event, `outcomes` publishes delivery status, and the client tier fans t
 3. **Choose the pool** for each outbound task: the workspace's dedicated pool if it leases one,
    otherwise a shared pool for the message's stream type (transactional, marketing, system, or
    relay for a task to a workspace smarthost),
-   spreading recipients across eligible pools by weighted hash. An eligible pool is `active` and
+   spreading recipients across eligible pools by weighted hash. A pool's weight there is its
+   effective weight: its stored weight times the average warmth of its active IPs, never below 5%
+   of the stored weight. An IP's warmth is its daily cap today over its schedule's final cap; an IP
+   with no schedule is warm. So a pool of young IPs takes a small share that grows as they warm,
+   and an operator sets only the weight a fully warm pool should have. An eligible pool is `active` and
    holds at least one `active` IP. By default a workspace's mail never leaves its leased pools:
    when it leases pools for the stream type and none is eligible, the message is refused with a
    temporary failure (`451`), and the sender retries. The one exception is a routing script's
@@ -318,7 +322,11 @@ All of it lives in the edge agent that holds the IP, which is the only process s
   recorded.
 - **Idle IPs.** An IP that has not sent for 14 full days steps back one warmup step, never below the
   first, and resumes its ramp from there; it is not treated as fully warm. The control plane derives
-  each IP's last send date from the agent's reports.
+  each IP's last send date from the agent's reports. The scheduler's `warmup-idle` scan does it
+  hourly: for every 14 full days since the later of the IP's last send, its placement, and the idle
+  time already counted, it takes one step back from the step the IP had reached when it went idle,
+  and moves `warmup_started_at` forward so the IP is on that step's first day. The agent picks the
+  new start up with its next configuration. A new placement clears the counted idle time.
 - **Per-destination throttling** by domain, MX host, and IP plus domain, as in mxRaven, plus an
   automatic pause of one IP for one destination when its 421 and 4.7.x replies cross a threshold.
 - **Warmup is backpressure.** An agent whose IPs are young fetches fewer tasks; other agents on the
@@ -338,7 +346,7 @@ Schema (core):
 | Table | Columns |
 | --- | --- |
 | `edge_agents` | id, name, status (`enrolling`, `active`, `revoked`), enrollment token hash and expiry, credential reference, version, configuration generation, last seen |
-| `ip_addresses` | public IP, bind IP, agent, PTR hostname, FCrDNS checked at, pool, status (`provisioning`, `active`, `paused`), pause reason, warmup schedule, warmup started at, last sent at, today's sent count and its date (both reported) |
+| `ip_addresses` | public IP, bind IP, agent, PTR hostname, FCrDNS checked at, pool, status (`provisioning`, `active`, `paused`), pause reason, warmup schedule, warmup started at, idle time counted through, last sent at, today's sent count and its date (both reported) |
 | `ip_pools` | name, stream type, status (`provisioning`, `active`, `paused`, `draining`), weight |
 | `dedicated_ip_leases` | workspace, pool |
 | `warmup_schedules` | name, steps (day, daily cap) |
@@ -422,8 +430,9 @@ swap. DKIM keys live in OpenBao and do not move with the IPs.
 The agent starts pulling that pool. Moving an IP to another pool is a change of its pool field.
 
 **Moving providers** is the same sequence at a second provider, run alongside the first: create a
-new pool for the stream type, add its fresh IPs and a warmup schedule, then raise the new pool's
-weight in steps as its IPs warm. Warm sending traffic is not portable at all — a new provider means
+new pool for the stream type and add its fresh IPs with a warmup schedule. The pool's share grows on
+its own as its IPs warm, because its effective weight follows their warmth; lower the old pool's
+weight when the new one should take over. Warm sending traffic is not portable at all — a new provider means
 new IPs and a new ramp — so compute and sending-IP moves are separate operations. Compute can move on
 its own, because no IP lives in compute.
 

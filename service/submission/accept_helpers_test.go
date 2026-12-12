@@ -39,7 +39,7 @@ func (sharedPoolsOnly) ListLeasedIPPoolsForStreamType(context.Context, db.ListLe
 	return nil, nil
 }
 
-func (p sharedPoolsOnly) ListIPPoolsByStreamType(ctx context.Context, streamType string) ([]db.IpPool, error) {
+func (p sharedPoolsOnly) ListIPPoolsByStreamType(ctx context.Context, streamType string) ([]db.ListIPPoolsByStreamTypeRow, error) {
 	return p.pools.ListIPPoolsByStreamType(ctx, streamType)
 }
 

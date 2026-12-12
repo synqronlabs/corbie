@@ -8,6 +8,8 @@ import (
 	"math"
 	"strings"
 
+	"uuid"
+
 	db "corbie.sh/store/postgres/gen"
 )
 
@@ -34,9 +36,14 @@ var (
 	ErrNoEligibleIPPools = errors.New("no eligible ip pools")
 )
 
+// Candidate is an eligible pool with its effective weight: its stored weight times the average
+// warmth of its active IPs, never below 5% of the weight (the ip_pool_warmth view in
+// store/postgres/migrations/00010_warmup_idle_and_warmth.sql).
+type Candidate = db.ListIPPoolsByStreamTypeRow
+
 // SelectIPPool deterministically maps a recipient address and stream type onto
 // one pool from the caller-supplied eligible candidate set, in proportion to the
-// pools' weights.
+// pools' effective weights.
 //
 // It uses weighted rendezvous hashing: every pool scores the recipient, and the
 // highest score wins. A pool's share of recipients is its weight over the total,
@@ -44,7 +51,7 @@ var (
 // moves only the recipients that pool gains or loses, so a new provider's pool
 // can take a small share and ramp up as its IPs warm
 // (core/docs/design/delivery.md, "Pools and queues").
-func SelectIPPool(recipientAddress, streamType string, pools []db.IpPool) (db.IpPool, error) {
+func SelectIPPool(recipientAddress, streamType string, pools []Candidate) (db.IpPool, error) {
 	normalizedRecipient := normalizeRecipientAddress(recipientAddress)
 	if normalizedRecipient == "" {
 		return db.IpPool{}, ErrEmptyRecipientAddress
@@ -60,11 +67,12 @@ func SelectIPPool(recipientAddress, streamType string, pools []db.IpPool) (db.Ip
 		bestScore float64
 		found     bool
 	)
-	for _, pool := range pools {
-		if pool.Weight <= 0 {
+	for _, candidate := range pools {
+		if candidate.EffectiveWeight <= 0 {
 			continue
 		}
-		score := poolScore(normalizedStreamType, normalizedRecipient, pool)
+		pool := candidate.IpPool
+		score := poolScore(normalizedStreamType, normalizedRecipient, pool.ID, candidate.EffectiveWeight)
 		if !found || score > bestScore ||
 			(score == bestScore && bytes.Compare(pool.ID[:], best.ID[:]) < 0) {
 			best, bestScore, found = pool, score, true
@@ -79,15 +87,15 @@ func SelectIPPool(recipientAddress, streamType string, pools []db.IpPool) (db.Ip
 // poolScore is the pool's weighted rendezvous score for a recipient: its weight
 // divided by -ln(u), where u is a uniform value in (0, 1) hashed from the stream
 // type, the recipient, and the pool's ID.
-func poolScore(streamType, recipient string, pool db.IpPool) float64 {
+func poolScore(streamType, recipient string, poolID uuid.UUID, weight float64) float64 {
 	hasher := fnv.New64a()
 	_, _ = hasher.Write([]byte(streamType))
 	_, _ = hasher.Write([]byte{0})
 	_, _ = hasher.Write([]byte(recipient))
 	_, _ = hasher.Write([]byte{0})
-	_, _ = hasher.Write(pool.ID[:])
+	_, _ = hasher.Write(poolID[:])
 	u := (float64(mix64(hasher.Sum64())>>11) + 0.5) / (1 << 53)
-	return float64(pool.Weight) / -math.Log(u)
+	return weight / -math.Log(u)
 }
 
 // mix64 is the splitmix64 finalizer. FNV-1a spreads its last bytes poorly into

@@ -234,7 +234,7 @@ func (r *staticPublicationPoolResolver) GetDedicatedIPLease(_ context.Context, a
 	return r.lease, nil
 }
 
-func (r *staticPublicationPoolResolver) ListIPPoolsByStreamType(context.Context, string) ([]db.IpPool, error) {
+func (r *staticPublicationPoolResolver) ListIPPoolsByStreamType(context.Context, string) ([]db.ListIPPoolsByStreamTypeRow, error) {
 	return nil, nil
 }
 

@@ -492,8 +492,9 @@ func (charStore) ListLeasedIPPoolsForStreamType(context.Context, db.ListLeasedIP
 	return nil, nil
 }
 
-func (charStore) ListIPPoolsByStreamType(_ context.Context, streamType string) ([]db.IpPool, error) {
-	return []db.IpPool{{ID: charPoolID, Name: streamType, StreamType: streamType, Status: "active", Weight: 1}}, nil
+func (charStore) ListIPPoolsByStreamType(_ context.Context, streamType string) ([]db.ListIPPoolsByStreamTypeRow, error) {
+	pool := db.IpPool{ID: charPoolID, Name: streamType, StreamType: streamType, Status: "active", Weight: 1}
+	return []db.ListIPPoolsByStreamTypeRow{{IpPool: pool, EffectiveWeight: 1}}, nil
 }
 
 func (charStore) GetDomainByName(_ context.Context, arg db.GetDomainByNameParams) (db.Domain, error) {

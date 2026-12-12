@@ -95,7 +95,7 @@ type cachedSubmissionStore struct {
 	throttle       *expirable.LRU[uuid.UUID, tenantSubmissionThrottlePolicy]
 	recipientSets  *expirable.LRU[uuid.UUID, recipientsets.Snapshot]
 	holds          *expirable.LRU[uuid.UUID, db.GetTenantHoldsRow]
-	ipPools        *expirable.LRU[string, []db.IpPool]
+	ipPools        *expirable.LRU[string, []db.ListIPPoolsByStreamTypeRow]
 }
 
 type submissionDomainCacheKey struct {
@@ -113,7 +113,7 @@ func newCachedSubmissionStore(queries submissionQueryStore) *cachedSubmissionSto
 		throttle:       expirable.NewLRU[uuid.UUID, tenantSubmissionThrottlePolicy](submissionThrottlePolicyCacheSize, nil, submissionThrottlePolicyTTL),
 		recipientSets:  expirable.NewLRU[uuid.UUID, recipientsets.Snapshot](submissionRecipientSetCacheSize, nil, submissionRecipientSetTTL),
 		holds:          expirable.NewLRU[uuid.UUID, db.GetTenantHoldsRow](submissionTenantStateCacheSize, nil, submissionTenantStateTTL),
-		ipPools:        expirable.NewLRU[string, []db.IpPool](submissionIPPoolCacheSize, nil, submissionIPPoolTTL),
+		ipPools:        expirable.NewLRU[string, []db.ListIPPoolsByStreamTypeRow](submissionIPPoolCacheSize, nil, submissionIPPoolTTL),
 	}
 }
 
@@ -195,7 +195,7 @@ func (s *cachedSubmissionStore) ListListenerCredentialsByUsername(ctx context.Co
 }
 
 // ListIPPoolsByStreamType lists iP pools by stream type visible to the calling tenant.
-func (s *cachedSubmissionStore) ListIPPoolsByStreamType(ctx context.Context, streamType string) ([]db.IpPool, error) {
+func (s *cachedSubmissionStore) ListIPPoolsByStreamType(ctx context.Context, streamType string) ([]db.ListIPPoolsByStreamTypeRow, error) {
 	if cached, ok := s.ipPools.Get(streamType); ok {
 		return dbclone.IPPools(cached), nil
 	}

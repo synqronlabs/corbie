@@ -19,11 +19,11 @@ var ErrLeasedPoolsUnavailable = errors.New("leased ip pools unavailable")
 // its cache.
 type Pools interface {
 	ListLeasedIPPoolsForStreamType(ctx context.Context, arg db.ListLeasedIPPoolsForStreamTypeParams) ([]db.ListLeasedIPPoolsForStreamTypeRow, error)
-	ListIPPoolsByStreamType(ctx context.Context, streamType string) ([]db.IpPool, error)
+	ListIPPoolsByStreamType(ctx context.Context, streamType string) ([]db.ListIPPoolsByStreamTypeRow, error)
 }
 
 // Choose returns the pool for one outbound task at acceptance, spreading recipients across the
-// eligible pools by weight (core/docs/design/delivery.md, "Accepting a message"). A workspace that
+// eligible pools by effective weight (core/docs/design/delivery.md, "Accepting a message"). A workspace that
 // leases pools for the stream type sends only from them; any other workspace sends from the shared
 // pools. Only an active pool with at least one active IP is eligible.
 func Choose(ctx context.Context, pools Pools, tenantID uuid.UUID, streamType, recipient string) (db.IpPool, error) {
@@ -59,17 +59,10 @@ func ChooseShared(ctx context.Context, pools Pools, streamType, recipient string
 }
 
 func chooseLeased(recipient, streamType string, leased []db.ListLeasedIPPoolsForStreamTypeRow) (db.IpPool, error) {
-	eligible := make([]db.IpPool, 0, len(leased))
+	eligible := make([]Candidate, 0, len(leased))
 	for _, row := range leased {
 		if row.Eligible {
-			eligible = append(eligible, db.IpPool{
-				ID:         row.ID,
-				Name:       row.Name,
-				StreamType: row.StreamType,
-				Status:     row.Status,
-				Weight:     row.Weight,
-				CreatedAt:  row.CreatedAt,
-			})
+			eligible = append(eligible, Candidate{IpPool: row.IpPool, EffectiveWeight: row.EffectiveWeight})
 		}
 	}
 	pool, err := SelectIPPool(recipient, streamType, eligible)

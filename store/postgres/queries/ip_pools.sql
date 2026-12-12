@@ -79,9 +79,13 @@ LIMIT sqlc.arg('limit');
 
 -- name: ListIPPoolsByStreamType :many
 -- The shared pools eligible for a stream type: active, not leased to a workspace, and holding at
--- least one active IP. The caller spreads recipients across them by weight.
-SELECT pools.*
+-- least one active IP. The caller spreads recipients across them by effective weight: the stored
+-- weight times the pool's warmth, never below 5% of the weight.
+SELECT
+    sqlc.embed(pools),
+    (pools.weight * GREATEST(COALESCE(warmth.warmth, 1.0), 0.05))::double precision AS effective_weight
 FROM ip_pools AS pools
+LEFT JOIN ip_pool_warmth AS warmth ON warmth.pool_id = pools.id
 WHERE pools.stream_type = $1
   AND pools.status = 'active'
   AND NOT EXISTS (

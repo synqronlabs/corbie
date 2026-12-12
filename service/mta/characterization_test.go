@@ -231,8 +231,9 @@ func (s *charStore) GetListener(_ context.Context, id uuid.UUID) (db.Listener, e
 	return db.Listener{ID: id, TenantID: charTenantID, ListenerType: "mta", StreamType: "transactional", DisplayName: "Inbound"}, nil
 }
 
-func (s *charStore) ListIPPoolsByStreamType(_ context.Context, streamType string) ([]db.IpPool, error) {
-	return []db.IpPool{{ID: charPoolID, Name: "shared", StreamType: streamType, Status: "active", Weight: 1}}, nil
+func (s *charStore) ListIPPoolsByStreamType(_ context.Context, streamType string) ([]db.ListIPPoolsByStreamTypeRow, error) {
+	pool := db.IpPool{ID: charPoolID, Name: "shared", StreamType: streamType, Status: "active", Weight: 1}
+	return []db.ListIPPoolsByStreamTypeRow{{IpPool: pool, EffectiveWeight: 1}}, nil
 }
 
 func (s *charStore) GetTenantHolds(context.Context, uuid.UUID) (db.GetTenantHoldsRow, error) {

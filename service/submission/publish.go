@@ -28,7 +28,7 @@ type publisher interface {
 type ipPoolQuerier interface {
 	GetIPPool(ctx context.Context, poolID uuid.UUID) (db.IpPool, error)
 	GetDedicatedIPLease(ctx context.Context, arg db.GetDedicatedIPLeaseParams) (db.DedicatedIpLease, error)
-	ListIPPoolsByStreamType(ctx context.Context, streamType string) ([]db.IpPool, error)
+	ListIPPoolsByStreamType(ctx context.Context, streamType string) ([]db.ListIPPoolsByStreamTypeRow, error)
 }
 
 // egressTaskPublisher routes a message's tasks and accepts them, and publishes its ledger facts.

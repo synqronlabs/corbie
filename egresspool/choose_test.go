@@ -16,7 +16,7 @@ import (
 
 type fakePools struct {
 	leased []db.ListLeasedIPPoolsForStreamTypeRow
-	shared []db.IpPool
+	shared []egresspool.Candidate
 	err    error
 	asked  db.ListLeasedIPPoolsForStreamTypeParams
 }
@@ -26,25 +26,30 @@ func (f *fakePools) ListLeasedIPPoolsForStreamType(_ context.Context, arg db.Lis
 	return f.leased, f.err
 }
 
-func (f *fakePools) ListIPPoolsByStreamType(context.Context, string) ([]db.IpPool, error) {
+func (f *fakePools) ListIPPoolsByStreamType(context.Context, string) ([]db.ListIPPoolsByStreamTypeRow, error) {
 	return f.shared, nil
 }
 
 func leasedRow(name string, eligible bool) db.ListLeasedIPPoolsForStreamTypeRow {
 	return db.ListLeasedIPPoolsForStreamTypeRow{
-		ID: uuid.New(), Name: name, StreamType: egresspool.StreamTypeTransactional,
-		Status: "active", Weight: 100, Eligible: eligible,
+		IpPool: db.IpPool{
+			ID: uuid.New(), Name: name, StreamType: egresspool.StreamTypeTransactional, Status: "active", Weight: 100,
+		},
+		EffectiveWeight: 100, Eligible: eligible,
 	}
 }
 
-func sharedPool(name string) db.IpPool {
-	return db.IpPool{ID: uuid.New(), Name: name, StreamType: egresspool.StreamTypeTransactional, Status: "active", Weight: 100}
+func sharedPool(name string) egresspool.Candidate {
+	return egresspool.Candidate{
+		IpPool:          db.IpPool{ID: uuid.New(), Name: name, StreamType: egresspool.StreamTypeTransactional, Status: "active", Weight: 100},
+		EffectiveWeight: 100,
+	}
 }
 
 func TestChooseUsesTheSharedPoolsWithoutALease(t *testing.T) {
 	t.Parallel()
 	tenant := uuid.New()
-	pools := &fakePools{shared: []db.IpPool{sharedPool("shared")}}
+	pools := &fakePools{shared: []egresspool.Candidate{sharedPool("shared")}}
 
 	got, err := egresspool.Choose(t.Context(), pools, tenant, " Transactional ", "r@example.test")
 	require.NoError(t, err)
@@ -56,7 +61,7 @@ func TestChooseSendsOnlyFromEligibleLeasedPools(t *testing.T) {
 	t.Parallel()
 	pools := &fakePools{
 		leased: []db.ListLeasedIPPoolsForStreamTypeRow{leasedRow("paused", false), leasedRow("dedicated", true)},
-		shared: []db.IpPool{sharedPool("shared")},
+		shared: []egresspool.Candidate{sharedPool("shared")},
 	}
 	for range 50 {
 		got, err := egresspool.Choose(t.Context(), pools, uuid.New(), egresspool.StreamTypeTransactional, uuid.New().String()+"@example.test")
@@ -69,7 +74,7 @@ func TestChooseRefusesWhenNoLeasedPoolCanSend(t *testing.T) {
 	t.Parallel()
 	pools := &fakePools{
 		leased: []db.ListLeasedIPPoolsForStreamTypeRow{leasedRow("paused", false)},
-		shared: []db.IpPool{sharedPool("shared")},
+		shared: []egresspool.Candidate{sharedPool("shared")},
 	}
 	_, err := egresspool.Choose(t.Context(), pools, uuid.New(), egresspool.StreamTypeTransactional, "r@example.test")
 	require.ErrorIs(t, err, egresspool.ErrLeasedPoolsUnavailable)
@@ -94,7 +99,7 @@ func TestChooseSharedIgnoresLeasedPools(t *testing.T) {
 	t.Parallel()
 	pools := &fakePools{
 		leased: []db.ListLeasedIPPoolsForStreamTypeRow{leasedRow("dedicated", true)},
-		shared: []db.IpPool{sharedPool("platform")},
+		shared: []egresspool.Candidate{sharedPool("platform")},
 	}
 	got, err := egresspool.ChooseShared(t.Context(), pools, " Transactional ", "r@example.test")
 	require.NoError(t, err)

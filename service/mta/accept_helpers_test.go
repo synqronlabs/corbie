@@ -45,9 +45,10 @@ var testRelayPoolID = uuid.MustParse("00000000-0000-4000-8000-0000000c0a11")
 // testRelayPoolSubject is the relay pool's subject.
 var testRelayPoolSubject = bus.PoolSubject(testRelayPoolID)
 
-func (p sharedPoolsOnly) ListIPPoolsByStreamType(ctx context.Context, streamType string) ([]db.IpPool, error) {
+func (p sharedPoolsOnly) ListIPPoolsByStreamType(ctx context.Context, streamType string) ([]db.ListIPPoolsByStreamTypeRow, error) {
 	if streamType == "relay" {
-		return []db.IpPool{{ID: testRelayPoolID, Name: "relay", StreamType: "relay", Status: "active", Weight: 1}}, nil
+		pool := db.IpPool{ID: testRelayPoolID, Name: "relay", StreamType: "relay", Status: "active", Weight: 1}
+		return []db.ListIPPoolsByStreamTypeRow{{IpPool: pool, EffectiveWeight: 1}}, nil
 	}
 	return p.routes.ListIPPoolsByStreamType(ctx, streamType)
 }

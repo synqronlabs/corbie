@@ -84,8 +84,8 @@ func TestCachedSubmissionStoreCachesPositiveLookups(t *testing.T) {
 				SendingEnabled: true,
 			},
 		},
-		poolsByStream: map[string][]db.IpPool{
-			"transactional": {{ID: uuid.New(), Name: "shared-a", StreamType: "transactional"}},
+		poolsByStream: map[string][]db.ListIPPoolsByStreamTypeRow{
+			"transactional": {{IpPool: db.IpPool{ID: uuid.New(), Name: "shared-a", StreamType: "transactional"}}},
 		},
 		recipientSetRows: map[uuid.UUID][]db.ListRecipientSetMembersByTenantRow{
 			tenantID: {{SetRef: "vip", EmailAddress: "user@example.com"}},
@@ -124,11 +124,11 @@ func TestCachedSubmissionStoreCachesPositiveLookups(t *testing.T) {
 	pools, err := cached.ListIPPoolsByStreamType(ctx, "transactional")
 	require.NoError(t, err)
 	require.Len(t, pools, 1)
-	pools[0].Name = "mutated"
+	pools[0].IpPool.Name = "mutated"
 
 	pools, err = cached.ListIPPoolsByStreamType(ctx, "transactional")
 	require.NoError(t, err)
-	assert.Equal(t, "shared-a", pools[0].Name)
+	assert.Equal(t, "shared-a", pools[0].IpPool.Name)
 
 	snapshot, err := cached.RecipientSetSnapshot(ctx, tenantID)
 	require.NoError(t, err)
@@ -218,7 +218,7 @@ func TestCachedSubmissionStoreDoesNotCacheUnverifiedDomains(t *testing.T) {
 
 func TestCachedSubmissionStoreDoesNotCacheEmptyIPPools(t *testing.T) {
 	store := &countingSubmissionStore{
-		poolsByStream: map[string][]db.IpPool{
+		poolsByStream: map[string][]db.ListIPPoolsByStreamTypeRow{
 			"transactional": nil,
 		},
 	}
@@ -229,14 +229,14 @@ func TestCachedSubmissionStoreDoesNotCacheEmptyIPPools(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, pools)
 
-	store.poolsByStream["transactional"] = []db.IpPool{
-		{ID: uuid.New(), Name: "shared-a", StreamType: "transactional"},
+	store.poolsByStream["transactional"] = []db.ListIPPoolsByStreamTypeRow{
+		{IpPool: db.IpPool{ID: uuid.New(), Name: "shared-a", StreamType: "transactional"}},
 	}
 
 	pools, err = cached.ListIPPoolsByStreamType(ctx, "transactional")
 	require.NoError(t, err)
 	require.Len(t, pools, 1)
-	assert.Equal(t, "shared-a", pools[0].Name)
+	assert.Equal(t, "shared-a", pools[0].IpPool.Name)
 	assert.Equal(t, 2, store.ipPoolLookups)
 }
 
@@ -245,7 +245,7 @@ type countingSubmissionStore struct {
 	listeners             map[uuid.UUID]db.Listener
 	domains               map[submissionDomainCacheKey]db.Domain
 	domainPolicies        map[uuid.UUID][]db.ListSubmissionListenerDomainGrantsRow
-	poolsByStream         map[string][]db.IpPool
+	poolsByStream         map[string][]db.ListIPPoolsByStreamTypeRow
 	recipientSetRows      map[uuid.UUID][]db.ListRecipientSetMembersByTenantRow
 
 	credentialLookups   int
@@ -276,7 +276,7 @@ func (s *countingSubmissionStore) ListListenerCredentialsByUsername(_ context.Co
 	return dbclone.ListenerCredentials(s.credentialsByUsername[username]), nil
 }
 
-func (s *countingSubmissionStore) ListIPPoolsByStreamType(_ context.Context, streamType string) ([]db.IpPool, error) {
+func (s *countingSubmissionStore) ListIPPoolsByStreamType(_ context.Context, streamType string) ([]db.ListIPPoolsByStreamTypeRow, error) {
 	s.ipPoolLookups++
 	return dbclone.IPPools(s.poolsByStream[streamType]), nil
 }
