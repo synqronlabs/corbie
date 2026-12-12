@@ -29,7 +29,7 @@ Corbie selects the right signing behavior automatically based on the routing-scr
 
 | Outbound path | When it is used | Signing behavior |
 | --- | --- | --- |
-| Normal submission | Normal outbound submission (`corbie.deliver:shared`, `corbie.deliver:dedicated`, `corbie.deliver:smarthost`) | Rewrites the return path to `b+<token>@bounces.<domain>` and signs with the workspace domain's active RSA-2048 DKIM key. |
+| Normal submission | Normal outbound submission (`corbie.deliver:shared`, `corbie.deliver:dedicated`, `corbie.deliver:smarthost`) | Rewrites the return path to `b+<token>@bounces.<domain>` and signs with the workspace domain's active RSA-2048 DKIM key. A null reverse path (`MAIL FROM:<>`) stays null, and the `From:` header's domain signs instead. |
 | Forwarded inbound mail | Inbound `corbie.forward:smtp` | Preserves the signed headers and body, prepends an `Authentication-Results` header, seals the hop with a platform **ARC** set, and rewrites non-null envelope return paths with **SRS** (`@@FORWARD_DELEGATION_HOST@@`). |
 | Relayed inbound mail | Inbound `corbie.relay:smtp` | Seals the hop with platform **ARC** and rewrites non-null return paths with **SRS** before relaying to your upstream mail server. |
 | Platform bounce notifications | Locally generated bounce DSNs ([RFC 3464](https://www.rfc-editor.org/rfc/rfc3464.html)) | Sends with a null reverse path (`MAIL FROM:<>`) from the system IP pool and signs with Corbie's dedicated platform DKIM selector. |

@@ -22,8 +22,10 @@ type egressTaskInput struct {
 	domain     string
 	acceptedAt time.Time
 	// copy is the transaction's copy of the message in scratch, which every task carries.
-	copy            *scratchCopy
-	mailFrom        string
+	copy     *scratchCopy
+	mailFrom string
+	// signingDomain, when set, signs the tasks in place of the reverse path's domain.
+	signingDomain   string
 	recipients      []string
 	bodyType        ravenserver.BodyType
 	requireTLS      bool
@@ -122,9 +124,10 @@ func buildEgressTasks(input egressTaskInput, delivery *smtpDelivery) ([]*events.
 				RequireTls:       input.requireTLS,
 				DeliveryBy:       deliveryBy,
 			}),
-			DeliveryTarget: delivery.deliveryTargetOrClone(deliveryTarget),
-			SigningPolicy:  events.SmtpSigningPolicy_SMTP_SIGNING_POLICY_STANDARD,
-			HeaderBlock:    []byte(recipientHeaders),
+			DeliveryTarget:        delivery.deliveryTargetOrClone(deliveryTarget),
+			SigningPolicy:         events.SmtpSigningPolicy_SMTP_SIGNING_POLICY_STANDARD,
+			StandardSigningDomain: input.signingDomain,
+			HeaderBlock:           []byte(recipientHeaders),
 		})
 	}
 

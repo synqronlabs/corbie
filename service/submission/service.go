@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -46,15 +47,19 @@ const (
 	listenerType            = "submission"
 	deliveryByMinSeconds    = 300
 	maxSubmissionRecipients = 100
-	metricActiveSessions    = "corbie.smtp_submission.active_sessions"
-	metricCommandTotal      = "corbie.smtp_submission.command_total"
-	metricCommandDuration   = "corbie.smtp_submission.command_duration"
-	metricAuthFailures      = "corbie.smtp_submission.auth_failures_total"
-	metricAcceptedMessages  = "corbie.smtp_submission.accepted_messages_total"
-	metricAcceptedMsgSize   = "corbie.smtp_submission.accepted_message_size"
-	metricRecipientCount    = "corbie.smtp_submission.recipient_count"
-	metricEgressTasks       = "corbie.smtp_submission.egress_tasks_total"
-	metricMessageOutcomes   = "corbie.smtp_submission.message_outcomes_total"
+	// maxSubmissionRcptCommands bounds RCPT TO commands per transaction, repeats included. Raven
+	// counts every accepted command, so it is set above maxSubmissionRecipients, which Rcpt
+	// enforces on distinct recipients.
+	maxSubmissionRcptCommands = 4 * maxSubmissionRecipients
+	metricActiveSessions      = "corbie.smtp_submission.active_sessions"
+	metricCommandTotal        = "corbie.smtp_submission.command_total"
+	metricCommandDuration     = "corbie.smtp_submission.command_duration"
+	metricAuthFailures        = "corbie.smtp_submission.auth_failures_total"
+	metricAcceptedMessages    = "corbie.smtp_submission.accepted_messages_total"
+	metricAcceptedMsgSize     = "corbie.smtp_submission.accepted_message_size"
+	metricRecipientCount      = "corbie.smtp_submission.recipient_count"
+	metricEgressTasks         = "corbie.smtp_submission.egress_tasks_total"
+	metricMessageOutcomes     = "corbie.smtp_submission.message_outcomes_total"
 )
 
 var (
@@ -279,7 +284,7 @@ func newService(
 		Domain:               resolvedCfg.Domain,
 		Addr:                 resolvedCfg.Addr,
 		TLSConfig:            tlsConfig,
-		MaxRecipients:        maxSubmissionRecipients,
+		MaxRecipients:        maxSubmissionRcptCommands,
 		MaxReceivedHeaders:   3,
 		EnableCHUNKING:       true,
 		ErrorLog:             ravenLogger{logger: logger},
@@ -650,7 +655,12 @@ func (s *session) Mail(from string, opts *ravenserver.MailOptions) (resultErr er
 		verifiedDomain db.Domain
 		senderErr      error
 	)
-	if parsedFrom, err := mailaddr.ParseEnvelope(from); err != nil {
+	nullReversePath := isNullReversePath(from)
+	if nullReversePath {
+		// RFC 6409 section 3.2: a null reverse path is no reason to reject. The From header
+		// is still authorized at DATA, and its domain signs the message.
+		from = ""
+	} else if parsedFrom, err := mailaddr.ParseEnvelope(from); err != nil {
 		senderErr = fmt.Errorf("parse MAIL FROM address: %w", err)
 	} else {
 		verifiedDomain, senderErr = s.resolveVerifiedSendingDomain(ctx, parsedFrom.Domain)
@@ -685,7 +695,10 @@ func (s *session) Mail(from string, opts *ravenserver.MailOptions) (resultErr er
 		)
 		return rejectedErr
 	}
-	span.SetAttributes(attribute.String("corbie.smtp.verified_sending_domain", verifiedDomain.DomainName))
+	span.SetAttributes(
+		attribute.String("corbie.smtp.verified_sending_domain", verifiedDomain.DomainName),
+		attribute.Bool("corbie.smtp.null_reverse_path", nullReversePath),
+	)
 
 	s.bodyType = ravenserver.Body7Bit
 	s.requiresUTF8 = false
@@ -722,6 +735,14 @@ func (s *session) Rcpt(to string, _ *ravenserver.RcptOptions) (resultErr error) 
 	if err := s.checkAuth(ctx, "RCPT"); err != nil {
 		commandReason = submissionCommandReason(err)
 		return err
+	}
+	if slices.Contains(s.to, to) {
+		telemetry.LoggerWithTrace(s.logger, ctx).Debug("smtp repeated recipient ignored", "recipient_count", len(s.to))
+		return nil
+	}
+	if len(s.to) >= maxSubmissionRecipients {
+		commandReason = "too_many_recipients"
+		return ravenserver.ErrTooManyRecipients
 	}
 	s.to = append(s.to, to)
 	telemetry.LoggerWithTrace(s.logger, ctx).Debug("smtp recipient accepted", "recipient_count", len(s.to))

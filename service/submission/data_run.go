@@ -45,10 +45,12 @@ type submissionRun struct {
 	routingAttrs    []attribute.KeyValue
 	terminalAction  terminalActionResult
 	headerPlan      headerPlan
-	acceptedAt      time.Time
-	bodyRelPath     string
-	bodyPath        string
-	bodyHas8Bit     bool
+	// signingDomain is the verified From domain that signs null-sender mail.
+	signingDomain string
+	acceptedAt    time.Time
+	bodyRelPath   string
+	bodyPath      string
+	bodyHas8Bit   bool
 
 	throttle              reservation
 	scratch               *scratchCopy
@@ -106,6 +108,36 @@ func (r *submissionRun) prepareEnvelope(ctx context.Context, headers ravenserver
 	}
 	r.clientMessageID = strings.TrimSpace(r.parsedHeaders.Get(messageIDHeader))
 	r.messageRef = submissionMessageRef(s.tenantID, s.listener.ID, r.clientMessageID, r.transactionRef)
+	if err := r.authorizeFrom(ctx); err != nil {
+		return err
+	}
+	stripReservedHeaders(&r.parsedHeaders)
+	updatedRecipients, bccRecipientCount, err := stripBccHeaders(&r.parsedHeaders, s.to)
+	if err != nil {
+		return r.reject(ctx, dataRejection{
+			smtpError:   &ravenserver.SMTPError{Code: 451, EnhancedCode: ravenserver.EnhancedCode{4, 3, 0}, Message: "unable to process Bcc header"},
+			cause:       err,
+			headerBytes: r.headerBytes,
+			reason:      "bcc_processing_failed",
+			logLevel:    slog.LevelError,
+			logMessage:  "failed to process smtp submission bcc header",
+		})
+	}
+	if err := validateSubmissionRecipientCount(updatedRecipients); err != nil {
+		return r.reject(ctx, tooManySubmissionRecipientsRejection(r.headerBytes, err))
+	}
+	s.to = updatedRecipients
+	r.span.SetAttributes(attribute.Int("corbie.smtp.recipient_count", len(s.to)))
+	if bccRecipientCount > 0 {
+		r.span.SetAttributes(attribute.Int("corbie.smtp.bcc_recipient_count", bccRecipientCount))
+	}
+	return nil
+}
+
+// authorizeFrom checks every From mailbox against the listener's verified, granted domains. Mail
+// with a null reverse path also needs exactly one such domain, which then signs it.
+func (r *submissionRun) authorizeFrom(ctx context.Context) error {
+	s := r.s
 	verifiedFromDomains, err := s.validateFromHeaderDomains(ctx, r.parsedHeaders.Get("From"))
 	if err != nil {
 		reason := sendingDomainRejectionReason(err)
@@ -135,26 +167,23 @@ func (r *submissionRun) prepareEnvelope(ctx context.Context, headers ravenserver
 		}
 		r.span.SetAttributes(attribute.StringSlice("corbie.smtp.from_verified_domains", names))
 	}
-	stripReservedHeaders(&r.parsedHeaders)
-	updatedRecipients, bccRecipientCount, err := stripBccHeaders(&r.parsedHeaders, s.to)
-	if err != nil {
+	if s.from != "" {
+		return nil
+	}
+	if len(verifiedFromDomains) != 1 {
 		return r.reject(ctx, dataRejection{
-			smtpError:   &ravenserver.SMTPError{Code: 451, EnhancedCode: ravenserver.EnhancedCode{4, 3, 0}, Message: "unable to process Bcc header"},
-			cause:       err,
+			smtpError: &ravenserver.SMTPError{
+				Code: 550, EnhancedCode: ravenserver.EnhancedCode{5, 7, 1},
+				Message: "a null MAIL FROM needs a From header with one verified domain granted to this submission listener",
+			},
+			cause:       fmt.Errorf("null reverse path with %d verified From domains", len(verifiedFromDomains)),
 			headerBytes: r.headerBytes,
-			reason:      "bcc_processing_failed",
-			logLevel:    slog.LevelError,
-			logMessage:  "failed to process smtp submission bcc header",
+			reason:      "null_sender_from_domains",
+			logLevel:    slog.LevelWarn,
+			logMessage:  "rejected smtp submission message",
 		})
 	}
-	if err := validateSubmissionRecipientCount(updatedRecipients); err != nil {
-		return r.reject(ctx, tooManySubmissionRecipientsRejection(r.headerBytes, err))
-	}
-	s.to = updatedRecipients
-	r.span.SetAttributes(attribute.Int("corbie.smtp.recipient_count", len(s.to)))
-	if bccRecipientCount > 0 {
-		r.span.SetAttributes(attribute.Int("corbie.smtp.bcc_recipient_count", bccRecipientCount))
-	}
+	r.signingDomain = verifiedFromDomains[0].DomainName
 	return nil
 }
 
@@ -439,6 +468,7 @@ func (r *submissionRun) queueTasks(ctx context.Context) error {
 		acceptedAt:      r.acceptedAt,
 		copy:            r.scratch,
 		mailFrom:        s.from,
+		signingDomain:   r.signingDomain,
 		recipients:      s.to,
 		bodyType:        s.bodyType,
 		requireTLS:      s.requireTLS,

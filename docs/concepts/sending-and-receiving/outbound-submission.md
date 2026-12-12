@@ -24,10 +24,10 @@ Before returning `250 2.0.0 accepted; message_ref=<uuid>` at the end of `DATA` o
 
 | Check | Rule |
 | --- | --- |
-| **Sending Domain Policy** | Both the non-empty `MAIL FROM` domain (null `MAIL FROM:<>` is not accepted on submission) and every mailbox in the visible `From:` header must be covered by a verified domain in the listener's [Sending Domain Policy](../domains/sending-policies.md). |
+| **Sending Domain Policy** | Both the non-empty `MAIL FROM` domain and every mailbox in the visible `From:` header must be covered by a verified domain in the listener's [Sending Domain Policy](../domains/sending-policies.md). A null `MAIL FROM:<>` is accepted ([RFC 6409](https://www.rfc-editor.org/rfc/rfc6409.html#section-3.2)) when the `From:` header names exactly one such domain. |
 | **Header Fixups & Validation** | Repairs common RFC 5322 issues (trace-header ordering, missing `Date`/`Message-ID`/`Sender`, empty or duplicate single-occurrence headers) and requires valid `From:` and `Date:` fields plus valid MIME structure. |
 | **Trust Header Stripping** | Strips client-supplied transport trust headers (`DKIM-Signature`, `ARC-*`, `Authentication-Results`, `Received-SPF`, `Return-Path`, and spam/virus verdict headers) before signing. |
-| **Correlation Headers** | Stamps `X-Corbie-ID` and a canonical `Message-ID`. When your client supplies a `Message-ID`, Corbie preserves it in `X-Corbie-Original-Message-ID` and uses it for best-effort deduplication. |
+| **Correlation Headers** | Stamps `X-Corbie-ID` and a canonical `Message-ID`. When your client supplies a `Message-ID`, Corbie copies it to `X-Corbie-Original-Message-ID` on every submission and uses it for best-effort deduplication. A single-recipient message keeps your `Message-ID` as its transport `Message-ID`; a multi-recipient message gets a generated `Message-ID` per recipient. |
 | **Recipient Limit** | Up to **100** deduplicated recipients per transaction across `RCPT TO`, `Bcc`, and `corbie.recipients:add` in the routing script. |
 | **Loop Prevention** | At most **3** `Received:` headers total (meaning at most **2** existing `Received:` headers before Corbie adds its own). |
 | **Size Limit** | Up to the advertised `SIZE` limit (default **25 MiB**). |
@@ -143,7 +143,7 @@ Submission listeners provide **best-effort `Message-ID` deduplication** out of t
 
 1. **Supply a deterministic `Message-ID` header:** Generate a stable RFC 5322 `Message-ID` per logical send in your application (for example, `<order-9042-receipt@acme.com>`) and reuse that exact `Message-ID` if your job worker retries the submission.
 2. **Scoped per-recipient deduplication key:** Within Corbie's **24-hour deduplication window**, Corbie derives both a deterministic `message_ref` and a per-recipient deduplication key scoped to your workspace, the listener, your `Message-ID`, and the recipient. Each recipient in a multi-recipient message gets its own deduplication key, so a multi-recipient submission still creates one task per recipient while collapsing duplicate retries for any recipient whose task was already published.
-3. **Stable `message_ref` & header preservation:** Retries with the same `Message-ID` on the same listener return the **same logical `message_ref`** (`250 2.0.0 accepted; message_ref=<uuid>`). Corbie preserves your original header in `X-Corbie-Original-Message-ID` while stamping its own transport `Message-ID` and `X-Corbie-ID`.
+3. **Stable `message_ref` & header preservation:** Retries with the same `Message-ID` on the same listener return the **same logical `message_ref`** (`250 2.0.0 accepted; message_ref=<uuid>`). Corbie copies your original header to `X-Corbie-Original-Message-ID` and stamps `X-Corbie-ID`. A single-recipient message keeps your `Message-ID` as its transport `Message-ID`; each recipient of a multi-recipient message gets its own generated transport `Message-ID`.
 
 Set a deterministic `Message-ID` on the message so a retried send collapses onto the same deduplication key:
 

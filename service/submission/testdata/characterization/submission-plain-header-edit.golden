@@ -66,7 +66,7 @@ type: corbie.v1.SmtpEgressTask
     "task_originated_at_unix_ms": "<now-unix-ms>"
   },
   "payload": {
-    "size_bytes": "699",
+    "size_bytes": "767",
     "envelope": {
       "mail_from": "alice@sender.example",
       "rcpt_to": [
@@ -104,6 +104,7 @@ Content-Transfer-Encoding: 7bit
 X-Route: characterized
 X-Corbie-ID: <20261103091402.4821@sender.example>
 Message-ID: <20261103091402.4821@sender.example>
+X-Corbie-Original-Message-ID: <20261103091402.4821@sender.example>
 
 Hi Bob,
 
@@ -131,7 +132,7 @@ type: corbie.v1.MailEvent
   "task_id": "<uuid-3>",
   "sender_domain": "sender.example",
   "recipient_domain": "example.test",
-  "size_bytes": "699",
+  "size_bytes": "767",
   "usage_metric": "egress_task.smtp",
   "usage_units": "1",
   "delivery_channel": "MAIL_DELIVERY_CHANNEL_SMTP",

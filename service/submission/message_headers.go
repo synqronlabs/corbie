@@ -228,6 +228,9 @@ func prepareHeaders(headers *mail.Headers, domain string, recipientCount int) (h
 			mail.Header{Name: submissionMessageIDHdr, Value: finalMessageID},
 			mail.Header{Name: messageIDHeader, Value: finalMessageID},
 		)
+		if originalMessageID != "" {
+			filteredHeaders = append(filteredHeaders, mail.Header{Name: originalMessageIDHdr, Value: originalMessageID})
+		}
 		*headers = filteredHeaders
 		plan.headerBlock = filteredHeaders.ToRaw()
 		plan.submissionMessageID = finalMessageID
@@ -315,28 +318,13 @@ func generateMessageID(domain string) (string, error) { //nolint:unparam // uuid
 	return formatMessageID(uuid.NewV7(), domain), nil
 }
 
+// ensureMessageIDHeaders applies the single-recipient header plan and returns its Message-ID.
 func ensureMessageIDHeaders(headers *mail.Headers, domain string) (string, error) {
-	if headers == nil {
-		return "", fmt.Errorf("message headers are nil")
+	plan, err := prepareHeaders(headers, domain, 1)
+	if err != nil {
+		return "", err
 	}
-
-	filteredHeaders, originalMessageID := filterIdentityHeaders(*headers)
-
-	finalMessageID := strings.TrimSpace(originalMessageID)
-	if finalMessageID == "" {
-		var err error
-		finalMessageID, err = generateMessageID(domain)
-		if err != nil {
-			return "", err
-		}
-	}
-
-	filteredHeaders = append(filteredHeaders,
-		mail.Header{Name: submissionMessageIDHdr, Value: finalMessageID},
-		mail.Header{Name: messageIDHeader, Value: finalMessageID},
-	)
-	*headers = filteredHeaders
-	return finalMessageID, nil
+	return plan.finalMessageID, nil
 }
 
 func validateSubmissionHeaders(headers mail.Headers) error {

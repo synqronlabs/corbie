@@ -166,3 +166,10 @@ func nextSendingDomainCandidate(domain string) string {
 
 	return parentDomain
 }
+
+// isNullReversePath reports whether MAIL FROM named the null reverse path. Raven passes it as the
+// empty string; "<>" is accepted defensively.
+func isNullReversePath(from string) bool {
+	from = strings.TrimSpace(from)
+	return from == "" || from == "<>"
+}

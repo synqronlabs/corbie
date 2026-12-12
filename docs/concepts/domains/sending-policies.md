@@ -16,6 +16,8 @@ When your application submits a message to a submission listener, Corbie checks 
 1. **The SMTP envelope sender (`MAIL FROM`):** when non-empty, its domain must match a verified domain granted to the listener.
 2. **Every visible `From` header mailbox:** every address in the RFC 5322 `From:` header must also match a verified domain granted to the listener.
 
+A null envelope sender (`MAIL FROM:<>`), as mail clients use for read receipts and other automatic replies, is accepted as [RFC 6409](https://www.rfc-editor.org/rfc/rfc6409.html#section-3.2) requires. Its `From:` header must then name exactly one verified domain granted to the listener: that domain signs the message, and it is delivered with the null reverse path. A `From:` header that spans several domains is refused with `550 5.7.1`.
+
 > [!WARNING]
 > **Routing scripts cannot bypass sender authorization**
 >

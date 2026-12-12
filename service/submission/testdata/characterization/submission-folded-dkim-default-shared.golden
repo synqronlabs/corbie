@@ -58,7 +58,7 @@ type: corbie.v1.SmtpEgressTask
     "task_originated_at_unix_ms": "<now-unix-ms>"
   },
   "payload": {
-    "size_bytes": "632",
+    "size_bytes": "689",
     "envelope": {
       "mail_from": "frank@sender.example",
       "rcpt_to": [
@@ -96,6 +96,7 @@ MIME-Version: 1.0
 Content-Type: text/plain; charset=us-ascii
 X-Corbie-ID: <folded.1@sender.example>
 Message-ID: <folded.1@sender.example>
+X-Corbie-Original-Message-ID: <folded.1@sender.example>
 
 Body after folded headers.
 -----
@@ -115,7 +116,7 @@ type: corbie.v1.MailEvent
   "task_id": "<uuid-3>",
   "sender_domain": "sender.example",
   "recipient_domain": "example.test",
-  "size_bytes": "632",
+  "size_bytes": "689",
   "usage_metric": "egress_task.smtp",
   "usage_units": "1",
   "delivery_channel": "MAIL_DELIVERY_CHANNEL_SMTP",

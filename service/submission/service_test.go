@@ -702,7 +702,8 @@ func TestEnsureSubmissionMessageIDHeadersSingleRecipientPreservesExistingMessage
 	assert.Equal(t, "<existing@example.test>", headers.Get(messageIDHeader))
 	assert.Equal(t, 1, headers.Count(submissionMessageIDHdr))
 	assert.Equal(t, 1, headers.Count(messageIDHeader))
-	assert.Zero(t, headers.Count(originalMessageIDHdr))
+	assert.Equal(t, "<existing@example.test>", headers.Get(originalMessageIDHdr))
+	assert.Equal(t, 1, headers.Count(originalMessageIDHdr))
 }
 
 func TestEnsureSubmissionMessageIDHeadersSingleRecipientBackfillsMessageIDWhenMissing(t *testing.T) {
