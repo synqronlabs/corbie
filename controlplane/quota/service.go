@@ -24,7 +24,13 @@ type Store interface {
 	GetTenantLimitOverrides(ctx context.Context, tenantID uuid.UUID) (db.TenantLimitOverride, error)
 	GetEffectiveTenantQuotas(ctx context.Context, tenantID uuid.UUID) (db.GetEffectiveTenantQuotasRow, error)
 	GetTenantQuotaUsage(ctx context.Context, tenantID uuid.UUID) (db.GetTenantQuotaUsageRow, error)
+	ListTenantFeatures(ctx context.Context, tenantID uuid.UUID) ([]db.TenantFeature, error)
 }
+
+// featureInboundSpamScan is the tenant feature that allows Rspamd scanning on a workspace's MTA
+// listeners. The quota contract reports and sets it as mta_rspamd_scanning_enabled; a hosted
+// product may also set it (core/docs/concepts/sending-and-receiving/inbound-mta.md).
+const featureInboundSpamScan = "inbound_spam_scan"
 
 // Options are what a Service is built from.
 type Options struct {
@@ -53,6 +59,8 @@ type View struct {
 	Effective  db.GetEffectiveTenantQuotasRow
 	Usage      db.GetTenantQuotaUsageRow
 	OverLimit  map[string]bool
+	// InboundSpamScan is the workspace's inbound_spam_scan feature; off without a row.
+	InboundSpamScan bool
 }
 
 // Overrides is a workspace's own overrides of its profile's limits.
@@ -60,6 +68,8 @@ type Overrides struct {
 	TenantID   uuid.UUID
 	TenantSlug string
 	Limits     limitPatch
+	// InboundSpamScan is the workspace's inbound_spam_scan feature setting, nil when it has none.
+	InboundSpamScan *bool
 }
 
 // profileInput is a profile creation.
@@ -91,10 +101,28 @@ func (s *Service) Quotas(ctx context.Context, tenantID uuid.UUID, slug string) (
 	if err != nil {
 		return View{}, fmt.Errorf("quota: read usage: %w", err)
 	}
+	spamScan, err := s.inboundSpamScan(ctx, tenantID)
+	if err != nil {
+		return View{}, err
+	}
 	return View{
 		TenantID: tenantID, TenantSlug: slug, Effective: effective, Usage: usage,
-		OverLimit: overLimit(effective, usage),
+		OverLimit: overLimit(effective, usage), InboundSpamScan: spamScan != nil && *spamScan,
 	}, nil
+}
+
+// inboundSpamScan reads the workspace's inbound_spam_scan setting, nil when it has none.
+func (s *Service) inboundSpamScan(ctx context.Context, tenantID uuid.UUID) (*bool, error) {
+	features, err := s.store.ListTenantFeatures(ctx, tenantID)
+	if err != nil {
+		return nil, fmt.Errorf("quota: read features: %w", err)
+	}
+	for _, feature := range features {
+		if feature.Feature == featureInboundSpamScan {
+			return &feature.Enabled, nil
+		}
+	}
+	return nil, nil
 }
 
 // ListProfiles returns one page of profiles in reference order.
@@ -267,38 +295,64 @@ func (s *Service) Overrides(ctx context.Context, slug string) (Overrides, error)
 	if err != nil {
 		return Overrides{}, err
 	}
+	spamScan, err := s.inboundSpamScan(ctx, workspace.ID)
+	if err != nil {
+		return Overrides{}, err
+	}
+	overrides := Overrides{TenantID: workspace.ID, TenantSlug: workspace.Slug, InboundSpamScan: spamScan}
 	row, err := s.store.GetTenantLimitOverrides(ctx, workspace.ID)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return Overrides{TenantID: workspace.ID, TenantSlug: workspace.Slug}, nil
+		return overrides, nil
 	}
 	if err != nil {
 		return Overrides{}, fmt.Errorf("quota: read overrides: %w", err)
 	}
-	return Overrides{TenantID: workspace.ID, TenantSlug: workspace.Slug, Limits: patchFromOverride(row)}, nil
+	overrides.Limits = patchFromOverride(row)
+	return overrides, nil
+}
+
+// OverridesUpdate is a replacement of a workspace's overrides. SpamScan, when set, also sets the
+// workspace's inbound_spam_scan feature, recorded as changed by UpdatedBy; when nil the feature is
+// left as it is, since a hosted product may manage it.
+type OverridesUpdate struct {
+	Limits    limitPatch
+	SpamScan  *bool
+	UpdatedBy string
 }
 
 // PutOverrides replaces a workspace's overrides.
-func (s *Service) PutOverrides(ctx context.Context, slug string, patch limitPatch) (Overrides, error) {
+func (s *Service) PutOverrides(ctx context.Context, slug string, update OverridesUpdate) (Overrides, error) {
 	workspace, err := s.workspace(ctx, slug)
 	if err != nil {
 		return Overrides{}, err
 	}
-	if err := validatePatch(patch); err != nil {
+	if err := validatePatch(update.Limits); err != nil {
 		return Overrides{}, err
 	}
 	var row db.TenantLimitOverride
 	err = s.tx.RunInTx(ctx, func(q db.Querier) error {
 		var err error
-		row, err = q.UpsertTenantLimitOverrides(ctx, overrideParams(workspace.ID, patch))
+		row, err = q.UpsertTenantLimitOverrides(ctx, overrideParams(workspace.ID, update.Limits))
+		if err != nil || update.SpamScan == nil {
+			return err
+		}
+		_, err = q.SetTenantFeature(ctx, db.SetTenantFeatureParams{
+			TenantID: workspace.ID, Feature: featureInboundSpamScan, Enabled: *update.SpamScan, UpdatedBy: update.UpdatedBy,
+		})
 		return err
 	})
 	if err != nil {
 		return Overrides{}, fmt.Errorf("quota: replace overrides: %w", err)
 	}
-	return Overrides{TenantID: workspace.ID, TenantSlug: workspace.Slug, Limits: patchFromOverride(row)}, nil
+	spamScan, err := s.inboundSpamScan(ctx, workspace.ID)
+	if err != nil {
+		return Overrides{}, err
+	}
+	return Overrides{TenantID: workspace.ID, TenantSlug: workspace.Slug, Limits: patchFromOverride(row), InboundSpamScan: spamScan}, nil
 }
 
-// DeleteOverrides removes a workspace's overrides.
+// DeleteOverrides removes a workspace's limit overrides. Its inbound_spam_scan feature is left as
+// it is: it has no profile value to fall back to.
 func (s *Service) DeleteOverrides(ctx context.Context, slug string) error {
 	workspace, err := s.workspace(ctx, slug)
 	if err != nil {

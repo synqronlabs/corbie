@@ -6,6 +6,7 @@ import (
 	"corbie.sh/controlplane/api"
 	"corbie.sh/controlplane/api/gen"
 	"corbie.sh/controlplane/tenant"
+	"corbie.sh/identity"
 	db "corbie.sh/store/postgres/gen"
 )
 
@@ -137,11 +138,13 @@ func (h *Handler) GetTenantGuardrailOverrides(ctx context.Context, params gen.Ge
 
 // PutTenantGuardrailOverrides replaces a workspace's overrides.
 func (h *Handler) PutTenantGuardrailOverrides(ctx context.Context, req *gen.QuotaValues, params gen.PutTenantGuardrailOverridesParams) (gen.PutTenantGuardrailOverridesRes, error) {
-	patch, err := limitsFromAPI(*req)
+	patch, spamScan, err := overridesFromAPI(*req)
 	if err != nil {
 		return api.Fail[gen.PutTenantGuardrailOverridesRes](ctx, h.errs, err), nil
 	}
-	overrides, err := h.svc.PutOverrides(ctx, string(params.Slug), patch)
+	overrides, err := h.svc.PutOverrides(ctx, string(params.Slug), OverridesUpdate{
+		Limits: patch, SpamScan: spamScan, UpdatedBy: updatedBy(ctx),
+	})
 	if err != nil {
 		return api.Fail[gen.PutTenantGuardrailOverridesRes](ctx, h.errs, err), nil
 	}
@@ -154,6 +157,16 @@ func (h *Handler) DeleteTenantGuardrailOverrides(ctx context.Context, params gen
 		return api.Fail[gen.DeleteTenantGuardrailOverridesRes](ctx, h.errs, err), nil
 	}
 	return &gen.DeleteTenantGuardrailOverridesNoContent{XTraceID: api.TraceID(ctx)}, nil
+}
+
+// updatedBy names the caller in a feature row's updated_by, as kind:id.
+func updatedBy(ctx context.Context) string {
+	principal, ok := identity.FromContext(ctx)
+	if !ok {
+		return identity.AuditSystem
+	}
+	id, kind := identity.AuditActor(principal)
+	return kind + ":" + id
 }
 
 // optionalString reads an optional nullable body string.

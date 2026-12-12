@@ -33,23 +33,34 @@ func toQuotaAPI(view View) gen.TenantQuota {
 			ID: view.Effective.ProfileID, ProfileRef: view.Effective.ProfileRef,
 			DisplayName: view.Effective.ProfileDisplayName, IsActive: view.Effective.ProfileIsActive,
 		},
-		Effective: toEffectiveAPI(view.Effective),
+		Effective: effectiveWithFeatures(view),
 		Usage:     toUsageAPI(view.Usage),
 		OverLimit: gen.TenantQuotaOverLimit(view.OverLimit),
 	}
 }
 
+// effectiveWithFeatures maps the effective limits and the feature the contract reports with them.
+func effectiveWithFeatures(view View) gen.EffectiveTenantQuotas {
+	effective := toEffectiveAPI(view.Effective)
+	effective.MtaRspamdScanningEnabled = gen.NewOptBool(view.InboundSpamScan)
+	return effective
+}
+
 // toOverridesAPI maps a workspace's overrides.
 func toOverridesAPI(overrides Overrides) gen.TenantGuardrailOverrides {
+	values := quotaValuesFromPatchAPI(overrides.Limits)
+	if overrides.InboundSpamScan != nil {
+		values.MtaRspamdScanningEnabled = gen.NewOptBool(*overrides.InboundSpamScan)
+	}
 	return gen.TenantGuardrailOverrides{
 		TenantID:   overrides.TenantID,
 		TenantSlug: overrides.TenantSlug,
-		Overrides:  quotaValuesFromPatchAPI(overrides.Limits),
+		Overrides:  values,
 	}
 }
 
-// toEffectiveAPI maps the effective limits. The contract's identity-provider, Rspamd, and abuse
-// fields have no stored value and stay unset.
+// toEffectiveAPI maps the effective limits. mta_rspamd_scanning_enabled comes from the workspace's
+// feature, not from this row (effectiveWithFeatures).
 func toEffectiveAPI(row db.GetEffectiveTenantQuotasRow) gen.EffectiveTenantQuotas {
 	return gen.EffectiveTenantQuotas{
 		ProfileID: row.ProfileID, ProfileRef: row.ProfileRef,
@@ -225,8 +236,9 @@ func quotaValuesFromPatchAPI(p limitPatch) gen.QuotaValues {
 	}
 }
 
-// limitsFromAPI maps a request's limit values to a patch. The contract still carries fields for
-// removed features; naming one is a validation error rather than silent data loss.
+// limitsFromAPI maps a profile's limit values to a patch. mta_rspamd_scanning_enabled is a
+// per-workspace setting with no profile value, so naming it here is a validation error rather than
+// silent data loss; overridesFromAPI accepts it.
 func limitsFromAPI(values gen.QuotaValues) (limitPatch, error) {
 	if err := rejectUnsupportedLimits(values); err != nil {
 		return limitPatch{}, err
@@ -272,7 +284,19 @@ func limitsFromAPI(values gen.QuotaValues) (limitPatch, error) {
 	}, nil
 }
 
-// rejectUnsupportedLimits names the contract fields the core schema no longer stores.
+// overridesFromAPI maps a workspace's override values, taking mta_rspamd_scanning_enabled out as
+// its feature setting.
+func overridesFromAPI(values gen.QuotaValues) (limitPatch, *bool, error) {
+	var spamScan *bool
+	if enabled, ok := values.MtaRspamdScanningEnabled.Get(); ok {
+		spamScan = &enabled
+	}
+	values.MtaRspamdScanningEnabled = gen.OptBool{}
+	patch, err := limitsFromAPI(values)
+	return patch, spamScan, err
+}
+
+// rejectUnsupportedLimits names the contract fields a guardrail profile cannot hold.
 func rejectUnsupportedLimits(values gen.QuotaValues) error {
 	unsupported := []struct {
 		name string
@@ -282,7 +306,7 @@ func rejectUnsupportedLimits(values gen.QuotaValues) error {
 	}
 	for _, field := range unsupported {
 		if field.set {
-			return api.Invalidf("%s is not a stored limit", field.name)
+			return api.Invalidf("%s is a per-workspace setting; set it in the workspace's guardrail overrides", field.name)
 		}
 	}
 	return nil

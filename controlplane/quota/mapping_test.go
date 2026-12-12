@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"corbie.sh/controlplane/api/gen"
 	db "corbie.sh/store/postgres/gen"
 )
 
@@ -105,7 +106,7 @@ func TestQuotaValuesAPIIncludesEveryStoredLimit(t *testing.T) {
 	}
 }
 
-func TestToEffectiveAPILeavesRemovedFieldsUnset(t *testing.T) {
+func TestToEffectiveAPIMapsStoredLimits(t *testing.T) {
 	response := toEffectiveAPI(db.GetEffectiveTenantQuotasRow{
 		ProfileID: uuid.New(), ProfileRef: "standard", ProfileDisplayName: "Standard", ProfileIsActive: true,
 		MaxDomains: -1,
@@ -114,7 +115,25 @@ func TestToEffectiveAPILeavesRemovedFieldsUnset(t *testing.T) {
 	domains, ok := response.MaxDomains.Get()
 	require.True(t, ok)
 	assert.EqualValues(t, -1, domains)
-	assert.False(t, response.MtaRspamdScanningEnabled.IsSet())
+}
+
+func TestOverridesFromAPITakesTheSpamScanSettingOut(t *testing.T) {
+	values := gen.QuotaValues{MtaRspamdScanningEnabled: gen.NewOptBool(false), MaxDomains: gen.NewOptQuotaLimitInt32(3)}
+	patch, spamScan, err := overridesFromAPI(values)
+	require.NoError(t, err)
+	require.NotNil(t, spamScan)
+	assert.False(t, *spamScan)
+	require.NotNil(t, patch.MaxDomains)
+
+	_, err = limitsFromAPI(values)
+	require.ErrorContains(t, err, "per-workspace setting", "a profile cannot hold it")
+}
+
+func TestOverridesAPIReportsTheSpamScanSetting(t *testing.T) {
+	assert.False(t, toOverridesAPI(Overrides{}).Overrides.MtaRspamdScanningEnabled.IsSet())
+	enabled, ok := toOverridesAPI(Overrides{InboundSpamScan: new(true)}).Overrides.MtaRspamdScanningEnabled.Get()
+	require.True(t, ok)
+	assert.True(t, enabled)
 }
 
 func mustListenerUsage(t *testing.T, usage int64, listenerID uuid.UUID, displayName string) []byte {

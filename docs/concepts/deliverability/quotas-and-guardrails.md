@@ -34,7 +34,7 @@ This separation means a runaway loop or leaked listener credential in `acme-stag
 
 ### 1. Resource Quotas (`/v1/tenants/{slug}/quotas`)
 
-Resource quotas bound how many configuration objects a workspace can hold—such as maximum domains, listeners, routing script size and retained revisions per listener, listener credentials (`max_listener_credentials`), webhook endpoints (`max_http_endpoints`), and recipient sets. Workspace users can read the effective limits and current usage; only the operator changes them, through the guardrail profile and its per-workspace overrides.
+Resource quotas bound how many configuration objects a workspace can hold—such as maximum domains, listeners, routing script size and retained revisions per listener, listener credentials (`max_listener_credentials`), webhook endpoints (`max_http_endpoints`), and recipient sets. Workspace users can read the effective limits and current usage; only the operator changes them, through the guardrail profile and its per-workspace overrides. One value is per workspace only: `mta_rspamd_scanning_enabled`, which allows [Rspamd scanning](../sending-and-receiving/inbound-mta.md#rspamd-spam--malware-scanning) on the workspace's MTA listeners, is set in its overrides and rejected in a profile; removing the overrides leaves it as it is.
 
 Query your current usage and effective limits at `GET /v1/tenants/{slug}/quotas`.
 

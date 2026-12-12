@@ -38,7 +38,12 @@ QuotaValues:
     mta_task_rate_per_minute: { $ref: "#/PositiveNumber" }
     mta_burst: { $ref: "#/PositiveInt32" }
     mta_max_concurrency: { $ref: "#/PositiveInt32" }
-    mta_rspamd_scanning_enabled: { type: boolean }
+    mta_rspamd_scanning_enabled:
+      type: boolean
+      description: >-
+        Whether the workspace may turn on Rspamd scanning for its MTA listeners. It is a
+        per-workspace setting: a workspace's guardrail overrides set it, and a guardrail profile
+        rejects it. An override that leaves it out keeps the current setting.
     reputation_recovery_target_score: { $ref: "#/ScoreInt32" }
     reputation_spam_complaint_weight: { type: integer, format: int32, minimum: 0 }
     reputation_policy_violation_weight: { type: integer, format: int32, minimum: 0 }
@@ -192,7 +197,9 @@ EffectiveTenantQuotas:
     mta_task_rate_per_minute: { $ref: "#/PositiveNumber" }
     mta_burst: { $ref: "#/PositiveInt32" }
     mta_max_concurrency: { $ref: "#/PositiveInt32" }
-    mta_rspamd_scanning_enabled: { type: boolean }
+    mta_rspamd_scanning_enabled:
+      type: boolean
+      description: Whether the workspace may turn on Rspamd scanning for its MTA listeners; off unless set.
     reputation_recovery_target_score: { $ref: "#/ScoreInt32" }
     reputation_spam_complaint_weight: { type: integer, format: int32, minimum: 0 }
     reputation_policy_violation_weight: { type: integer, format: int32, minimum: 0 }

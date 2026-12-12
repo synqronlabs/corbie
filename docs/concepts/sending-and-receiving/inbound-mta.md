@@ -48,7 +48,7 @@ MTA listeners prepend an `Authentication-Results` header, with `smtp_mta.domain`
 
 ## Rspamd spam & malware scanning
 
-When inbound scanning is allowed for your workspace (the `mta_rspamd_scanning_enabled` quota, which the operator of your installation sets and `GET /v1/tenants/{slug}/quotas` reports), you can enable [Rspamd](https://rspamd.com/) scanning on any MTA listener.
+When inbound scanning is allowed for your workspace, you can enable [Rspamd](https://rspamd.com/) scanning on any MTA listener. `GET /v1/tenants/{slug}/quotas` reports whether it is allowed as `effective.mta_rspamd_scanning_enabled`, which is off unless set. It is a per-workspace setting, not part of a guardrail profile: the operator of your installation sets it in the workspace's guardrail overrides (`PUT /v1/platform/tenants/{slug}/guardrail-overrides` with `mta_rspamd_scanning_enabled`), and an overrides replacement that leaves it out keeps the current setting.
 
 When enabled, Corbie scans the raw message before your routing script runs and populates `mail.verdicts` for the [script](../routing-and-actions/routing-scripts.md) and `verdicts` in your [notification payloads](../webhooks-and-events/raw-email-access.md):
 

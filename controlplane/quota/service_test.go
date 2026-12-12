@@ -27,6 +27,11 @@ type fakeStore struct {
 	effective    db.GetEffectiveTenantQuotasRow
 	usage        db.GetTenantQuotaUsageRow
 	listRows     []db.ListLimitProfilesRow
+	features     []db.TenantFeature
+}
+
+func (s *fakeStore) ListTenantFeatures(context.Context, uuid.UUID) ([]db.TenantFeature, error) {
+	return s.features, nil
 }
 
 func (s *fakeStore) ListLimitProfiles(context.Context, db.ListLimitProfilesParams) ([]db.ListLimitProfilesRow, error) {
@@ -90,6 +95,17 @@ type fakeQuerier struct {
 	overrideErr  error
 	overridesDel bool
 	overridesErr error
+	featureArgs  *db.SetTenantFeatureParams
+	store        *fakeStore
+}
+
+func (q *fakeQuerier) SetTenantFeature(_ context.Context, arg db.SetTenantFeatureParams) (db.TenantFeature, error) {
+	q.featureArgs = &arg
+	row := db.TenantFeature{TenantID: arg.TenantID, Feature: arg.Feature, Enabled: arg.Enabled, UpdatedBy: arg.UpdatedBy}
+	if q.store != nil {
+		q.store.features = []db.TenantFeature{row}
+	}
+	return row, nil
 }
 
 func (q *fakeQuerier) CreateLimitProfile(_ context.Context, arg db.CreateLimitProfileParams) (db.LimitProfile, error) {
@@ -326,11 +342,12 @@ func TestPutOverridesValidatesBeforeWriting(t *testing.T) {
 	q := &fakeQuerier{}
 	svc := newTestService(t, store, q)
 
-	_, err := svc.PutOverrides(context.Background(), "acme", limitPatch{MaxDomains: int32p(-2)})
+	_, err := svc.PutOverrides(context.Background(), "acme", OverridesUpdate{Limits: limitPatch{MaxDomains: int32p(-2)}, SpamScan: new(true)})
 
 	var invalid *api.ValidationError
 	require.ErrorAs(t, err, &invalid)
 	assert.Nil(t, q.overrideArgs)
+	assert.Nil(t, q.featureArgs)
 }
 
 func TestPutOverridesReturnsStoredValues(t *testing.T) {
@@ -339,13 +356,51 @@ func TestPutOverridesReturnsStoredValues(t *testing.T) {
 	q := &fakeQuerier{overrideRow: db.TenantLimitOverride{TenantID: tenantID, MaxDomains: int32p(5)}}
 	svc := newTestService(t, store, q)
 
-	overrides, err := svc.PutOverrides(context.Background(), "acme", limitPatch{MaxDomains: int32p(5)})
+	overrides, err := svc.PutOverrides(context.Background(), "acme", OverridesUpdate{Limits: limitPatch{MaxDomains: int32p(5)}})
 
 	require.NoError(t, err)
 	require.NotNil(t, q.overrideArgs)
 	assert.Equal(t, tenantID, q.overrideArgs.TenantID)
 	require.NotNil(t, overrides.Limits.MaxDomains)
 	assert.EqualValues(t, 5, *overrides.Limits.MaxDomains)
+	assert.Nil(t, q.featureArgs, "an override without the field leaves the feature as it is")
+}
+
+func TestPutOverridesSetsTheSpamScanFeature(t *testing.T) {
+	tenantID := uuid.New()
+	store := &fakeStore{tenantRow: db.Tenant{ID: tenantID, Slug: "acme"}}
+	q := &fakeQuerier{store: store}
+	svc := newTestService(t, store, q)
+
+	overrides, err := svc.PutOverrides(context.Background(), "acme", OverridesUpdate{SpamScan: new(true), UpdatedBy: "human:u1"})
+
+	require.NoError(t, err)
+	require.NotNil(t, q.featureArgs)
+	assert.Equal(t, db.SetTenantFeatureParams{TenantID: tenantID, Feature: "inbound_spam_scan", Enabled: true, UpdatedBy: "human:u1"}, *q.featureArgs)
+	require.NotNil(t, overrides.InboundSpamScan)
+	assert.True(t, *overrides.InboundSpamScan)
+}
+
+func TestQuotasReportTheSpamScanFeature(t *testing.T) {
+	tenantID := uuid.New()
+	for name, tc := range map[string]struct {
+		features []db.TenantFeature
+		want     bool
+	}{
+		"no row":   {nil, false},
+		"enabled":  {[]db.TenantFeature{{Feature: "inbound_spam_scan", Enabled: true}}, true},
+		"disabled": {[]db.TenantFeature{{Feature: "inbound_spam_scan", Enabled: false}}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			store := &fakeStore{features: tc.features}
+			view, err := newTestService(t, store, &fakeQuerier{}).Quotas(context.Background(), tenantID, "acme")
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, view.InboundSpamScan)
+			enabled, ok := toQuotaAPI(view).Effective.MtaRspamdScanningEnabled.Get()
+			require.True(t, ok, "the effective quotas always report the setting")
+			assert.Equal(t, tc.want, enabled)
+		})
+	}
 }
 
 func TestOverridesForUnknownTenantIsNotFound(t *testing.T) {

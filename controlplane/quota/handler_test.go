@@ -13,6 +13,7 @@ import (
 	"corbie.sh/controlplane/api"
 	"corbie.sh/controlplane/api/gen"
 	"corbie.sh/controlplane/tenant"
+	"corbie.sh/identity"
 	db "corbie.sh/store/postgres/gen"
 )
 
@@ -94,4 +95,24 @@ func TestPutOverridesMapsStoredValues(t *testing.T) {
 	domains, ok := got.Response.Overrides.MaxDomains.Get()
 	require.True(t, ok)
 	assert.EqualValues(t, 5, domains)
+}
+
+func TestPutOverridesRecordsWhoSetTheSpamScanFeature(t *testing.T) {
+	tenantID, userID := uuid.New(), uuid.New()
+	store := &fakeStore{tenantRow: db.Tenant{ID: tenantID, Slug: "acme"}}
+	q := &fakeQuerier{store: store}
+	handler := newTestHandler(t, store, q)
+	ctx := identity.WithPrincipal(context.Background(), identity.Principal{Kind: identity.Human, UserID: userID})
+
+	res, err := handler.PutTenantGuardrailOverrides(ctx, &gen.QuotaValues{MtaRspamdScanningEnabled: gen.NewOptBool(true)},
+		gen.PutTenantGuardrailOverridesParams{Slug: gen.TenantSlug("acme")})
+
+	require.NoError(t, err)
+	got, ok := res.(*gen.TenantGuardrailOverridesHeaders)
+	require.True(t, ok)
+	enabled, ok := got.Response.Overrides.MtaRspamdScanningEnabled.Get()
+	require.True(t, ok)
+	assert.True(t, enabled)
+	require.NotNil(t, q.featureArgs)
+	assert.Equal(t, "human:"+userID.String(), q.featureArgs.UpdatedBy)
 }
