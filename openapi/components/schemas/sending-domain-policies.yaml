@@ -1,14 +1,9 @@
-SendingDomainSubdomainScope:
-  type: string
-  enum: [exact, include_subdomains]
-
 SendingDomainPolicyGrantRequest:
   type: object
   additionalProperties: false
-  required: [domain_id, subdomain_scope]
+  required: [domain_id]
   properties:
     domain_id: { type: string, format: uuid }
-    subdomain_scope: { $ref: "#/SendingDomainSubdomainScope" }
 
 ReplaceSendingDomainPolicyRequest:
   type: object
@@ -23,12 +18,11 @@ ReplaceSendingDomainPolicyRequest:
 SendingDomainPolicyGrant:
   type: object
   additionalProperties: false
-  required: [domain_id, domain_name, domain_status, subdomain_scope]
+  required: [domain_id, domain_name, domain_status]
   properties:
     domain_id: { type: string, format: uuid }
     domain_name: { type: string, minLength: 3, maxLength: 253 }
     domain_status: { $ref: "./domains.yaml#/DomainStatus" }
-    subdomain_scope: { $ref: "#/SendingDomainSubdomainScope" }
 
 SendingDomainPolicy:
   type: object
@@ -43,11 +37,10 @@ SendingDomainPolicy:
 DomainListenerGrant:
   type: object
   additionalProperties: false
-  required: [listener_id, listener_display_name, listener_type, stream_type, domain_status, subdomain_scope]
+  required: [listener_id, listener_display_name, listener_type, stream_type, domain_status]
   properties:
     listener_id: { type: string, format: uuid }
     listener_display_name: { type: string, minLength: 1, maxLength: 255 }
     listener_type: { type: string, enum: [submission] }
     stream_type: { type: string, enum: [transactional, marketing] }
     domain_status: { $ref: "./domains.yaml#/DomainStatus" }
-    subdomain_scope: { $ref: "#/SendingDomainSubdomainScope" }

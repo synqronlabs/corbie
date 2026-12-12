@@ -50,9 +50,9 @@
 // responses, and source IPs are not used as metric labels.
 //
 // Envelope and header sender domains must resolve to a verified tenant domain
-// and appear in the authenticated listener's sending-domain policy, where an
-// exact grant covers only the configured domain and include_subdomains extends
-// to children. New listeners start with no grants and cannot send until the
+// and appear in the authenticated listener's sending-domain policy, where a
+// grant covers exactly its domain (a subdomain is onboarded and granted as its
+// own domain). New listeners start with no grants and cannot send until the
 // control-plane sets the allowlist; policy changes are bounded-stale under the
 // policy cache.
 //

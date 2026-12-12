@@ -3,7 +3,6 @@ SELECT
     g.tenant_id,
     g.listener_id,
     g.domain_id,
-    g.subdomain_scope,
     g.created_at,
     d.domain_name,
     d.status AS domain_status
@@ -17,7 +16,6 @@ SELECT
     g.tenant_id,
     g.listener_id,
     g.domain_id,
-    g.subdomain_scope,
     g.created_at,
     l.display_name AS listener_display_name,
     l.listener_type,
@@ -43,10 +41,9 @@ LIMIT sqlc.arg('limit');
 INSERT INTO submission_listener_domain_grants (
     tenant_id,
     listener_id,
-    domain_id,
-    subdomain_scope
+    domain_id
 )
-VALUES ($1, $2, $3, $4)
+VALUES ($1, $2, $3)
 RETURNING *;
 
 -- name: DeleteSubmissionListenerDomainGrants :exec

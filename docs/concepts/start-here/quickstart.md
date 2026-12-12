@@ -90,8 +90,6 @@ This guide walks you through setting up outbound email in Corbie from scratch, f
    Create an outbound `submission` listener for your transactional stream and grant it permission to send from `acme.com`. These snippets continue from step 1, so your client and the `domain` you created are still in scope.
 
    ```ts title="TypeScript (@corbie-js/admin)"
-   import { sendingDomainSubdomainScope } from "@corbie-js/admin";
-
    const listener = await ws.listeners().create({
      displayName: "app-transactional",
      listenerType: "submission",
@@ -99,7 +97,7 @@ This guide walks you through setting up outbound email in Corbie from scratch, f
    });
 
    await listener.sendingDomainPolicy().update([
-     { domainId: domain.id, subdomainScope: sendingDomainSubdomainScope.exact },
+     { domainId: domain.id },
    ]);
    ```
 
@@ -115,7 +113,7 @@ This guide walks you through setting up outbound email in Corbie from scratch, f
 
    if _, err := ws.SendingDomainPolicies.Replace(ctx, listener.ID, admin.ReplaceSendingDomainPolicyRequest{
        Grants: []api.SendingDomainPolicyGrantRequest{
-           {DomainID: domain.ID, SubdomainScope: admin.SendingDomainSubdomainScopeExact},
+           {DomainID: domain.ID},
        },
    }); err != nil {
        return err
@@ -129,7 +127,7 @@ This guide walks you through setting up outbound email in Corbie from scratch, f
            .streamType(StreamType.TRANSACTIONAL));
 
    listener.sendingDomainPolicy().update(List.of(
-           new SendingDomainPolicyGrantRequest(domain.id(), SendingDomainSubdomainScope.EXACT)));
+           new SendingDomainPolicyGrantRequest(domain.id())));
    ```
 
    ```sh title="curl"
@@ -149,10 +147,7 @@ This guide walks you through setting up outbound email in Corbie from scratch, f
      -H "Content-Type: application/json" \
      -d '{
        "grants": [
-         {
-           "domain_id": "'"$DOMAIN_ID"'",
-           "subdomain_scope": "exact"
-         }
+         { "domain_id": "'"$DOMAIN_ID"'" }
        ]
      }'
    ```

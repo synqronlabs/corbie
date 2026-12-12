@@ -363,34 +363,6 @@ func TestSessionMailDefersWhenSendingDomainPolicyLookupFails(t *testing.T) {
 	queries.AssertExpectations(t)
 }
 
-func TestSessionResolveVerifiedSendingDomainAllowsVerifiedParentDomain(t *testing.T) {
-	tenantID := uuid.New()
-	queries := &dbmocks.MockQuerier{}
-	queries.EXPECT().GetDomainByName(mock.Anything, db.GetDomainByNameParams{
-		TenantID:   tenantID,
-		DomainName: "bounces.example.test",
-	}).Return(db.Domain{}, pgx.ErrNoRows).Once()
-	queries.EXPECT().GetDomainByName(mock.Anything, db.GetDomainByNameParams{
-		TenantID:   tenantID,
-		DomainName: "example.test",
-	}).Return(db.Domain{
-		TenantID:       tenantID,
-		DomainName:     "example.test",
-		Status:         new(verifiedSendingDomainStatus),
-		SendingEnabled: true,
-	}, nil).Once()
-
-	session := &session{
-		tenantID: tenantID,
-		rules:    queries,
-	}
-
-	verifiedDomain, err := session.resolveVerifiedSendingDomain(context.Background(), "bounces.example.test")
-	require.NoError(t, err)
-	assert.Equal(t, "example.test", verifiedDomain.DomainName)
-	queries.AssertExpectations(t)
-}
-
 func TestSessionResolveVerifiedSendingDomainRequiresExactListenerGrant(t *testing.T) {
 	tenantID := uuid.New()
 	listenerID := uuid.New()
@@ -407,10 +379,9 @@ func TestSessionResolveVerifiedSendingDomainRequiresExactListenerGrant(t *testin
 		SendingEnabled: true,
 	}, nil).Once()
 	queries.EXPECT().ListSubmissionListenerDomainGrants(mock.Anything, listenerID).Return([]db.ListSubmissionListenerDomainGrantsRow{{
-		TenantID:       tenantID,
-		ListenerID:     listenerID,
-		DomainID:       domainID,
-		SubdomainScope: subdomainScopeExact,
+		TenantID:   tenantID,
+		ListenerID: listenerID,
+		DomainID:   domainID,
 	}}, nil).Once()
 
 	session := &session{
@@ -425,31 +396,16 @@ func TestSessionResolveVerifiedSendingDomainRequiresExactListenerGrant(t *testin
 	queries.AssertExpectations(t)
 }
 
-func TestSessionResolveVerifiedSendingDomainRejectsSubdomainForExactGrant(t *testing.T) {
+// A grant covers exactly its domain: a subdomain of a granted domain is refused at MAIL FROM,
+// before acceptance could fail to find its DKIM key (#78).
+func TestSessionResolveVerifiedSendingDomainRejectsSubdomainOfAGrantedDomain(t *testing.T) {
 	tenantID := uuid.New()
 	listenerID := uuid.New()
-	domainID := uuid.New()
 	queries := dbmocks.NewMockQuerier(t)
 	queries.EXPECT().GetDomainByName(mock.Anything, db.GetDomainByNameParams{
 		TenantID:   tenantID,
 		DomainName: "news.example.test",
 	}).Return(db.Domain{}, pgx.ErrNoRows).Once()
-	queries.EXPECT().GetDomainByName(mock.Anything, db.GetDomainByNameParams{
-		TenantID:   tenantID,
-		DomainName: "example.test",
-	}).Return(db.Domain{
-		ID:             domainID,
-		TenantID:       tenantID,
-		DomainName:     "example.test",
-		Status:         new(verifiedSendingDomainStatus),
-		SendingEnabled: true,
-	}, nil).Once()
-	queries.EXPECT().ListSubmissionListenerDomainGrants(mock.Anything, listenerID).Return([]db.ListSubmissionListenerDomainGrantsRow{{
-		TenantID:       tenantID,
-		ListenerID:     listenerID,
-		DomainID:       domainID,
-		SubdomainScope: subdomainScopeExact,
-	}}, nil).Once()
 
 	session := &session{
 		tenantID: tenantID,
@@ -458,7 +414,7 @@ func TestSessionResolveVerifiedSendingDomainRejectsSubdomainForExactGrant(t *tes
 	}
 
 	_, err := session.resolveVerifiedSendingDomain(context.Background(), "news.example.test")
-	require.ErrorIs(t, err, errSendingDomainNotGranted)
+	require.ErrorIs(t, err, errSendingDomainUnknown)
 	queries.AssertExpectations(t)
 }
 
@@ -475,10 +431,9 @@ func TestSessionResolveVerifiedSendingDomainRejectsGrantFromAnotherListener(t *t
 		SendingEnabled: true,
 	}, nil).Once()
 	queries.EXPECT().ListSubmissionListenerDomainGrants(mock.Anything, listenerID).Return([]db.ListSubmissionListenerDomainGrantsRow{{
-		TenantID:       tenantID,
-		ListenerID:     uuid.New(),
-		DomainID:       domainID,
-		SubdomainScope: subdomainScopeIncludeSubdomains,
+		TenantID:   tenantID,
+		ListenerID: uuid.New(),
+		DomainID:   domainID,
 	}}, nil).Once()
 
 	session := &session{
@@ -489,44 +444,6 @@ func TestSessionResolveVerifiedSendingDomainRejectsGrantFromAnotherListener(t *t
 
 	_, err := session.resolveVerifiedSendingDomain(context.Background(), "example.test")
 	require.ErrorIs(t, err, errSendingDomainNotGranted)
-	queries.AssertExpectations(t)
-}
-
-func TestSessionResolveVerifiedSendingDomainAllowsSubdomainGrant(t *testing.T) {
-	tenantID := uuid.New()
-	listenerID := uuid.New()
-	domainID := uuid.New()
-	queries := dbmocks.NewMockQuerier(t)
-	queries.EXPECT().GetDomainByName(mock.Anything, db.GetDomainByNameParams{
-		TenantID:   tenantID,
-		DomainName: "news.example.test",
-	}).Return(db.Domain{}, pgx.ErrNoRows).Once()
-	queries.EXPECT().GetDomainByName(mock.Anything, db.GetDomainByNameParams{
-		TenantID:   tenantID,
-		DomainName: "example.test",
-	}).Return(db.Domain{
-		ID:             domainID,
-		TenantID:       tenantID,
-		DomainName:     "example.test",
-		Status:         new(verifiedSendingDomainStatus),
-		SendingEnabled: true,
-	}, nil).Once()
-	queries.EXPECT().ListSubmissionListenerDomainGrants(mock.Anything, listenerID).Return([]db.ListSubmissionListenerDomainGrantsRow{{
-		TenantID:       tenantID,
-		ListenerID:     listenerID,
-		DomainID:       domainID,
-		SubdomainScope: subdomainScopeIncludeSubdomains,
-	}}, nil).Once()
-
-	session := &session{
-		tenantID: tenantID,
-		listener: db.Listener{ID: listenerID, TenantID: tenantID, ListenerType: listenerType},
-		rules:    queries,
-	}
-
-	resolved, err := session.resolveVerifiedSendingDomain(context.Background(), "news.example.test")
-	require.NoError(t, err)
-	assert.Equal(t, domainID, resolved.ID)
 	queries.AssertExpectations(t)
 }
 
@@ -595,32 +512,21 @@ func TestSessionResolveVerifiedSendingDomainRejectsInboundOnlyDomain(t *testing.
 	assert.Equal(t, "sending_not_enabled", sendingDomainRejectionReason(err))
 }
 
-func TestSessionValidateFromHeaderDomainsAllowsVerifiedParentDomain(t *testing.T) {
+func TestSessionValidateFromHeaderDomainsRejectsSubdomainOfAVerifiedDomain(t *testing.T) {
 	tenantID := uuid.New()
 	queries := &dbmocks.MockQuerier{}
 	queries.EXPECT().GetDomainByName(mock.Anything, db.GetDomainByNameParams{
 		TenantID:   tenantID,
 		DomainName: "news.example.test",
 	}).Return(db.Domain{}, pgx.ErrNoRows).Once()
-	queries.EXPECT().GetDomainByName(mock.Anything, db.GetDomainByNameParams{
-		TenantID:   tenantID,
-		DomainName: "example.test",
-	}).Return(db.Domain{
-		TenantID:       tenantID,
-		DomainName:     "example.test",
-		Status:         new(verifiedSendingDomainStatus),
-		SendingEnabled: true,
-	}, nil).Once()
 
 	session := &session{
 		tenantID: tenantID,
 		rules:    queries,
 	}
 
-	verifiedDomains, err := session.validateFromHeaderDomains(context.Background(), `Marketing <sender@news.example.test>`)
-	require.NoError(t, err)
-	require.Len(t, verifiedDomains, 1)
-	assert.Equal(t, "example.test", verifiedDomains[0].DomainName)
+	_, err := session.validateFromHeaderDomains(context.Background(), `Marketing <sender@news.example.test>`)
+	require.ErrorIs(t, err, errSendingDomainUnknown, "a verified example.test does not cover news.example.test")
 	queries.AssertExpectations(t)
 }
 
@@ -649,10 +555,6 @@ func TestSessionValidateFromHeaderDomainsResolvesMultipleMailboxes(t *testing.T)
 	queries := &dbmocks.MockQuerier{}
 	queries.EXPECT().GetDomainByName(mock.Anything, db.GetDomainByNameParams{
 		TenantID:   tenantID,
-		DomainName: "news.example.test",
-	}).Return(db.Domain{}, pgx.ErrNoRows).Once()
-	queries.EXPECT().GetDomainByName(mock.Anything, db.GetDomainByNameParams{
-		TenantID:   tenantID,
 		DomainName: "example.test",
 	}).Return(db.Domain{
 		TenantID:       tenantID,
@@ -677,7 +579,7 @@ func TestSessionValidateFromHeaderDomainsResolvesMultipleMailboxes(t *testing.T)
 
 	verifiedDomains, err := session.validateFromHeaderDomains(
 		context.Background(),
-		`Marketing <sender@news.example.test>, Support <support@other.test>`,
+		`Marketing <sender@example.test>, Support <support@other.test>`,
 	)
 	require.NoError(t, err)
 	require.Len(t, verifiedDomains, 2)

@@ -31,7 +31,7 @@ func (h *Handler) ReplaceSendingDomainPolicy(ctx context.Context, req *gen.Repla
 	}
 	requested := make([]Grant, len(req.Grants))
 	for i, grant := range req.Grants {
-		requested[i] = Grant{DomainID: grant.DomainID, SubdomainScope: string(grant.SubdomainScope)}
+		requested[i] = Grant{DomainID: grant.DomainID}
 	}
 	rows, err := h.svc.ReplacePolicy(ctx, t, params.ListenerID, requested)
 	if err != nil {
@@ -67,7 +67,7 @@ func (h *Handler) ListDomainListenerGrants(ctx context.Context, params gen.ListD
 		out[i] = gen.DomainListenerGrant{
 			ListenerID: row.ListenerID, ListenerDisplayName: row.ListenerDisplayName,
 			ListenerType: gen.DomainListenerGrantListenerType(row.ListenerType), StreamType: gen.DomainListenerGrantStreamType(row.StreamType),
-			DomainStatus: gen.DomainStatus(text(row.DomainStatus)), SubdomainScope: gen.SendingDomainSubdomainScope(row.SubdomainScope),
+			DomainStatus: gen.DomainStatus(text(row.DomainStatus)),
 		}
 	}
 	res := &gen.ListDomainListenerGrantsOKHeaders{XTraceID: api.TraceID(ctx), Response: out}
@@ -83,7 +83,7 @@ func policyToAPI(listenerID uuid.UUID, rows []db.ListSubmissionListenerDomainGra
 	for i, row := range rows {
 		grants[i] = gen.SendingDomainPolicyGrant{
 			DomainID: row.DomainID, DomainName: row.DomainName,
-			DomainStatus: gen.DomainStatus(text(row.DomainStatus)), SubdomainScope: gen.SendingDomainSubdomainScope(row.SubdomainScope),
+			DomainStatus: gen.DomainStatus(text(row.DomainStatus)),
 		}
 	}
 	return gen.SendingDomainPolicy{ListenerID: listenerID, Grants: grants}

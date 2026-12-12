@@ -153,9 +153,9 @@ func TestCachedSubmissionStoreCachesCompleteSendingDomainPolicies(t *testing.T) 
 	store := &countingSubmissionStore{
 		domainPolicies: map[uuid.UUID][]db.ListSubmissionListenerDomainGrantsRow{
 			listenerID: {{
-				ListenerID:     listenerID,
-				DomainID:       domainID,
-				SubdomainScope: subdomainScopeExact,
+				ListenerID: listenerID,
+				DomainID:   domainID,
+				DomainName: "example.test",
 			}},
 		},
 	}
@@ -164,12 +164,12 @@ func TestCachedSubmissionStoreCachesCompleteSendingDomainPolicies(t *testing.T) 
 	first, err := cached.ListSubmissionListenerDomainGrants(context.Background(), listenerID)
 	require.NoError(t, err)
 	require.Len(t, first, 1)
-	first[0].SubdomainScope = subdomainScopeIncludeSubdomains
+	first[0].DomainName = "mutated.test"
 
 	second, err := cached.ListSubmissionListenerDomainGrants(context.Background(), listenerID)
 	require.NoError(t, err)
 	require.Len(t, second, 1)
-	assert.Equal(t, subdomainScopeExact, second[0].SubdomainScope)
+	assert.Equal(t, "example.test", second[0].DomainName)
 	assert.Equal(t, 1, store.domainPolicyLookups)
 
 	emptyListenerID := uuid.New()

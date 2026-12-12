@@ -63,10 +63,8 @@ New submission listeners start with an empty policy. `PUT` atomically replaces
 the complete list, and an empty `grants` array disables every sending identity
 for that listener.
 
-Each grant contains a workspace-owned `domain_id` and one of these scopes:
-
-- `exact`: authorize only the configured domain.
-- `include_subdomains`: also authorize child sender domains.
+Each grant contains a workspace-owned `domain_id` and authorizes exactly that
+domain; a subdomain is onboarded and granted as its own domain.
 
 Both `listeners.write` and `domains.write` are required to replace a policy.
 The equivalent read scopes are required to retrieve it. Policy grants become

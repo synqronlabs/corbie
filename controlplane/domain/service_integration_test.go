@@ -194,10 +194,10 @@ func TestIntegrationSendingDomainPolicy(t *testing.T) {
 	mta, err := f.q.CreateListener(ctx, db.CreateListenerParams{TenantID: acme.ID, DisplayName: "Inbound", ListenerType: "mta", StreamType: "system"})
 	require.NoError(t, err)
 
-	grants, err := f.svc.ReplacePolicy(ctx, acme, submission.ID, []domain.Grant{{DomainID: mine.ID, SubdomainScope: "include_subdomains"}})
+	grants, err := f.svc.ReplacePolicy(ctx, acme, submission.ID, []domain.Grant{{DomainID: mine.ID}})
 	require.NoError(t, err)
 	require.Len(t, grants, 1)
-	assert.Equal(t, "include_subdomains", grants[0].SubdomainScope)
+	assert.Equal(t, mine.ID, grants[0].DomainID)
 
 	_, err = f.svc.ReplacePolicy(ctx, acme, submission.ID, []domain.Grant{{DomainID: theirs.ID}})
 	require.ErrorIs(t, err, domain.ErrNotFound, "another workspace's domain cannot be granted")

@@ -71,15 +71,13 @@ func TestNormalizeDomainName(t *testing.T) {
 
 func TestNormalizeGrants(t *testing.T) {
 	a, b := uuid.MustParse("00000000-0000-7000-8000-000000000002"), uuid.MustParse("00000000-0000-7000-8000-000000000001")
-	grants, err := normalizeGrants([]Grant{{DomainID: a, SubdomainScope: " Include_Subdomains "}, {DomainID: b}})
+	grants, err := normalizeGrants([]Grant{{DomainID: a}, {DomainID: b}})
 	require.NoError(t, err)
-	assert.Equal(t, []Grant{{DomainID: b, SubdomainScope: scopeExact}, {DomainID: a, SubdomainScope: scopeIncludeSubdomains}}, grants,
-		"grants are sorted by domain, scopes are normalized, and exact is the default")
+	assert.Equal(t, []Grant{{DomainID: b}, {DomainID: a}}, grants, "grants are sorted by domain")
 
 	for name, requests := range map[string][]Grant{
-		"nil domain":    {{DomainID: uuid.Nil()}},
-		"repeated":      {{DomainID: a}, {DomainID: a}},
-		"unknown scope": {{DomainID: a, SubdomainScope: "wildcard"}},
+		"nil domain": {{DomainID: uuid.Nil()}},
+		"repeated":   {{DomainID: a}, {DomainID: a}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := normalizeGrants(requests)

@@ -40,7 +40,7 @@ grant -> send
 > [!NOTE]
 > **Why separate verification from authorization?**
 >
-> Verifying `acme.com` once at the workspace level means you do not repeat DNS setup for every service. Requiring an explicit **Sending Domain Policy** per listener means a billing microservice's listener credential can send as `billing.acme.com` without being able to spoof `security@acme.com`.
+> Verifying `acme.com` once at the workspace level means you do not repeat DNS setup for every service. Requiring an explicit **Sending Domain Policy** per listener means a billing microservice's listener granted only `billing.acme.com` (onboarded as its own domain) cannot send as `security@acme.com`.
 
 ## Inbound receiving uses Inbound Routes
 

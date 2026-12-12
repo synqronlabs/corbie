@@ -44,7 +44,7 @@ func (s *Service) ReplacePolicy(ctx context.Context, t tenant.Tenant, listenerID
 		}
 		for _, grant := range grants {
 			if _, err := q.CreateSubmissionListenerDomainGrant(ctx, db.CreateSubmissionListenerDomainGrantParams{
-				TenantID: t.ID, ListenerID: listenerID, DomainID: grant.DomainID, SubdomainScope: grant.SubdomainScope,
+				TenantID: t.ID, ListenerID: listenerID, DomainID: grant.DomainID,
 			}); err != nil {
 				return fmt.Errorf("domain: insert grant: %w", err)
 			}

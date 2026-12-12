@@ -188,7 +188,7 @@ ensure_listener() {
 ensure_sending_policy() {
   local listener="$1"
   api PUT "/v1/tenants/$slug/listeners/$listener/sending-domain-policy" \
-    "$(jq -nc --arg id "$DEMO_DOMAIN_ID" '{grants: [{domain_id: $id, subdomain_scope: "exact"}]}')"
+    "$(jq -nc --arg id "$DEMO_DOMAIN_ID" '{grants: [{domain_id: $id}]}')"
   expect 200 "set the submission listener's sending-domain policy"
 }
 

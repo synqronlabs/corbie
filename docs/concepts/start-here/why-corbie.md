@@ -115,6 +115,6 @@ Corbie uses **CNAME delegation** for outbound domains. You publish four records 
 3. `s2._domainkey.<domain>` (`CNAME`): delegates the standby DKIM selector for zero-downtime key rotation.
 4. `_dmarc.<domain>` (`TXT`): publishes your DMARC policy.
 
-You never have to touch your root `@` SPF record, and each submission listener enforces its own explicit **Sending Domain Policy** (`exact` or `include_subdomains`). Every email carries your bounce subdomain, not ours.
+You never have to touch your root `@` SPF record, and each submission listener enforces its own explicit **Sending Domain Policy**. Every email carries your bounce subdomain, not ours.
 
 [Learn about Domains & DNS onboarding →](../domains/outbound-dns.md)

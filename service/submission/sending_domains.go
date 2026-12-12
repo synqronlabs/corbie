@@ -14,11 +14,7 @@ import (
 	db "corbie.sh/store/postgres/gen"
 )
 
-const (
-	verifiedSendingDomainStatus     = "verified"
-	subdomainScopeExact             = "exact"
-	subdomainScopeIncludeSubdomains = "include_subdomains"
-)
+const verifiedSendingDomainStatus = "verified"
 
 var (
 	errSendingDomainUnknown    = errors.New("sending domain is not owned by the tenant")
@@ -66,41 +62,36 @@ func (s *session) resolveVerifiedSendingDomain(ctx context.Context, domain strin
 		return db.Domain{}, fmt.Errorf("address domain is empty")
 	}
 
-	for candidate := normalizedDomain; candidate != ""; candidate = nextSendingDomainCandidate(candidate) {
-		resolvedDomain, err := s.rules.GetDomainByName(ctx, db.GetDomainByNameParams{
-			TenantID:   s.tenantID,
-			DomainName: candidate,
-		})
-		if err != nil {
-			if errors.Is(err, pgx.ErrNoRows) {
-				continue
-			}
-			return db.Domain{}, fmt.Errorf("%w: lookup tenant sending domain %q: %w", errSendingDomainLookup, candidate, err)
-		}
-
-		if !resolvedDomain.SendingEnabled {
-			return db.Domain{}, fmt.Errorf("%w: tenant domain %q", errSendingDomainDisabled, candidate)
-		}
-
-		if isVerifiedSendingDomain(resolvedDomain) {
-			if resolvedDomain.ID == uuid.Nil() {
-				// In-memory legacy fixtures predate explicit domain grants. A
-				// persisted domain always has a non-zero primary key.
-				return resolvedDomain, nil
-			}
-			if err := s.authorizeSendingDomain(ctx, resolvedDomain, normalizedDomain); err != nil {
-				return db.Domain{}, err
-			}
-			return resolvedDomain, nil
-		}
-
-		return db.Domain{}, fmt.Errorf("%w: tenant sending domain %q is not verified", errSendingDomainUnverified, candidate)
+	// A grant covers exactly its domain, so only the address's own domain can authorize it; a
+	// subdomain is onboarded and granted as a domain of its own.
+	resolvedDomain, err := s.rules.GetDomainByName(ctx, db.GetDomainByNameParams{
+		TenantID:   s.tenantID,
+		DomainName: normalizedDomain,
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return db.Domain{}, fmt.Errorf("%w: tenant does not own a verified sending domain for %q", errSendingDomainUnknown, normalizedDomain)
 	}
-
-	return db.Domain{}, fmt.Errorf("%w: tenant does not own a verified sending domain for %q", errSendingDomainUnknown, normalizedDomain)
+	if err != nil {
+		return db.Domain{}, fmt.Errorf("%w: lookup tenant sending domain %q: %w", errSendingDomainLookup, normalizedDomain, err)
+	}
+	if !resolvedDomain.SendingEnabled {
+		return db.Domain{}, fmt.Errorf("%w: tenant domain %q", errSendingDomainDisabled, normalizedDomain)
+	}
+	if !isVerifiedSendingDomain(resolvedDomain) {
+		return db.Domain{}, fmt.Errorf("%w: tenant sending domain %q is not verified", errSendingDomainUnverified, normalizedDomain)
+	}
+	if resolvedDomain.ID == uuid.Nil() {
+		// In-memory legacy fixtures predate explicit domain grants. A
+		// persisted domain always has a non-zero primary key.
+		return resolvedDomain, nil
+	}
+	if err := s.authorizeSendingDomain(ctx, resolvedDomain); err != nil {
+		return db.Domain{}, err
+	}
+	return resolvedDomain, nil
 }
 
-func (s *session) authorizeSendingDomain(ctx context.Context, domain db.Domain, requestedDomain string) error {
+func (s *session) authorizeSendingDomain(ctx context.Context, domain db.Domain) error {
 	if s.listener.ID == uuid.Nil() {
 		return fmt.Errorf("%w: submission listener is not resolved", errSendingDomainLookup)
 	}
@@ -109,22 +100,14 @@ func (s *session) authorizeSendingDomain(ctx context.Context, domain db.Domain, 
 		return fmt.Errorf("%w: list grants for listener %s: %w", errSendingDomainLookup, s.listener.ID, err)
 	}
 	for _, grant := range grants {
-		if grant.ListenerID != s.listener.ID || grant.DomainID != domain.ID {
-			continue
-		}
-		switch grant.SubdomainScope {
-		case subdomainScopeIncludeSubdomains:
+		if grant.ListenerID == s.listener.ID && grant.DomainID == domain.ID {
 			return nil
-		case subdomainScopeExact:
-			if requestedDomain == normalizeSendingDomain(domain.DomainName) {
-				return nil
-			}
 		}
 	}
 	return fmt.Errorf(
 		"%w: domain %s for listener %s",
 		errSendingDomainNotGranted,
-		requestedDomain,
+		domain.DomainName,
 		s.listener.ID,
 	)
 }
@@ -151,20 +134,6 @@ func isVerifiedSendingDomain(domain db.Domain) bool {
 func normalizeSendingDomain(domain string) string {
 	normalizedDomain := strings.ToLower(strings.TrimSpace(domain))
 	return strings.TrimSuffix(normalizedDomain, ".")
-}
-
-func nextSendingDomainCandidate(domain string) string {
-	separator := strings.IndexByte(domain, '.')
-	if separator == -1 || separator == len(domain)-1 {
-		return ""
-	}
-
-	parentDomain := domain[separator+1:]
-	if !strings.Contains(parentDomain, ".") {
-		return ""
-	}
-
-	return parentDomain
 }
 
 // isNullReversePath reports whether MAIL FROM named the null reverse path. Raven passes it as the

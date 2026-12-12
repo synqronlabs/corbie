@@ -253,12 +253,11 @@ func (s *developmentQueryStore) ListSubmissionListenerDomainGrants(_ context.Con
 	grants := make([]db.ListSubmissionListenerDomainGrantsRow, 0, len(s.domains))
 	for _, domain := range s.domains {
 		grants = append(grants, db.ListSubmissionListenerDomainGrantsRow{
-			TenantID:       s.listener.TenantID,
-			ListenerID:     s.listener.ID,
-			DomainID:       domain.ID,
-			SubdomainScope: subdomainScopeIncludeSubdomains,
-			DomainName:     domain.DomainName,
-			DomainStatus:   domain.Status,
+			TenantID:     s.listener.TenantID,
+			ListenerID:   s.listener.ID,
+			DomainID:     domain.ID,
+			DomainName:   domain.DomainName,
+			DomainStatus: domain.Status,
 		})
 	}
 	sort.Slice(grants, func(i, j int) bool {

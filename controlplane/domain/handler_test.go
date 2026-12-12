@@ -21,7 +21,6 @@ func TestDomainListenerGrantAcceptsMarketingStreamType(t *testing.T) {
 				ListenerType:        gen.DomainListenerGrantListenerTypeSubmission,
 				StreamType:          gen.DomainListenerGrantStreamType(streamType),
 				DomainStatus:        gen.DomainStatusVerified,
-				SubdomainScope:      gen.SendingDomainSubdomainScopeExact,
 			}
 			require.NoError(t, grant.Validate())
 		})
