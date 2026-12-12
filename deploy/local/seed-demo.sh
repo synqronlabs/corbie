@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
-# Creates the local demo workspace and its mail configuration through the control-plane API.
+# Creates the local demo workspace, its mail configuration, and the simulated edge agent with its
+# pools and addresses through the control-plane API.
 #
-# The stack keeps its simulated infrastructure (the edge agent, pools, and addresses) as cluster
-# fixtures, but product rows are no longer inserted into Postgres: this script signs in as the Dex
-# test user and drives the real resources, so the local golden path exercises the same code paths
-# as a deployment. Run with --verify after `publish-dns.sh` and a scheduler restart to wait for DNS
-# verification.
+# Nothing is inserted into Postgres: this script signs in as the Dex test user and drives the real
+# resources, so the local golden path exercises the same code paths as a deployment. --edge makes
+# the dev user a platform administrator and registers the edge as an operator would: pools and
+# addresses, an agent enrolled with its token, and the addresses activated once the agent reports
+# them (after `publish-dns.sh`, which publishes their PTR records). Run with --verify after
+# `publish-dns.sh` and a scheduler restart to wait for DNS verification.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -16,6 +18,10 @@ app="https://app.corbie.localhost:8443"
 namespace=corbie
 slug=demo
 domain=demo.corbie.internal
+# The simulated edge agent and its pools: name, stream type, and the address the agent binds
+# (edge.binds in its configuration).
+edge_agent=edge-local
+edge_pools=("local-outbound transactional 192.0.2.10" "local-system system 192.0.2.11")
 
 # shellcheck disable=SC1091
 source "$state/env"
@@ -319,6 +325,159 @@ verify_route() {
   fail "the inbound route did not verify: $API_BODY"
 }
 
+# grant_platform_admin makes the dev user a platform administrator, as an operator does with
+# `corbie platform-admin`: a one-off copy of the migrate Job, which holds the database identity.
+grant_platform_admin() {
+  api GET /v1/me
+  expect 200 "reading the dev user"
+  [[ "$(jq -r '.user.is_platform_admin' <<< "$API_BODY")" == true ]] && return
+  local user_id
+  user_id="$(jq -r '.user.id' <<< "$API_BODY")"
+  kubectl -n "$namespace" delete job platform-admin --ignore-not-found > /dev/null
+  USER_ID="$user_id" yq 'select(.kind == "Job" and .metadata.name == "migrate")
+    | .metadata.name = "platform-admin"
+    | .spec.template.metadata.labels."app.kubernetes.io/name" = "platform-admin"
+    | del(.spec.template.spec.initContainers)
+    | .spec.template.spec.containers[0].args = ["platform-admin", "grant", strenv(USER_ID)]' \
+    "$state/local.yaml" | kubectl -n "$namespace" apply -f - > /dev/null
+  if ! kubectl -n "$namespace" wait --for=condition=complete job/platform-admin --timeout=180s > /dev/null; then
+    kubectl -n "$namespace" logs job/platform-admin --tail=50 >&2 || true
+    fail "the platform-admin grant did not finish"
+  fi
+  kubectl -n "$namespace" delete job platform-admin > /dev/null
+}
+
+# ensure_pool prints the ID of the named shared pool, creating it if it does not exist.
+ensure_pool() {
+  local name="$1" stream_type="$2" id
+  api GET "/v1/platform/ip-pools?page_size=500"
+  expect 200 "listing IP pools"
+  id="$(jq -r --arg name "$name" '.[] | select(.name == $name) | .id' <<< "$API_BODY")"
+  if [[ -z "$id" ]]; then
+    api POST /v1/platform/ip-pools "{\"name\":\"$name\",\"pool_type\":\"shared\",\"stream_type\":\"$stream_type\"}"
+    expect 201 "creating the $name pool"
+    id="$(jq -r '.id' <<< "$API_BODY")"
+  fi
+  printf '%s' "$id"
+}
+
+# ensure_address prints the ID of the address in the pool, registering it if needed. The agent's
+# report fills in its machine, PTR hostname, and FCrDNS check.
+ensure_address() {
+  local pool_id="$1" address="$2"
+  api POST "/v1/platform/ip-pools/$pool_id/ip-addresses" "{\"ip_address\":\"$address\"}"
+  case "$API_STATUS" in
+    200 | 201) jq -r '.id' <<< "$API_BODY" ;;
+    *) fail "adding $address to its pool answered $API_STATUS: $API_BODY" ;;
+  esac
+}
+
+# ensure_edge_agent registers and enrolls the agent, keeping its seed in the state directory. An
+# agent that is already active keeps its seed; if the seed was lost, the credential is rotated.
+ensure_edge_agent() {
+  local agent_id status seed=""
+  api GET "/v1/platform/edge-agents?page_size=500"
+  expect 200 "listing edge agents"
+  agent_id="$(jq -r --arg name "$edge_agent" '.[] | select(.name == $name) | .id' <<< "$API_BODY")"
+  status="$(jq -r --arg name "$edge_agent" '.[] | select(.name == $name) | .status' <<< "$API_BODY")"
+  case "$status" in
+    "")
+      api POST /v1/platform/edge-agents "{\"name\":\"$edge_agent\"}"
+      expect 201 "registering the edge agent"
+      agent_id="$(jq -r '.agent.id' <<< "$API_BODY")"
+      api POST /v1/edge-agents/enroll "$(jq -n --arg token "$(jq -r '.enrollment_token' <<< "$API_BODY")" '{token: $token}')"
+      expect 200 "enrolling the edge agent"
+      seed="$(jq -r '.nkey_seed' <<< "$API_BODY")"
+      ;;
+    active)
+      if [[ "$(sed -n 's/^EDGE_AGENT_ID=//p' "$state/env" | tail -1)" != "$agent_id" || ! -s "$state/agent.nk" ]]; then
+        api POST "/v1/platform/edge-agents/$agent_id/credential"
+        expect 200 "rotating the edge agent's credential"
+        seed="$(jq -r '.nkey_seed' <<< "$API_BODY")"
+      fi
+      ;;
+    *) fail "the $edge_agent agent is $status; recreate the stack (make dev-down && make dev-up)" ;;
+  esac
+  if [[ -n "$seed" ]]; then
+    (umask 077 && printf '%s\n' "$seed" > "$state/agent.nk")
+    set_env EDGE_AGENT_ID "$agent_id"
+  fi
+  write_edge_config "$agent_id"
+}
+
+# write_edge_config writes the agent's configuration and seed for the edge Deployment and restarts it.
+write_edge_config() {
+  local agent_id="$1" config="$state/corbie-edge-config.yaml"
+  cat > "$config" << YAML
+edge:
+  agent_id: $agent_id
+  data_dir: /var/lib/corbie/edge
+  nats:
+    url: nats://nats.corbie.svc.cluster.local:4222
+    tls_ca_file: /etc/nats/ca.crt
+    tls_server_name: nats.corbie.svc.cluster.local
+    seed_file: /run/corbie-edge/agent.nk
+  binds:
+    - public: 192.0.2.10
+      bind: 0.0.0.0
+    - public: 192.0.2.11
+      bind: 0.0.0.0
+  max_concurrent: 32
+  max_in_flight_per_ip: 8
+  delivery:
+    allow_private_destinations: true
+  probes:
+    addr: ":8086"
+YAML
+  kubectl -n "$namespace" create configmap corbie-edge-config \
+    --from-file=config.yaml="$config" --dry-run=client -o yaml | kubectl apply -f - > /dev/null
+  kubectl -n "$namespace" create secret generic edge-seed \
+    --from-file=agent.nk="$state/agent.nk" --dry-run=client -o yaml | kubectl apply -f - > /dev/null
+  kubectl -n "$namespace" rollout restart deployment/edge > /dev/null
+}
+
+# activate_address activates an address once the agent has reported it with a passing FCrDNS check.
+activate_address() {
+  local pool_id="$1" address_id="$2" address="$3"
+  for _ in $(seq 1 90); do
+    api PUT "/v1/platform/ip-pools/$pool_id/ip-addresses/$address_id/status" '{"status":"active"}'
+    [[ "$API_STATUS" == 200 ]] && return
+    sleep 2
+  done
+  fail "$address did not become active ($API_STATUS: $API_BODY); check the edge agent's log"
+}
+
+# wait_for_pool waits for the control plane to converge the pool's stream and activate it.
+wait_for_pool() {
+  local pool_id="$1" name="$2"
+  for _ in $(seq 1 60); do
+    api GET "/v1/platform/ip-pools/$pool_id"
+    [[ "$API_STATUS" == 200 && "$(jq -r '.status' <<< "$API_BODY")" == active ]] && return
+    sleep 3
+  done
+  fail "the $name pool did not become active: $API_BODY"
+}
+
+seed_edge() {
+  local entry name stream_type address pool_id address_id
+  local -a pools=() addresses=() names=() ips=()
+  grant_platform_admin
+  for entry in "${edge_pools[@]}"; do
+    read -r name stream_type address <<< "$entry"
+    pool_id="$(ensure_pool "$name" "$stream_type")"
+    address_id="$(ensure_address "$pool_id" "$address")"
+    pools+=("$pool_id") addresses+=("$address_id") names+=("$name") ips+=("$address")
+  done
+  ensure_edge_agent
+  for i in "${!pools[@]}"; do
+    activate_address "${pools[$i]}" "${addresses[$i]}" "${ips[$i]}"
+  done
+  for i in "${!pools[@]}"; do
+    wait_for_pool "${pools[$i]}" "${names[$i]}"
+  done
+  echo "seed-demo: the edge agent is enrolled and its pools are active"
+}
+
 wait_for_ready() {
   local code
   for _ in $(seq 1 90); do
@@ -353,6 +512,11 @@ case "${1:-}" in
     [[ -n "$DEMO_DOMAIN_ID" && -n "$DEMO_INBOUND_ROUTE_ID" ]] || fail "the demo resource ids are missing from $state/env"
     verify_domain
     verify_route
+    ;;
+  --edge)
+    load_session
+    wait_for_ready
+    seed_edge
     ;;
   --phase2)
     load_session

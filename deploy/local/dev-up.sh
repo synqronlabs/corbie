@@ -63,8 +63,6 @@ if [[ ! -f "$state/env" ]]; then
     echo "SIGNING_RAW_MESSAGE=$(openssl rand -hex 32)"
     echo "SIGNING_FEEDBACK=$(openssl rand -hex 32)"
     echo "CONNECTED_APPS_KEY=$(openssl rand -base64 32 | tr -d '\n')"
-    echo "EDGE_AGENT_ID=$(cat /proc/sys/kernel/random/uuid)"
-    (cd "$root" && go run ./tools/edgekey)
   } > "$state/env"
   openssl req -x509 -newkey rsa:2048 -sha256 -days 365 -nodes \
     -keyout "$state/smtp-mta.key" -out "$state/smtp-mta.crt" \
@@ -145,36 +143,6 @@ kubectl -n "$namespace" create configmap openbao-bootstrap-script \
   --from-file=openbao-bootstrap.sh="$root/deploy/local/openbao-bootstrap.sh" \
   --dry-run=client -o yaml | kubectl apply -f - > /dev/null
 
-edge_config="$state/corbie-edge-config.yaml"
-cat > "$edge_config" << YAML
-edge:
-  agent_id: $EDGE_AGENT_ID
-  data_dir: /var/lib/corbie/edge
-  nats:
-    url: nats://nats.corbie.svc.cluster.local:4222
-    tls_ca_file: /etc/nats/ca.crt
-    tls_server_name: nats.corbie.svc.cluster.local
-    seed_file: /run/corbie-edge/agent.nk
-  binds:
-    - public: 192.0.2.10
-      bind: 0.0.0.0
-    - public: 192.0.2.11
-      bind: 0.0.0.0
-  max_concurrent: 32
-  max_in_flight_per_ip: 8
-  delivery:
-    allow_private_destinations: true
-  probes:
-    addr: ":8086"
-YAML
-kubectl -n "$namespace" create configmap corbie-edge-config \
-  --from-file=config.yaml="$edge_config" --dry-run=client -o yaml | kubectl apply -f - > /dev/null
-seed_file="$state/agent.nk"
-printf '%s\n' "$EDGE_SEED" > "$seed_file"
-chmod 600 "$seed_file"
-kubectl -n "$namespace" create secret generic edge-seed \
-  --from-file=agent.nk="$seed_file" --dry-run=client -o yaml | kubectl apply -f - > /dev/null
-
 echo "dev-up: starting OpenBao, Postgres, Dex, Mailpit, and DNS"
 kubectl -n "$namespace" apply -f "$root/deploy/local/dependencies.yaml" > /dev/null
 kubectl -n "$namespace" apply -f "$root/deploy/local/dns.yaml" > /dev/null
@@ -196,7 +164,7 @@ fi
 echo "dev-up: applying the base and local overlay"
 # A Job's pod template is immutable. Deleting the setup jobs lets a changed image or argument
 # be applied; their work is idempotent.
-kubectl -n "$namespace" delete job nats migrate pool-ensure --ignore-not-found > /dev/null 2>&1 || true
+kubectl -n "$namespace" delete job nats migrate --ignore-not-found > /dev/null 2>&1 || true
 # kubectl apply -k cannot inflate Helm charts, so render with kustomize first.
 kustomize build --enable-helm --helm-command helm "$root/deploy/local" > "$state/local.yaml"
 # The ClickHouse operator's CRDs are large enough that a client-side apply exceeds the
@@ -258,76 +226,13 @@ for deployment in mta submission; do
 done
 kubectl -n "$namespace" rollout status deployment/controlplane --timeout=180s > /dev/null
 
-echo "dev-up: seeding the simulated edge agent and pools"
-pool_id=00000000-0000-4000-8000-000000000100
-system_pool_id=00000000-0000-4000-8000-000000000101
-PGPASSWORD="$PG_PASSWORD" kubectl -n "$namespace" exec -i deploy/postgres -- psql -v ON_ERROR_STOP=1 -U corbie -d corbie << SQL > /dev/null
-INSERT INTO edge_agents (id, name, status, credential_ref, config_generation, version)
-VALUES ('$EDGE_AGENT_ID', 'edge-local', 'active', '$EDGE_PUBLIC_KEY', 1, 'local')
-ON CONFLICT (id) DO UPDATE SET status='active', credential_ref=EXCLUDED.credential_ref, config_generation=1, version='local';
-INSERT INTO ip_pools (id, name, stream_type, status, weight)
-VALUES ('$pool_id', 'local-outbound', 'transactional', 'active', 100)
-ON CONFLICT (id) DO UPDATE SET status='active';
-INSERT INTO ip_pools (id, name, stream_type, status, weight)
-VALUES ('$system_pool_id', 'local-system', 'system', 'active', 100)
-ON CONFLICT (id) DO UPDATE SET status='active';
-INSERT INTO ip_addresses (ip_address, bind_address, agent_id, ptr_hostname, fcrdns_checked_at, pool_id, status)
-VALUES ('192.0.2.10', '0.0.0.0', '$EDGE_AGENT_ID', 'mail.corbie.internal', now(), '$pool_id', 'active')
-ON CONFLICT (ip_address) DO UPDATE SET agent_id=EXCLUDED.agent_id, bind_address=EXCLUDED.bind_address, pool_id=EXCLUDED.pool_id, status='active', ptr_hostname=EXCLUDED.ptr_hostname, fcrdns_checked_at=now();
-INSERT INTO ip_addresses (ip_address, bind_address, agent_id, ptr_hostname, fcrdns_checked_at, pool_id, status)
-VALUES ('192.0.2.11', '0.0.0.0', '$EDGE_AGENT_ID', 'mail.corbie.internal', now(), '$system_pool_id', 'active')
-ON CONFLICT (ip_address) DO UPDATE SET agent_id=EXCLUDED.agent_id, bind_address=EXCLUDED.bind_address, pool_id=EXCLUDED.pool_id, status='active', ptr_hostname=EXCLUDED.ptr_hostname, fcrdns_checked_at=now();
-SQL
-
 echo "dev-up: creating the demo workspace through the control-plane API"
 "$root/deploy/local/seed-demo.sh"
 
-cat > "$state/pool-job.yaml" << YAML
-apiVersion: batch/v1
-kind: Job
-metadata: {name: pool-ensure}
-spec:
-  backoffLimit: 1
-  activeDeadlineSeconds: 300
-  ttlSecondsAfterFinished: 600
-  template:
-    metadata: {labels: {app.kubernetes.io/name: pool-ensure, app.kubernetes.io/part-of: corbie}}
-    spec:
-      serviceAccountName: nats
-      restartPolicy: Never
-      automountServiceAccountToken: true
-      securityContext: {runAsNonRoot: true, runAsUser: 65534, runAsGroup: 65534}
-      containers:
-        - name: ensure
-          image: docker.io/library/corbie:local
-          imagePullPolicy: IfNotPresent
-          args: [nats, --ensure-pool, "$pool_id,$system_pool_id", --edge-agent, $EDGE_AGENT_ID, --edge-ip, "192.0.2.10,192.0.2.11", --edge-pool, "$pool_id,$system_pool_id"]
-          env:
-            - {name: APP_ENV, value: local}
-            - {name: APP_SERVICE_NAME, value: nats}
-            - {name: APP_LOG_LEVEL, value: info}
-            - {name: APP_CONFIG_FILE, value: /etc/corbie/config.yaml}
-            - {name: VAULT_ADDR, value: "http://openbao:8200"}
-            - {name: VAULT_KUBERNETES_ROLE, value: nats}
-            - {name: VAULT_KUBERNETES_TOKEN_FILE, value: /var/run/secrets/openbao/token}
-          volumeMounts:
-            - {name: openbao-token, mountPath: /var/run/secrets/openbao, readOnly: true}
-            - {name: config, mountPath: /etc/corbie, readOnly: true}
-            - {name: nats-ca, mountPath: /etc/nats, readOnly: true}
-      volumes:
-        - name: openbao-token
-          projected:
-            sources:
-              - serviceAccountToken: {audience: openbao, expirationSeconds: 3600, path: token}
-        - name: config
-          configMap: {name: corbie-config}
-        - name: nats-ca
-          secret: {secretName: nats-server-tls, items: [{key: ca.crt, path: ca.crt}]}
-YAML
-kubectl -n "$namespace" delete job pool-ensure --ignore-not-found > /dev/null
-kubectl -n "$namespace" apply -f "$state/pool-job.yaml" > /dev/null
-kubectl -n "$namespace" wait --for=condition=complete job/pool-ensure --timeout=300s
 "$root/deploy/local/publish-dns.sh"
+# The agent's FCrDNS check needs the PTR records publish-dns.sh just wrote.
+echo "dev-up: enrolling the simulated edge agent and activating its pools"
+"$root/deploy/local/seed-demo.sh" --edge
 # The scheduler scans once at startup, so a restart verifies the domain and inbound route against
 # the DNS just published without waiting for its five-minute tick.
 kubectl -n "$namespace" rollout restart deployment/scheduler > /dev/null

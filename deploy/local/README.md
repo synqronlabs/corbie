@@ -31,11 +31,14 @@ make dev-down PURGE=1
 
 `dev-up` creates a one-server k3d cluster labelled `corbie.sh/role: cluster`, builds and imports
 `docker.io/library/corbie:local`, installs cert-manager, starts the dependencies, writes the
-OpenBao policies, Kubernetes-auth roles, and service secrets, applies the base and this overlay, seeds the simulated
-edge agent and pools, signs in as the Dex test user, creates the demo workspace, domain, MTA and
-submission listeners, routing script, auto-reply template, and webhook endpoint through the
-control-plane API, and then publishes the simulation DNS and waits for the scheduler to verify it.
-It waits for the services.
+OpenBao policies, Kubernetes-auth roles, and service secrets, and applies the base and this overlay.
+Then everything is created through the control-plane API, signed in as the Dex test user: the demo
+workspace, domain, MTA and submission listeners, routing script, auto-reply template, and webhook
+endpoint. After publishing the simulation DNS, it makes the test user a platform administrator
+(`corbie platform-admin`, run as a copy of the migrate Job) and registers the edge as an operator
+would: the two pools and their addresses, an edge agent enrolled with its token, and the addresses
+activated once the agent reports them with a passing FCrDNS check. It then waits for the scheduler
+to verify the domain, and for the services.
 
 The generated credentials and local CA live in `deploy/local/.state` (gitignored). Re-running
 `dev-up` reuses them.
@@ -58,7 +61,8 @@ The local CA is `deploy/local/.state/ca.crt`. `make dev-trust` prints the file a
 environment variables; `make dev-trust ARGS=--system` installs it in the host trust store (it asks
 for sudo). The API and Dex use `*.localhost`; the mail/DNS simulation uses `corbie.internal`.
 
-The Dex test user is `dev@corbie.localhost` with password `corbie-dev`.
+The Dex test user is `dev@corbie.localhost` with password `corbie-dev`. It is a platform
+administrator, so the dashboard's `/platform` pages work locally.
 
 ## The mail paths
 

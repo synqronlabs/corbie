@@ -1,6 +1,5 @@
-// Command edgekey prints a new edge agent nkey seed and public key. It exists for the local
-// overlay, which must write a 0600 seed file and the matching credential_ref into its seed
-// database; production enrollment writes the same pair through the control plane.
+// Command edgekey prints a new edge agent nkey seed and public key, for an agent seeded directly
+// into the database rather than enrolled through the control plane, which writes the same pair.
 package main
 
 import (
