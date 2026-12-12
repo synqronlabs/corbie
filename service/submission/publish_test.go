@@ -256,6 +256,19 @@ func submissionDedupeTask(taskID, recipient string) *events.SmtpEgressTask {
 	}
 }
 
+func TestSharedDeliverTasksAskAcceptForSharedPools(t *testing.T) {
+	task := submissionDedupeTask("task-a", "user@example.test")
+	delivery := &smtpDelivery{terminalActionType: events.TerminalActionType_TERMINAL_ACTION_TYPE_DELIVER, sharedPools: true}
+
+	tasks, err := newEgressTaskPublisher(&recordingSubmissionPublisher{}, nil, nil).acceptTasks(
+		context.Background(), []*events.SmtpEgressTask{task}, delivery, "transactional", "message-a",
+	)
+
+	require.NoError(t, err)
+	require.Len(t, tasks, 1)
+	assert.Equal(t, &accept.Outbound{StreamType: "transactional", Recipient: "user@example.test", SharedPools: true}, tasks[0].Outbound)
+}
+
 func TestDeliverTasksLetAcceptChooseAPoolPerRecipient(t *testing.T) {
 	task := submissionDedupeTask("task-a", "user@example.test")
 	delivery := &smtpDelivery{terminalActionType: events.TerminalActionType_TERMINAL_ACTION_TYPE_DELIVER}

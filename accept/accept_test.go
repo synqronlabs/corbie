@@ -293,6 +293,19 @@ func TestAcceptRefusesALeasingWorkspaceWhosePoolsCannotSend(t *testing.T) {
 	assert.Empty(t, f.rec.calls, "nothing is signed, stored, or published")
 }
 
+func TestAcceptSendsSharedPoolTasksPastTheWorkspaceLease(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.pools.leased = []db.ListLeasedIPPoolsForStreamTypeRow{{ID: uuid.New(), Status: "active", Weight: 100, Eligible: true}}
+	task := f.outboundTask("r@example.net")
+	task.Outbound.SharedPools = true
+
+	_, err := f.acceptor(t).Accept(t.Context(), f.message, []*accept.Task{task})
+	require.NoError(t, err)
+	require.NotEmpty(t, f.pub.msgs)
+	assert.Equal(t, bus.SMTPEgressSubjectPrefix+f.pool.ID.String(), f.pub.msgs[0].subject)
+}
+
 func TestAcceptPublishesNothingWhenTheSpoolIsFull(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)

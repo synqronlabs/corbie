@@ -41,6 +41,16 @@ func Choose(ctx context.Context, pools Pools, tenantID uuid.UUID, streamType, re
 	if len(leased) > 0 {
 		return chooseLeased(recipient, normalized, leased)
 	}
+	return ChooseShared(ctx, pools, normalized, recipient)
+}
+
+// ChooseShared returns a shared pool for one outbound task, whatever the workspace leases. It
+// serves corbie.deliver:shared(), the routing script's explicit request for the shared pools.
+func ChooseShared(ctx context.Context, pools Pools, streamType, recipient string) (db.IpPool, error) {
+	normalized, err := normalizeStreamType(streamType)
+	if err != nil {
+		return db.IpPool{}, err
+	}
 	shared, err := pools.ListIPPoolsByStreamType(ctx, normalized)
 	if err != nil {
 		return db.IpPool{}, fmt.Errorf("list shared ip pools: %w", err)

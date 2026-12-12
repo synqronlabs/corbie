@@ -28,6 +28,7 @@ import (
 	"corbie.sh/ledger"
 	"corbie.sh/mail/mailaddr"
 	"corbie.sh/store/objectkey"
+	db "corbie.sh/store/postgres/gen"
 	"corbie.sh/store/spool"
 )
 
@@ -118,6 +119,9 @@ type Task struct {
 type Outbound struct {
 	StreamType string
 	Recipient  string
+	// SharedPools sends the task from a shared pool even when the workspace leases pools for the
+	// stream type (corbie.deliver:shared()). Otherwise leased pools come first.
+	SharedPools bool
 }
 
 // Acceptor accepts messages. It is safe for concurrent use.
@@ -415,13 +419,20 @@ func (a *Acceptor) subjects(ctx context.Context, tenantID uuid.UUID, tasks []*Ta
 			subjects[i] = task.Subject
 			continue
 		}
-		pool, err := egresspool.Choose(ctx, a.pools, tenantID, task.Outbound.StreamType, task.Outbound.Recipient)
+		pool, err := a.choosePool(ctx, tenantID, task.Outbound)
 		if err != nil {
 			return nil, fmt.Errorf("accept: choose pool: %w", err)
 		}
 		subjects[i] = bus.SMTPEgressSubjectPrefix + pool.ID.String()
 	}
 	return subjects, nil
+}
+
+func (a *Acceptor) choosePool(ctx context.Context, tenantID uuid.UUID, outbound *Outbound) (db.IpPool, error) {
+	if outbound.SharedPools {
+		return egresspool.ChooseShared(ctx, a.pools, outbound.StreamType, outbound.Recipient)
+	}
+	return egresspool.Choose(ctx, a.pools, tenantID, outbound.StreamType, outbound.Recipient)
 }
 
 // publish publishes every task, each followed by its task-created ledger fact recorded from the

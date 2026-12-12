@@ -42,7 +42,7 @@ mta -> inbound
 | **Authentication** | Required (`STARTTLS` + SASL `AUTH PLAIN`/`LOGIN` with listener credential) | Public SMTP (no credential required to send to your MX; listener credentials are used only to read its [Client Notification Stream](../webhooks-and-events/client-notification-stream.md)) |
 | **Domain Binding** | [Sending Domain Policy](../domains/sending-policies.md) (`exact` or `include_subdomains`) | [Inbound Routes](../domains/inbound-routes.md) (`TXT` + `MX`) |
 | **Spam/Malware Scanning** | N/A | Optional [Rspamd](https://rspamd.com/) scanning (`rspamd_scanning_enabled`) |
-| **Without a routing script** | Delivers every message through the shared pool | Accepts and drops every message |
+| **Without a routing script** | Delivers every message through your workspace's leased pools for the stream type, or a shared pool if it leases none | Accepts and drops every message |
 
 > [!WARNING]
 > **`listener_type` and `stream_type` are immutable**

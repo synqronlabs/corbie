@@ -88,3 +88,16 @@ func TestChooseRejectsAnUnknownStreamType(t *testing.T) {
 	_, err := egresspool.Choose(t.Context(), &fakePools{}, uuid.New(), "bulk", "r@example.test")
 	require.ErrorIs(t, err, egresspool.ErrInvalidStreamType)
 }
+
+// corbie.deliver:shared() sends from the shared pools even when the workspace leases one.
+func TestChooseSharedIgnoresLeasedPools(t *testing.T) {
+	t.Parallel()
+	pools := &fakePools{
+		leased: []db.ListLeasedIPPoolsForStreamTypeRow{leasedRow("dedicated", true)},
+		shared: []db.IpPool{sharedPool("platform")},
+	}
+	got, err := egresspool.ChooseShared(t.Context(), pools, " Transactional ", "r@example.test")
+	require.NoError(t, err)
+	assert.Equal(t, "platform", got.Name)
+	assert.Zero(t, pools.asked, "leases are not consulted")
+}

@@ -42,6 +42,7 @@ func TestResolveSubmissionTerminalActionDeliverDedicated(t *testing.T) {
 	assert.Equal(t, events.TerminalActionType_TERMINAL_ACTION_TYPE_DELIVER_DEDICATED, result.smtpDelivery.terminalActionType)
 	assert.Equal(t, poolID.String(), result.smtpDelivery.poolID)
 	assert.Empty(t, result.smtpDelivery.relayRef)
+	assert.False(t, result.smtpDelivery.sharedPools)
 	assert.Nil(t, result.smtpError)
 }
 
@@ -57,6 +58,16 @@ func TestResolveSubmissionTerminalActionDeliver(t *testing.T) {
 	assert.Empty(t, result.smtpDelivery.poolID)
 	assert.Empty(t, result.smtpDelivery.relayRef)
 	assert.Nil(t, result.smtpError)
+}
+
+func TestResolveSubmissionTerminalActionSharedDeliver(t *testing.T) {
+	result, err := resolveTerminalAction(routingDecision{
+		TerminalAction:        actionDeliver,
+		TerminalActionPayload: []byte(`{"shared_pools":true}`),
+	})
+	require.NoError(t, err)
+	require.NotNil(t, result.smtpDelivery)
+	assert.True(t, result.smtpDelivery.sharedPools)
 }
 
 func TestResolveSubmissionTerminalActionSmarthostRelay(t *testing.T) {

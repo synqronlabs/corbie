@@ -34,6 +34,18 @@ func TestResolveRoutingDecisionWithoutScriptDelivers(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, actionDeliver, decision.TerminalAction)
 	assert.True(t, decision.UsedListenerDefault)
+	assert.JSONEq(t, `{}`, string(decision.TerminalActionPayload), "the default prefers the workspace's leased pools")
+}
+
+func TestResolveRoutingDecisionExplicitSharedDeliveryAsksForSharedPools(t *testing.T) {
+	router := routingtest.Script(t, listenerType, `function handle(mail, corbie)
+  return corbie.deliver:shared()
+end`, nil)
+	decision, err := scriptSession(router).resolveRoutingDecision(context.Background(), mail.Headers{{Name: "Subject", Value: "Hi"}}, "ref", 10)
+	require.NoError(t, err)
+	assert.Equal(t, actionDeliver, decision.TerminalAction)
+	assert.False(t, decision.UsedListenerDefault)
+	assert.JSONEq(t, `{"shared_pools":true}`, string(decision.TerminalActionPayload))
 }
 
 func TestResolveRoutingDecisionRunsOncePerTransaction(t *testing.T) {

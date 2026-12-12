@@ -32,9 +32,11 @@ Corbie routes outbound direct-to-MX traffic through separate IP pools, so bulk t
 
 | Effect | IP pool used | Best for |
 | --- | --- | --- |
-| **`corbie.deliver:shared()`** | A shared platform pool for the listener's `stream_type` (`transactional` or `marketing`). | Most teams starting out or sending moderate volume who want warmed reputation without managing dedicated IPs. |
+| **`corbie.deliver:shared()`** | A shared platform pool for the listener's `stream_type` (`transactional` or `marketing`), even when your workspace leases dedicated pools. | Most teams starting out or sending moderate volume who want warmed reputation without managing dedicated IPs. |
 | **`corbie.deliver:dedicated{ pool }`** | A dedicated IP pool leased to your workspace, named by its lease `ref`. | High-volume senders who want their IP reputation fully isolated, or who route specific domains or streams through specific IPs. |
 | **`corbie.deliver:smarthost{ ref, pool }`** | Your dedicated `pool` when you name one; otherwise a pool reserved for relay traffic. The connection goes to the authenticated upstream SMTP relay `ref`. | Routing specific recipient domains or legacy workloads through an external SMTP gateway. |
+
+When a script ends without a terminal call, or a listener has no script, Corbie uses the listener default: your workspace's leased pools for the listener's stream type, or a shared pool when it leases none. A workspace that leases pools for the stream type but has none that can send (every leased pool or all its IPs paused) has its mail refused with a temporary `451`, and the sender retries; the default never falls back to shared pools. Only an explicit `corbie.deliver:shared()` sends a leasing workspace's mail from shared pools.
 
 When several shared pools serve one stream type, Corbie spreads recipients across them by weight. A newly added pool takes a small share and grows as its IPs warm up, so capacity can move between providers without a sudden change in where your mail comes from.
 

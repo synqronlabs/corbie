@@ -36,6 +36,8 @@ type smtpDelivery struct {
 	terminalActionType events.TerminalActionType
 	poolID             string
 	relayRef           string
+	// sharedPools asks accept for a shared pool past the workspace's leases.
+	sharedPools bool
 }
 
 type modifyHeaderOperation = actionvalidation.ModifyHeaderOperation
@@ -43,13 +45,15 @@ type modifyHeaderOperation = actionvalidation.ModifyHeaderOperation
 func resolveTerminalAction(decision routingDecision) (terminalActionResult, error) {
 	switch decision.TerminalAction {
 	case actionDeliver:
-		if _, err := actionvalidation.DecodePayload[actionvalidation.DeliverPayload](actionDeliver, decision.TerminalActionPayload); err != nil {
+		payload, err := actionvalidation.DecodePayload[actionvalidation.DeliverPayload](actionDeliver, decision.TerminalActionPayload)
+		if err != nil {
 			return terminalActionResult{}, fmt.Errorf("decode %s action payload: %w", actionDeliver, err)
 		}
 		return terminalActionResult{
 			disposition: "queued",
 			smtpDelivery: &smtpDelivery{
 				terminalActionType: events.TerminalActionType_TERMINAL_ACTION_TYPE_DELIVER,
+				sharedPools:        payload.SharedPools,
 			},
 		}, nil
 	case actionDeliverDedicated:

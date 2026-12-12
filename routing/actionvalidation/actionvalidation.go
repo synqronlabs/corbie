@@ -35,7 +35,12 @@ type DeliverDedicatedPayload struct {
 }
 
 // DeliverPayload has no runtime options for shared-pool delivery.
-type DeliverPayload struct{}
+type DeliverPayload struct {
+	// SharedPools is set by an explicit corbie.deliver:shared(): the task goes to a shared pool
+	// even when the workspace leases one. The listener default leaves it unset, so a leasing
+	// workspace's mail stays on its leased pools.
+	SharedPools bool `json:"shared_pools,omitempty"`
+}
 
 // SmarthostRelayPayload selects a tenant relay and optional dedicated source pool.
 type SmarthostRelayPayload struct {

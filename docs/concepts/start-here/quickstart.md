@@ -404,7 +404,7 @@ This guide walks you through setting up outbound email in Corbie from scratch, f
 
 ## Next steps
 
-Your new listener has no routing script yet, so it delivers everything through the shared pool. When you want more control, such as tagging, a compliance Bcc, a dedicated pool, or a staging allowlist, publish a script on the listener's **Routing script** tab:
+Your new listener has no routing script yet, so it delivers everything through the shared pool (or your workspace's dedicated pool, if it leases one). When you want more control, such as tagging, a compliance Bcc, a dedicated pool, or a staging allowlist, publish a script on the listener's **Routing script** tab:
 
 ```lua
 function handle(mail, corbie)

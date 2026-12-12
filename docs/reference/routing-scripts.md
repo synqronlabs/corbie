@@ -83,7 +83,7 @@ Non-terminal effects run in the order they are staged. The first terminal call w
 | `corbie.recipients:add(address)` | submission | a mailbox address |
 | `corbie.archive:s3{ ref, key }` | MTA | `ref` a declared `storage`; `key` ends in `.eml`, at most 1,024 bytes, `/`-separated, no empty, `.`, or `..` segments |
 | `corbie.forward:smtp{ ref }` | MTA | `ref` a declared `forward`; needs an aligned DKIM pass at run time |
-| `corbie.deliver:shared()` | submission | terminal |
+| `corbie.deliver:shared()` | submission | terminal; a shared pool even when the workspace leases one (the listener default prefers leased pools) |
 | `corbie.deliver:dedicated{ pool }` | submission | terminal; `pool` a declared `pool` |
 | `corbie.deliver:smarthost{ ref, pool }` | submission | terminal; `ref` a declared `relay`; `pool` optional |
 | `corbie.relay:smtp{ ref, pool }` | MTA | terminal; `ref` a declared `relay`; `pool` optional |

@@ -5,7 +5,7 @@ sidebar:
   order: 4
 ---
 
-A routing script on a **Submission Listener** (`listener_type: "submission"`) runs once per submitted message, sees every recipient in `mail.envelope.rcpt_to`, and decides how Corbie delivers it. Without a terminal call, the message is delivered through the shared pool.
+A routing script on a **Submission Listener** (`listener_type: "submission"`) runs once per submitted message, sees every recipient in `mail.envelope.rcpt_to`, and decides how Corbie delivers it. Without a terminal call, the message is delivered through your workspace's leased pools for the listener's stream type, or a shared pool if it leases none ([IP pools](../sending-and-receiving/ip-pools.md#shared-vs-dedicated-ip-pools)).
 
 ## Summary of submission effects
 
@@ -13,7 +13,7 @@ A routing script on a **Submission Listener** (`listener_type: "submission"`) ru
 | --- | --- | --- |
 | `corbie.header:set(name, value)` / `:append(name, value)` / `:remove(name)` | No | Edit custom RFC 5322 headers before DKIM signing. |
 | `corbie.recipients:add(address)` | No | Add an envelope recipient (policy Bcc / compliance archival) without changing the visible headers. |
-| `corbie.deliver:shared()` | **Yes** | Deliver to the recipients' MX servers from Corbie's shared pool for the listener's traffic class. |
+| `corbie.deliver:shared()` | **Yes** | Deliver to the recipients' MX servers from Corbie's shared pool for the listener's traffic class, even when your workspace leases dedicated pools. |
 | `corbie.deliver:dedicated{ pool = "…" }` | **Yes** | Deliver from a dedicated IP pool leased to your workspace. |
 | `corbie.deliver:smarthost{ ref = "…", pool = "…" }` | **Yes** | Relay through one of your SMTP relays, optionally from a dedicated pool. |
 | `corbie.drop{ reason = "…" }` | **Yes** | Accept the submission (`250 OK`) and discard it. |

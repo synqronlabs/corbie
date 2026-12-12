@@ -130,7 +130,7 @@ func (e *egressTaskPublisher) acceptTasks(ctx context.Context, tasks []*events.S
 			Subject:  subject,
 		}
 		if subject == "" {
-			out[i].Outbound = &accept.Outbound{StreamType: streamType, Recipient: egressTaskRecipient(task)}
+			out[i].Outbound = &accept.Outbound{StreamType: streamType, Recipient: egressTaskRecipient(task), SharedPools: delivery.sharedPools}
 		}
 	}
 	return out, nil

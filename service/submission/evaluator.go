@@ -118,7 +118,7 @@ func resolveScriptOutcome(outcome *mailpolicy.Outcome) (routingDecision, error) 
 	var payload any
 	switch terminal.Kind {
 	case mailpolicy.KindDeliverShared:
-		decision.TerminalAction, payload = actionDeliver, actionvalidation.DeliverPayload{}
+		decision.TerminalAction, payload = actionDeliver, actionvalidation.DeliverPayload{SharedPools: !outcome.DefaultApplied}
 	case mailpolicy.KindDeliverDedicated:
 		decision.TerminalAction, payload = actionDeliverDedicated, actionvalidation.DeliverDedicatedPayload{PoolID: terminal.PoolID}
 	case mailpolicy.KindDeliverSmarthost:
