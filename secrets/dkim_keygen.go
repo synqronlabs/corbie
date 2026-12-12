@@ -29,6 +29,16 @@ func GenerateRSA2048DKIMKeyPairSet() (DKIMKeyPairSet, error) {
 	}, nil
 }
 
+// GenerateRSA2048DKIMKey generates one fresh RSA-2048 DKIM key pair: its private key PEM and its
+// TXT record. A rotation writes it to the standby selector.
+func GenerateRSA2048DKIMKey() (privateKeyPEM, txt string, err error) {
+	key, err := generateRSA2048DKIMKey()
+	if err != nil {
+		return "", "", err
+	}
+	return key.privateKeyPEM, key.txt, nil
+}
+
 type generatedDKIMKey struct{ privateKeyPEM, txt string }
 
 func generateRSA2048DKIMKey() (generatedDKIMKey, error) {

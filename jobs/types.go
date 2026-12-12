@@ -10,6 +10,9 @@ const (
 	JobTypeDomainDNSDeprovision = "domain_dns_deprovision"
 	// JobTypeDomainDNSVerify verifies domain DNS ownership records.
 	JobTypeDomainDNSVerify = "domain_dns_verify"
+	// JobTypeDomainDKIMRotate writes and publishes a new standby DKIM key for a domain whose key
+	// rotation was requested.
+	JobTypeDomainDKIMRotate = "domain_dkim_rotate"
 	// JobTypeInboundRouteDNSVerify verifies inbound-route DNS records.
 	JobTypeInboundRouteDNSVerify = "inbound_route_dns_verify"
 )

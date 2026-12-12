@@ -228,19 +228,20 @@ func (a *schedulerApp) openService(boot *config.Bootstrap, controlPlane config.C
 		}
 	}
 	a.service = scheduler.New(a.logger, scheduler.Options{
-		Queries:         db.New(a.pool),
-		TxRunner:        scheduler.NewQueryTxRunner(a.pool),
-		Catalog:         catalog,
-		MessagingClient: a.bus,
-		Holds:           a.holds,
-		SecretCleanup:   resourceSecrets,
-		PlatformMail:    settings,
-		DomainKeys:      domainKeys,
-		DomainDNSStore:  a.dns,
-		DNS:             controlPlane.DNS,
-		ProbeAddr:       schedulerCfg.Probes.Addr,
-		ReadinessChecks: a.readinessChecks(controlPlane),
-		JobLeaseTimeout: time.Duration(schedulerCfg.Workflow.LeaseTimeoutSeconds) * time.Second,
+		Queries:              db.New(a.pool),
+		TxRunner:             scheduler.NewQueryTxRunner(a.pool),
+		Catalog:              catalog,
+		MessagingClient:      a.bus,
+		Holds:                a.holds,
+		SecretCleanup:        resourceSecrets,
+		PlatformMail:         settings,
+		DomainKeys:           domainKeys,
+		DomainDNSStore:       a.dns,
+		DNS:                  controlPlane.DNS,
+		ProbeAddr:            schedulerCfg.Probes.Addr,
+		ReadinessChecks:      a.readinessChecks(controlPlane),
+		JobLeaseTimeout:      time.Duration(schedulerCfg.Workflow.LeaseTimeoutSeconds) * time.Second,
+		DKIMRotationInterval: time.Duration(schedulerCfg.DKIMRotation.IntervalDays) * 24 * time.Hour,
 	})
 	return nil
 }

@@ -11,12 +11,14 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
+	"time"
 
 	"uuid"
 
 	"github.com/jackc/pgx/v5"
 
 	"corbie.sh/bus"
+	"corbie.sh/config"
 	"corbie.sh/controlplane/api"
 	"corbie.sh/controlplane/tenant"
 	"corbie.sh/dns"
@@ -37,6 +39,7 @@ type Store interface {
 	GetListenerByTenant(ctx context.Context, arg db.GetListenerByTenantParams) (db.Listener, error)
 	ListSubmissionListenerDomainGrants(ctx context.Context, listenerID uuid.UUID) ([]db.ListSubmissionListenerDomainGrantsRow, error)
 	ListDomainSubmissionListenerGrants(ctx context.Context, arg db.ListDomainSubmissionListenerGrantsParams) ([]db.ListDomainSubmissionListenerGrantsRow, error)
+	RequestDomainDKIMRotation(ctx context.Context, arg db.RequestDomainDKIMRotationParams) (db.Domain, error)
 }
 
 // KeyStore keeps a domain's DKIM private keys. *secrets.VaultDomainKeyStore implements it.
@@ -250,6 +253,33 @@ func (s *Service) ReplaceReportAddress(ctx context.Context, t tenant.Tenant, id 
 	}
 	s.requestVerification(ctx, updated)
 	return updated, nil
+}
+
+// dkimRotationCooldown is how long after a rotation the next may start: the previous key stays
+// published as the standby until then (config.MinDKIMRotationIntervalDays).
+const dkimRotationCooldown = config.MinDKIMRotationIntervalDays * 24 * time.Hour
+
+// RotateDKIMKey asks for a rotation of the domain's DKIM key. The scheduler writes a new key to
+// the standby selector and publishes it, and makes it the active selector once it verifies
+// (core/docs/design/dkim-rotation.md). The returned domain shows the rotation as requested.
+func (s *Service) RotateDKIMKey(ctx context.Context, t tenant.Tenant, id uuid.UUID) (db.Domain, error) {
+	domain, err := s.Get(ctx, t, id)
+	if err != nil {
+		return db.Domain{}, err
+	}
+	if !domain.SendingEnabled {
+		return db.Domain{}, ErrSendingNotEnabled
+	}
+	requested, err := s.store.RequestDomainDKIMRotation(ctx, db.RequestDomainDKIMRotationParams{
+		ID: id, TenantID: t.ID, CooldownBefore: time.Now().UTC().Add(-dkimRotationCooldown),
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return db.Domain{}, ErrDKIMRotationNotAllowed
+	}
+	if err != nil {
+		return db.Domain{}, fmt.Errorf("domain: request DKIM rotation: %w", err)
+	}
+	return requested, nil
 }
 
 func (s *Service) log(ctx context.Context) *slog.Logger {

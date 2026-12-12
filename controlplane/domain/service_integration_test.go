@@ -7,6 +7,7 @@ import (
 	"errors"
 	"log/slog"
 	"testing"
+	"time"
 
 	"uuid"
 
@@ -247,4 +248,103 @@ func TestIntegrationListFiltersAndPages(t *testing.T) {
 
 	_, err = domain.ParsePage(acme, domain.Filter{}, 1, tokens.Next)
 	require.Error(t, err, "a token is bound to its filter")
+}
+
+func TestIntegrationRotateDKIMKeyNeedsAVerifiedDomainOutsideTheCooldown(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	acme, other := f.workspace(t, "acme"), f.workspace(t, "other")
+	created, _, err := f.svc.Create(ctx, acme, "rotate.example.com", "")
+	require.NoError(t, err)
+
+	_, err = f.svc.RotateDKIMKey(ctx, other, created.ID)
+	require.ErrorIs(t, err, domain.ErrNotFound, "another workspace's domain is not found")
+	_, err = f.svc.RotateDKIMKey(ctx, acme, created.ID)
+	require.ErrorIs(t, err, domain.ErrDKIMRotationNotAllowed, "a pending domain cannot rotate")
+
+	_, err = f.pool.Exec(ctx, `UPDATE domains SET status = 'verified' WHERE id = $1`, created.ID)
+	require.NoError(t, err)
+	_, err = f.svc.RotateDKIMKey(ctx, acme, created.ID)
+	require.ErrorIs(t, err, domain.ErrDKIMRotationNotAllowed, "a domain onboarded this week is inside the cool-down")
+
+	_, err = f.pool.Exec(ctx, `UPDATE domains SET dkim_rotated_at = now() - interval '8 days' WHERE id = $1`, created.ID)
+	require.NoError(t, err)
+	requested, err := f.svc.RotateDKIMKey(ctx, acme, created.ID)
+	require.NoError(t, err)
+	assert.True(t, requested.DkimRotationRequestedAt.Valid)
+	_, err = f.svc.RotateDKIMKey(ctx, acme, created.ID)
+	require.ErrorIs(t, err, domain.ErrDKIMRotationNotAllowed, "a rotation is already in progress")
+
+	published, err := f.q.MarkDomainDKIMRotationPublished(ctx, db.MarkDomainDKIMRotationPublishedParams{ID: created.ID, RequestedAt: requested.DkimRotationRequestedAt})
+	require.NoError(t, err)
+	require.EqualValues(t, 1, published)
+	marked, err := f.q.GetDomain(ctx, created.ID)
+	require.NoError(t, err)
+	oldActive, newActive := "s1", "s2"
+	rotated, err := f.q.CompleteDomainDKIMRotation(ctx, db.CompleteDomainDKIMRotationParams{
+		ID: created.ID, NewActiveSelector: &newActive, OldActiveSelector: &oldActive, OldActiveVerified: true,
+		PublishedAt: marked.DkimRotationPublishedAt,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, "s2", *rotated.DkimActiveSelector)
+	assert.False(t, rotated.DkimRotationRequestedAt.Valid)
+	assert.True(t, rotated.DkimStagingVerified, "the old key stays published and verified as the standby")
+	var purposes []string
+	for _, instruction := range f.svc.Instructions(rotated) {
+		purposes = append(purposes, instruction.Purpose+" "+instruction.Name)
+	}
+	assert.Contains(t, purposes, "dkim_active s2._domainkey.rotate.example.com")
+	assert.Contains(t, purposes, "dkim_staging s1._domainkey.rotate.example.com")
+
+	_, err = f.svc.RotateDKIMKey(ctx, acme, created.ID)
+	require.ErrorIs(t, err, domain.ErrDKIMRotationNotAllowed, "the old key must outlive mail signed with it")
+}
+
+func TestIntegrationScheduledDKIMRotationsAreDueByAge(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	acme := f.workspace(t, "acme")
+	old, _, err := f.svc.Create(ctx, acme, "old.example.com", "")
+	require.NoError(t, err)
+	fresh, _, err := f.svc.Create(ctx, acme, "fresh.example.com", "")
+	require.NoError(t, err)
+	pending, _, err := f.svc.Create(ctx, acme, "pending.example.com", "")
+	require.NoError(t, err)
+	_, err = f.pool.Exec(ctx, `UPDATE domains SET status = 'verified' WHERE id = ANY($1)`, []uuid.UUID{old.ID, fresh.ID})
+	require.NoError(t, err)
+	_, err = f.pool.Exec(ctx, `UPDATE domains SET dkim_rotated_at = now() - interval '200 days' WHERE id = ANY($1)`, []uuid.UUID{old.ID, pending.ID})
+	require.NoError(t, err)
+
+	requested, err := f.q.RequestDueDKIMRotations(ctx, time.Now().Add(-180*24*time.Hour))
+	require.NoError(t, err)
+	assert.EqualValues(t, 1, requested, "only the verified domain whose key is older than the interval")
+	awaiting, err := f.q.ListDomainsAwaitingDKIMRotationKey(ctx)
+	require.NoError(t, err)
+	require.Len(t, awaiting, 1)
+	assert.Equal(t, old.ID, awaiting[0].ID)
+
+	_, err = f.pool.Exec(ctx, `UPDATE domains SET sending_enabled = FALSE WHERE id = $1`, old.ID)
+	require.NoError(t, err)
+	awaiting, err = f.q.ListDomainsAwaitingDKIMRotationKey(ctx)
+	require.NoError(t, err)
+	assert.Empty(t, awaiting, "a domain whose sending was disabled gets no new key")
+}
+
+func TestIntegrationDKIMRotationCompletesWithTheDefaultSelector(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	created, _, err := f.svc.Create(ctx, f.workspace(t, "acme"), "legacy.example.com", "")
+	require.NoError(t, err)
+	_, err = f.pool.Exec(ctx, `UPDATE domains SET dkim_active_selector = NULL, dkim_rotation_requested_at = now(), dkim_rotation_published_at = now() WHERE id = $1`, created.ID)
+	require.NoError(t, err)
+	marked, err := f.q.GetDomain(ctx, created.ID)
+	require.NoError(t, err)
+
+	newActive := "s2"
+	rotated, err := f.q.CompleteDomainDKIMRotation(ctx, db.CompleteDomainDKIMRotationParams{
+		ID: created.ID, NewActiveSelector: &newActive, OldActiveSelector: nil, PublishedAt: marked.DkimRotationPublishedAt,
+	})
+
+	require.NoError(t, err, "an unset selector signs as s1, so the rotation completes")
+	assert.Equal(t, "s2", *rotated.DkimActiveSelector)
 }

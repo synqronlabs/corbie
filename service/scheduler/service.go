@@ -107,6 +107,9 @@ type Options struct {
 	JobBatchSize    int32
 	JobLeaseTimeout time.Duration
 	WorkerID        string
+	// DKIMRotationInterval is how old a domain's active DKIM key gets before the scheduler rotates
+	// it; zero takes config.DefaultDKIMRotationIntervalDays.
+	DKIMRotationInterval time.Duration
 }
 
 // Service reconciles external state via workflow drivers: it polls durable
@@ -218,6 +221,7 @@ func (s *Service) registerDrivers(opts Options, logger *slog.Logger) {
 	}
 	if domainKeyStore, ok := s.domainKeys.(domainKeyProvisioner); ok && s.domainDNSStore != nil {
 		s.registerDriver(newDomainDNSProvisionDriver(logger, opts.Queries, s.domainDNSStore, domainKeyStore, controlPlaneDNSConfig(opts.DNS)))
+		s.registerDriver(newDKIMRotationDriver(logger, opts.Queries, domainKeyStore, s.domainDNSStore, controlPlaneDNSConfig(opts.DNS), dkimRotationInterval(opts.DKIMRotationInterval)))
 	}
 	if domainKeyCleanup != nil && s.domainDNSStore != nil {
 		s.registerDriver(newDomainDNSDeprovisionDriver(logger, opts.Queries, s.domainDNSStore, domainKeyCleanup))
@@ -232,6 +236,15 @@ func (s *Service) registerDrivers(opts Options, logger *slog.Logger) {
 	if opts.SecretCleanup != nil {
 		s.registerDriver(newSecretCleanupDriver(logger, opts.Queries, opts.SecretCleanup))
 	}
+}
+
+// dkimRotationInterval is the configured rotation interval, or the default when none is set, and
+// never below the rotation cool-down.
+func dkimRotationInterval(configured time.Duration) time.Duration {
+	if configured <= 0 {
+		configured = config.DefaultDKIMRotationIntervalDays * 24 * time.Hour
+	}
+	return max(configured, config.MinDKIMRotationIntervalDays*24*time.Hour)
 }
 
 // Run polls durable jobs, runs driver scans, and serves subscriptions until

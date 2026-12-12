@@ -35,12 +35,29 @@ func (s *Service) Instructions(domain db.Domain) []Instruction {
 		dmarc += "; rua=mailto:" + *domain.DmarcReportAddress
 	}
 	token := domain.VerificationToken
-	return []Instruction{
+	instructions := []Instruction{
 		{Purpose: "bounce_spf", Name: "bounces." + domain.DomainName, Type: "CNAME", Value: token + ".bounces." + zone, Verified: isTrue(domain.SpfVerified)},
-		{Purpose: "dkim_active", Name: "s1._domainkey." + domain.DomainName, Type: "CNAME", Value: token + ".s1._domainkey.dkim." + zone, Verified: domain.DkimActiveVerified},
-		{Purpose: "dkim_staging", Name: "s2._domainkey." + domain.DomainName, Type: "CNAME", Value: token + ".s2._domainkey.dkim." + zone, Verified: domain.DkimStagingVerified},
-		{Purpose: "dmarc_policy", Name: "_dmarc." + domain.DomainName, Type: "TXT", Value: dmarc, Verified: isTrue(domain.DmarcVerified)},
 	}
+	for _, selector := range []string{"s1", "s2"} {
+		// The purposes follow the selectors' roles, which a key rotation swaps.
+		purpose, verified := "dkim_staging", domain.DkimStagingVerified
+		if selector == activeSelector(domain) {
+			purpose, verified = "dkim_active", domain.DkimActiveVerified
+		}
+		instructions = append(instructions, Instruction{
+			Purpose: purpose, Name: selector + "._domainkey." + domain.DomainName, Type: "CNAME",
+			Value: token + "." + selector + "._domainkey.dkim." + zone, Verified: verified,
+		})
+	}
+	return append(instructions, Instruction{Purpose: "dmarc_policy", Name: "_dmarc." + domain.DomainName, Type: "TXT", Value: dmarc, Verified: isTrue(domain.DmarcVerified)})
+}
+
+// activeSelector is the DKIM selector the domain signs with.
+func activeSelector(domain db.Domain) string {
+	if domain.DkimActiveSelector != nil && *domain.DkimActiveSelector == "s2" {
+		return "s2"
+	}
+	return "s1"
 }
 
 // platformZone is the configured zone the platform's records live in, or the default.

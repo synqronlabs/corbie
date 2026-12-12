@@ -160,6 +160,8 @@ paths:
     $ref: "./paths/domains.yaml#/domains"
   /v1/tenants/{slug}/domains/{domain_id}:
     $ref: "./paths/domains.yaml#/domain"
+  /v1/tenants/{slug}/domains/{domain_id}/dkim-rotation:
+    $ref: "./paths/domains.yaml#/domainDKIMRotation"
   /v1/tenants/{slug}/listeners/{listener_id}/sending-domain-policy:
     $ref: "./paths/sending-domain-policies.yaml#/sendingDomainPolicy"
   /v1/tenants/{slug}/domains/{domain_id}/listener-grants:

@@ -16,8 +16,8 @@ For a domain like `acme.com`, Corbie generates a unique `<token>` and returns ex
 | Record Name | Type | Target / Value | Purpose |
 | --- | --- | --- | --- |
 | `bounces.acme.com` | `CNAME` | `<token>.@@BOUNCES_DELEGATION_HOST@@` | Delegates the SMTP return-path (`MAIL FROM`) domain for SPF verification and bounce MX routing. |
-| `s1._domainkey.acme.com` | `CNAME` | `<token>.s1._domainkey.@@DKIM_DELEGATION_HOST@@` | Delegates the primary RSA-2048 DKIM signing selector. |
-| `s2._domainkey.acme.com` | `CNAME` | `<token>.s2._domainkey.@@DKIM_DELEGATION_HOST@@` | Delegates the secondary RSA-2048 DKIM selector for zero-downtime key rotation. |
+| `s1._domainkey.acme.com` | `CNAME` | `<token>.s1._domainkey.@@DKIM_DELEGATION_HOST@@` | Delegates one of the two RSA-2048 DKIM selectors. |
+| `s2._domainkey.acme.com` | `CNAME` | `<token>.s2._domainkey.@@DKIM_DELEGATION_HOST@@` | Delegates the other selector. One selector signs and the other is the standby, which a key rotation writes its new key to. |
 | `_dmarc.acme.com` | `TXT` | `v=DMARC1; p=quarantine; rua=mailto:dmarc@acme.com` | Publishes your domain's DMARC alignment policy and optional aggregate report address. |
 
 > [!WARNING]
@@ -97,6 +97,8 @@ curl -sS -X POST "@@CONTROL_PLANE_BASE_URL@@/v1/tenants/acme-prod/domains" \
   "verification_token": "4f9c2a1b",
   "sending_enabled": true,
   "dkim_active_selector": "s1",
+  "dkim_rotated_at": "2026-12-12T09:30:00Z",
+  "dkim_rotation_requested_at": null,
   "spf_verified": false,
   "dkim_verified": false,
   "dmarc_verified": false,
@@ -143,5 +145,14 @@ Corbie continuously re-checks your domain's DNS records without relying on cache
 | Status | Meaning |
 | --- | --- |
 | `pending` | One or more of the four required DNS records have not resolved to the expected target yet. |
-| `verified` | `spf_verified`, `dkim_verified` (both `s1` and `s2`), and `dmarc_verified` all pass. The domain is ready to send once granted in a [Sending Domain Policy](sending-policies.md). |
+| `verified` | `spf_verified`, `dkim_verified` (both `s1` and `s2`), and `dmarc_verified` all pass. While a [key rotation](#dkim-key-rotation) publishes a new standby key, the domain stays verified on its active selector for up to 48 hours. The domain is ready to send once granted in a [Sending Domain Policy](sending-policies.md). |
 | `suspended` | A previously verified domain no longer passes required DNS checks (for example, if a CNAME was deleted or proxied). Outbound submissions using this domain are rejected until DNS is restored. |
+
+## DKIM key rotation
+
+Corbie rotates every verified domain's DKIM key on a schedule, every 180 days unless the operator of your installation sets another interval. You can also start a rotation at once with `POST /v1/tenants/{slug}/domains/{domain_id}/dkim-rotation`. Rotation needs no change to your DNS, because both selectors are already delegated to Corbie:
+
+1. Corbie writes a new key to the standby selector and publishes it. The active selector keeps signing.
+2. Once DNS serves the new key, the standby becomes the active selector (`dkim_active_selector` changes), and the old key stays published as the new standby. Mail already signed with the old key keeps verifying.
+
+While a rotation is in progress, the domain's `dkim_rotation_requested_at` is set; `dkim_rotated_at` is when the active selector last changed. A rotation request is refused with `409 dkim_rotation_not_allowed` unless the domain is verified, has no rotation in progress, and last rotated at least 7 days ago.

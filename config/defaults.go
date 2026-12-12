@@ -161,6 +161,13 @@ const (
 	DefaultEdgeProbeAddr                            = ":8091"
 	DefaultOutcomesProbeAddr                        = ":8092"
 	DefaultSchedulerProbeAddr                       = ":8082"
+	// DefaultDKIMRotationIntervalDays is how old a domain's active DKIM key gets before the
+	// scheduler rotates it, decided with the operator on 2026-12-12 (#80).
+	DefaultDKIMRotationIntervalDays = 180
+	// MinDKIMRotationIntervalDays is the rotation cool-down: a rotation leaves the previous key
+	// published as the standby, and the next one replaces it, so they are at least this far apart
+	// to outlast every task signed with it and every signer's cached selector.
+	MinDKIMRotationIntervalDays = 7
 )
 
 // OpenBao Kubernetes auth defaults: the auth method's conventional mount and

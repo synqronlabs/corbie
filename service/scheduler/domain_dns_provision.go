@@ -180,13 +180,13 @@ func (d *domainDNSProvisionDriver) ensureDKIMKeys(ctx context.Context, domain db
 }
 
 func dkimKeyPairSetFromPrivateKeys(privateKeys map[string]string) (secrets.DKIMKeyPairSet, error) {
-	selector1Private := privateKeyForSelector(privateKeys, dkimSelectorActive)
+	selector1Private := privateKeyForSelector(privateKeys, dkimSelector1)
 	selector1TXT, err := dkimTXTFromPrivateKey(selector1Private)
 	if err != nil {
 		return secrets.DKIMKeyPairSet{}, fmt.Errorf("build s1 DKIM TXT: %w", err)
 	}
 
-	selector2Private := privateKeyForSelector(privateKeys, dkimSelectorStaging)
+	selector2Private := privateKeyForSelector(privateKeys, dkimSelector2)
 	selector2TXT, err := dkimTXTFromPrivateKey(selector2Private)
 	if err != nil {
 		return secrets.DKIMKeyPairSet{}, fmt.Errorf("build s2 DKIM TXT: %w", err)

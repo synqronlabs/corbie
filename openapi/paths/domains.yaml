@@ -166,3 +166,33 @@ domain:
       "429": { $ref: "../components/responses.yaml#/TooManyRequests" }
       "500": { $ref: "../components/responses.yaml#/InternalServerError" }
       "503": { $ref: "../components/responses.yaml#/ServiceUnavailable" }
+
+domainDKIMRotation:
+  parameters:
+    - $ref: "../components/parameters.yaml#/TenantSlug"
+    - $ref: "../components/parameters.yaml#/DomainID"
+  post:
+    tags: [Domains]
+    operationId: rotateDomainDKIMKey
+    summary: Rotate a sending domain's DKIM key now
+    description: >-
+      Asks for a rotation of the domain's DKIM key ahead of the scheduled one. Corbie writes a new
+      key to the standby selector and publishes it, and once DNS serves it, makes the standby the
+      active selector; the previous key stays published as the new standby. The domain's existing
+      CNAME records do not change. Refused with 409 unless the domain is verified for sending, has no
+      rotation in progress, and last rotated at least 7 days ago.
+    x-tenant-bound: true
+    x-required-scopes: [domains.write]
+    responses:
+      "202":
+        description: Rotation requested; dkim_rotation_requested_at is set until it completes.
+        headers: { X-Trace-ID: { $ref: "../components/headers.yaml#/TraceID" } }
+        content: { application/json: { schema: { $ref: "../components/schemas/domains.yaml#/Domain" } } }
+      "400": { $ref: "../components/responses.yaml#/BadRequest" }
+      "401": { $ref: "../components/responses.yaml#/Unauthorized" }
+      "403": { $ref: "../components/responses.yaml#/Forbidden" }
+      "404": { $ref: "../components/responses.yaml#/NotFound" }
+      "409": { $ref: "../components/responses.yaml#/Conflict" }
+      "429": { $ref: "../components/responses.yaml#/TooManyRequests" }
+      "500": { $ref: "../components/responses.yaml#/InternalServerError" }
+      "503": { $ref: "../components/responses.yaml#/ServiceUnavailable" }

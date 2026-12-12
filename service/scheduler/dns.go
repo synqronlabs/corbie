@@ -27,8 +27,10 @@ import (
 
 const (
 	dnsVerificationScanInterval = 5 * time.Minute
-	dkimSelectorActive          = "s1"
-	dkimSelectorStaging         = "s2"
+	// A domain has two DKIM selectors; domains.dkim_active_selector names the one that signs, and
+	// the other is the standby a rotation writes its new key to.
+	dkimSelector1 = "s1"
+	dkimSelector2 = "s2"
 )
 
 type dnsVerificationJobPayload struct {
@@ -164,31 +166,12 @@ func (d *dnsVerificationDriver) ProcessJob(ctx context.Context, job db.WorkflowJ
 		return err
 	}
 
-	updateParams := db.UpdateDomainVerificationParams{
-		ID:                  domain.ID,
-		SpfVerified:         new(result.SPFVerified),
-		DkimActiveVerified:  result.DKIMActiveVerified,
-		DkimStagingVerified: result.DKIMStagingVerified,
-		DmarcVerified:       new(result.DMARCVerified),
-		Status:              stringPtr(result.Status),
+	if err := d.recordVerification(ctx, domain, result); err != nil {
+		return err
 	}
-	priorStatus := stringValue(domain.Status)
-	if priorStatus != result.Status {
-		// The status change and its notice commit together, so a notice is never
-		// lost to a failure after the transition was recorded, and a notice is
-		// never queued for a transition that rolled back.
-		err := d.runInTx(ctx, func(q db.Querier) error {
-			updated, err := q.UpdateDomainVerification(ctx, updateParams)
-			if err != nil {
-				return fmt.Errorf("update domain verification: %w", err)
-			}
-			return enqueueDomainStatusNotice(ctx, q, d.platformMail, updated, priorStatus, result.Status, result, time.Now().UTC())
-		})
-		if err != nil {
-			return err
-		}
-	} else if _, err := d.queries.UpdateDomainVerification(ctx, updateParams); err != nil {
-		return fmt.Errorf("update domain verification: %w", err)
+
+	if err := d.completeDKIMRotation(ctx, domain, result); err != nil {
+		return err
 	}
 
 	if stringValue(domain.Status) != result.Status || boolValue(domain.SpfVerified) != result.SPFVerified || boolValue(domain.DkimVerified) != result.DKIMVerified || boolValue(domain.DmarcVerified) != result.DMARCVerified {
@@ -214,6 +197,36 @@ func (d *dnsVerificationDriver) ProcessJob(ctx context.Context, job db.WorkflowJ
 	return nil
 }
 
+// recordVerification stores the verification result. A status change and its notice commit
+// together, so a notice is never lost to a failure after the transition was recorded, and a notice
+// is never queued for a transition that rolled back.
+func (d *dnsVerificationDriver) recordVerification(ctx context.Context, domain db.Domain, result dnsVerificationResult) error {
+	updateParams := db.UpdateDomainVerificationParams{
+		ID:                  domain.ID,
+		SpfVerified:         new(result.SPFVerified),
+		DkimActiveVerified:  result.DKIMActiveVerified,
+		DkimStagingVerified: result.DKIMStagingVerified,
+		DkimVerified:        new(result.DKIMVerified),
+		DmarcVerified:       new(result.DMARCVerified),
+		Status:              stringPtr(result.Status),
+	}
+	priorStatus := stringValue(domain.Status)
+	if priorStatus != result.Status {
+		err := d.runInTx(ctx, func(q db.Querier) error {
+			updated, err := q.UpdateDomainVerification(ctx, updateParams)
+			if err != nil {
+				return fmt.Errorf("update domain verification: %w", err)
+			}
+			return enqueueDomainStatusNotice(ctx, q, d.platformMail, updated, priorStatus, result.Status, result, time.Now().UTC())
+		})
+		return err
+	}
+	if _, err := d.queries.UpdateDomainVerification(ctx, updateParams); err != nil {
+		return fmt.Errorf("update domain verification: %w", err)
+	}
+	return nil
+}
+
 type dnsVerificationResult struct {
 	SPFVerified         bool
 	DKIMActiveVerified  bool
@@ -233,7 +246,9 @@ func (d *dnsVerificationDriver) verifyDomain(ctx context.Context, domain db.Doma
 	if err != nil {
 		return dnsVerificationResult{}, err
 	}
-	dkimVerified := dkimActiveVerified && dkimStagingVerified
+	// The standby must verify too, except while a rotation's new standby key reaches DNS: the
+	// active key alone signs, so a domain mid-rotation keeps sending.
+	dkimVerified := dkimActiveVerified && (dkimStagingVerified || dkimRotationPropagating(domain, time.Now()))
 
 	dmarcVerified, err := d.verifyDMARC(ctx, domain)
 	if err != nil {
@@ -291,11 +306,12 @@ func (d *dnsVerificationDriver) verifyDKIM(ctx context.Context, domain db.Domain
 		return false, false, fmt.Errorf("load DKIM private keys: %w", err)
 	}
 
-	activeVerified, err := d.verifyDKIMSelector(ctx, domain, platformZone, privateKeys, dkimSelectorActive)
+	active := activeDKIMSelector(domain)
+	activeVerified, err := d.verifyDKIMSelector(ctx, domain, platformZone, privateKeys, active)
 	if err != nil {
 		return false, false, err
 	}
-	stagingVerified, err := d.verifyDKIMSelector(ctx, domain, platformZone, privateKeys, dkimSelectorStaging)
+	stagingVerified, err := d.verifyDKIMSelector(ctx, domain, platformZone, privateKeys, standbyDKIMSelector(active))
 	if err != nil {
 		return false, false, err
 	}
@@ -592,12 +608,35 @@ func dkimRecordsMatch(actual, expected *dkim.Record) bool {
 }
 
 func privateKeyForSelector(keys map[string]string, selector string) string {
-	switch selector {
-	case dkimSelectorStaging:
-		return keys["s2_private_key"]
-	default:
-		return keys["s1_private_key"]
+	return keys[selector+"_private_key"]
+}
+
+// activeDKIMSelector is the selector the domain signs with, as the signer reads it.
+func activeDKIMSelector(domain db.Domain) string {
+	if domain.DkimActiveSelector != nil && strings.TrimSpace(*domain.DkimActiveSelector) == dkimSelector2 {
+		return dkimSelector2
 	}
+	return dkimSelector1
+}
+
+// dkimRotationPropagation bounds how long a rotation's unverified standby key leaves the domain
+// verified on its active key alone. A standby that has not verified by then is a broken record,
+// which suspends the domain as it would without a rotation.
+const dkimRotationPropagation = 48 * time.Hour
+
+// dkimRotationPropagating reports whether the domain's rotation published its new standby key less
+// than dkimRotationPropagation ago.
+func dkimRotationPropagating(domain db.Domain, now time.Time) bool {
+	published := domain.DkimRotationPublishedAt
+	return published.Valid && now.Sub(published.Time) < dkimRotationPropagation
+}
+
+// standbyDKIMSelector is the selector that is not active.
+func standbyDKIMSelector(active string) string {
+	if active == dkimSelector2 {
+		return dkimSelector1
+	}
+	return dkimSelector2
 }
 
 // runInTx runs fn inside a transaction, or against the plain querier when no

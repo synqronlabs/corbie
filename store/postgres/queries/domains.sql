@@ -123,14 +123,14 @@ ORDER BY d.tenant_id, d.domain_name, d.id;
 
 -- name: UpdateDomainVerification :one
 UPDATE domains
-SET spf_verified   = $2,
-    dkim_active_verified = $3,
-    dkim_staging_verified = $4,
-    dkim_verified  = $3 AND $4,
-    dmarc_verified = $5,
-    status         = $6,
+SET spf_verified   = sqlc.arg('spf_verified'),
+    dkim_active_verified = sqlc.arg('dkim_active_verified'),
+    dkim_staging_verified = sqlc.arg('dkim_staging_verified'),
+    dkim_verified  = sqlc.arg('dkim_verified'),
+    dmarc_verified = sqlc.arg('dmarc_verified'),
+    status         = sqlc.arg('status'),
     dns_last_checked_at = CURRENT_TIMESTAMP
-WHERE id = $1
+WHERE id = sqlc.arg('id')
 RETURNING *;
 
 -- name: UpdateDomainDMARCReportAddress :one
@@ -157,10 +157,60 @@ WHERE id = sqlc.arg('id')::uuid
   AND tenant_id = sqlc.arg('tenant_id')::uuid
 RETURNING *;
 
--- name: UpdateDomainDKIMSelector :one
+-- name: RequestDomainDKIMRotation :one
+-- A workspace asks to rotate a verified sending domain's DKIM key now. It is refused while a
+-- rotation is in progress and until cooldown_before: the previous key stays published as the
+-- standby, and mail signed with it may still be in delivery (store/postgres/migrations/00011_dkim_rotation.sql).
 UPDATE domains
-SET dkim_active_selector = $2
-WHERE id = $1
+SET dkim_rotation_requested_at = CURRENT_TIMESTAMP
+WHERE id = sqlc.arg('id')
+  AND tenant_id = sqlc.arg('tenant_id')
+  AND status = 'verified'
+  AND sending_enabled
+  AND dkim_rotation_requested_at IS NULL
+  AND dkim_rotated_at <= sqlc.arg('cooldown_before')
+RETURNING *;
+
+-- name: RequestDueDKIMRotations :execrows
+-- The scheduled rotation: every verified sending domain whose active key is older than due_before.
+UPDATE domains
+SET dkim_rotation_requested_at = CURRENT_TIMESTAMP
+WHERE status = 'verified'
+  AND sending_enabled
+  AND dkim_rotation_requested_at IS NULL
+  AND dkim_rotated_at <= sqlc.arg('due_before');
+
+-- name: ListDomainsAwaitingDKIMRotationKey :many
+-- Rotations asked for whose new standby key is not yet stored and published.
+SELECT *
+FROM domains
+WHERE dkim_rotation_requested_at IS NOT NULL
+  AND dkim_rotation_published_at IS NULL
+  AND sending_enabled
+ORDER BY dkim_rotation_requested_at, id;
+
+-- name: MarkDomainDKIMRotationPublished :execrows
+-- The new standby key is stored and published; the standby is unverified until DNS serves it.
+UPDATE domains
+SET dkim_rotation_published_at = CURRENT_TIMESTAMP,
+    dkim_staging_verified = FALSE
+WHERE id = sqlc.arg('id')
+  AND dkim_rotation_requested_at = sqlc.arg('requested_at')
+  AND dkim_rotation_published_at IS NULL;
+
+-- name: CompleteDomainDKIMRotation :one
+-- The new standby key verified: it becomes the active selector, and the old active key stays
+-- published as the standby. It applies only to the rotation and selector the caller read.
+UPDATE domains
+SET dkim_active_selector = sqlc.arg('new_active_selector'),
+    dkim_rotated_at = CURRENT_TIMESTAMP,
+    dkim_rotation_requested_at = NULL,
+    dkim_rotation_published_at = NULL,
+    dkim_active_verified = TRUE,
+    dkim_staging_verified = sqlc.arg('old_active_verified')
+WHERE id = sqlc.arg('id')
+  AND dkim_active_selector IS NOT DISTINCT FROM sqlc.narg('old_active_selector')
+  AND dkim_rotation_published_at = sqlc.arg('published_at')
 RETURNING *;
 
 -- name: DeleteDomain :exec

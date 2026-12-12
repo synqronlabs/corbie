@@ -29,6 +29,8 @@ Domain:
     - dmarc_verified
     - dmarc_report_address
     - dns_last_checked_at
+    - dkim_rotated_at
+    - dkim_rotation_requested_at
     - status
   properties:
     id: { type: string, format: uuid }
@@ -40,6 +42,17 @@ Domain:
       readOnly: true
       description: Whether the domain is enabled for outbound sending setup. Inbound routing is configured independently.
     dkim_active_selector: { type: string, minLength: 1, maxLength: 63 }
+    dkim_rotated_at:
+      type: string
+      format: date-time
+      readOnly: true
+      description: When the active DKIM selector last changed, or when the domain was onboarded. The scheduled rotation counts from it.
+    dkim_rotation_requested_at:
+      type: string
+      format: date-time
+      nullable: true
+      readOnly: true
+      description: When the DKIM rotation in progress was requested; null when none is.
     spf_verified: { type: boolean }
     dkim_verified: { type: boolean }
     dmarc_verified: { type: boolean }

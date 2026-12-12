@@ -139,6 +139,19 @@ func optBool(o gen.OptBool) *bool {
 	return nil
 }
 
+// RotateDomainDKIMKey asks for a rotation of the domain's DKIM key now.
+func (h *Handler) RotateDomainDKIMKey(ctx context.Context, params gen.RotateDomainDKIMKeyParams) (gen.RotateDomainDKIMKeyRes, error) {
+	t, err := tenant.Current(ctx)
+	if err != nil {
+		return api.Fail[gen.RotateDomainDKIMKeyRes](ctx, h.errs, err), nil
+	}
+	domain, err := h.svc.RotateDKIMKey(ctx, t, params.DomainID)
+	if err != nil {
+		return api.Fail[gen.RotateDomainDKIMKeyRes](ctx, h.errs, err), nil
+	}
+	return &gen.GetDomainOKHeaders{XTraceID: api.TraceID(ctx), Response: h.toAPI(domain)}, nil
+}
+
 // toAPI is the domain as the API shows it, with the records it needs in the workspace's DNS.
 func (h *Handler) toAPI(domain db.Domain) gen.Domain {
 	out := gen.Domain{
@@ -146,6 +159,10 @@ func (h *Handler) toAPI(domain db.Domain) gen.Domain {
 		VerificationToken: domain.VerificationToken, SendingEnabled: domain.SendingEnabled,
 		SpfVerified: isTrue(domain.SpfVerified), DkimVerified: isTrue(domain.DkimVerified), DmarcVerified: isTrue(domain.DmarcVerified),
 		Status: gen.DomainStatus(text(domain.Status)), DkimActiveSelector: text(domain.DkimActiveSelector),
+		DkimRotatedAt: domain.DkimRotatedAt.UTC(),
+	}
+	if domain.DkimRotationRequestedAt.Valid {
+		out.DkimRotationRequestedAt = gen.NewNilDateTime(domain.DkimRotationRequestedAt.Time.UTC())
 	}
 	if domain.DmarcReportAddress != nil {
 		out.DmarcReportAddress = gen.NewNilString(*domain.DmarcReportAddress)
