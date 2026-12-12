@@ -381,9 +381,12 @@ a `relay` service in compute that could not send from a dedicated pool's IPs.
 
 - **Which pool.** A relay the routing script binds to a dedicated pool goes to that pool, once accept
   has verified the lease. Any other relay goes to a pool of the `relay` stream type, chosen by the same
-  weighted hash. Relay pools need no warmup: smarthosts do not judge the sending IP's reputation, so
-  an operator gives a relay pool's IPs no warmup schedule, and relay traffic spends no other pool's
-  daily caps.
+  weighted hash. Relay traffic is exempt from warmup, because smarthosts judge the relay's
+  credentials and not the sending IP's reputation (decided with the operator on 2026-12-12, #104).
+  The control plane gives the agent no warmup for a relay pool's IPs, whatever schedule they have,
+  so they send without a cap. A relay task on a dedicated pool waits for an IP like the pool's other
+  tasks, so the pool's pacing still spaces its fetches, but its send is refunded when the delivery
+  ends: it does not count against the IP's daily cap.
 - **The grant.** At acceptance, accept puts a grant in each relay task: the workspace, the relay
   reference, the task ID, and an expiry at the task's deadline, signed with the platform key ring.
   It is the only way to a credential, so an agent can fetch one only for a task it holds.

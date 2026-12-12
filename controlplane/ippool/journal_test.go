@@ -185,6 +185,24 @@ func TestPublishAgentConfigWritesAddressesWarmupAndGeneration(t *testing.T) {
 	assert.Equal(t, uint64(100), ip.GetWarmup().GetSteps()[1].GetDailyCap())
 }
 
+func TestPublishAgentConfigGivesARelayPoolsAddressesNoWarmup(t *testing.T) {
+	agentID, poolID, scheduleID := uuid.New(), uuid.New(), uuid.New()
+	address := db.IpAddress{
+		ID: uuid.New(), IpAddress: netip.MustParseAddr("203.0.113.32"), Status: addressStatusActive,
+		PoolID: &poolID, WarmupScheduleID: &scheduleID,
+		WarmupStartedAt: pgtype.Timestamptz{Time: time.Date(2026, time.January, 2, 0, 0, 0, 0, time.UTC), Valid: true},
+	}
+	configs := &fakeBucket{}
+	store := &fakeStore{agentAddresses: []db.IpAddress{address}, pool: db.IpPool{ID: poolID, StreamType: streamTypeRelay}}
+	journal := newJournal(t, store, &fakeStreams{}, configs, &fakeBucket{}, nil)
+
+	require.NoError(t, journal.PublishAgentConfig(context.Background(), agentID, 1), "the schedule is not even read")
+	var config events.EdgeAgentConfig
+	require.NoError(t, proto.Unmarshal(configs.values[bus.AgentConfigKey(agentID)], &config))
+	require.Len(t, config.GetIps(), 1)
+	assert.Nil(t, config.GetIps()[0].GetWarmup(), "the agent treats the address as warm")
+}
+
 func TestPublishAgentConfigRefusesToTreatAWarmingAddressAsWarm(t *testing.T) {
 	address := db.IpAddress{
 		ID: uuid.New(), IpAddress: netip.MustParseAddr("203.0.113.31"), Status: addressStatusProvisioning,

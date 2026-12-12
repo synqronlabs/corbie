@@ -65,8 +65,9 @@ type SenderConfig struct {
 // reserved IP, or none for a smarthost.
 type Source interface {
 	DeliverySource() DeliverySource
-	// Release ends the delivery. refund is set when no remote server answered it, so the attempt
-	// spent nothing of the source's reputation.
+	// Release ends the delivery. refund is set when the attempt spent nothing of the source's
+	// warmup cap: no remote server answered it, or it went to a workspace smarthost, which
+	// judges the relay's credentials and not the sending IP.
 	Release(refund bool)
 }
 
@@ -165,10 +166,11 @@ func terminal(result events.DeliveryResult, delivery DeliveryResult) verdict {
 
 // Handle delivers one task of the pool (empty for relay) from source, publishes its outcome, and
 // then acknowledges the task, or negatively acknowledges it with its retry delay. It releases the
-// source, with a refund when no remote server answered.
+// source, with a refund when no remote server answered or the task went to a smarthost relay: a
+// relay task waits for the source like any other, but does not count against its daily cap.
 func (d *Sender) Handle(ctx context.Context, poolID string, source Source, msg jetstream.Msg) {
-	reachedRemote := false
-	defer func() { source.Release(!reachedRemote) }()
+	reachedRemote, relay := false, false
+	defer func() { source.Release(!reachedRemote || relay) }()
 	logger := telemetry.LoggerWithTrace(d.logger, ctx)
 	var task events.SmtpEgressTask
 	if err := proto.Unmarshal(msg.Data(), &task); err != nil {
@@ -176,6 +178,7 @@ func (d *Sender) Handle(ctx context.Context, poolID string, source Source, msg j
 		_ = messaging.Term(ctx, logger, msg)
 		return
 	}
+	relay = task.GetDeliveryTarget().GetSmarthostRelay() != nil
 	r := &run{msg: msg, task: &task, poolID: poolID, attempt: 1, source: source, startedAt: d.now().UTC(),
 		logger: logger.With("task_id", task.GetMetadata().GetTaskId(), "pool_id", poolID)}
 	if metadata, err := msg.Metadata(); err == nil && metadata.NumDelivered > 0 {

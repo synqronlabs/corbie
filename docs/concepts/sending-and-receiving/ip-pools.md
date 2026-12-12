@@ -55,7 +55,7 @@ Mailbox providers (Gmail, Yahoo, Outlook) watch traffic from new IP addresses cl
 2. **Warmup as backpressure:** An agent whose IPs are young fetches fewer tasks, and other agents on the same pool take the rest. Your mail waits in the pool's queue rather than being pushed through a cold IP.
 3. **Destination throttling:** Agents track responses per destination domain, remote MX host, and sending IP. When a remote MX signals backpressure (`421`, `450–452`, or `4.7.x` enhanced codes), the agent slows down to that destination, and pauses one IP for one destination automatically when its deferrals cross a threshold.
 
-Smarthost relays judge credentials, not the sending IP's reputation, so relay traffic is not subject to warmup and does not spend any other pool's daily caps.
+Smarthost relays judge credentials, not the sending IP's reputation, so relay traffic is exempt from warmup. A relay pool's IPs send without a daily cap. A relay task that uses one of your dedicated pools waits its turn behind that pool's paced fetches like any other task, but it does not count against the IP's daily cap.
 
 ## Retries & terminal failures
 

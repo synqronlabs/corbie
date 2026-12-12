@@ -218,6 +218,20 @@ func (f *deliverFixture) onlyOutcome(t *testing.T) *events.DeliveryOutcome {
 	return f.outcomes.outcomes[0]
 }
 
+func TestHandleDoesNotChargeARelayTaskToTheSource(t *testing.T) {
+	f := newDeliverFixture(t)
+	task := f.task(t)
+	task.DeliveryTarget = &events.SmtpDeliveryTarget{Target: &events.SmtpDeliveryTarget_SmarthostRelay{
+		SmarthostRelay: &events.SmarthostRelayDelivery{RelayRef: "relay-primary"}}}
+
+	msg, source := f.handle(t, task, 1)
+
+	assert.Equal(t, events.DeliveryResult_DELIVERY_RESULT_DELIVERED, f.onlyOutcome(t).GetResult())
+	assert.Equal(t, []string{"ack"}, msg.actions)
+	assert.True(t, source.released)
+	assert.True(t, source.refunded, "a smarthost judges the relay's credentials, not the IP, so the send is not counted")
+}
+
 func TestHandleDeliversThenPublishesTheOutcomeThenAcknowledges(t *testing.T) {
 	f := newDeliverFixture(t)
 	task := f.task(t)

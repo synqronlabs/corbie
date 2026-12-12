@@ -317,8 +317,9 @@ func (j *Journal) PublishAgentConfig(ctx context.Context, agentID uuid.UUID, gen
 		return fmt.Errorf("ippool: list agent %s addresses: %w", agentID, err)
 	}
 	config := &events.EdgeAgentConfig{AgentId: agentID.String(), Generation: uint64(generation)} // #nosec G115 -- generation is positive above
+	relayPools := make(map[uuid.UUID]bool)
 	for _, address := range addresses {
-		agentIP, err := j.agentIP(ctx, address)
+		agentIP, err := j.agentIP(ctx, address, relayPools)
 		if err != nil {
 			return err
 		}
@@ -342,8 +343,9 @@ func (j *Journal) RemoveAgentConfig(ctx context.Context, agentID uuid.UUID) erro
 	return nil
 }
 
-// agentIP renders one address of an agent's configuration.
-func (j *Journal) agentIP(ctx context.Context, address db.IpAddress) (*events.AgentIP, error) {
+// agentIP renders one address of an agent's configuration. relayPools caches, by pool, whether
+// the pool is a relay pool.
+func (j *Journal) agentIP(ctx context.Context, address db.IpAddress, relayPools map[uuid.UUID]bool) (*events.AgentIP, error) {
 	out := &events.AgentIP{
 		PublicIp:      address.IpAddress.String(),
 		Status:        agentIPStatus(address.Status),
@@ -356,14 +358,37 @@ func (j *Journal) agentIP(ctx context.Context, address db.IpAddress) (*events.Ag
 	if address.WarmupStartedAt.Valid {
 		out.WarmupStartedAtUnixMs = address.WarmupStartedAt.Time.UnixMilli()
 	}
-	if address.WarmupScheduleID != nil {
-		schedule, err := j.warmupSchedule(ctx, *address.WarmupScheduleID)
-		if err != nil {
-			return nil, err
-		}
-		out.Warmup = schedule
+	if address.WarmupScheduleID == nil {
+		return out, nil
 	}
+	relay, err := j.inRelayPool(ctx, address, relayPools)
+	if err != nil || relay {
+		return out, err
+	}
+	schedule, err := j.warmupSchedule(ctx, *address.WarmupScheduleID)
+	if err != nil {
+		return nil, err
+	}
+	out.Warmup = schedule
 	return out, nil
+}
+
+// inRelayPool reports whether the address is in a relay pool. A relay pool's IPs carry no warmup
+// to their agent, whatever schedule they have: smarthosts judge a relay's credentials, not the
+// sending IP (core/docs/design/delivery.md, "Smarthost relays").
+func (j *Journal) inRelayPool(ctx context.Context, address db.IpAddress, relayPools map[uuid.UUID]bool) (bool, error) {
+	if address.PoolID == nil {
+		return false, nil
+	}
+	if relay, ok := relayPools[*address.PoolID]; ok {
+		return relay, nil
+	}
+	pool, err := j.store.GetIPPool(ctx, *address.PoolID)
+	if err != nil {
+		return false, fmt.Errorf("ippool: read pool %s of address %s: %w", *address.PoolID, address.ID, err)
+	}
+	relayPools[*address.PoolID] = pool.StreamType == streamTypeRelay
+	return relayPools[*address.PoolID], nil
 }
 
 // warmupSchedule reads and decodes one named schedule.
