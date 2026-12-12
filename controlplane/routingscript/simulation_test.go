@@ -32,9 +32,9 @@ func TestSimulationFactsSynthesizeContent(t *testing.T) {
 	text, ok := facts.Content.Text(100)
 	require.True(t, ok)
 	assert.Equal(t, "Hi\nbank.example.com", text)
-	require.Len(t, facts.Content.Attachments(), 1)
-	assert.Equal(t, "application/pdf", facts.Content.Attachments()[0].ContentType)
-	assert.Equal(t, int64(42), facts.Content.Attachments()[0].SizeBytes)
+	require.Len(t, facts.Content.Attachments().Items, 1)
+	assert.Equal(t, "application/pdf", facts.Content.Attachments().Items[0].ContentType)
+	assert.Equal(t, int64(42), facts.Content.Attachments().Items[0].SizeBytes)
 	assert.Len(t, facts.Content.Links().Mismatched, 1)
 
 	listener.ScriptBodyAccess = false

@@ -3,6 +3,7 @@ package policy
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -567,6 +568,44 @@ end`
 		"X-Hosts":       "evil.example.net",
 		"X-Mismatch":    "www.bank.example.com->evil.example.net",
 		"X-Text":        "Pay now|www.bank.example.com",
+	}
+	for name, value := range want {
+		if got[name] != value {
+			t.Fatalf("%s = %q, want %q (all: %v)", name, got[name], value, got)
+		}
+	}
+}
+
+// A script can tell a capped list from a complete one.
+func TestScriptsSeeContentTruncation(t *testing.T) {
+	engine := newEngine(t)
+	source := `
+function handle(mail, corbie)
+  local attachments, truncated, count = mail.body:attachments()
+  local links = mail.body:links()
+  corbie.header:set("X-Attachments", #attachments .. ":" .. tostring(truncated) .. ":" .. count)
+  corbie.header:set("X-Links", tostring(links.truncated) .. ":" .. links.url_count .. ":" .. links.host_count .. ":" .. links.mismatched_count)
+  corbie.header:set("X-From", mail.from.address .. ":" .. mail.from.mailbox_count)
+end`
+	attachments := make([]mailfacts.Attachment, mailfacts.MaxAttachments+1)
+	for i := range attachments {
+		attachments[i] = mailfacts.Attachment{Filename: fmt.Sprintf("f%d.txt", i)}
+	}
+	facts := mtaFacts()
+	facts.Headers[0] = mail.Header{Name: "From", Value: "ceo@yourco.example, x@evil.example"}
+	facts.Content = mailfacts.ContentFromParts("https://a.example.com/x https://b.example.com/y", "", attachments)
+	outcome := evaluate(t, engine, source, facts, Input{})
+	if outcome.Fault != nil {
+		t.Fatalf("fault = %+v, logs = %q", outcome.Fault, outcome.Logs)
+	}
+	got := map[string]string{}
+	for _, intent := range outcome.Intents {
+		got[intent.Header] = intent.Value
+	}
+	want := map[string]string{
+		"X-Attachments": fmt.Sprintf("%d:true:%d", mailfacts.MaxAttachments, mailfacts.MaxAttachments+1),
+		"X-Links":       "false:2:2:0",
+		"X-From":        "ceo@yourco.example:2",
 	}
 	for name, value := range want {
 		if got[name] != value {

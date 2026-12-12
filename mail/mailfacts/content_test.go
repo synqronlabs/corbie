@@ -74,7 +74,7 @@ func TestContentFromFileReadsTextAttachmentsAndLinks(t *testing.T) {
 	require.True(t, ok)
 	assert.Contains(t, text, "Your invoice is ready: https://billing.example.com/inv/42.")
 
-	attachments := content.Attachments()
+	attachments := content.Attachments().Items
 	require.Len(t, attachments, 2)
 	assert.Equal(t, Attachment{Filename: "invoice-42.pdf", ContentType: "application/pdf", SizeBytes: 1200}, attachments[0], "size is the decoded size")
 	assert.Equal(t, "logo.png", attachments[1].Filename)
@@ -119,7 +119,7 @@ PK
 	content := ContentFromFile(multipartHeaders("b"), func() (io.ReadCloser, error) { return os.Open(writeBody(t, body)) })
 	_, ok := content.Text(100)
 	assert.False(t, ok)
-	require.Len(t, content.Attachments(), 1)
+	require.Len(t, content.Attachments().Items, 1)
 	assert.Empty(t, content.Links().URLs)
 }
 
@@ -130,7 +130,7 @@ func TestContentCapsAttachments(t *testing.T) {
 	}
 	body.WriteString("--b--\n")
 	content := ContentFromFile(multipartHeaders("b"), func() (io.ReadCloser, error) { return os.Open(writeBody(t, body.String())) })
-	assert.LessOrEqual(t, len(content.Attachments()), MaxAttachments)
+	assert.LessOrEqual(t, len(content.Attachments().Items), MaxAttachments)
 }
 
 func TestContentFromPartsMatchesTheSpoolShape(t *testing.T) {
@@ -141,14 +141,14 @@ func TestContentFromPartsMatchesTheSpoolShape(t *testing.T) {
 	assert.Equal(t, "Visit bank.example.com", text)
 	assert.Equal(t, []string{"x.example.org"}, content.Links().Hosts)
 	assert.Equal(t, []LinkMismatch{{TextHost: "bank.example.com", HrefHost: "x.example.org"}}, content.Links().Mismatched)
-	assert.Len(t, content.Attachments(), 1)
+	assert.Len(t, content.Attachments().Items, 1)
 }
 
 func TestLookupExposesContentFacts(t *testing.T) {
 	facts := &Facts{Content: ContentFromParts("hi https://a.example.com", "", []Attachment{{Filename: "f.txt", ContentType: "text/plain", SizeBytes: 3}})}
 	attachments, ok := facts.Lookup("body.attachments")
 	require.True(t, ok)
-	assert.Equal(t, []any{map[string]any{"filename": "f.txt", "content_type": "text/plain", "size_bytes": int64(3), "inline": false}}, attachments)
+	assert.Equal(t, []any{map[string]any{"filename": "f.txt", "content_type": "text/plain", "size_bytes": int64(3), "inline": false}}, attachments.(map[string]any)["items"])
 	links, ok := facts.Lookup("body.links")
 	require.True(t, ok)
 	assert.Equal(t, []any{"a.example.com"}, links.(map[string]any)["hosts"])

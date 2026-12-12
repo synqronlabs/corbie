@@ -45,14 +45,14 @@ Dedicated pools are named by their lease's `ref` (shown on the dashboard's dedic
 | `mail.message` | both | `ref`, `size_bytes`, `header_bytes`, `body_bytes`, `subject`, `message_id`, `date`, `has_8bit`, `body_type`, `is_mime`, `recipient_count` |
 | `mail.envelope` | both | `mail_from`, `rcpt_to` (array), `rcpt` (MTA) |
 | `mail.sender` | both | `domain`, `local_part` of `mail_from` |
-| `mail.from` | both | `address`, `domain`, `local_part` of the first `From` mailbox, and `count` |
+| `mail.from` | both | `address`, `domain`, `local_part` of the first mailbox in the first `From` header, `mailbox_count` (mailboxes in that header), and `count` (`From` headers) |
 | `mail.headers` | both | `:get(name)`, `:all(name)`, `:count(name)`, `:names()`, case-insensitive |
 | `mail.session` | both | `remote_addr`, `tls_active`, `tls_version`, `ehlo_name` |
 | `mail.received_at` | both | `unix`, `yyyy`, `mm`, `dd`, `hh`, `weekday` |
 | `mail.route` | MTA | `domain`, `local_part` |
 | `mail.auth` | MTA | `spf`, `dkim` (with `results[].signed_headers` and `:covers(name)`), `dmarc`, `arc` |
 | `mail.verdicts` | MTA | `action`, `score`, `required_score`, `is_spam`, `has_malware`, `malware_names`, `is_skipped`, `error` |
-| `mail.body` | MTA, opt-in | `mail.body:text(max_bytes)` returns up to 64 KiB of the decoded `text/plain` part, or the readable text of the HTML part when there is none. `mail.body:attachments()` lists each attachment's `filename`, `content_type`, `size_bytes`, and `inline`. `mail.body:links()` returns the message's `urls`, their `hosts`, and `mismatched` links whose visible text names a different domain than the one they open. |
+| `mail.body` | MTA, opt-in | `mail.body:text(max_bytes)` returns up to 64 KiB of the decoded `text/plain` part, or the readable text of the HTML part when there is none. `mail.body:attachments()` lists up to 32 attachments (`filename`, `content_type`, `size_bytes`, `inline`) and also returns `truncated` and the attachment `count`. `mail.body:links()` returns up to 64 `urls`, 32 `hosts`, and 16 `mismatched` links whose visible text names a different domain than the one they open, with `truncated`, `url_count`, `host_count`, and `mismatched_count`. A truncated list may be missing what the script looks for; see [the reference](../../reference/routing-scripts.md). |
 
 `mail.auth` is Corbie's own verification result, so a script cannot forge it. Body access is off by default; turn it on per MTA listener on the dashboard's Routing script tab or with `PUT /v1/tenants/{slug}/listeners/{id}/script/body-access`. The body is read only when your script calls a `mail.body` method, and each kind of content is read at most once per message however many recipients it has. Attachment contents are never exposed. These facts are made for passing a compact summary to your own classifier with `corbie.http`; see [Classify mail with your own model](recipes.md#classify-mail-with-your-own-model).
 

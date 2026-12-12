@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"mime"
 	"net"
+	"slices"
 	"strings"
 
 	"github.com/synqronlabs/raven/arc"
@@ -106,12 +107,12 @@ func (v ravenAuthenticationVerifier) Verify(ctx context.Context, input authentic
 			}
 		}
 	}
-	useDMARCResult, dmarcResult := dmarc.VerifyMail(ctx, v.resolver, fromHeader, spfReceived.Result, spfDomain, dkimResults, false)
+	dmarcCheck := verifyDMARC(ctx, v.resolver, fromHeader, spfReceived.Result, spfDomain, dkimResults)
 
 	return mailfacts.Auth{
 		SPF:   newSPFExpressionEnv(spfReceived, spfDomain, spfResult.explanation, spfResult.authentic, spfResult.err),
 		DKIM:  newDKIMExpressionEnv(fromHeader, dkimResults, dkimErr),
-		DMARC: newDMARCExpressionEnv(fromHeader, dmarcResult, useDMARCResult),
+		DMARC: newDMARCExpressionEnv(dmarcCheck),
 		ARC:   newARCExpressionEnv(arcResult, arcErr),
 	}
 }
@@ -318,11 +319,76 @@ func dkimAggregateStatus(current, next dkim.Status) dkim.Status {
 	return next
 }
 
-func newDMARCExpressionEnv(fromHeader string, result dmarc.Result, applied bool) mailfacts.DMARC {
+// dmarcCheck is the DMARC result for a message and the From domain it was evaluated for.
+type dmarcCheck struct {
+	result     dmarc.Result
+	applied    bool
+	fromDomain string
+}
+
+// verifyDMARC evaluates DMARC for every distinct domain in the From header and keeps the worst
+// result (RFC 7489 section 6.6.1). Raven refuses a From header with several addresses, which
+// would leave such a message with no usable result, so a spoofed first mailbox could hide behind a
+// second one.
+func verifyDMARC(ctx context.Context, resolver ravendns.Resolver, fromHeader string, spfStatus spf.Status, spfDomain string, dkimResults []dkim.Result) dmarcCheck {
+	domains := fromHeaderDomains(fromHeader)
+	if len(domains) == 0 {
+		// A missing or unparsable From header: Raven reports why.
+		applied, result := dmarc.VerifyMail(ctx, resolver, fromHeader, spfStatus, spfDomain, dkimResults, false)
+		return dmarcCheck{result: result, applied: applied}
+	}
+	var worst dmarcCheck
+	for i, domain := range domains {
+		applied, result := dmarc.Verify(ctx, resolver, dmarc.VerifyArgs{
+			FromDomain: domain, SPFResult: spfStatus, SPFDomain: spfDomain, DKIMResults: dkimResults,
+		}, false)
+		check := dmarcCheck{result: result, applied: applied, fromDomain: domain}
+		if i == 0 || dmarcSeverity(check.result.Status) > dmarcSeverity(worst.result.Status) {
+			worst = check
+		}
+	}
+	return worst
+}
+
+// fromHeaderDomains returns the distinct lowercase domains of a From address list, or nil when
+// the header does not parse.
+func fromHeaderDomains(fromHeader string) []string {
+	addresses, err := mailaddr.ParseAddressList(fromHeader)
+	if err != nil {
+		return nil
+	}
+	domains := make([]string, 0, len(addresses))
+	for _, address := range addresses {
+		domain := strings.ToLower(address.Domain)
+		if domain != "" && !slices.Contains(domains, domain) {
+			domains = append(domains, domain)
+		}
+	}
+	return domains
+}
+
+// dmarcSeverity orders results from best to worst: a failure for any From domain decides.
+func dmarcSeverity(status dmarc.Status) int {
+	switch status {
+	case dmarc.StatusPass:
+		return 0
+	case dmarc.StatusNone:
+		return 1
+	case dmarc.StatusPermerror:
+		return 2
+	case dmarc.StatusTemperror:
+		return 3
+	default:
+		return 4
+	}
+}
+
+func newDMARCExpressionEnv(check dmarcCheck) mailfacts.DMARC {
+	result := check.result
 	env := mailfacts.DMARC{
 		Status:          string(result.Status),
 		Reject:          result.Reject,
-		Applied:         applied,
+		Applied:         check.applied,
 		AlignedSPFPass:  result.AlignedSPFPass,
 		AlignedDKIMPass: result.AlignedDKIMPass,
 		Domain:          result.Domain,
@@ -333,14 +399,12 @@ func newDMARCExpressionEnv(fromHeader string, result dmarc.Result, applied bool)
 	if result.Record == nil {
 		return env
 	}
-
-	fromDomain, err := dmarc.ExtractFromDomain(fromHeader)
-	if err != nil {
+	if check.fromDomain == "" {
 		env.Policy = string(result.Record.Policy)
 		return env
 	}
 
-	env.Policy = string(result.Record.EffectivePolicy(!strings.EqualFold(fromDomain, result.Domain)))
+	env.Policy = string(result.Record.EffectivePolicy(!strings.EqualFold(check.fromDomain, result.Domain)))
 	return env
 }
 

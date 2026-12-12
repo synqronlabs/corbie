@@ -296,14 +296,16 @@ func (f *Facts) from() map[string]any {
 			count++
 		}
 	}
-	address := ""
+	// The first From header is read as an address list: a header naming several mailboxes still
+	// exposes the first, which is the one mail clients show, so a script's From rules apply to it.
+	address, mailboxes := "", 0
 	if first != "" {
-		if mailbox, err := mailaddr.ParseMailbox(first); err == nil {
-			address = mailbox.String()
+		if list, err := mailaddr.ParseAddressList(first); err == nil && len(list) > 0 {
+			address, mailboxes = list[0].String(), len(list)
 		}
 	}
 	local, domain := splitAddress(address)
-	return map[string]any{"address": address, "local_part": local, "domain": domain, "count": count}
+	return map[string]any{"address": address, "local_part": local, "domain": domain, "count": count, "mailbox_count": mailboxes}
 }
 
 func splitAddress(address string) (string, string) {
@@ -386,9 +388,9 @@ func verdictsMap(verdicts Verdicts) map[string]any {
 	}
 }
 
-func attachmentsFact(attachments []Attachment) []any {
-	out := make([]any, 0, len(attachments))
-	for _, attachment := range attachments {
+func attachmentsFact(list AttachmentList) map[string]any {
+	out := make([]any, 0, len(list.Items))
+	for _, attachment := range list.Items {
 		out = append(out, map[string]any{
 			"filename":     attachment.Filename,
 			"content_type": attachment.ContentType,
@@ -396,7 +398,7 @@ func attachmentsFact(attachments []Attachment) []any {
 			"inline":       attachment.Inline,
 		})
 	}
-	return out
+	return map[string]any{"items": out, "truncated": list.Truncated, "count": list.Count}
 }
 
 func linksFact(links Links) map[string]any {
@@ -408,6 +410,11 @@ func linksFact(links Links) map[string]any {
 		"urls":       stringsFact(links.URLs),
 		"hosts":      stringsFact(links.Hosts),
 		"mismatched": mismatched,
+		// truncated and the counts let a script tell a capped list from a complete one.
+		"truncated":        links.Truncated,
+		"url_count":        links.URLCount,
+		"host_count":       links.HostCount,
+		"mismatched_count": links.MismatchedCount,
 	}
 }
 

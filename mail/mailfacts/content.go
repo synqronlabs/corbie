@@ -43,6 +43,17 @@ type Attachment struct {
 	Inline bool
 }
 
+// AttachmentList is what mail.body:attachments() reports: at most MaxAttachments items, how many
+// attachment parts the walk found, and whether the list may be incomplete.
+type AttachmentList struct {
+	Items []Attachment
+	// Count is every attachment part the walk reached, including those past the cap.
+	Count int
+	// Truncated reports that Items is not every attachment: Count passed the cap, or the walk
+	// stopped at its part or depth limit before the end of the message.
+	Truncated bool
+}
+
 // LinkMismatch is a link whose visible text names a different registrable
 // domain than the URL it opens, a common phishing signal.
 type LinkMismatch struct {
@@ -55,6 +66,14 @@ type Links struct {
 	URLs       []string
 	Hosts      []string
 	Mismatched []LinkMismatch
+	// URLCount, HostCount, and MismatchedCount count everything found, including what is past
+	// each list's cap.
+	URLCount        int
+	HostCount       int
+	MismatchedCount int
+	// Truncated reports that a list is incomplete: a count passed its cap, a text or HTML part
+	// was longer than the bytes read for links, or the walk stopped at its part or depth limit.
+	Truncated bool
 }
 
 // Content is the decoded message content a routing script may read when its
@@ -66,8 +85,8 @@ type Content interface {
 	// false when the message has neither.
 	Text(maxBytes int) (text string, ok bool)
 	// Attachments lists the message's attachment parts, at most
-	// MaxAttachments.
-	Attachments() []Attachment
+	// MaxAttachments, with their count and a truncation signal.
+	Attachments() AttachmentList
 	// Links summarizes the links in the text and HTML parts.
 	Links() Links
 }
@@ -88,6 +107,7 @@ func ContentFromFile(headers mail.Headers, open BodyOpener) Content {
 func ContentFromParts(text, htmlBody string, attachments []Attachment) Content {
 	parts := walkedParts{plain: text, plainFound: text != "", html: htmlBody, htmlFound: htmlBody != ""}
 	parts.attachments = append([]Attachment(nil), attachments[:min(len(attachments), MaxAttachments)]...)
+	parts.attachmentCount = len(attachments)
 	return &staticContent{parts: parts, links: parts.links()}
 }
 
@@ -100,7 +120,7 @@ type staticContent struct {
 func (c *staticContent) Text(maxBytes int) (string, bool) { return c.parts.text(maxBytes) }
 
 // Attachments lists the attachments the caller supplied.
-func (c *staticContent) Attachments() []Attachment { return c.parts.attachments }
+func (c *staticContent) Attachments() AttachmentList { return c.parts.attachmentList() }
 
 // Links summarizes the links found while decoding the supplied parts.
 func (c *staticContent) Links() Links { return c.links }
@@ -125,9 +145,9 @@ func (c *spoolContent) Text(maxBytes int) (string, bool) {
 }
 
 // Attachments walks the whole body on first use so every part is seen.
-func (c *spoolContent) Attachments() []Attachment {
+func (c *spoolContent) Attachments() AttachmentList {
 	c.walkFull()
-	return c.full.attachments
+	return c.full.attachmentList()
 }
 
 // Links walks the whole body on first use, reusing the same walk as
@@ -146,11 +166,25 @@ func (c *spoolContent) walkFull() {
 
 // walkedParts is what one bounded MIME walk collected.
 type walkedParts struct {
-	plain       string
-	plainFound  bool
-	html        string
-	htmlFound   bool
-	attachments []Attachment
+	plain           string
+	plainFound      bool
+	html            string
+	htmlFound       bool
+	attachments     []Attachment
+	attachmentCount int
+	// textCut reports a text/plain or text/html part longer than the bytes read from it.
+	textCut bool
+	// walkIncomplete reports a walk that stopped before the end of the message: at its part
+	// or depth limit, or at malformed MIME.
+	walkIncomplete bool
+}
+
+func (p walkedParts) attachmentList() AttachmentList {
+	return AttachmentList{
+		Items:     p.attachments,
+		Count:     p.attachmentCount,
+		Truncated: p.attachmentCount > len(p.attachments) || p.walkIncomplete,
+	}
 }
 
 func (p walkedParts) text(maxBytes int) (string, bool) {
@@ -187,7 +221,7 @@ func walkBody(headers mail.Headers, open BodyOpener, full bool) walkedParts {
 	}
 	defer func() { _ = file.Close() }()
 
-	_ = mail.WalkMIME(headers, file, mail.MIMEWalkOptions{MaxDepth: bodyWalkMaxDepth, MaxParts: bodyWalkMaxParts}, func(part *mail.MIMEWalkPart) error {
+	walkErr := mail.WalkMIME(headers, file, mail.MIMEWalkOptions{MaxDepth: bodyWalkMaxDepth, MaxParts: bodyWalkMaxParts}, func(part *mail.MIMEWalkPart) error {
 		if part.IsMultipart() || part.Body == nil {
 			return nil
 		}
@@ -197,7 +231,11 @@ func walkBody(headers mail.Headers, open BodyOpener, full bool) walkedParts {
 		body := decodeTransfer(part.ContentTransferEncoding, part.Body)
 		switch {
 		case isAttachment:
-			if full && len(parts.attachments) < MaxAttachments {
+			if !full {
+				return nil
+			}
+			parts.attachmentCount++
+			if len(parts.attachments) < MaxAttachments {
 				size, _ := io.Copy(io.Discard, body)
 				parts.attachments = append(parts.attachments, Attachment{
 					Filename:    strings.ToValidUTF8(part.Filename, ""),
@@ -207,24 +245,39 @@ func walkBody(headers mail.Headers, open BodyOpener, full bool) walkedParts {
 				})
 			}
 		case (contentType == "" || contentType == "text/plain") && !parts.plainFound:
-			data, readErr := io.ReadAll(io.LimitReader(body, MaxBodyTextBytes))
+			data, cut, readErr := readBounded(body, MaxBodyTextBytes)
 			if readErr != nil {
 				return readErr
 			}
 			parts.plain, parts.plainFound = strings.ToValidUTF8(string(data), "�"), true
+			parts.textCut = parts.textCut || cut
 			if !full {
 				return errWalkDone
 			}
 		case contentType == "text/html" && !parts.htmlFound:
-			data, readErr := io.ReadAll(io.LimitReader(body, maxHTMLBytes))
+			data, cut, readErr := readBounded(body, maxHTMLBytes)
 			if readErr != nil {
 				return readErr
 			}
 			parts.html, parts.htmlFound = string(data), true
+			parts.textCut = parts.textCut || cut
 		}
 		return nil
 	})
+	parts.walkIncomplete = walkErr != nil && !errors.Is(walkErr, errWalkDone)
 	return parts
+}
+
+// readBounded reads at most limit bytes and reports whether there were more.
+func readBounded(body io.Reader, limit int) ([]byte, bool, error) {
+	data, err := io.ReadAll(io.LimitReader(body, int64(limit)+1))
+	if err != nil {
+		return nil, false, err
+	}
+	if len(data) > limit {
+		return data[:limit], true, nil
+	}
+	return data, false, nil
 }
 
 // htmlText extracts the readable text of an HTML document: text nodes outside
@@ -307,7 +360,10 @@ func (p walkedParts) links() Links {
 	if p.htmlFound {
 		collector.addHTML(p.html)
 	}
-	return collector.links
+	links := collector.links
+	links.Truncated = links.URLCount > len(links.URLs) || links.HostCount > len(links.Hosts) ||
+		links.MismatchedCount > len(links.Mismatched) || p.textCut || p.walkIncomplete
+	return links
 }
 
 type linkCollector struct {
@@ -328,13 +384,20 @@ func (c *linkCollector) addURL(raw string) string {
 		return ""
 	}
 	host := strings.ToLower(parsed.Hostname())
-	if !c.seenURL[raw] && len(c.links.URLs) < MaxLinkURLs {
+	// The seen sets grow past the caps to count distinct values; the walk's byte limits bound them.
+	if !c.seenURL[raw] {
 		c.seenURL[raw] = true
-		c.links.URLs = append(c.links.URLs, strings.ToValidUTF8(raw, ""))
+		c.links.URLCount++
+		if len(c.links.URLs) < MaxLinkURLs {
+			c.links.URLs = append(c.links.URLs, strings.ToValidUTF8(raw, ""))
+		}
 	}
-	if !c.seenHost[host] && len(c.links.Hosts) < MaxLinkHosts {
+	if !c.seenHost[host] {
 		c.seenHost[host] = true
-		c.links.Hosts = append(c.links.Hosts, strings.ToValidUTF8(host, ""))
+		c.links.HostCount++
+		if len(c.links.Hosts) < MaxLinkHosts {
+			c.links.Hosts = append(c.links.Hosts, strings.ToValidUTF8(host, ""))
+		}
 	}
 	return host
 }
@@ -384,11 +447,15 @@ func (c *linkCollector) addHTML(document string) {
 // checkMismatch records an anchor whose visible text names a domain whose
 // registrable domain differs from the one the link opens.
 func (c *linkCollector) checkMismatch(text, hrefHost string) {
-	if hrefHost == "" || len(c.links.Mismatched) >= MaxLinkMismatches {
+	if hrefHost == "" {
 		return
 	}
 	textHost := strings.ToLower(hostLikePattern.FindString(text))
 	if textHost == "" || registrableDomain(textHost) == registrableDomain(hrefHost) {
+		return
+	}
+	c.links.MismatchedCount++
+	if len(c.links.Mismatched) >= MaxLinkMismatches {
 		return
 	}
 	c.links.Mismatched = append(c.links.Mismatched, LinkMismatch{TextHost: textHost, HrefHost: hrefHost})

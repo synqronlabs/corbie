@@ -347,9 +347,13 @@ local function build_body()
     return value
   end
   -- Not tail calls: content raises at level 3, the tenant's call site.
+  -- Returns the list, whether it was truncated, and the count of attachment parts.
   function body.attachments(self)
     local value = content(self, "attachments", "body.attachments")
-    return value
+    if value == nil then
+      return nil
+    end
+    return value.items, value.truncated, value.count
   end
   function body.links(self)
     local value = content(self, "links", "body.links")

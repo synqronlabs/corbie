@@ -41,8 +41,9 @@ Names use letters, digits, `.`, `_`, and `-`. An effect that names something not
 | `mail.envelope.rcpt_to` | `string[]` | both |
 | `mail.envelope.rcpt` | `string` | MTA |
 | `mail.sender.domain` / `.local_part` | `string` | both |
-| `mail.from.address` / `.domain` / `.local_part` | `string` | both |
-| `mail.from.count` | `integer` | both |
+| `mail.from.address` / `.domain` / `.local_part` | `string`: the first mailbox of the first `From` header | both |
+| `mail.from.mailbox_count` | `integer`: mailboxes in the first `From` header | both |
+| `mail.from.count` | `integer`: `From` headers | both |
 | `mail.headers:get(name)` | `string?` (first value) | both |
 | `mail.headers:all(name)` | `string[]` | both |
 | `mail.headers:count(name)` | `integer` | both |
@@ -53,13 +54,22 @@ Names use letters, digits, `.`, `_`, and `-`. An effect that names something not
 | `mail.route.domain` / `.local_part` | `string` | MTA |
 | `mail.auth.spf` | `status`, `domain`, `identity`, `mechanism`, `explanation`, `record_authentic`, `error` | MTA |
 | `mail.auth.dkim` | `status`, `any_pass`, `any_aligned_pass`, `results[]` (`status`, `domain`, `selector`, `identity`, `signed_headers`), `error`, and `:covers(name)` | MTA |
-| `mail.auth.dmarc` / `mail.auth.arc` | verification results | MTA |
+| `mail.auth.dmarc` / `mail.auth.arc` | verification results; DMARC checks every `From` domain and reports the worst result | MTA |
 | `mail.verdicts` | `action`, `score`, `required_score`, `is_spam`, `has_malware`, `malware_names`, `is_skipped`, `error` | MTA |
 | `mail.body:text(max_bytes)` | up to 64 KiB of decoded `text/plain`, or the text of the `text/html` part when there is none | MTA with body access |
-| `mail.body:attachments()` | up to 32 `{ filename, content_type, size_bytes, inline }` | MTA with body access |
-| `mail.body:links()` | `{ urls, hosts, mismatched }`: up to 64 URLs, 32 hosts, and 16 `{ text_host, href_host }` links whose visible domain differs from their target | MTA with body access |
+| `mail.body:attachments()` | three values: up to 32 `{ filename, content_type, size_bytes, inline }`, `truncated` (`boolean`), and the attachment `count` | MTA with body access |
+| `mail.body:links()` | `{ urls, hosts, mismatched, truncated, url_count, host_count, mismatched_count }`: up to 64 URLs, 32 hosts, and 16 `{ text_host, href_host }` links whose visible domain differs from their target | MTA with body access |
 
 Header names are case-insensitive.
+
+The body lists are capped. `truncated` is `true` when a list may be missing entries: a count passed its cap, the message has more than 64 MIME parts or nests deeper than 8, or a text part (64 KiB) or HTML part (256 KiB) is longer than the bytes read from it. The counts include entries past the caps but not parts the walk never reached. A script that blocks on content should treat a truncated list as unknown, not as clean:
+
+```lua
+local files, truncated = mail.body:attachments()
+if truncated then
+  corbie.reject{ text = "message has too many parts to inspect" }
+end
+```
 
 ## Effects
 
