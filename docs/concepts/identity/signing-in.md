@@ -23,7 +23,9 @@ To use more than one method, **link** it while you are signed in: open **Setting
 >
 > If you sign in with a provider you never linked, Corbie cannot know it is you, so it creates a second, empty account. To fix it, sign in with the new method and delete that empty account from **Settings → Security**, which frees the method. Then sign in with your original method and link the new one to it.
 
-You cannot remove your last sign-in method. Removing a method signs you out of every session you started with it.
+You cannot remove your last identity provider. A passkey is a sign-in method but not an identity
+provider, so your account always keeps at least one linked provider.
+Removing a method signs you out of every session you started with it.
 
 ## Sessions
 

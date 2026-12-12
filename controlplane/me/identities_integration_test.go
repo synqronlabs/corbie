@@ -64,8 +64,49 @@ func TestIntegrationSignInMethodsAreListedAndRemoved(t *testing.T) {
 	_, err = f.q.GetAuthSessionByTokenHash(ctx, []byte("session-signed-in-with-first"))
 	require.ErrorIs(t, err, pgx.ErrNoRows, "removing a method ends the sessions it created")
 
-	require.ErrorIs(t, f.svc.RemoveSignInMethod(ctx, p, second), me.ErrLastSignInMethod)
+	require.ErrorIs(t, f.svc.RemoveSignInMethod(ctx, p, second), me.ErrLastIdentityProvider)
 	assert.ErrorIs(t, f.svc.RemoveSignInMethod(ctx, p, uuid.New()), me.ErrSignInMethodNotFound)
+}
+
+func TestIntegrationAPasskeyDoesNotCountAsTheLastProvider(t *testing.T) {
+	f := newMethodFixture(t)
+	ctx := context.Background()
+	user, err := f.q.CreateUser(ctx, db.CreateUserParams{DisplayName: "Ada"})
+	require.NoError(t, err)
+	provider := addIdentity(t, f.q, user.ID, "ada@example.test", true)
+	passkey := addPasskeyIdentity(t, f.q, user.ID)
+	p := identity.Principal{Kind: identity.Human, UserID: user.ID, SessionID: uuid.New(), IdentityID: provider}
+
+	err = f.svc.RemoveSignInMethod(ctx, p, provider)
+	require.ErrorIs(t, err, me.ErrLastIdentityProvider, "a passkey does not replace the last provider")
+	assert.True(t, exists(t, f.pool, `SELECT 1 FROM user_identities WHERE id = $1`, provider))
+	assert.True(t, exists(t, f.pool, `SELECT 1 FROM user_identities WHERE id = $1`, passkey))
+
+	require.NoError(t, f.svc.RemoveSignInMethod(ctx, p, passkey),
+		"a passkey can be removed while a provider remains")
+	assert.True(t, exists(t, f.pool, `SELECT 1 FROM user_identities WHERE id = $1`, provider))
+	assert.False(t, exists(t, f.pool, `SELECT 1 FROM user_identities WHERE id = $1`, passkey))
+}
+
+func TestIntegrationAPasskeyOnlyAccountMustLinkAProviderFirst(t *testing.T) {
+	f := newMethodFixture(t)
+	ctx := context.Background()
+	user, err := f.q.CreateUser(ctx, db.CreateUserParams{DisplayName: "Ada"})
+	require.NoError(t, err)
+	first := addPasskeyIdentity(t, f.q, user.ID)
+	second := addPasskeyIdentity(t, f.q, user.ID)
+	p := identity.Principal{Kind: identity.Human, UserID: user.ID, SessionID: uuid.New(), IdentityID: first}
+
+	err = f.svc.RemoveSignInMethod(ctx, p, first)
+	require.ErrorIs(t, err, me.ErrLastIdentityProvider,
+		"a passkey-only account must link a provider before removing a passkey")
+	assert.True(t, exists(t, f.pool, `SELECT 1 FROM user_identities WHERE id = $1`, first))
+	assert.True(t, exists(t, f.pool, `SELECT 1 FROM user_identities WHERE id = $1`, second))
+
+	provider := addIdentity(t, f.q, user.ID, "ada@example.test", true)
+	require.NoError(t, f.svc.RemoveSignInMethod(ctx, p, first))
+	require.NoError(t, f.svc.RemoveSignInMethod(ctx, p, second))
+	assert.True(t, exists(t, f.pool, `SELECT 1 FROM user_identities WHERE id = $1`, provider))
 }
 
 func TestIntegrationAnotherAccountsMethodCannotBeRemoved(t *testing.T) {
@@ -110,7 +151,7 @@ func TestIntegrationConcurrentRemovalsKeepAMethod(t *testing.T) {
 		switch {
 		case err == nil:
 			succeeded++
-		case errors.Is(err, me.ErrLastSignInMethod):
+		case errors.Is(err, me.ErrLastIdentityProvider):
 			refused++
 		default:
 			t.Fatalf("unexpected removal error: %v", err)
@@ -121,6 +162,16 @@ func TestIntegrationConcurrentRemovalsKeepAMethod(t *testing.T) {
 	methods, err := f.svc.ListSignInMethods(ctx, p)
 	require.NoError(t, err)
 	assert.Len(t, methods, 1)
+}
+
+func addPasskeyIdentity(t *testing.T, q *db.Queries, userID uuid.UUID) uuid.UUID {
+	t.Helper()
+	row, err := q.CreateUserIdentity(context.Background(), db.CreateUserIdentityParams{
+		UserID: userID, Issuer: "https://passkey.example", Subject: uuid.New().String(),
+		ProviderKind: "webauthn", EmailVerified: false,
+	})
+	require.NoError(t, err)
+	return row.ID
 }
 
 func exists(t *testing.T, pool *pgxpool.Pool, query string, args ...any) bool {

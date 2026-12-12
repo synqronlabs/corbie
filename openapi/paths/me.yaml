@@ -113,8 +113,8 @@ identity:
     operationId: removeSignInMethod
     summary: Remove a sign-in method
     description: >-
-      Removes one of the signed-in user's methods and ends the sessions it created. The last method
-      cannot be removed.
+      Removes one of the signed-in user's methods and ends the sessions it created. The last identity
+      provider cannot be removed; a passkey is a sign-in method but does not count as one.
     x-user-bound: true
     x-required-scopes: []
     responses:

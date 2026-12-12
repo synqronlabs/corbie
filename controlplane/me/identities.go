@@ -52,8 +52,9 @@ func (s *Service) StartLink(ctx context.Context, p identity.Principal, providerI
 	return s.linker.StartLink(ctx, providerID, returnTo, p.UserID)
 }
 
-// RemoveSignInMethod removes one of the signed-in user's methods. It refuses the last one and ends
-// the sessions that method created, through the schema's cascade.
+// RemoveSignInMethod removes one of the signed-in user's methods. It refuses a removal that would
+// leave the account with no identity provider, and ends the sessions that method created, through
+// the schema's cascade.
 func (s *Service) RemoveSignInMethod(ctx context.Context, p identity.Principal, id uuid.UUID) error {
 	return s.tx.RunInTx(ctx, func(q db.Querier) error {
 		if _, err := q.LockUser(ctx, p.UserID); errors.Is(err, pgx.ErrNoRows) {
@@ -68,12 +69,14 @@ func (s *Service) RemoveSignInMethod(ctx context.Context, p identity.Principal, 
 		if err != nil {
 			return fmt.Errorf("me: read sign-in method: %w", err)
 		}
-		count, err := q.CountUserIdentities(ctx, p.UserID)
+		providers, err := q.CountOtherIdentityProviders(ctx, db.CountOtherIdentityProvidersParams{
+			UserID: p.UserID, ID: id,
+		})
 		if err != nil {
-			return fmt.Errorf("me: count sign-in methods: %w", err)
+			return fmt.Errorf("me: count identity providers: %w", err)
 		}
-		if count <= 1 {
-			return ErrLastSignInMethod
+		if providers == 0 {
+			return ErrLastIdentityProvider
 		}
 		removed, err := q.DeleteUserIdentity(ctx, db.DeleteUserIdentityParams{ID: id, UserID: p.UserID})
 		if err != nil {

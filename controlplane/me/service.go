@@ -27,7 +27,7 @@ type Store interface {
 	ListPendingInvitesForUser(ctx context.Context, userID uuid.UUID) ([]db.ListPendingInvitesForUserRow, error)
 	ListUserIdentities(ctx context.Context, userID uuid.UUID) ([]db.UserIdentity, error)
 	GetUserIdentityForUser(ctx context.Context, arg db.GetUserIdentityForUserParams) (db.UserIdentity, error)
-	CountUserIdentities(ctx context.Context, userID uuid.UUID) (int64, error)
+	CountOtherIdentityProviders(ctx context.Context, arg db.CountOtherIdentityProvidersParams) (int64, error)
 	DeleteUserIdentity(ctx context.Context, arg db.DeleteUserIdentityParams) (int64, error)
 	LockUser(ctx context.Context, id uuid.UUID) (db.User, error)
 	CountUserMemberships(ctx context.Context, userID uuid.UUID) (int64, error)

@@ -43,9 +43,12 @@ ORDER BY created_at, id;
 SELECT * FROM user_identities
 WHERE id = $1 AND user_id = $2;
 
--- name: CountUserIdentities :one
+-- name: CountOtherIdentityProviders :one
+-- An account must always keep at least one identity provider, and a passkey is not one. Counts the
+-- user's provider identities other than the method being removed, so removing a passkey leaves the
+-- count unchanged and removing the last provider yields zero.
 SELECT count(*) FROM user_identities
-WHERE user_id = $1;
+WHERE user_id = $1 AND id <> $2 AND provider_kind <> 'webauthn';
 
 -- name: DeleteUserIdentity :execrows
 DELETE FROM user_identities
