@@ -11,6 +11,7 @@ include tools/versions.mk
 GO ?= go
 GOLANGCI_LINT ?= golangci-lint
 KUSTOMIZE ?= kustomize
+YQ ?= yq
 KUBECONFORM ?= kubeconform
 HELM ?= helm
 DOCKER ?= docker
@@ -127,9 +128,11 @@ check-deploy: ## Render the Kubernetes base, validate every object, and check Cl
 	$(GO) run ./tools/checkclickhouse < "$$rendered"
 
 .PHONY: check-deploy-local
-check-deploy-local: ## Render and validate the local k3d overlay
+check-deploy-local: ## Render and validate the local k3d overlay, and its scheduler DNS
 	@$(KUSTOMIZE) build --enable-helm --helm-command $(HELM) deploy/local \
 		| $(KUBECONFORM) -strict -summary -ignore-missing-schemas
+	@$(KUSTOMIZE) build --enable-helm --helm-command $(HELM) deploy/local \
+		| YQ=$(YQ) tools/check-scheduler-dns.sh local
 
 .PHONY: test
 test: ## Run unit tests with the race detector

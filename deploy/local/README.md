@@ -145,7 +145,9 @@ kubectl -n corbie exec deploy/unbound -- drill mail.corbie.internal A @127.0.0.1
 ```
 
 After adding a domain through the control plane (or seeding one), run `make dev-dns` so its
-customer-side records exist before the scheduler verifies it.
+customer-side records exist before the scheduler verifies it. The scheduler resolves through
+`unbound`, which caches no negative answers, so records published after a failed check are seen at
+the next one; `make check-deploy-local` fails if the overlay stops pointing it there.
 
 ## Notifications
 

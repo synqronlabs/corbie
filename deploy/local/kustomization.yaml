@@ -40,6 +40,22 @@ patches:
       - op: replace
         path: /spec/template/spec/containers/0/env/4/value
         value: http://openbao:8200
+  # The scheduler checks customers' DNS records through unbound, which caches no negative
+  # answers (dns.yaml), so a record published after a failed check is seen at the next one.
+  # k3d's CoreDNS is the fallback if unbound is down; unbound forwards cluster.local to it, and
+  # stubs corbie.internal to the local authoritative server. tools/check-scheduler-dns.sh holds
+  # every overlay to it.
+  - target: {kind: Deployment, name: scheduler}
+    patch: |-
+      - op: add
+        path: /spec/template/spec/dnsPolicy
+        value: None
+      - op: add
+        path: /spec/template/spec/dnsConfig
+        value:
+          nameservers: [10.43.0.55, 10.43.0.10]
+          searches: [corbie.svc.cluster.local, svc.cluster.local, cluster.local]
+          options: [{name: ndots, value: "5"}]
   - target: {kind: Job, name: nats}
     patch: |-
       - op: replace
