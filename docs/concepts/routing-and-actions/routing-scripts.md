@@ -75,7 +75,7 @@ Helpers that never cause an effect:
 | `corbie.hash:sha256_hex(s)` | a hex digest |
 | `corbie.json:encode(t)`, `corbie.json:decode(s)` | JSON |
 
-Every string that reaches the wire (header values, reject text, object keys, HTTP bodies) is re-checked after the script returns: line breaks are refused and lengths are capped.
+Header values, reject and defer text, and object keys are re-checked after the script returns: line breaks are refused and lengths are capped. HTTP request bodies are only size-capped (see [Calling your service with `corbie.http`](#calling-your-service-with-corbiehttp)).
 
 ## Logging with `corbie.log`
 
@@ -108,7 +108,7 @@ function handle(mail, corbie)
 end
 ```
 
-The URL is always the endpoint's own; the script chooses the method, query, body, and allowlisted headers. Requests are signed exactly like webhooks, so you verify them the same way ([Webhook Endpoints & Signatures](../webhooks-and-events/webhooks.md)). To call a third-party API that authenticates with a key instead, store the key on the endpoint ([Calling a third-party API](../webhooks-and-events/webhooks.md#calling-a-third-party-api)); the script never sees it. At most 2 calls per message, each with a `timeout_ms` of up to 800 (default 100); a transport failure is `r.error`, never an exception, and a failing endpoint trips a circuit breaker so it degrades to your `error` branch quickly. When one inbound message goes to several recipients on the same listener, an identical call (same endpoint, method, headers, query, and body) reaches your endpoint once and every recipient gets that answer; the repeats are marked `cached` in `http_calls`. If your endpoint needs one call per recipient, include `mail.envelope.rcpt` in the body or a header. Your endpoint becomes part of your mail path, so prefer `corbie.defer` as the failure branch.
+The URL is always the endpoint's own; the script chooses the method, query, body, and allowlisted headers. Requests are signed exactly like webhooks, so you verify them the same way ([Webhook Endpoints & Signatures](../webhooks-and-events/webhooks.md)). To call a third-party API that authenticates with a key instead, store the key on the endpoint ([Calling a third-party API](../webhooks-and-events/webhooks.md#calling-a-third-party-api)); the script never sees it. At most 2 calls each time the script runs (once per message on a submission listener, once per recipient on an MTA listener), each with a `timeout_ms` of up to 800 (default 100); a transport failure is `r.error`, never an exception, and a failing endpoint trips a circuit breaker so it degrades to your `error` branch quickly. When one inbound message goes to several recipients on the same listener, an identical call (same endpoint, method, headers, query, and body) reaches your endpoint once and every recipient gets that answer; the repeats are marked `cached` in `http_calls`. If your endpoint needs one call per recipient, include `mail.envelope.rcpt` in the body or a header. Request bodies total at most 32 KiB per run and are sent byte for byte: line breaks and other bytes are not refused or escaped. Values from the message, such as `mail.headers` or the envelope, are chosen by the sender, so build JSON bodies with `corbie.json:encode` rather than joining strings, and escape them yourself if your endpoint reads its input line by line. Your endpoint becomes part of your mail path, so prefer `corbie.defer` as the failure branch.
 
 ## Failures
 
