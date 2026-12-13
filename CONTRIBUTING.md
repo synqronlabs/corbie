@@ -76,16 +76,22 @@ When you rename or remove something, search the documentation for every referenc
 
 ## Checks
 
-Run these before opening a pull request, and say in the pull request which you ran:
+Run `make check` before opening a pull request; continuous integration runs the same target. It
+runs, in order:
 
 ```sh
-make fmt              # gofmt and goimports
-make lint             # golangci-lint, including the dependency rules
-make check-boundary   # the terms the open core must not name
-make test             # unit tests with the race detector
+make fmt-check            # gofmt and goimports; `make fmt` fixes what it reports
+make lint                 # golangci-lint, including the dependency rules
+make lint-proto           # buf lint over the protobuf sources
+make lint-limits          # the function limits in docs/style.md
+make check-boundary       # the terms the open core must not name
+make check-mod            # go.mod and go.sum are tidy
+make check-deploy         # the Kubernetes base renders into valid objects
+make check-deploy-local   # so does the local overlay
+make test                 # unit tests with the race detector
 ```
 
-Run `make test-integration` (it needs Docker) when the change touches the database, the bus, or a
+Say in the pull request which checks you ran. Run `make test-integration` (it needs Docker) when the change touches the database, the bus, or a
 service's wiring, and `make check-deploy` when it touches `deploy/`. Do not skip, weaken, or delete a
 test to make a suite pass.
 

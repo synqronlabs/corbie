@@ -97,6 +97,11 @@ image: luabox-wasm sqlc proto openapi ## Build the corbie container image
 fmt: ## Format Go sources with gofmt and goimports
 	@$(GOLANGCI_LINT) fmt ./...
 
+.PHONY: fmt-check
+fmt-check: ## Fail if any Go source is not formatted
+	@out=$$($(GOLANGCI_LINT) fmt --diff ./...) || { echo "$$out"; exit 1; }; \
+		if [[ -n "$$out" ]]; then echo "$$out"; exit 1; fi
+
 # depguard expands $$gostd from the directories in $$GOROOT/src. Some distribution packages make
 # those directories symlinks, which leaves the list empty and makes every standard-library import
 # in mail/* fail; `go list std` fails the same way. Refuse to lint on such a toolchain.
@@ -111,9 +116,19 @@ check-toolchain:
 lint: check-toolchain ## Run golangci-lint, including the depguard dependency rules
 	@$(GOLANGCI_LINT) run ./...
 
+.PHONY: lint-limits
+lint-limits: ## Check the function limits in docs/style.md against .limits-baseline
+	@$(GOLANGCI_LINT) run -c .golangci-limits.yml --output.json.path stdout \
+		--output.text.path stderr --issues-exit-code 0 ./... 2>/dev/null \
+		| $(GO) run ./tools/checklimits -root $(CURDIR) -baseline $(CURDIR)/.limits-baseline
+
 .PHONY: check-boundary
 check-boundary: ## Fail if core names a commercial term
 	@$(GO) run ./tools/checkboundary
+
+.PHONY: check-mod
+check-mod: ## Fail if go.mod or go.sum is not tidy
+	@$(GO) mod tidy -diff
 
 # deploy/base and its Helm charts (deploy/base/helm) render into objects that are valid Kubernetes. Custom
 # resources (cert-manager, the ClickHouse operator) have no bundled schema and are skipped by kind.
@@ -141,6 +156,9 @@ test: ## Run unit tests with the race detector
 # One package at a time: every package starts its own containers, and a small or busy host starves
 # a package's container when several start together (store/spool's 100 MiB case was the first to
 # time out).
+.PHONY: check
+check: fmt-check lint lint-proto lint-limits check-boundary check-mod check-deploy check-deploy-local test ## Everything a pull request must pass, except integration tests
+
 .PHONY: test-integration
 test-integration: ## Run integration tests (testcontainers; needs Docker)
 	@$(GO) test -race -tags integration -p 1 ./...
