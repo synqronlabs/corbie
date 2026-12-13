@@ -14,7 +14,10 @@ schema, or anything touching security and workspace isolation are agreed in the 
 ## Contributor license agreement
 
 Contributions need a signed contributor license agreement. The first time you open a pull request, a
-bot asks you to sign it; the pull request can be merged once you have.
+bot asks you to sign the [individual agreement](legal/individual-cla.md); the pull request can be
+merged once you have. It licenses your contribution to Synqronlabs Private Limited, which
+publishes Corbie; you keep the copyright. If your employer owns what you write, it signs the
+[corporate agreement](legal/corporate-cla.md) and names you in it.
 
 ## Setting up
 
