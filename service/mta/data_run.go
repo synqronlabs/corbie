@@ -410,7 +410,8 @@ func (d *dataRun) handleSRSReturns(ctx context.Context) (bool, error) {
 // a whole-message rejection, and computes the accepted copy's digest.
 func (d *dataRun) resolveContexts(ctx context.Context) error {
 	s := d.s
-	contexts, err := s.resolveRecipientContexts(ctx, d.authResults, d.scans, d.parsedHeaders, messageFacts{
+	contexts, err := s.resolveRecipientContexts(ctx, d.scans, messageFacts{
+		headers: d.parsedHeaders, auth: d.authResults,
 		ref: d.transactionRef, headerBytes: d.headerBytes, bodyBytes: d.bodyBytes, has8Bit: d.bodyHas8Bit,
 		receivedAt: d.acceptedAt, bodyPath: d.bodyPath, content: mailfacts.ContentFromFile(d.parsedHeaders, func() (io.ReadCloser, error) {
 			return scratchfs.Open(s.scratchRoot(), d.bodyRelativePath)

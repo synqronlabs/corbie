@@ -85,39 +85,50 @@ func (v ravenAuthenticationVerifier) Verify(ctx context.Context, input authentic
 	}
 	spfReceived, spfDomain := spfResult.received, spfResult.domain
 
-	var (
-		dkimResults []dkim.Result
-		dkimErr     error
-		arcResult   *arc.Result
-		arcErr      error
-	)
+	var sigs signatureResults
 	if rawMessage != nil {
-		messageReader, err := rawMessage.Open()
-		if err != nil {
-			dkimErr = fmt.Errorf("open message source: %w", err)
-			arcErr = dkimErr
-		} else {
-			dkimResults, dkimErr = dkim.VerifyReader(ctx, v.resolver, messageReader)
-			arcResult, arcErr = (&arc.Verifier{Resolver: v.resolver}).VerifyReader(ctx, messageReader)
-			if closeErr := messageReader.Close(); closeErr != nil {
-				wrappedErr := fmt.Errorf("close message source: %w", closeErr)
-				if dkimErr == nil {
-					dkimErr = wrappedErr
-				}
-				if arcErr == nil {
-					arcErr = wrappedErr
-				}
-			}
-		}
+		sigs = v.verifySignatures(ctx, rawMessage)
 	}
-	dmarcCheck := verifyDMARC(ctx, v.resolver, fromHeader, spfReceived.Result, spfDomain, dkimResults)
+	dmarcCheck := verifyDMARC(ctx, v.resolver, fromHeader, spfReceived.Result, spfDomain, sigs.dkim)
 
 	return mailfacts.Auth{
 		SPF:   newSPFExpressionEnv(spfReceived, spfDomain, spfResult.explanation, spfResult.authentic, spfResult.err),
-		DKIM:  newDKIMExpressionEnv(fromHeader, dkimResults, dkimErr),
+		DKIM:  newDKIMExpressionEnv(fromHeader, sigs.dkim, sigs.dkimErr),
 		DMARC: newDMARCExpressionEnv(dmarcCheck),
-		ARC:   newARCExpressionEnv(arcResult, arcErr),
+		ARC:   newARCExpressionEnv(sigs.arc, sigs.arcErr),
 	}
+}
+
+// signatureResults are the message's DKIM and ARC verification results.
+type signatureResults struct {
+	dkim    []dkim.Result
+	dkimErr error
+	arc     *arc.Result
+	arcErr  error
+}
+
+// verifySignatures verifies the stored message's DKIM signatures and ARC chain. A failure to read
+// the message is each one's error.
+func (v ravenAuthenticationVerifier) verifySignatures(ctx context.Context, rawMessage rawMessageSource) signatureResults {
+	var sigs signatureResults
+	messageReader, err := rawMessage.Open()
+	if err != nil {
+		sigs.dkimErr = fmt.Errorf("open message source: %w", err)
+		sigs.arcErr = sigs.dkimErr
+		return sigs
+	}
+	sigs.dkim, sigs.dkimErr = dkim.VerifyReader(ctx, v.resolver, messageReader)
+	sigs.arc, sigs.arcErr = (&arc.Verifier{Resolver: v.resolver}).VerifyReader(ctx, messageReader)
+	if closeErr := messageReader.Close(); closeErr != nil {
+		wrappedErr := fmt.Errorf("close message source: %w", closeErr)
+		if sigs.dkimErr == nil {
+			sigs.dkimErr = wrappedErr
+		}
+		if sigs.arcErr == nil {
+			sigs.arcErr = wrappedErr
+		}
+	}
+	return sigs
 }
 
 type spfResolverAdapter struct {
@@ -449,19 +460,8 @@ func authorizeInboundDSN(mailFrom string, headers mail.Headers, auth mailfacts.A
 	if err != nil || strings.TrimSpace(parsed.LocalPart) == "" || strings.TrimSpace(parsed.Domain) == "" {
 		return inboundDSNAuthorization{}
 	}
-	for _, value := range headers.GetAll("Auto-Submitted") {
-		autoSubmitted := strings.ToLower(strings.TrimSpace(value))
-		if autoSubmitted != "" && autoSubmitted != "no" {
-			return inboundDSNAuthorization{}
-		}
-	}
-	for _, value := range headers.GetAll("Content-Type") {
-		if mediaType, params, parseErr := mime.ParseMediaType(value); parseErr == nil && strings.EqualFold(mediaType, "multipart/report") {
-			reportType := strings.ToLower(strings.TrimSpace(params["report-type"]))
-			if reportType == "delivery-status" || reportType == "global-delivery-status" {
-				return inboundDSNAuthorization{}
-			}
-		}
+	if isAutoSubmitted(headers) || isDeliveryStatusReport(headers) {
+		return inboundDSNAuthorization{}
 	}
 
 	mailFromDomain := normalizeAuthDomain(parsed.Domain)
@@ -476,6 +476,32 @@ func authorizeInboundDSN(mailFrom string, headers mail.Headers, auth mailfacts.A
 		}
 	}
 	return inboundDSNAuthorization{}
+}
+
+// isAutoSubmitted reports whether any Auto-Submitted header marks the message automatic.
+func isAutoSubmitted(headers mail.Headers) bool {
+	for _, value := range headers.GetAll("Auto-Submitted") {
+		autoSubmitted := strings.ToLower(strings.TrimSpace(value))
+		if autoSubmitted != "" && autoSubmitted != "no" {
+			return true
+		}
+	}
+	return false
+}
+
+// isDeliveryStatusReport reports whether the message is itself a delivery status notification.
+func isDeliveryStatusReport(headers mail.Headers) bool {
+	for _, value := range headers.GetAll("Content-Type") {
+		mediaType, params, err := mime.ParseMediaType(value)
+		if err != nil || !strings.EqualFold(mediaType, "multipart/report") {
+			continue
+		}
+		reportType := strings.ToLower(strings.TrimSpace(params["report-type"]))
+		if reportType == "delivery-status" || reportType == "global-delivery-status" {
+			return true
+		}
+	}
+	return false
 }
 
 func domainsAlign(left, right string) bool {

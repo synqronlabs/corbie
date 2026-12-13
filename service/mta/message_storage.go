@@ -196,35 +196,47 @@ func writeRawMessageToSpool(spoolRoot, relativePath string, headers ravenserver.
 	// client can retrieve is derived later, after the Authentication-Results
 	// prefix is known, by digestFileWithPrefix.
 	contentHash := sha256.New()
-	sink := io.MultiWriter(messageFile, contentHash)
-	trimmedHeaders := bytes.TrimRight(headers, "\r\n")
-	_, err = sink.Write(trimmedHeaders)
-	if err == nil {
-		_, err = io.WriteString(sink, "\r\n\r\n")
-	}
-	if err == nil {
-		_, err = io.Copy(sink, bodyFile)
-	}
-	if err == nil {
-		if syncErr := messageFile.Sync(); syncErr != nil {
-			err = fmt.Errorf("sync smtp mta message spool file %q: %w", resultPath, syncErr)
-		}
-	}
-	if closeErr := messageFile.Close(); closeErr != nil && err == nil {
-		err = fmt.Errorf("close smtp mta message spool file %q: %w", resultPath, closeErr)
-	}
-	if err == nil {
-		if syncErr := syncDirectoryTree(filepath.Dir(resultPath), cleanRoot); syncErr != nil {
-			err = syncErr
-		}
-	}
-	if err != nil {
-		os.Remove(resultPath) //nolint:errcheck
+	writeErr := writeHeadersAndBody(io.MultiWriter(messageFile, contentHash), headers, bodyFile)
+	if err := finishSpoolFile(messageFile, resultPath, cleanRoot, writeErr); err != nil {
 		return "", digest, fmt.Errorf("write smtp mta message spool file %q: %w", resultPath, err)
 	}
 
 	copy(digest[:], contentHash.Sum(nil))
 	return resultPath, digest, nil
+}
+
+// writeHeadersAndBody writes the header block, ending it with one blank line, then the body.
+func writeHeadersAndBody(w io.Writer, headers ravenserver.MessageHeaders, body io.Reader) error {
+	if _, err := w.Write(bytes.TrimRight(headers, "\r\n")); err != nil {
+		return err
+	}
+	if _, err := io.WriteString(w, "\r\n\r\n"); err != nil {
+		return err
+	}
+	_, err := io.Copy(w, body)
+	return err
+}
+
+// finishSpoolFile makes a written spool file durable: unless writeErr is set, it syncs the file,
+// closes it, and syncs its directories up to root. On any failure it removes the file and returns
+// the first error.
+func finishSpoolFile(f *os.File, path, root string, writeErr error) error {
+	err := writeErr
+	if err == nil {
+		if syncErr := f.Sync(); syncErr != nil {
+			err = fmt.Errorf("sync smtp mta message spool file %q: %w", path, syncErr)
+		}
+	}
+	if closeErr := f.Close(); closeErr != nil && err == nil {
+		err = fmt.Errorf("close smtp mta message spool file %q: %w", path, closeErr)
+	}
+	if err == nil {
+		err = syncDirectoryTree(filepath.Dir(path), root)
+	}
+	if err != nil {
+		os.Remove(path) //nolint:errcheck
+	}
+	return err
 }
 
 // copyRawMessageFileToSpool copies sourcePath into the task spool, prepending
@@ -266,22 +278,8 @@ func copyRawMessageFileToSpool(spoolRoot, relativePath, sourcePath string, prepe
 	}
 
 	total, copyErr := io.Copy(messageFile, io.MultiReader(bytes.NewReader(prepend), sourceFile))
-	if copyErr == nil {
-		if syncErr := messageFile.Sync(); syncErr != nil {
-			copyErr = fmt.Errorf("sync smtp mta message spool file %q: %w", resultPath, syncErr)
-		}
-	}
-	if closeErr := messageFile.Close(); closeErr != nil && copyErr == nil {
-		copyErr = fmt.Errorf("close smtp mta message spool file %q: %w", resultPath, closeErr)
-	}
-	if copyErr == nil {
-		if syncErr := syncDirectoryTree(filepath.Dir(resultPath), cleanRoot); syncErr != nil {
-			copyErr = syncErr
-		}
-	}
-	if copyErr != nil {
-		os.Remove(resultPath) //nolint:errcheck
-		return "", 0, fmt.Errorf("copy smtp mta message spool file %q: %w", resultPath, copyErr)
+	if err := finishSpoolFile(messageFile, resultPath, cleanRoot, copyErr); err != nil {
+		return "", 0, fmt.Errorf("copy smtp mta message spool file %q: %w", resultPath, err)
 	}
 
 	return resultPath, total, nil

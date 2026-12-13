@@ -245,7 +245,7 @@ func TestResolveRecipientContextsUsesProvidedParentContext(t *testing.T) {
 	scans, err := sess.startRecipientScans(parentCtx, fileMessageSource{})
 	require.NoError(t, err)
 	defer scans.stop()
-	_, err = sess.resolveRecipientContexts(parentCtx, mailfacts.Auth{}, scans, mail.Headers{}, messageFacts{})
+	_, err = sess.resolveRecipientContexts(parentCtx, scans, messageFacts{})
 	parentSpan.End()
 	require.NoError(t, err)
 
@@ -510,7 +510,7 @@ func TestResolveRecipientContextsStartsRoutingBudgetAfterScanning(t *testing.T) 
 	scans, err := sess.startRecipientScans(context.Background(), fileMessageSource{})
 	require.NoError(t, err)
 	defer scans.stop()
-	_, err = sess.resolveRecipientContexts(context.Background(), mailfacts.Auth{}, scans, mail.Headers{}, messageFacts{})
+	_, err = sess.resolveRecipientContexts(context.Background(), scans, messageFacts{})
 	require.NoError(t, err)
 	require.False(t, scanner.scannedAt.IsZero())
 	assert.GreaterOrEqual(t, router.deadline.Sub(scanner.scannedAt), mailpolicy.TransactionBudget-time.Millisecond,
@@ -645,12 +645,12 @@ func TestRecipientFactsShareOneContentPerMessage(t *testing.T) {
 	listener := db.Listener{ID: uuid.New(), ListenerType: "mta", ScriptBodyAccess: true}
 	for _, address := range []string{"a@example.test", "b@example.test"} {
 		facts, err := sess.recipientFacts(context.Background(), acceptedRecipient{address: address, route: db.InboundRoute{TenantID: uuid.New()}},
-			listener, mail.Headers{}, mailfacts.Auth{}, mailfacts.Verdicts{}, message)
+			listener, mailfacts.Verdicts{}, message)
 		require.NoError(t, err)
 		assert.Same(t, content, facts.Content)
 	}
 	withoutAccess, err := sess.recipientFacts(context.Background(), acceptedRecipient{address: "c@example.test"},
-		db.Listener{ID: uuid.New(), ListenerType: "mta"}, mail.Headers{}, mailfacts.Auth{}, mailfacts.Verdicts{}, message)
+		db.Listener{ID: uuid.New(), ListenerType: "mta"}, mailfacts.Verdicts{}, message)
 	require.NoError(t, err)
 	assert.Nil(t, withoutAccess.Content)
 }

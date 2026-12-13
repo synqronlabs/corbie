@@ -38,17 +38,9 @@ func copyEditedMessageToSpool(spoolRoot, relativePath, sourcePath string, prepen
 	}
 	defer func() { _ = source.Close() }()
 
-	head := make([]byte, maxEditableHeaderBlock)
-	n, err := io.ReadFull(source, head)
-	if err != nil && !errors.Is(err, io.ErrUnexpectedEOF) && !errors.Is(err, io.EOF) {
-		return "", 0, fmt.Errorf("read smtp mta message headers %q: %w", sourcePath, err)
-	}
-	head = head[:n]
-	// A short read means the whole message is in head, so a message without a
-	// blank line is all headers rather than an oversized header block.
-	headerEnd, separator := findHeaderEnd(head, n < maxEditableHeaderBlock)
-	if headerEnd < 0 {
-		return "", 0, fmt.Errorf("smtp mta message %q header block exceeds %d bytes", sourcePath, maxEditableHeaderBlock)
+	head, headerEnd, separator, err := readHeaderBlock(source, sourcePath)
+	if err != nil {
+		return "", 0, err
 	}
 	block := head[:headerEnd]
 	if len(block) > 0 && block[len(block)-1] != '\n' {
@@ -70,27 +62,7 @@ func copyEditedMessageToSpool(spoolRoot, relativePath, sourcePath string, prepen
 	if err != nil {
 		return "", 0, fmt.Errorf("create smtp mta message spool file %q: %w", resultPath, err)
 	}
-	total := int64(0)
-	write := func(data []byte) error {
-		written, err := out.Write(data)
-		total += int64(written)
-		return err
-	}
-	err = write(prepend)
-	if err == nil {
-		err = write(edited)
-	}
-	if err == nil {
-		err = write(separator)
-	}
-	if err == nil {
-		err = write(head[headerEnd+len(separator):])
-	}
-	if err == nil {
-		var copied int64
-		copied, err = io.Copy(out, source)
-		total += copied
-	}
+	total, err := writeParts(out, source, prepend, edited, separator, head[headerEnd+len(separator):])
 	if closeErr := out.Close(); closeErr != nil && err == nil {
 		err = closeErr
 	}
@@ -99,6 +71,38 @@ func copyEditedMessageToSpool(spoolRoot, relativePath, sourcePath string, prepen
 		return "", 0, fmt.Errorf("write edited smtp mta message %q: %w", resultPath, err)
 	}
 	return resultPath, total, nil
+}
+
+// readHeaderBlock reads up to maxEditableHeaderBlock bytes of source and finds where its header
+// block ends: the bytes read, the header block's length, and the separator after it.
+func readHeaderBlock(source io.Reader, sourcePath string) ([]byte, int, []byte, error) {
+	head := make([]byte, maxEditableHeaderBlock)
+	n, err := io.ReadFull(source, head)
+	if err != nil && !errors.Is(err, io.ErrUnexpectedEOF) && !errors.Is(err, io.EOF) {
+		return nil, 0, nil, fmt.Errorf("read smtp mta message headers %q: %w", sourcePath, err)
+	}
+	head = head[:n]
+	// A short read means the whole message is in head, so a message without a
+	// blank line is all headers rather than an oversized header block.
+	headerEnd, separator := findHeaderEnd(head, n < maxEditableHeaderBlock)
+	if headerEnd < 0 {
+		return nil, 0, nil, fmt.Errorf("smtp mta message %q header block exceeds %d bytes", sourcePath, maxEditableHeaderBlock)
+	}
+	return head, headerEnd, separator, nil
+}
+
+// writeParts writes each part, then the rest of rest, and returns the bytes written.
+func writeParts(out io.Writer, rest io.Reader, parts ...[]byte) (int64, error) {
+	var total int64
+	for _, part := range parts {
+		written, err := out.Write(part)
+		total += int64(written)
+		if err != nil {
+			return total, err
+		}
+	}
+	copied, err := io.Copy(out, rest)
+	return total + copied, err
 }
 
 // findHeaderEnd returns the offset of the blank line that ends the header

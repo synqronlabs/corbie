@@ -58,30 +58,8 @@ func buildAutoReplyPublishTask(
 	if routes == nil {
 		return autoReplyBuildResult{}, fmt.Errorf("smtp mta inbound route resolver is nil")
 	}
-
-	payload, err := actionvalidation.DecodePayload[actionvalidation.AutoReplyPayload](actionAutoReply, input.routingDecision.TerminalActionPayload)
+	templateRef, templateRow, err := loadAutoReplyTemplate(ctx, routes, input)
 	if err != nil {
-		return autoReplyBuildResult{}, fmt.Errorf("decode %s action payload: %w", actionAutoReply, err)
-	}
-	templateRef, err := actionvalidation.ValidateAutoReplyPayload(payload)
-	if err != nil {
-		return autoReplyBuildResult{}, fmt.Errorf("validate %s action payload: %w", actionAutoReply, err)
-	}
-
-	templateRow, err := routes.GetAutoReplyTemplateByRef(ctx, db.GetAutoReplyTemplateByRefParams{
-		TenantID:    input.recipient.route.TenantID,
-		TemplateRef: templateRef,
-	})
-	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return autoReplyBuildResult{}, fmt.Errorf("lookup auto reply template %q: %w", templateRef, err)
-		}
-		return autoReplyBuildResult{}, fmt.Errorf("lookup auto reply template %q: %w", templateRef, err)
-	}
-	if templateRow.IsActive != nil && !*templateRow.IsActive {
-		return autoReplyBuildResult{}, fmt.Errorf("auto reply template %q is inactive", templateRef)
-	}
-	if err := validateAutoReplyTemplateSize(templateRow); err != nil {
 		return autoReplyBuildResult{}, err
 	}
 
@@ -104,47 +82,84 @@ func buildAutoReplyPublishTask(
 		return autoReplyBuildResult{suppressionReason: "sender_matches_reply_address"}, nil
 	}
 
-	templateData := newAutoReplyTemplateData(input.acceptedAt, originalHeaders, originalMailFrom, inboundRecipient)
-	renderedSubject, err := renderAutoReplyTextTemplate(templateRow.Subject, templateData)
-	if err != nil {
-		return autoReplyBuildResult{}, fmt.Errorf("render auto reply subject: %w", err)
-	}
-	renderedTextBody, err := renderAutoReplyOptionalTextTemplate(templateRow.TextBody, templateData)
-	if err != nil {
-		return autoReplyBuildResult{}, fmt.Errorf("render auto reply text body: %w", err)
-	}
-	renderedHTMLBody, err := renderAutoReplyOptionalHTMLTemplate(templateRow.HtmlBody, templateData)
-	if err != nil {
-		return autoReplyBuildResult{}, fmt.Errorf("render auto reply html body: %w", err)
-	}
-	renderedHeaders, err := renderAutoReplyHeaders(templateRow.Headers, templateData)
+	content, err := renderAutoReply(templateRow, newAutoReplyTemplateData(input.acceptedAt, originalHeaders, originalMailFrom, inboundRecipient))
 	if err != nil {
 		return autoReplyBuildResult{}, err
 	}
-
-	headerBlock, body, bodyType, requiresUTF8, err := buildAutoReplyMessage(
-		input.acceptedAt,
-		fromAddress,
-		replyRecipient,
-		renderedSubject,
-		renderedTextBody,
-		renderedHTMLBody,
-		renderedHeaders,
-		originalHeaders,
-	)
+	headerBlock, body, bodyType, requiresUTF8, err := buildAutoReplyMessage(input.acceptedAt, fromAddress, replyRecipient, content, originalHeaders)
 	if err != nil {
 		return autoReplyBuildResult{}, err
 	}
+	task, err := autoReplyTask(input, replyRecipient, signingDomain, buildRawMessage(headerBlock, body), bodyType, requiresUTF8)
+	if err != nil {
+		return autoReplyBuildResult{}, err
+	}
+	return autoReplyBuildResult{
+		task:             task,
+		templateRef:      templateRef,
+		senderAddress:    fromAddress,
+		recipientAddress: replyRecipient,
+	}, nil
+}
 
+// loadAutoReplyTemplate resolves the action's template in the recipient's tenant; it must be
+// active and within the size limits.
+func loadAutoReplyTemplate(ctx context.Context, routes inboundRouteResolver, input mtaTaskInput) (string, db.AutoReplyTemplate, error) {
+	payload, err := actionvalidation.DecodePayload[actionvalidation.AutoReplyPayload](actionAutoReply, input.routingDecision.TerminalActionPayload)
+	if err != nil {
+		return "", db.AutoReplyTemplate{}, fmt.Errorf("decode %s action payload: %w", actionAutoReply, err)
+	}
+	templateRef, err := actionvalidation.ValidateAutoReplyPayload(payload)
+	if err != nil {
+		return "", db.AutoReplyTemplate{}, fmt.Errorf("validate %s action payload: %w", actionAutoReply, err)
+	}
+	templateRow, err := routes.GetAutoReplyTemplateByRef(ctx, db.GetAutoReplyTemplateByRefParams{
+		TenantID:    input.recipient.route.TenantID,
+		TemplateRef: templateRef,
+	})
+	if err != nil {
+		return "", db.AutoReplyTemplate{}, fmt.Errorf("lookup auto reply template %q: %w", templateRef, err)
+	}
+	if templateRow.IsActive != nil && !*templateRow.IsActive {
+		return "", db.AutoReplyTemplate{}, fmt.Errorf("auto reply template %q is inactive", templateRef)
+	}
+	if err := validateAutoReplyTemplateSize(templateRow); err != nil {
+		return "", db.AutoReplyTemplate{}, err
+	}
+	return templateRef, templateRow, nil
+}
+
+func renderAutoReply(templateRow db.AutoReplyTemplate, data map[string]any) (autoReplyContent, error) {
+	subject, err := renderAutoReplyTextTemplate(templateRow.Subject, data)
+	if err != nil {
+		return autoReplyContent{}, fmt.Errorf("render auto reply subject: %w", err)
+	}
+	textBody, err := renderAutoReplyOptionalTextTemplate(templateRow.TextBody, data)
+	if err != nil {
+		return autoReplyContent{}, fmt.Errorf("render auto reply text body: %w", err)
+	}
+	htmlBody, err := renderAutoReplyOptionalHTMLTemplate(templateRow.HtmlBody, data)
+	if err != nil {
+		return autoReplyContent{}, fmt.Errorf("render auto reply html body: %w", err)
+	}
+	headers, err := renderAutoReplyHeaders(templateRow.Headers, data)
+	if err != nil {
+		return autoReplyContent{}, err
+	}
+	return autoReplyContent{subject: subject, textBody: textBody, htmlBody: htmlBody, headers: headers}, nil
+}
+
+// autoReplyTask spools the reply and builds its egress task: system traffic, from the null
+// reverse path, signed for the template's sending domain.
+func autoReplyTask(input mtaTaskInput, replyRecipient, signingDomain string, rawMessage []byte, bodyType ravenserver.BodyType, requiresUTF8 bool) (egressPublishTask, error) {
 	taskID := input.taskID("smtp", events.TerminalActionType_TERMINAL_ACTION_TYPE_AUTO_REPLY.String(), replyRecipient)
-
 	tempMessagePath, _, _, err := streamBodyToSpool(
 		input.scratchRoot(),
 		mtaMessageScratchRelativePath(input.sessionID, input.acceptedAt),
-		bytes.NewReader(buildRawMessage(headerBlock, body)),
+		bytes.NewReader(rawMessage),
 	)
 	if err != nil {
-		return autoReplyBuildResult{}, fmt.Errorf("spool auto reply message: %w", err)
+		return egressPublishTask{}, fmt.Errorf("spool auto reply message: %w", err)
 	}
 	defer removeScratchFiles([]string{tempMessagePath})
 
@@ -166,16 +181,14 @@ func buildAutoReplyPublishTask(
 
 	payloadMessage, err := replyInput.payload(taskID)
 	if err != nil {
-		return autoReplyBuildResult{}, fmt.Errorf("build auto reply payload: %w", err)
+		return egressPublishTask{}, fmt.Errorf("build auto reply payload: %w", err)
 	}
-
 	delivery := &smtpDelivery{terminalActionType: events.TerminalActionType_TERMINAL_ACTION_TYPE_AUTO_REPLY}
 	deliveryTarget, err := delivery.deliveryTarget()
 	if err != nil {
 		removeScratchFiles([]string{payloadMessage.GetSpoolKey()})
-		return autoReplyBuildResult{}, fmt.Errorf("resolve auto reply delivery target: %w", err)
+		return egressPublishTask{}, fmt.Errorf("resolve auto reply delivery target: %w", err)
 	}
-
 	task := &events.SmtpEgressTask{
 		Metadata:              replyInput.metadata(taskID),
 		Payload:               payloadMessage,
@@ -183,13 +196,7 @@ func buildAutoReplyPublishTask(
 		SigningPolicy:         events.SmtpSigningPolicy_SMTP_SIGNING_POLICY_STANDARD,
 		StandardSigningDomain: signingDomain,
 	}
-
-	return autoReplyBuildResult{
-		task:             newSMTPPublishTask(task, delivery, replyInput.listener.StreamType),
-		templateRef:      templateRef,
-		senderAddress:    fromAddress,
-		recipientAddress: replyRecipient,
-	}, nil
+	return newSMTPPublishTask(task, delivery, replyInput.listener.StreamType), nil
 }
 
 func automatedMessageSuppressionReason(headers mail.Headers) string {
@@ -461,17 +468,23 @@ func renderAutoReplyHeaders(raw []byte, data map[string]any) (mail.Headers, erro
 	return renderedHeaders, nil
 }
 
+// autoReplyContent is a template rendered for one message: the subject, the text and HTML bodies
+// (either may be absent), and the template's extra headers.
+type autoReplyContent struct {
+	subject  string
+	textBody *string
+	htmlBody *string
+	headers  mail.Headers
+}
+
 func buildAutoReplyMessage(
 	acceptedAt time.Time,
 	fromAddress string,
 	toAddress string,
-	subject string,
-	textBody *string,
-	htmlBody *string,
-	additionalHeaders mail.Headers,
+	content autoReplyContent,
 	originalHeaders mail.Headers,
 ) ([]byte, []byte, ravenserver.BodyType, bool, error) {
-	trimmedSubject := strings.TrimSpace(subject)
+	trimmedSubject := strings.TrimSpace(content.subject)
 	if trimmedSubject == "" {
 		return nil, nil, ravenserver.Body7Bit, false, fmt.Errorf("auto reply subject is empty")
 	}
@@ -479,7 +492,7 @@ func buildAutoReplyMessage(
 		return nil, nil, ravenserver.Body7Bit, false, fmt.Errorf("auto reply subject must not contain line breaks")
 	}
 
-	body, contentType, contentTransferEncoding, bodyType, err := buildAutoReplyBody(textBody, htmlBody)
+	body, contentType, contentTransferEncoding, bodyType, err := buildAutoReplyBody(content.textBody, content.htmlBody)
 	if err != nil {
 		return nil, nil, ravenserver.Body7Bit, false, err
 	}
@@ -502,7 +515,7 @@ func buildAutoReplyMessage(
 			mail.Header{Name: "References", Value: originalMessageID},
 		)
 	}
-	headers = append(headers, additionalHeaders...)
+	headers = append(headers, content.headers...)
 	messageID, err := generateAutoReplyMessageID(fromAddress)
 	if err != nil {
 		return nil, nil, ravenserver.Body7Bit, false, err

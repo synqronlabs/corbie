@@ -198,8 +198,19 @@ func (a *mtaApp) openService(ctx context.Context, cfg *config.App, boot *config.
 		return fmt.Errorf("resolve rspamd config: %w", err)
 	}
 	feedbackCfg := config.ResolveSMTPFeedbackIngress(cfg.SMTPFeedback)
-	a.service, err = mta.New(ctx, a.logger, boot, a.provider, queries, a.bus, mtaCfg,
-		mta.Acceptance{Config: acceptCfg, Acceptor: acceptor}, rspamdCfg, feedbackCfg, scripts, notifications)
+	a.service, err = mta.New(ctx, mta.Options{
+		Logger:        a.logger,
+		Bootstrap:     boot,
+		Secrets:       a.provider,
+		Queries:       queries,
+		Publisher:     a.bus,
+		Listener:      mtaCfg,
+		Acceptance:    mta.Acceptance{Config: acceptCfg, Acceptor: acceptor},
+		Rspamd:        rspamdCfg,
+		Feedback:      feedbackCfg,
+		Scripts:       scripts,
+		Notifications: notifications,
+	})
 	if err != nil {
 		return fmt.Errorf("create smtp mta service: %w", err)
 	}

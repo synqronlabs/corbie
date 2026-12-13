@@ -132,8 +132,14 @@ func runMTACharacterization(t *testing.T, tc charCase) {
 	} else {
 		opts = append(opts, func(o *serviceOptions) { o.scripts = routingtest.Default{} })
 	}
-	svc, err := newService(slog.New(slog.DiscardHandler), config.SMTPMTA{Domain: "mx.corbie.test", Addr: "127.0.0.1:2525"},
-		charTLSConfig(t), scratchDir, store, recorder, nil, nil, config.SMTPFeedback{}, opts...)
+	svc, err := newService(serviceParts{
+		logger:      slog.New(slog.DiscardHandler),
+		listenerCfg: config.SMTPMTA{Domain: "mx.corbie.test", Addr: "127.0.0.1:2525"},
+		tlsConfig:   charTLSConfig(t),
+		scratchDir:  scratchDir,
+		routes:      store,
+		pub:         recorder,
+	}, opts...)
 	if err != nil {
 		t.Fatal(err)
 	}

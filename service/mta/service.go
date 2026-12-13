@@ -105,83 +105,71 @@ type Acceptance struct {
 	Acceptor *accept.Acceptor
 }
 
-// New constructs the STARTTLS-enabled inbound MTA service. scripts evaluates listener routing
-// scripts; without it every normal recipient defers with 451.
-func New(ctx context.Context, logger *slog.Logger, boot *config.Bootstrap, secretProvider config.SecretProvider, queries db.Querier, pub messaging.Publisher, listenerCfg config.SMTPMTA, acceptance Acceptance, rspamdCfg config.Rspamd, feedbackCfg config.SMTPFeedback, scripts *routingruntime.Runtime, notificationOptions ...mailnotify.ProducerOptions) (*Service, error) {
-	if boot == nil {
-		return nil, fmt.Errorf("smtp mta: bootstrap config is nil")
+// Options are what New needs to run the MTA listener.
+type Options struct {
+	Logger    *slog.Logger
+	Bootstrap *config.Bootstrap
+	Secrets   config.SecretProvider
+	Queries   db.Querier
+	Publisher messaging.Publisher
+	Listener  config.SMTPMTA
+	// Acceptance is required.
+	Acceptance Acceptance
+	Rspamd     config.Rspamd
+	Feedback   config.SMTPFeedback
+	// Scripts evaluates listener routing scripts; without it every normal recipient defers with 451.
+	Scripts       *routingruntime.Runtime
+	Notifications mailnotify.ProducerOptions
+}
+
+func (o Options) validate() error {
+	switch {
+	case o.Bootstrap == nil:
+		return fmt.Errorf("smtp mta: bootstrap config is nil")
+	case o.Secrets == nil:
+		return fmt.Errorf("smtp mta: secret provider is nil")
+	case o.Queries == nil:
+		return fmt.Errorf("smtp mta: database queries are nil")
+	case o.Publisher == nil:
+		return fmt.Errorf("smtp mta: egress publisher is nil")
+	case o.Acceptance.Acceptor == nil:
+		return fmt.Errorf("smtp mta: acceptor is nil")
 	}
-	if secretProvider == nil {
-		return nil, fmt.Errorf("smtp mta: secret provider is nil")
+	return nil
+}
+
+// New constructs the STARTTLS-enabled inbound MTA service.
+func New(ctx context.Context, opts Options) (*Service, error) {
+	if err := opts.validate(); err != nil {
+		return nil, err
 	}
-	if queries == nil {
-		return nil, fmt.Errorf("smtp mta: database queries are nil")
-	}
-	if pub == nil {
-		return nil, fmt.Errorf("smtp mta: egress publisher is nil")
-	}
-	if acceptance.Acceptor == nil {
-		return nil, fmt.Errorf("smtp mta: acceptor is nil")
-	}
+	logger := opts.Logger
 	if logger == nil {
 		logger = slog.Default()
 	}
 	logger = logger.With("component", "smtp_mta")
-	resolvedListenerCfg, err := config.ResolveSMTPMTA(listenerCfg)
+	resolvedListenerCfg, err := config.ResolveSMTPMTA(opts.Listener)
 	if err != nil {
 		return nil, fmt.Errorf("smtp mta: listener config: %w", err)
 	}
 
 	tracer := otel.Tracer(instrumentationName)
-	tlsReloader, err := tlsreload.New(ctx, tlsreload.Options{
-		Hostname:        resolvedListenerCfg.Domain,
-		RefreshInterval: time.Duration(resolvedListenerCfg.TLS.RefreshIntervalSeconds) * time.Second,
-		LoadSecret: func(ctx context.Context) (map[string]any, error) {
-			secretData, err := config.ReadTLSSecret(ctx, secretProvider, "smtp-mta", resolvedListenerCfg.TLS.SecretPath)
-			if err != nil {
-				return nil, fmt.Errorf("read tls secret %q: %w", resolvedListenerCfg.TLS.SecretPath, err)
-			}
-			return secretData, nil
-		},
-		Logger: logger.With("component", "tls_certificate"),
-		Tracer: tracer,
-	})
+	tlsReloader, err := newTLSReloader(ctx, opts.Secrets, resolvedListenerCfg, logger, tracer)
 	if err != nil {
 		return nil, fmt.Errorf("smtp mta: tls config: %w", err)
 	}
-	acceptCfg, err := config.ResolveAccept(acceptance.Config)
+	acceptCfg, err := config.ResolveAccept(opts.Acceptance.Config)
 	if err != nil {
 		return nil, fmt.Errorf("smtp mta: accept config: %w", err)
 	}
-	rspamdCfg, err = config.ResolveRspamd(rspamdCfg)
+	scanner, err := newScannerFromConfig(opts.Rspamd)
 	if err != nil {
-		return nil, fmt.Errorf("smtp mta: rspamd config: %w", err)
+		return nil, err
 	}
-
-	var scanner verdictScanner
-	if rspamdCfg.Enabled {
-		client, err := rspamd.New(rspamd.Config{
-			Addr:           rspamdCfg.Addr,
-			ControllerAddr: rspamdCfg.ControllerAddr,
-			Timeout:        time.Duration(rspamdCfg.TimeoutSeconds) * time.Second,
-			TLSCAFile:      rspamdCfg.TLSCAFile,
-		})
-		if err != nil {
-			return nil, fmt.Errorf("smtp mta: rspamd client: %w", err)
-		}
-		scanner = newVerdictScanner(client)
-	}
-
-	cachedQueries := newCachedInboundRouteResolver(queries)
-	rateLimiter, err := newAdmissionLimiterFromConfig(ctx, resolvedListenerCfg.RateLimits)
+	admission, err := newAdmission(ctx, opts.Queries, resolvedListenerCfg.RateLimits)
 	if err != nil {
-		return nil, fmt.Errorf("smtp mta: rate limiter: %w", err)
+		return nil, err
 	}
-	policyResolver := newDBMTARateLimitPolicyResolver(
-		queries,
-		resolvedListenerCfg.RateLimits.DefaultPolicy,
-		time.Duration(resolvedListenerCfg.RateLimits.PolicyCacheTTLSeconds)*time.Second,
-	)
 	forwardingSRS, err := newForwardingSRSValidator(acceptCfg.PlatformSigning)
 	if err != nil {
 		return nil, fmt.Errorf("smtp mta: forwarding SRS: %w", err)
@@ -190,21 +178,23 @@ func New(ctx context.Context, logger *slog.Logger, boot *config.Bootstrap, secre
 		return nil, fmt.Errorf("smtp mta: forwarding SRS is not configured")
 	}
 	service, err := newService(
-		logger,
-		resolvedListenerCfg,
-		tlsReloader.TLSConfig(),
-		acceptCfg.Scratch.Dir,
-		cachedQueries,
-		pub,
-		tracer,
-		scanner,
-		config.ResolveSMTPFeedbackIngress(feedbackCfg),
-		withRateLimits(rateLimiter, policyResolver, resolvedListenerCfg.RateLimits),
+		serviceParts{
+			logger:      logger,
+			listenerCfg: resolvedListenerCfg,
+			tlsConfig:   tlsReloader.TLSConfig(),
+			scratchDir:  acceptCfg.Scratch.Dir,
+			routes:      newCachedInboundRouteResolver(opts.Queries),
+			pub:         opts.Publisher,
+			tracer:      tracer,
+			verdicts:    scanner,
+			feedbackCfg: config.ResolveSMTPFeedbackIngress(opts.Feedback),
+		},
+		admission,
 		withForwardingSRS(forwardingSRS, acceptCfg.PlatformSigning.Domain),
-		withAcceptor(acceptance.Acceptor),
+		withAcceptor(opts.Acceptance.Acceptor),
 		withCapacity(acceptCfg.MaxSessions, acceptCfg.Scratch.MaxBytes),
-		withNotifications(firstNotificationOptions(notificationOptions)),
-		withScripts(scripts),
+		withNotifications(opts.Notifications),
+		withScripts(opts.Scripts),
 	)
 	if err != nil {
 		return nil, err
@@ -212,6 +202,59 @@ func New(ctx context.Context, logger *slog.Logger, boot *config.Bootstrap, secre
 	service.tlsReloader = tlsReloader
 	tlsReloader.Start(ctx)
 	return service, nil
+}
+
+// newTLSReloader loads the listener's certificate from its secret and keeps it current.
+func newTLSReloader(ctx context.Context, secretProvider config.SecretProvider, listenerCfg config.SMTPMTA, logger *slog.Logger, tracer trace.Tracer) (*tlsreload.Reloader, error) {
+	return tlsreload.New(ctx, tlsreload.Options{
+		Hostname:        listenerCfg.Domain,
+		RefreshInterval: time.Duration(listenerCfg.TLS.RefreshIntervalSeconds) * time.Second,
+		LoadSecret: func(ctx context.Context) (map[string]any, error) {
+			secretData, err := config.ReadTLSSecret(ctx, secretProvider, "smtp-mta", listenerCfg.TLS.SecretPath)
+			if err != nil {
+				return nil, fmt.Errorf("read tls secret %q: %w", listenerCfg.TLS.SecretPath, err)
+			}
+			return secretData, nil
+		},
+		Logger: logger.With("component", "tls_certificate"),
+		Tracer: tracer,
+	})
+}
+
+// newScannerFromConfig returns the Rspamd verdict scanner, or nil when scanning is off.
+func newScannerFromConfig(rspamdCfg config.Rspamd) (verdictScanner, error) {
+	rspamdCfg, err := config.ResolveRspamd(rspamdCfg)
+	if err != nil {
+		return nil, fmt.Errorf("smtp mta: rspamd config: %w", err)
+	}
+	if !rspamdCfg.Enabled {
+		return nil, nil
+	}
+	client, err := rspamd.New(rspamd.Config{
+		Addr:           rspamdCfg.Addr,
+		ControllerAddr: rspamdCfg.ControllerAddr,
+		Timeout:        time.Duration(rspamdCfg.TimeoutSeconds) * time.Second,
+		TLSCAFile:      rspamdCfg.TLSCAFile,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("smtp mta: rspamd client: %w", err)
+	}
+	return newVerdictScanner(client), nil
+}
+
+// newAdmission returns the option that applies the configured rate limits, with policies read
+// from the database.
+func newAdmission(ctx context.Context, queries db.Querier, rateLimits config.SMTPMTARateLimits) (serviceOption, error) {
+	rateLimiter, err := newAdmissionLimiterFromConfig(ctx, rateLimits)
+	if err != nil {
+		return nil, fmt.Errorf("smtp mta: rate limiter: %w", err)
+	}
+	policyResolver := newDBMTARateLimitPolicyResolver(
+		queries,
+		rateLimits.DefaultPolicy,
+		time.Duration(rateLimits.PolicyCacheTTLSeconds)*time.Second,
+	)
+	return withRateLimits(rateLimiter, policyResolver, rateLimits), nil
 }
 
 type serviceOption func(*serviceOptions)
@@ -261,13 +304,6 @@ func withAuthenticationVerifier(verifier authenticationVerifier) serviceOption {
 	}
 }
 
-func firstNotificationOptions(options []mailnotify.ProducerOptions) mailnotify.ProducerOptions {
-	if len(options) == 0 {
-		return mailnotify.ProducerOptions{}
-	}
-	return options[0]
-}
-
 func withNotifications(options mailnotify.ProducerOptions) serviceOption {
 	return func(opts *serviceOptions) { opts.notifications = options }
 }
@@ -292,44 +328,51 @@ func tenantSuspensionStoreFromRoutes(routes inboundRouteResolver) tenantSuspensi
 	return state
 }
 
-func newService(
-	logger *slog.Logger,
-	listenerCfg config.SMTPMTA,
-	tlsConfig *tls.Config,
-	scratchDir string,
-	routes inboundRouteResolver,
-	pub messaging.Publisher,
-	tracer trace.Tracer,
-	verdicts verdictScanner,
-	feedbackCfg config.SMTPFeedback,
-	opts ...serviceOption,
-) (*Service, error) {
-	if routes == nil {
-		return nil, fmt.Errorf("smtp mta: inbound route resolver is nil")
+// serviceParts are newService's required parts; tracer and verdicts may be nil.
+type serviceParts struct {
+	logger      *slog.Logger
+	listenerCfg config.SMTPMTA
+	tlsConfig   *tls.Config
+	scratchDir  string
+	routes      inboundRouteResolver
+	pub         messaging.Publisher
+	tracer      trace.Tracer
+	verdicts    verdictScanner
+	feedbackCfg config.SMTPFeedback
+}
+
+func (p serviceParts) validate() error {
+	switch {
+	case p.routes == nil:
+		return fmt.Errorf("smtp mta: inbound route resolver is nil")
+	case p.pub == nil:
+		return fmt.Errorf("smtp mta: egress publisher is nil")
+	case p.tlsConfig == nil:
+		return fmt.Errorf("smtp mta: tls config is nil")
 	}
-	if pub == nil {
-		return nil, fmt.Errorf("smtp mta: egress publisher is nil")
+	return nil
+}
+
+func newService(p serviceParts, opts ...serviceOption) (*Service, error) {
+	if err := p.validate(); err != nil {
+		return nil, err
 	}
-	if tlsConfig == nil {
-		return nil, fmt.Errorf("smtp mta: tls config is nil")
+	if p.logger == nil {
+		p.logger = slog.Default()
 	}
-	if logger == nil {
-		logger = slog.Default()
-	}
-	if tracer == nil {
-		tracer = otel.Tracer(instrumentationName)
+	if p.tracer == nil {
+		p.tracer = otel.Tracer(instrumentationName)
 	}
 
-	resolvedScratchDir, err := ensureScratchRoot(scratchDir)
+	resolvedScratchDir, err := ensureScratchRoot(p.scratchDir)
 	if err != nil {
 		return nil, fmt.Errorf("smtp mta: scratch directory: %w", err)
 	}
 
-	resolvedCfg, err := config.ResolveSMTPMTA(listenerCfg)
+	resolvedCfg, err := config.ResolveSMTPMTA(p.listenerCfg)
 	if err != nil {
 		return nil, fmt.Errorf("smtp mta: listener config: %w", err)
 	}
-	feedbackCfg = config.ResolveSMTPFeedbackIngress(feedbackCfg)
 	serviceOpts := serviceOptions{}
 	for _, opt := range opts {
 		if opt != nil {
@@ -347,18 +390,18 @@ func newService(
 	}
 
 	srv := ravenserver.NewServer(&backend{
-		logger:           logger,
-		tracer:           tracer,
+		logger:           p.logger,
+		tracer:           p.tracer,
 		metrics:          metrics,
 		domain:           resolvedCfg.Domain,
 		scratchDir:       resolvedScratchDir,
-		routes:           routes,
-		publisher:        pub,
+		routes:           p.routes,
+		publisher:        p.pub,
 		evaluator:        serviceOpts.scripts,
 		auth:             auth,
-		tenantState:      tenantSuspensionStoreFromRoutes(routes),
-		verdicts:         verdicts,
-		feedback:         feedbackCfg,
+		tenantState:      tenantSuspensionStoreFromRoutes(p.routes),
+		verdicts:         p.verdicts,
+		feedback:         config.ResolveSMTPFeedbackIngress(p.feedbackCfg),
 		limits:           serviceOpts.rateLimiter,
 		policies:         serviceOpts.policies,
 		limitCfg:         serviceOpts.rateLimitCfg,
@@ -368,15 +411,15 @@ func newService(
 		capacity:         serviceOpts.capacity,
 		notifications:    serviceOpts.notifications,
 		faultReports:     newFaultReporter(),
-	}, smtpServerConfig(resolvedCfg, tlsConfig, logger))
+	}, smtpServerConfig(resolvedCfg, p.tlsConfig, p.logger))
 
 	return &Service{
-		logger:      logger,
+		logger:      p.logger,
 		server:      srv,
 		addr:        resolvedCfg.Addr,
 		domain:      resolvedCfg.Domain,
 		rateLimiter: serviceOpts.rateLimiter,
-		outbox:      &generatedoutbox.Dispatcher{Owner: "smtp-mta", Store: routes, Publisher: pub, Logger: logger},
+		outbox:      &generatedoutbox.Dispatcher{Owner: "smtp-mta", Store: p.routes, Publisher: p.pub, Logger: p.logger},
 		rateLimitChecker: func(ctx context.Context) error {
 			if serviceOpts.rateLimiter == nil {
 				return nil
@@ -927,6 +970,9 @@ type messageFacts struct {
 	// content is parsed at most once per message, and only when a script
 	// reads it.
 	content mailfacts.Content
+	// headers and auth are the message's parsed headers and authentication results.
+	headers mail.Headers
+	auth    mailfacts.Auth
 }
 
 // maxConcurrentListenerScans bounds how many listener scans of one message run
@@ -1026,7 +1072,7 @@ func (s *session) startRecipientScans(ctx context.Context, rawMessage rawMessage
 	return scans, nil
 }
 
-func (s *session) resolveRecipientContexts(ctx context.Context, auth mailfacts.Auth, scans *recipientScans, parsedHeaders mail.Headers, message messageFacts) ([]recipientContext, error) {
+func (s *session) resolveRecipientContexts(ctx context.Context, scans *recipientScans, message messageFacts) ([]recipientContext, error) {
 	ctx, span := s.startSpanFromContext(
 		ctx,
 		"smtp.mta.resolve_recipient_contexts",
@@ -1048,7 +1094,7 @@ func (s *session) resolveRecipientContexts(ctx context.Context, auth mailfacts.A
 	pending := scans.pending
 	for i := range pending {
 		p := &pending[i]
-		facts, err := s.recipientFacts(ctx, p.recipient, p.listener, parsedHeaders, auth, p.scan.verdicts, message)
+		facts, err := s.recipientFacts(ctx, p.recipient, p.listener, p.scan.verdicts, message)
 		if err != nil {
 			wrappedErr := fmt.Errorf("build routing facts for listener %s: %w", p.listener.ID, err)
 			recordSpanError(span, wrappedErr)
@@ -1167,7 +1213,7 @@ func (s *session) scanListener(ctx context.Context, rawMessage rawMessageSource,
 }
 
 // recipientFacts builds the fact model for one recipient context.
-func (s *session) recipientFacts(ctx context.Context, recipient acceptedRecipient, listener db.Listener, headers mail.Headers, auth mailfacts.Auth, verdicts mailfacts.Verdicts, message messageFacts) (*mailfacts.Facts, error) {
+func (s *session) recipientFacts(ctx context.Context, recipient acceptedRecipient, listener db.Listener, verdicts mailfacts.Verdicts, message messageFacts) (*mailfacts.Facts, error) {
 	slug, err := s.evaluator.TenantSlug(ctx, recipient.route.TenantID)
 	if err != nil {
 		return nil, err
@@ -1184,8 +1230,8 @@ func (s *session) recipientFacts(ctx context.Context, recipient acceptedRecipien
 		MailFrom: s.mailFrom, RcptTo: []string{recipient.address}, Rcpt: recipient.address,
 		RouteDomain:    strings.ToLower(strings.TrimSpace(recipient.route.DomainName)),
 		RouteLocalPart: localPart,
-		Headers:        headers,
-		Auth:           &auth,
+		Headers:        message.headers,
+		Auth:           &message.auth,
 		Verdicts:       &verdicts,
 		Session: mailfacts.Session{
 			RemoteAddr: remoteAddr(s.conn),
@@ -1438,87 +1484,89 @@ func newMetrics(meter otelmetric.Meter) (metrics, error) {
 		return metrics{}, fmt.Errorf("create command duration histogram: %w", err)
 	}
 
-	acceptedMessages, err := meter.Int64Counter(
+	m := metrics{
+		activeSessions:  activeSessions,
+		commandTotal:    commandTotal,
+		commandDuration: commandDuration,
+	}
+	if err := addMessageMetrics(meter, &m); err != nil {
+		return metrics{}, err
+	}
+	return m, nil
+}
+
+// addMessageMetrics creates the instruments that describe accepted messages and what became of
+// them.
+func addMessageMetrics(meter otelmetric.Meter, m *metrics) error {
+	var err error
+	m.acceptedMessages, err = meter.Int64Counter(
 		metricAcceptedMessages,
 		otelmetric.WithDescription("Count of accepted SMTP MTA messages."),
 	)
 	if err != nil {
-		return metrics{}, fmt.Errorf("create accepted messages counter: %w", err)
+		return fmt.Errorf("create accepted messages counter: %w", err)
 	}
 
-	acceptedMessageSize, err := meter.Int64Histogram(
+	m.acceptedMessageSize, err = meter.Int64Histogram(
 		metricAcceptedMsgSize,
 		otelmetric.WithDescription("Accepted SMTP MTA message sizes in bytes."),
 		otelmetric.WithUnit("By"),
 	)
 	if err != nil {
-		return metrics{}, fmt.Errorf("create accepted message size histogram: %w", err)
+		return fmt.Errorf("create accepted message size histogram: %w", err)
 	}
 
-	recipientCount, err := meter.Int64Histogram(
+	m.recipientCount, err = meter.Int64Histogram(
 		metricRecipientCount,
 		otelmetric.WithDescription("Recipient counts for accepted SMTP MTA messages."),
 		otelmetric.WithUnit("{recipient}"),
 	)
 	if err != nil {
-		return metrics{}, fmt.Errorf("create recipient count histogram: %w", err)
+		return fmt.Errorf("create recipient count histogram: %w", err)
 	}
 
-	contextCount, err := meter.Int64Histogram(
+	m.contextCount, err = meter.Int64Histogram(
 		metricContextCount,
 		otelmetric.WithDescription("Recipient routing context counts for accepted SMTP MTA messages."),
 		otelmetric.WithUnit("{context}"),
 	)
 	if err != nil {
-		return metrics{}, fmt.Errorf("create context count histogram: %w", err)
+		return fmt.Errorf("create context count histogram: %w", err)
 	}
 
-	egressTasks, err := meter.Int64Counter(
+	m.egressTasks, err = meter.Int64Counter(
 		metricEgressTasks,
 		otelmetric.WithDescription("Total SMTP MTA egress tasks published by task type."),
 		otelmetric.WithUnit("{task}"),
 	)
 	if err != nil {
-		return metrics{}, fmt.Errorf("create egress task counter: %w", err)
+		return fmt.Errorf("create egress task counter: %w", err)
 	}
 
-	contextOutcomes, err := meter.Int64Counter(
+	m.contextOutcomes, err = meter.Int64Counter(
 		metricContextOutcomes,
 		otelmetric.WithDescription("Count of SMTP MTA routing context outcomes by disposition and terminal action."),
 	)
 	if err != nil {
-		return metrics{}, fmt.Errorf("create routing context outcomes counter: %w", err)
+		return fmt.Errorf("create routing context outcomes counter: %w", err)
 	}
 
-	rspamdScans, err := meter.Int64Counter(
+	m.rspamdScans, err = meter.Int64Counter(
 		metricRspamdScans,
 		otelmetric.WithDescription("Count of SMTP MTA Rspamd scan outcomes and entitlement skips."),
 	)
 	if err != nil {
-		return metrics{}, fmt.Errorf("create rspamd scan counter: %w", err)
+		return fmt.Errorf("create rspamd scan counter: %w", err)
 	}
 
-	autoReplySuppressions, err := meter.Int64Counter(
+	m.autoReplySuppressions, err = meter.Int64Counter(
 		metricAutoReplySuppressions,
 		otelmetric.WithDescription("Count of suppressed SMTP MTA auto-replies by reason."),
 	)
 	if err != nil {
-		return metrics{}, fmt.Errorf("create auto-reply suppression counter: %w", err)
+		return fmt.Errorf("create auto-reply suppression counter: %w", err)
 	}
-
-	return metrics{
-		activeSessions:        activeSessions,
-		commandTotal:          commandTotal,
-		commandDuration:       commandDuration,
-		acceptedMessages:      acceptedMessages,
-		acceptedMessageSize:   acceptedMessageSize,
-		recipientCount:        recipientCount,
-		contextCount:          contextCount,
-		egressTasks:           egressTasks,
-		contextOutcomes:       contextOutcomes,
-		rspamdScans:           rspamdScans,
-		autoReplySuppressions: autoReplySuppressions,
-	}, nil
+	return nil
 }
 
 func (m metrics) addActiveSession(ctx context.Context, delta int64) {

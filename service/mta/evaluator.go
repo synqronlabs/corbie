@@ -76,6 +76,32 @@ type contextOutcome struct {
 func resolveScriptOutcome(ctx context.Context, forwardDestinations smtpForwardDestinationResolver, tenantID uuid.UUID, recipient string, outcome *mailpolicy.Outcome) (routingDecision, error) {
 	decision := routingDecision{RecipientAddress: recipient, UsedListenerDefault: outcome.DefaultApplied, Outcome: outcome}
 	terminal := outcome.Terminal
+	if err := setTerminal(&decision, terminal); err != nil {
+		return routingDecision{}, err
+	}
+	if terminal.Kind == mailpolicy.KindReject || terminal.Kind == mailpolicy.KindDefer {
+		return decision, nil
+	}
+
+	kept := outcome.Intents[:0:0]
+	for _, intent := range outcome.Intents {
+		skip, err := addIntent(ctx, forwardDestinations, tenantID, &decision, intent)
+		if err != nil {
+			return routingDecision{}, err
+		}
+		if skip != "" {
+			outcome.Skip(intent, skip)
+			continue
+		}
+		kept = append(kept, intent)
+	}
+	outcome.Intents = kept
+	return decision, nil
+}
+
+// setTerminal sets the decision's terminal action, its payload, and for a reject or defer the
+// SMTP response.
+func setTerminal(decision *routingDecision, terminal mailpolicy.Intent) error {
 	var err error
 	switch terminal.Kind {
 	case mailpolicy.KindDrop:
@@ -98,49 +124,42 @@ func resolveScriptOutcome(ctx context.Context, forwardDestinations smtpForwardDe
 		decision.TerminalAction = actionAutoReply
 		decision.TerminalActionPayload, err = json.Marshal(actionvalidation.AutoReplyPayload{TemplateRef: terminal.Template})
 	default:
-		return routingDecision{}, fmt.Errorf("%w %q", errUnsupportedMTAAction, terminal.Kind)
+		return fmt.Errorf("%w %q", errUnsupportedMTAAction, terminal.Kind)
 	}
 	if err != nil {
-		return routingDecision{}, fmt.Errorf("encode %s terminal: %w", terminal.Kind, err)
+		return fmt.Errorf("encode %s terminal: %w", terminal.Kind, err)
 	}
-	if terminal.Kind == mailpolicy.KindReject || terminal.Kind == mailpolicy.KindDefer {
-		return decision, nil
-	}
+	return nil
+}
 
-	kept := outcome.Intents[:0:0]
-	for _, intent := range outcome.Intents {
-		switch intent.Kind {
-		case mailpolicy.KindHeaderSet, mailpolicy.KindHeaderAppend, mailpolicy.KindHeaderRemove:
-			decision.HeaderOperations = append(decision.HeaderOperations, actionvalidation.ModifyHeaderOperation{
-				Op: strings.TrimPrefix(string(intent.Kind), "header."), Header: intent.Header, Value: intent.Value,
-			})
-		case mailpolicy.KindArchiveS3:
-			payload, err := json.Marshal(actionvalidation.S3StorePayload{StorageRef: intent.Ref, ObjectKey: intent.Key})
-			if err != nil {
-				return routingDecision{}, fmt.Errorf("encode archive intent: %w", err)
-			}
-			decision.SideEffects = append(decision.SideEffects, actionInstance{ActionType: actionS3Store, ActionPayload: payload, RecipientAddress: recipient})
-		case mailpolicy.KindForwardSMTP:
-			forwardTo, skip, err := resolveForwardDestination(ctx, forwardDestinations, tenantID, intent.Ref)
-			if err != nil {
-				return routingDecision{}, err
-			}
-			if skip != "" {
-				outcome.Skip(intent, skip)
-				continue
-			}
-			payload, err := json.Marshal(actionvalidation.SMTPForwardPayload{DestinationRef: intent.Ref})
-			if err != nil {
-				return routingDecision{}, fmt.Errorf("encode forward intent: %w", err)
-			}
-			decision.SideEffects = append(decision.SideEffects, actionInstance{ActionType: actionSMTPForward, ActionPayload: payload, RecipientAddress: forwardTo})
-		default:
-			return routingDecision{}, fmt.Errorf("%w %q", errUnsupportedMTAAction, intent.Kind)
+// addIntent adds a non-terminal intent to the decision: a header edit, or an archive or forward
+// side effect. It returns why a forward is skipped instead, if it is.
+func addIntent(ctx context.Context, forwardDestinations smtpForwardDestinationResolver, tenantID uuid.UUID, decision *routingDecision, intent mailpolicy.Intent) (string, error) {
+	switch intent.Kind {
+	case mailpolicy.KindHeaderSet, mailpolicy.KindHeaderAppend, mailpolicy.KindHeaderRemove:
+		decision.HeaderOperations = append(decision.HeaderOperations, actionvalidation.ModifyHeaderOperation{
+			Op: strings.TrimPrefix(string(intent.Kind), "header."), Header: intent.Header, Value: intent.Value,
+		})
+	case mailpolicy.KindArchiveS3:
+		payload, err := json.Marshal(actionvalidation.S3StorePayload{StorageRef: intent.Ref, ObjectKey: intent.Key})
+		if err != nil {
+			return "", fmt.Errorf("encode archive intent: %w", err)
 		}
-		kept = append(kept, intent)
+		decision.SideEffects = append(decision.SideEffects, actionInstance{ActionType: actionS3Store, ActionPayload: payload, RecipientAddress: decision.RecipientAddress})
+	case mailpolicy.KindForwardSMTP:
+		forwardTo, skip, err := resolveForwardDestination(ctx, forwardDestinations, tenantID, intent.Ref)
+		if err != nil || skip != "" {
+			return skip, err
+		}
+		payload, err := json.Marshal(actionvalidation.SMTPForwardPayload{DestinationRef: intent.Ref})
+		if err != nil {
+			return "", fmt.Errorf("encode forward intent: %w", err)
+		}
+		decision.SideEffects = append(decision.SideEffects, actionInstance{ActionType: actionSMTPForward, ActionPayload: payload, RecipientAddress: forwardTo})
+	default:
+		return "", fmt.Errorf("%w %q", errUnsupportedMTAAction, intent.Kind)
 	}
-	outcome.Intents = kept
-	return decision, nil
+	return "", nil
 }
 
 func resolveForwardDestination(ctx context.Context, destinations smtpForwardDestinationResolver, tenantID uuid.UUID, ref string) (string, string, error) {
