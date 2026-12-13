@@ -151,22 +151,7 @@ func (v *Verifier) Verify(ctx context.Context, cred Credential) (Grant, error) {
 		return Grant{}, fmt.Errorf("nats auth callout: list listener credentials for prefix: %w", err)
 	}
 
-	var matched *CredentialCandidate
-	matches := 0
-	var verifyErr error
-	for i := range candidates {
-		ok, err := v.verify(cred.Secret, candidates[i].SecretHash)
-		if err != nil {
-			if verifyErr == nil {
-				verifyErr = fmt.Errorf("nats auth callout: verify listener credential hash: %w", err)
-			}
-			continue
-		}
-		if ok {
-			matches++
-			matched = &candidates[i]
-		}
-	}
+	matched, matches, verifyErr := v.match(cred.Secret, candidates)
 
 	switch {
 	case matches == 0:
@@ -185,6 +170,28 @@ func (v *Verifier) Verify(ctx context.Context, cred Credential) (Grant, error) {
 	grant := Grant{TenantID: matched.TenantID, ListenerID: matched.ListenerID}
 	v.remember(prefix, cred.Secret, grant)
 	return grant, nil
+}
+
+// match checks secret against every candidate's hash. It returns the last candidate that matched,
+// how many did, and the first error a hash check returned.
+func (v *Verifier) match(secret string, candidates []CredentialCandidate) (*CredentialCandidate, int, error) {
+	var matched *CredentialCandidate
+	matches := 0
+	var verifyErr error
+	for i := range candidates {
+		ok, err := v.verify(secret, candidates[i].SecretHash)
+		if err != nil {
+			if verifyErr == nil {
+				verifyErr = fmt.Errorf("nats auth callout: verify listener credential hash: %w", err)
+			}
+			continue
+		}
+		if ok {
+			matches++
+			matched = &candidates[i]
+		}
+	}
+	return matched, matches, verifyErr
 }
 
 // refuse records a failed attempt against the shared budget for the credential

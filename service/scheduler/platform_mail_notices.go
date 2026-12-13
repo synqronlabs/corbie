@@ -52,15 +52,15 @@ type domainNotice struct {
 // enqueueDomainStatusNotice queues the notice for a domain whose verification
 // status just changed, once per active owner with an address. A scan that finds
 // no change queues nothing, because the caller only reaches here on a transition.
-func enqueueDomainStatusNotice(ctx context.Context, q db.Querier, settings PlatformMailSettings, domain db.Domain, priorStatus, newStatus string, result dnsVerificationResult, checkedAt time.Time) error {
+func enqueueDomainStatusNotice(ctx context.Context, q db.Querier, settings PlatformMailSettings, domain db.Domain, priorStatus string, result dnsVerificationResult) error {
 	if !settings.Enabled {
 		return nil
 	}
-	kind, ok := domainStatusNoticeKind(priorStatus, newStatus)
+	kind, ok := domainStatusNoticeKind(priorStatus, result.Status)
 	if !ok {
 		return nil
 	}
-	notice, err := buildDomainNotice(settings, domain, kind, checkedAt, result)
+	notice, err := buildDomainNotice(settings, domain, kind, time.Now().UTC(), result)
 	if err != nil {
 		return err
 	}

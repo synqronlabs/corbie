@@ -73,16 +73,3 @@ service/archive/service.go | Service.handleMessage | gocyclo
 service/archive/service.go | Service.handleMessage | nestif
 service/archive/service.go | Service.publishLedgerStatus | revive:argument-limit
 service/archive/service.go | ValidateTask | gocyclo
-service/ledgerwriter/service.go | Service.runConsumer | gocognit
-service/ledgerwriter/service.go | Service.runConsumer | gocyclo
-service/ledgerwriter/types.go | mapMailEvent | funlen
-service/ledgerwriter/types.go | mapMailEvent | gocognit
-service/ledgerwriter/types.go | mapMailEvent | gocyclo
-service/feedback/service.go | Service.applyGlobalSuppression | revive:argument-limit
-service/feedback/service.go | Service.applyTenantSuppression | revive:argument-limit
-service/feedback/service.go | Service.publishSuppressionLedger | revive:argument-limit
-service/natscallout/verifier.go | Verifier.Verify | gocognit
-service/natscallout/verifier.go | Verifier.Verify | gocyclo
-service/scheduler/dns.go | hasValidEffectiveSPF | gocyclo
-service/scheduler/dns.go | newDNSVerificationDriver | revive:argument-limit
-service/scheduler/platform_mail_notices.go | enqueueDomainStatusNotice | revive:argument-limit

@@ -229,7 +229,15 @@ func (s *Service) registerDrivers(opts Options, logger *slog.Logger) {
 	if domainKeyCleanup != nil && s.domainDNSStore != nil {
 		s.registerDriver(newDomainDNSDeprovisionDriver(logger, opts.Queries, s.domainDNSStore, domainKeyCleanup))
 	}
-	s.registerDriver(newDNSVerificationDriver(logger, opts.Queries, opts.DNS, s.dnsChecker, s.domainKeys, s.platformMail, opts.TxRunner))
+	s.registerDriver(&dnsVerificationDriver{
+		logger:       logger,
+		queries:      opts.Queries,
+		dns:          opts.DNS,
+		dnsChecker:   s.dnsChecker,
+		domainKeys:   s.domainKeys,
+		platformMail: s.platformMail,
+		txRunner:     opts.TxRunner,
+	})
 	s.registerDriver(newInboundRouteDNSVerificationDriver(logger, opts.Queries, opts.DNS, s.dnsChecker))
 	if opts.Holds != nil {
 		s.registerDriver(newHoldReconcileDriver(logger, opts.Queries, opts.Holds))

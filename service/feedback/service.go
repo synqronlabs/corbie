@@ -389,14 +389,14 @@ func (s *Service) handleOneClickUnsubscribe(w http.ResponseWriter, r *http.Reque
 		writeError(w, http.StatusInternalServerError, "unable to process unsubscribe")
 		return
 	}
-	suppression, err := s.applyTenantSuppression(ctx, tenantID, row.NormalizedRecipient, tenantSuppressionReasonUnsub, sourceOneClick, row.SignalID, row.OccurredAt)
+	suppression, err := s.applyTenantSuppression(ctx, tenantID, row, tenantSuppressionReasonUnsub, sourceOneClick)
 	if err != nil {
 		logger.WarnContext(ctx, "one-click suppression failed", "err", err)
 		writeError(w, http.StatusInternalServerError, "unable to process unsubscribe")
 		return
 	}
 	s.publishFeedbackLedger(ctx, row, events.MailEventType_MAIL_EVENT_TYPE_FEEDBACK_ONE_CLICK_UNSUBSCRIBE_RECEIVED)
-	s.publishSuppressionLedger(ctx, tenantID, row.ListenerID, row, "tenant", tenantSuppressionReasonUnsub, uint64(suppression.FeedbackCount)) // #nosec G115 -- feedback count is a non-negative DB count
+	s.publishSuppressionLedger(ctx, tenantID, row, "tenant", tenantSuppressionReasonUnsub, uint64(suppression.FeedbackCount)) // #nosec G115 -- feedback count is a non-negative DB count
 	s.forwardTenantOneClick(ctx, claims.TenantURLs)
 	writeJSON(w, http.StatusOK, `{"status":"unsubscribed"}`)
 }
@@ -466,32 +466,32 @@ func (s *Service) handleFeedbackSignal(ctx context.Context, msg *events.Feedback
 
 	switch input.SignalType {
 	case signalHardBounce:
-		suppression, err := s.applyTenantSuppression(ctx, input.TenantID, row.NormalizedRecipient, tenantSuppressionReasonBounce, input.Source, row.SignalID, row.OccurredAt)
+		suppression, err := s.applyTenantSuppression(ctx, input.TenantID, row, tenantSuppressionReasonBounce, input.Source)
 		if err != nil {
 			return err
 		}
-		s.publishSuppressionLedger(ctx, input.TenantID, row.ListenerID, row, "tenant", tenantSuppressionReasonBounce, uint64(suppression.FeedbackCount)) // #nosec G115 -- feedback count is a non-negative DB count
+		s.publishSuppressionLedger(ctx, input.TenantID, row, "tenant", tenantSuppressionReasonBounce, uint64(suppression.FeedbackCount)) // #nosec G115 -- feedback count is a non-negative DB count
 		return s.maybePromoteGlobal(ctx, row, globalReasonHardBounce)
 	case signalPolicyViolation:
-		suppression, err := s.applyTenantSuppression(ctx, input.TenantID, row.NormalizedRecipient, tenantSuppressionReasonBounce, input.Source, row.SignalID, row.OccurredAt)
+		suppression, err := s.applyTenantSuppression(ctx, input.TenantID, row, tenantSuppressionReasonBounce, input.Source)
 		if err != nil {
 			return err
 		}
-		s.publishSuppressionLedger(ctx, input.TenantID, row.ListenerID, row, "tenant", tenantSuppressionReasonBounce, uint64(suppression.FeedbackCount)) // #nosec G115 -- feedback count is a non-negative DB count
+		s.publishSuppressionLedger(ctx, input.TenantID, row, "tenant", tenantSuppressionReasonBounce, uint64(suppression.FeedbackCount)) // #nosec G115 -- feedback count is a non-negative DB count
 		return s.maybePromoteGlobal(ctx, row, globalReasonPolicyViolation)
 	case signalSpamComplaint:
-		global, err := s.applyGlobalSuppression(ctx, row.NormalizedRecipient, globalReasonSpamComplaint, input.Source, row.SignalID, row.OccurredAt, 1)
+		global, err := s.applyGlobalSuppression(ctx, row, globalReasonSpamComplaint, input.Source, 1)
 		if err != nil {
 			return err
 		}
-		s.publishSuppressionLedger(ctx, input.TenantID, row.ListenerID, row, "global", globalReasonSpamComplaint, uint64(global.FeedbackCount)) // #nosec G115 -- feedback count is a non-negative DB count
+		s.publishSuppressionLedger(ctx, input.TenantID, row, "global", globalReasonSpamComplaint, uint64(global.FeedbackCount)) // #nosec G115 -- feedback count is a non-negative DB count
 		return nil
 	case signalListUnsubscribe:
-		suppression, err := s.applyTenantSuppression(ctx, input.TenantID, row.NormalizedRecipient, tenantSuppressionReasonUnsub, input.Source, row.SignalID, row.OccurredAt)
+		suppression, err := s.applyTenantSuppression(ctx, input.TenantID, row, tenantSuppressionReasonUnsub, input.Source)
 		if err != nil {
 			return err
 		}
-		s.publishSuppressionLedger(ctx, input.TenantID, row.ListenerID, row, "tenant", tenantSuppressionReasonUnsub, uint64(suppression.FeedbackCount)) // #nosec G115 -- feedback count is a non-negative DB count
+		s.publishSuppressionLedger(ctx, input.TenantID, row, "tenant", tenantSuppressionReasonUnsub, uint64(suppression.FeedbackCount)) // #nosec G115 -- feedback count is a non-negative DB count
 		return nil
 	default:
 		return nil
@@ -671,7 +671,9 @@ func (s *Service) insertSignal(ctx context.Context, input signalInput) (db.Feedb
 	})
 }
 
-func (s *Service) applyTenantSuppression(ctx context.Context, tenantID uuid.UUID, recipient, reason, source string, sourceEventID uuid.UUID, occurredAt time.Time) (db.TenantSuppressionList, error) {
+// applyTenantSuppression suppresses row's recipient for tenantID, citing row as the source event.
+func (s *Service) applyTenantSuppression(ctx context.Context, tenantID uuid.UUID, row db.FeedbackSignal, reason, source string) (db.TenantSuppressionList, error) {
+	recipient := row.NormalizedRecipient
 	canonical, err := suppressionCanonical(recipient)
 	if err != nil {
 		return db.TenantSuppressionList{}, err
@@ -682,15 +684,18 @@ func (s *Service) applyTenantSuppression(ctx context.Context, tenantID uuid.UUID
 		CanonicalEmailAddress: canonical,
 		Reason:                optionalString(reason),
 		Source:                optionalString(source),
-		SourceEventID:         pgUUID(sourceEventID),
-		LastFeedbackAt:        pgTime(occurredAt),
+		SourceEventID:         pgUUID(row.SignalID),
+		LastFeedbackAt:        pgTime(row.OccurredAt),
 	})
 }
 
-func (s *Service) applyGlobalSuppression(ctx context.Context, recipient, reason, source string, sourceEventID uuid.UUID, occurredAt time.Time, count int64) (db.GlobalSuppressionList, error) {
+// applyGlobalSuppression suppresses row's recipient for every tenant, citing row as the source
+// event.
+func (s *Service) applyGlobalSuppression(ctx context.Context, row db.FeedbackSignal, reason, source string, count int64) (db.GlobalSuppressionList, error) {
 	if count <= 0 {
 		count = 1
 	}
+	recipient := row.NormalizedRecipient
 	canonical, err := suppressionCanonical(recipient)
 	if err != nil {
 		return db.GlobalSuppressionList{}, err
@@ -700,9 +705,9 @@ func (s *Service) applyGlobalSuppression(ctx context.Context, recipient, reason,
 		CanonicalEmailAddress: canonical,
 		Reason:                optionalString(reason),
 		Source:                optionalString(source),
-		SourceEventID:         pgUUID(sourceEventID),
+		SourceEventID:         pgUUID(row.SignalID),
 		FeedbackCount:         count,
-		LastFeedbackAt:        pgTime(occurredAt),
+		LastFeedbackAt:        pgTime(row.OccurredAt),
 	})
 }
 
@@ -739,11 +744,11 @@ func (s *Service) maybePromoteGlobal(ctx context.Context, row db.FeedbackSignal,
 	if complaintCount > 0 {
 		reason = globalReasonSpamComplaint
 	}
-	global, err := s.applyGlobalSuppression(ctx, row.NormalizedRecipient, reason, row.Source, row.SignalID, row.OccurredAt, count)
+	global, err := s.applyGlobalSuppression(ctx, row, reason, row.Source, count)
 	if err != nil {
 		return err
 	}
-	s.publishSuppressionLedger(ctx, row.TenantID, row.ListenerID, row, "global", reason, uint64(global.FeedbackCount)) // #nosec G115 -- feedback count is a non-negative DB count
+	s.publishSuppressionLedger(ctx, row.TenantID, row, "global", reason, uint64(global.FeedbackCount)) // #nosec G115 -- feedback count is a non-negative DB count
 	return nil
 }
 
@@ -753,11 +758,11 @@ func (s *Service) publishFeedbackLedger(ctx context.Context, row db.FeedbackSign
 	s.publishLedger(ctx, event)
 }
 
-func (s *Service) publishSuppressionLedger(ctx context.Context, tenantID uuid.UUID, listenerID *uuid.UUID, row db.FeedbackSignal, scope, reason string, count uint64) {
+func (s *Service) publishSuppressionLedger(ctx context.Context, tenantID uuid.UUID, row db.FeedbackSignal, scope, reason string, count uint64) {
 	event := s.baseLedgerEvent(row, events.MailEventType_MAIL_EVENT_TYPE_SUPPRESSION_APPLIED)
 	event.TenantId = tenantID.String()
-	if listenerID != nil {
-		event.ListenerId = listenerID.String()
+	if row.ListenerID != nil {
+		event.ListenerId = row.ListenerID.String()
 	}
 	event.FeedbackSignalType = row.SignalType
 	event.SuppressionScope = scope

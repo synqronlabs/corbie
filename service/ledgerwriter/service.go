@@ -136,13 +136,9 @@ func (s *Service) runConsumer(ctx context.Context, consumerConfig jetstream.Cons
 	if err != nil {
 		return fmt.Errorf("create ledger writer consumer %q: %w", consumerConfig.Name, err)
 	}
-	healthy := true
-	s.healthyConsumers.Add(1)
-	defer func() {
-		if healthy {
-			s.healthyConsumers.Add(-1)
-		}
-	}()
+	health := consumerHealth{count: &s.healthyConsumers}
+	health.up()
+	defer health.down()
 	for {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -153,42 +149,19 @@ func (s *Service) runConsumer(ctx context.Context, consumerConfig jetstream.Cons
 				return ctx.Err()
 			}
 			s.logger.Warn("ledger writer fetch failed", "consumer", consumerConfig.Name, "err", err)
-			if healthy {
-				s.healthyConsumers.Add(-1)
-				healthy = false
-			}
+			health.down()
 			consumer, err = s.recoverConsumer(ctx, consumerConfig)
 			if err != nil {
 				return err
 			}
-			s.healthyConsumers.Add(1)
-			healthy = true
+			health.up()
 			continue
 		}
-		var messages []ledgerMessage
-		for msg := range batch.Messages() {
-			messages = append(messages, msg)
-		}
-		batchErr := batch.Error()
-		recoverBatch := batchErr != nil && !errors.Is(batchErr, context.Canceled)
+		messages, recoverBatch := s.drainBatch(batch, consumerConfig.Name)
 		if recoverBatch {
-			if healthy {
-				s.healthyConsumers.Add(-1)
-				healthy = false
-			}
-			s.logger.Warn("ledger writer fetch batch ended with error", "consumer", consumerConfig.Name, "err", batchErr, "messages", len(messages))
+			health.down()
 		}
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		if len(messages) > 0 {
-			if batched {
-				s.processBatchMessages(ctx, messages)
-			} else {
-				s.processMessages(ctx, messages)
-			}
-		}
-		if err := ctx.Err(); err != nil {
+		if err := s.processFetched(ctx, messages, batched); err != nil {
 			return err
 		}
 		if !recoverBatch {
@@ -198,9 +171,59 @@ func (s *Service) runConsumer(ctx context.Context, consumerConfig jetstream.Cons
 		if err != nil {
 			return fmt.Errorf("recover ledger writer consumer after fetch batch error: %w", err)
 		}
-		s.healthyConsumers.Add(1)
-		healthy = true
+		health.up()
 	}
+}
+
+// consumerHealth is one consumer's share of the service's healthy-consumer count: up and down
+// change the count only when the consumer's own state changes.
+type consumerHealth struct {
+	count   *atomic.Int32
+	healthy bool
+}
+
+func (h *consumerHealth) up() {
+	if !h.healthy {
+		h.count.Add(1)
+		h.healthy = true
+	}
+}
+
+func (h *consumerHealth) down() {
+	if h.healthy {
+		h.count.Add(-1)
+		h.healthy = false
+	}
+}
+
+// drainBatch reads a fetched batch's messages and reports whether the batch ended with an error
+// (other than cancellation) that calls for recovering the consumer once they are processed.
+func (s *Service) drainBatch(batch jetstream.MessageBatch, consumer string) ([]ledgerMessage, bool) {
+	var messages []ledgerMessage
+	for msg := range batch.Messages() {
+		messages = append(messages, msg)
+	}
+	batchErr := batch.Error()
+	if batchErr == nil || errors.Is(batchErr, context.Canceled) {
+		return messages, false
+	}
+	s.logger.Warn("ledger writer fetch batch ended with error", "consumer", consumer, "err", batchErr, "messages", len(messages))
+	return messages, true
+}
+
+// processFetched processes a batch's messages unless ctx has ended, before or after.
+func (s *Service) processFetched(ctx context.Context, messages []ledgerMessage, batched bool) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if len(messages) > 0 {
+		if batched {
+			s.processBatchMessages(ctx, messages)
+		} else {
+			s.processMessages(ctx, messages)
+		}
+	}
+	return ctx.Err()
 }
 
 // ConsumerHealth reports whether the ledger consumer is currently available.

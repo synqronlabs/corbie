@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
-	"time"
 
 	"uuid"
 
@@ -67,7 +66,7 @@ func TestSchedulerQueuesDomainVerificationNotice(t *testing.T) {
 
 	domain := db.Domain{ID: domainID, TenantID: tenantID, DomainName: "northwind.example", Status: new("pending")}
 	result := dnsVerificationResult{SPFVerified: true, DKIMActiveVerified: true, DKIMStagingVerified: true, DKIMVerified: true, DMARCVerified: true, Status: "verified"}
-	require.NoError(t, enqueueDomainStatusNotice(context.Background(), queries, schedulerMailSettings(), domain, "pending", "verified", result, time.Now().UTC()))
+	require.NoError(t, enqueueDomainStatusNotice(context.Background(), queries, schedulerMailSettings(), domain, "pending", result))
 
 	require.Equal(t, string(systemmail.KindDomainVerified), captured.Kind)
 	require.Equal(t, "owner@example.test", captured.Recipient)
@@ -83,7 +82,7 @@ func TestSchedulerSkipsNoticeWhenNoOwnerAddress(t *testing.T) {
 
 	domain := db.Domain{ID: uuid.New(), TenantID: tenantID, DomainName: "northwind.example"}
 	result := dnsVerificationResult{SPFVerified: true, DKIMVerified: true, Status: "verified"}
-	require.NoError(t, enqueueDomainStatusNotice(context.Background(), queries, schedulerMailSettings(), domain, "pending", "verified", result, time.Now().UTC()))
+	require.NoError(t, enqueueDomainStatusNotice(context.Background(), queries, schedulerMailSettings(), domain, "pending", result))
 }
 
 func TestSchedulerQueuesOneNoticePerOwner(t *testing.T) {
@@ -104,7 +103,7 @@ func TestSchedulerQueuesOneNoticePerOwner(t *testing.T) {
 
 	domain := db.Domain{ID: domainID, TenantID: tenantID, DomainName: "northwind.example", Status: new("pending")}
 	result := dnsVerificationResult{SPFVerified: true, DKIMActiveVerified: true, DKIMStagingVerified: true, DKIMVerified: true, DMARCVerified: true, Status: "verified"}
-	require.NoError(t, enqueueDomainStatusNotice(context.Background(), queries, schedulerMailSettings(), domain, "pending", "verified", result, time.Now().UTC()))
+	require.NoError(t, enqueueDomainStatusNotice(context.Background(), queries, schedulerMailSettings(), domain, "pending", result))
 
 	require.Len(t, dedupeKeys, 2)
 	assert.NotEqual(t, dedupeKeys[0], dedupeKeys[1])
@@ -133,5 +132,5 @@ func TestSchedulerQueuesRemainingOwnersWhenOneIsAlreadyScheduled(t *testing.T) {
 
 	domain := db.Domain{ID: domainID, TenantID: tenantID, DomainName: "northwind.example", Status: new("pending")}
 	result := dnsVerificationResult{SPFVerified: true, DKIMActiveVerified: true, DKIMStagingVerified: true, DKIMVerified: true, DMARCVerified: true, Status: "verified"}
-	require.NoError(t, enqueueDomainStatusNotice(context.Background(), queries, schedulerMailSettings(), domain, "pending", "verified", result, time.Now().UTC()))
+	require.NoError(t, enqueueDomainStatusNotice(context.Background(), queries, schedulerMailSettings(), domain, "pending", result))
 }

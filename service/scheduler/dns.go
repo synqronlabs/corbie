@@ -50,18 +50,6 @@ type dnsVerificationDriver struct {
 	txRunner     QueryTxRunner
 }
 
-func newDNSVerificationDriver(logger *slog.Logger, queries db.Querier, dns config.ControlPlaneDNS, checker dnsChecker, domainKeys domainKeyReader, platformMail PlatformMailSettings, txRunner QueryTxRunner) workflowDriver {
-	return &dnsVerificationDriver{
-		logger:       logger,
-		queries:      queries,
-		dns:          dns,
-		dnsChecker:   checker,
-		domainKeys:   domainKeys,
-		platformMail: platformMail,
-		txRunner:     txRunner,
-	}
-}
-
 // Name implements the Name control-plane operation for the calling tenant.
 func (d *dnsVerificationDriver) Name() string {
 	return "dns-verification"
@@ -220,7 +208,7 @@ func (d *dnsVerificationDriver) recordVerification(ctx context.Context, domain d
 			if err != nil {
 				return fmt.Errorf("update domain verification: %w", err)
 			}
-			return enqueueDomainStatusNotice(ctx, q, d.platformMail, updated, priorStatus, result.Status, result, time.Now().UTC())
+			return enqueueDomainStatusNotice(ctx, q, d.platformMail, updated, priorStatus, result)
 		})
 		return err
 	}
@@ -498,6 +486,25 @@ func stringValue(value *string) string {
 }
 
 func hasValidEffectiveSPF(records []string) bool {
+	record, ok := singleSPFRecord(records)
+	if !ok {
+		return false
+	}
+	tokens := strings.Fields(record)
+	if len(tokens) == 0 || tokens[0] != "v=spf1" {
+		return false
+	}
+	for _, token := range tokens[1:] {
+		if spfTermPasses(token) {
+			return true
+		}
+	}
+	return false
+}
+
+// singleSPFRecord is the one normalized SPF record among the TXT records; none, or more than one,
+// is not a valid SPF policy.
+func singleSPFRecord(records []string) (string, bool) {
 	spfRecords := make([]string, 0, 1)
 	for _, record := range records {
 		normalized := normalizeTXT(record)
@@ -506,40 +513,29 @@ func hasValidEffectiveSPF(records []string) bool {
 		}
 	}
 	if len(spfRecords) != 1 {
+		return "", false
+	}
+	return spfRecords[0], true
+}
+
+// spfTermPasses reports whether an SPF term can authorize a sender: a redirect, or a mechanism
+// that names hosts with the pass qualifier (explicit or implied). all never counts.
+func spfTermPasses(token string) bool {
+	trimmed := strings.TrimLeft(token, "+-~?")
+	switch {
+	case trimmed == "", trimmed == "all":
 		return false
+	case strings.HasPrefix(trimmed, "redirect="):
+		return true
+	case strings.HasPrefix(trimmed, "ip4:"),
+		strings.HasPrefix(trimmed, "ip6:"),
+		strings.HasPrefix(trimmed, "include:"),
+		strings.HasPrefix(trimmed, "exists:"),
+		strings.HasPrefix(trimmed, "a"),
+		strings.HasPrefix(trimmed, "mx"):
+		return !strings.HasPrefix(token, "-") && !strings.HasPrefix(token, "~") && !strings.HasPrefix(token, "?")
 	}
-
-	tokens := strings.Fields(spfRecords[0])
-	if len(tokens) == 0 || tokens[0] != "v=spf1" {
-		return false
-	}
-
-	hasPassMechanism := false
-	for _, token := range tokens[1:] {
-		if token == "" {
-			continue
-		}
-		trimmed := strings.TrimLeft(token, "+-~?")
-		if trimmed == "" {
-			continue
-		}
-		switch {
-		case trimmed == "all":
-		case strings.HasPrefix(trimmed, "redirect="):
-			hasPassMechanism = true
-		case strings.HasPrefix(trimmed, "ip4:"),
-			strings.HasPrefix(trimmed, "ip6:"),
-			strings.HasPrefix(trimmed, "include:"),
-			strings.HasPrefix(trimmed, "exists:"),
-			strings.HasPrefix(trimmed, "a"),
-			strings.HasPrefix(trimmed, "mx"):
-			if !strings.HasPrefix(token, "-") && !strings.HasPrefix(token, "~") && !strings.HasPrefix(token, "?") {
-				hasPassMechanism = true
-			}
-		}
-	}
-
-	return hasPassMechanism
+	return false
 }
 
 func hasExpectedMX(records []*net.MX, expectedHost string, expectedPriority uint16) bool {
