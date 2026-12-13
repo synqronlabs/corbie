@@ -339,3 +339,41 @@ func TestIntegrationADeclaredRecipientSetMustExistAndMayBeEmptied(t *testing.T) 
 	_, err = db.ExecContext(ctx, "DELETE FROM recipient_set_members WHERE recipient_set_id = $1", setID)
 	require.NoError(t, err, "a declared set may be emptied")
 }
+
+// 00014 drops the per-IP warmup schedule schema, and its down migration recreates it empty so an
+// image before #124 can run again.
+func TestIntegrationTheOldWarmupScheduleSchemaIsDroppedAndRestoredEmpty(t *testing.T) {
+	ctx := context.Background()
+	db := newDatabase(t)
+	require.NoError(t, migrations.Up(ctx, db))
+
+	oldSchema := `SELECT
+		to_regclass('warmup_schedules') IS NOT NULL,
+		(SELECT count(*) FROM information_schema.columns WHERE table_name = 'ip_addresses'
+			AND column_name IN ('warmup_schedule_id', 'warmup_idle_through'))`
+	var table bool
+	var columns int
+	require.NoError(t, db.QueryRowContext(ctx, oldSchema).Scan(&table, &columns))
+	assert.False(t, table)
+	assert.Zero(t, columns)
+
+	provider, err := migrations.NewProvider(db)
+	require.NoError(t, err)
+	_, err = provider.DownTo(ctx, 13)
+	require.NoError(t, err)
+	require.NoError(t, db.QueryRowContext(ctx, oldSchema).Scan(&table, &columns))
+	assert.True(t, table)
+	assert.Equal(t, 2, columns)
+
+	// The previous image's placement still works against the restored schema.
+	var scheduleID string
+	require.NoError(t, db.QueryRowContext(ctx,
+		`INSERT INTO warmup_schedules (name, steps) VALUES ('ramp', '[{"day": 1, "daily_cap": 50}]') RETURNING id`).
+		Scan(&scheduleID))
+	_, err = db.ExecContext(ctx,
+		`INSERT INTO ip_addresses (ip_address, warmup_schedule_id, warmup_idle_through) VALUES ('192.0.2.10', $1, now())`,
+		scheduleID)
+	require.NoError(t, err)
+
+	require.NoError(t, migrations.Up(ctx, db), "the drop applies again over restored rows")
+}

@@ -8,8 +8,8 @@
 -- from when it was recorded, so steps added to its pool later do not ramp it again.
 --
 -- This migration only expands: the previous image still writes warmup_schedule_id and
--- warmup_idle_through and reads warmup_schedules, so a later migration drops them once no running
--- image uses them.
+-- warmup_idle_through and reads warmup_schedules. 00014 drops them, now that no running image
+-- uses them (issue #125).
 
 -- +goose Up
 ALTER TABLE ip_pools
