@@ -1,3 +1,6 @@
+// Copyright 2026 Synqronlabs Private Limited
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Package dns projects Corbie DNS records into the CoreDNS etcd plugin's
 // SkyDNS-compatible key/value shape.
 package dns

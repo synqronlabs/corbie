@@ -1,3 +1,6 @@
+-- Copyright 2026 Synqronlabs Private Limited
+-- SPDX-License-Identifier: AGPL-3.0-only
+
 -- name: CreateIPPool :one
 -- A pool starts provisioning: the scheduler activates it once its stream and consumer exist
 -- (core/docs/design/delivery.md, "Pools and queues").

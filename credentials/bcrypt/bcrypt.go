@@ -1,3 +1,6 @@
+// Copyright 2026 Synqronlabs Private Limited
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Package bcrypt provides bcrypt hashes for listener credential secrets.
 package bcrypt
 

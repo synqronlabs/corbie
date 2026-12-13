@@ -1,3 +1,6 @@
+// Copyright 2026 Synqronlabs Private Limited
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Package ippool is the control plane's IP inventory resource: pools, their addresses, and the
 // dedicated leases that make a pool a workspace's own (core/docs/design/delivery.md, "IP
 // inventory").

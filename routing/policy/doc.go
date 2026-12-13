@@ -1,3 +1,6 @@
+// Copyright 2026 Synqronlabs Private Limited
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Package policy is the routing-script policy layer: the `corbie` effect
 // surface, intent validation, outcome mapping, the deps manifest, and the
 // save-time validator. It runs tenant scripts through internal/luabox and

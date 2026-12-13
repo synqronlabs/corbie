@@ -1,3 +1,6 @@
+// Copyright 2026 Synqronlabs Private Limited
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Package tlspolicy resolves the two recipient-published TLS policies SMTP delivery applies:
 // MTA-STS (RFC 8461) and DANE for SMTP (RFC 7672). It fetches and caches MTA-STS policies over
 // HTTPS and reads TLSA records through a DNS resolver, requiring the resolver's authenticated-data

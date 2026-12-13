@@ -1,3 +1,6 @@
+-- Copyright 2026 Synqronlabs Private Limited
+-- SPDX-License-Identifier: AGPL-3.0-only
+
 -- prelude.lua is the trusted half of the routing sandbox guest. shim.c loads
 -- it once per pooled instance with the host function table and keeps the
 -- returned invoke function. Tenant code never sees this chunk's locals.

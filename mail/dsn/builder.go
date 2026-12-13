@@ -1,3 +1,6 @@
+// Copyright 2026 Synqronlabs Private Limited
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Package dsn builds standards-shaped delivery status notifications for mail
 // that Corbie accepted and later failed to forward.
 package dsn

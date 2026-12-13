@@ -14,3 +14,5 @@ KUSTOMIZE_VERSION ?= v5.8.3
 KUBECONFORM_VERSION ?= v0.8.0
 # renovate: datasource=go depName=helm.sh/helm/v4
 HELM_VERSION ?= v4.3.2
+# renovate: datasource=go depName=github.com/google/addlicense
+ADDLICENSE_VERSION ?= v1.2.0

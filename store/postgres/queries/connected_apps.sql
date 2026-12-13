@@ -1,3 +1,6 @@
+-- Copyright 2026 Synqronlabs Private Limited
+-- SPDX-License-Identifier: AGPL-3.0-only
+
 -- Queries for connected apps: operator-registered clients, the device
 -- authorization handshake, installations approved by a workspace member, and
 -- the token pairs issued to an installation (docs/design/identity.md,

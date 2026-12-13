@@ -1,3 +1,6 @@
+-- Copyright 2026 Synqronlabs Private Limited
+-- SPDX-License-Identifier: AGPL-3.0-only
+
 -- IPs are reported by the edge agent that holds them; an operator assigns each one to a pool and a
 -- status (core/docs/design/delivery.md, "IP inventory"). Warmup follows the pool's steps from the
 -- IP's warmup start.

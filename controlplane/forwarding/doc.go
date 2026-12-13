@@ -1,3 +1,6 @@
+// Copyright 2026 Synqronlabs Private Limited
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Package forwarding is the control plane's SMTP forward destination resource: the addresses a
 // workspace's routing scripts may forward mail to, and the proof that the workspace owns each one.
 //

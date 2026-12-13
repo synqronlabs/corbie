@@ -1,3 +1,6 @@
+-- Copyright 2026 Synqronlabs Private Limited
+-- SPDX-License-Identifier: AGPL-3.0-only
+
 -- name: EnqueueSecretCleanup :exec
 INSERT INTO secret_cleanup_jobs (vault_path, resource_kind, available_at)
 VALUES (sqlc.arg('vault_path'), sqlc.arg('resource_kind'), sqlc.arg('available_at'))

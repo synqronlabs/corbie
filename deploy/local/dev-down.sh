@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# Copyright 2026 Synqronlabs Private Limited
+# SPDX-License-Identifier: AGPL-3.0-only
+
 # Removes the local k3d cluster. Generated state stays in deploy/local/.state so a later
 # dev-up reuses the same passwords and edge identity; pass --purge to remove it too.
 set -euo pipefail

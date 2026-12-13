@@ -1,3 +1,6 @@
+-- Copyright 2026 Synqronlabs Private Limited
+-- SPDX-License-Identifier: AGPL-3.0-only
+
 -- name: CreateAuditLog :one
 -- Copied from mxRaven's control_plane_identity.sql, the only file that held it.
 INSERT INTO audit_log (

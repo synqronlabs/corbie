@@ -1,3 +1,6 @@
+// Copyright 2026 Synqronlabs Private Limited
+// SPDX-License-Identifier: AGPL-3.0-only
+
 package config
 
 // SMTPForwarding configures the platform identity used when Corbie forwards

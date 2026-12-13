@@ -1,3 +1,6 @@
+-- Copyright 2026 Synqronlabs Private Limited
+-- SPDX-License-Identifier: AGPL-3.0-only
+
 -- Connected apps: apps registered by operators, the workspaces that installed
 -- them, and the tokens issued to them (docs/design/identity.md, "Connected
 -- apps"). App access tokens are the OIDC library's encrypted format and are

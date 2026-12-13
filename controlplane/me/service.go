@@ -1,3 +1,6 @@
+// Copyright 2026 Synqronlabs Private Limited
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Package me is the control plane's resource for the signed-in person outside any workspace: who
 // they are and where they belong, signing out, and creating a workspace they own.
 package me

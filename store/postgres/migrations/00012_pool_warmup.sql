@@ -1,3 +1,6 @@
+-- Copyright 2026 Synqronlabs Private Limited
+-- SPDX-License-Identifier: AGPL-3.0-only
+
 -- Warmup belongs to the pool (core/docs/design/delivery.md, "Warmup and throttling"; decided with
 -- the operator on 2026-12-13). A pool's warmup_steps is a JSON array of {"day": n, "daily_cap": n}
 -- objects, day 1 first, days increasing and caps never falling; a pool without steps sends without

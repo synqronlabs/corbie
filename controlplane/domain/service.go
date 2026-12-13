@@ -1,3 +1,6 @@
+// Copyright 2026 Synqronlabs Private Limited
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Package domain is the control plane's domain resource: onboarding a workspace's sending domains,
 // their DNS instructions and DKIM keys, and which submission listeners may send from them. It is
 // the reference resource every other one copies (core/ARCHITECTURE.md, "Control plane").

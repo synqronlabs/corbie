@@ -1,3 +1,6 @@
+// Copyright 2026 Synqronlabs Private Limited
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Package routingtest provides routing-script evaluators for service tests:
 // Default applies the listener-type default without a sandbox, and Script
 // compiles a real Lua script and evaluates it in the production sandbox.

@@ -1,3 +1,6 @@
+// Copyright 2026 Synqronlabs Private Limited
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Package suppression is the control plane's suppression resource: a workspace's own suppression
 // list and the platform's global list (core/ARCHITECTURE.md, "Control plane").
 //

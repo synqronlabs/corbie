@@ -1,3 +1,6 @@
+-- Copyright 2026 Synqronlabs Private Limited
+-- SPDX-License-Identifier: AGPL-3.0-only
+
 -- The durable workflow queue the scheduler drains. Copied from mxRaven's
 -- control_plane_identity.sql, the only file that held them, without the
 -- identity-provider job types (docs/porting/inventory.md).

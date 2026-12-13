@@ -1,3 +1,6 @@
+// Copyright 2026 Synqronlabs Private Limited
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Package tenant is the control plane's workspace resource: a workspace's typed lifecycle state,
 // resolving the workspace an operation names, the lifecycle hook, the workspace operations, and the
 // hold API. A tenant is a workspace (core/ARCHITECTURE.md, "Terms"). Every other resource package may

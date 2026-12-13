@@ -84,6 +84,7 @@ make fmt-check            # gofmt and goimports; `make fmt` fixes what it report
 make lint                 # golangci-lint, including the dependency rules
 make lint-proto           # buf lint over the protobuf sources
 make lint-limits          # the function limits in docs/style.md
+make lint-license         # the license header on every source file
 make check-boundary       # the terms the open core must not name
 make check-mod            # go.mod and go.sum are tidy
 make check-deploy         # the Kubernetes base renders into valid objects

@@ -1,3 +1,6 @@
+-- Copyright 2026 Synqronlabs Private Limited
+-- SPDX-License-Identifier: AGPL-3.0-only
+
 -- Indexes for the daily identity-retention sweep. Each query filters on a
 -- terminal timestamp, so each gets a partial index that only carries rows the
 -- sweep can still consider.

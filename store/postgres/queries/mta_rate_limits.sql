@@ -1,3 +1,6 @@
+-- Copyright 2026 Synqronlabs Private Limited
+-- SPDX-License-Identifier: AGPL-3.0-only
+
 -- name: GetGlobalMTARateLimitOverride :one
 SELECT * FROM global_mta_rate_limit_overrides
 WHERE singleton = TRUE;

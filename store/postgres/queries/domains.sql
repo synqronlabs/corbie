@@ -1,3 +1,6 @@
+-- Copyright 2026 Synqronlabs Private Limited
+-- SPDX-License-Identifier: AGPL-3.0-only
+
 -- name: CreateDomain :one
 INSERT INTO domains (tenant_id, domain_name, verification_token, dmarc_report_address)
 SELECT sqlc.arg('tenant_id')::uuid,

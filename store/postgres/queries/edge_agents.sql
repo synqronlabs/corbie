@@ -1,3 +1,6 @@
+-- Copyright 2026 Synqronlabs Private Limited
+-- SPDX-License-Identifier: AGPL-3.0-only
+
 -- name: CreateEnrollingAgent :one
 -- An enrollment names one host and stores only the token's hash. Exchanging it activates the
 -- agent; the token is gone after that.

@@ -1,3 +1,6 @@
+// Copyright 2026 Synqronlabs Private Limited
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Package jobs defines stable scheduler job types, trigger subjects,
 // resource identifiers, and dedupe-key helpers shared by control-plane
 // producers and scheduler consumers. Its constants are a cross-service message

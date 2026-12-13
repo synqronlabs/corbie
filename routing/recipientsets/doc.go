@@ -1,3 +1,6 @@
+// Copyright 2026 Synqronlabs Private Limited
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Package recipientsets holds tenant recipient-set membership snapshots used
 // by routing scripts (corbie.sets:contains and corbie.sets:any). Addresses are
 // normalized through internal/mailaddr's provider-canonical form on both the

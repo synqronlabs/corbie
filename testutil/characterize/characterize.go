@@ -1,3 +1,6 @@
+// Copyright 2026 Synqronlabs Private Limited
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Package characterize records what a mail-path service does with a message, so the
 // characterization tests of mta, submission, and egress can pin it in golden files before the
 // services are refactored (docs/porting/rules.md, "A refactor commit").

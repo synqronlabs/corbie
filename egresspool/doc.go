@@ -1,3 +1,6 @@
+// Copyright 2026 Synqronlabs Private Limited
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Package egresspool contains shared outbound IP-pool selection rules. Selection
 // is deterministic for a normalized recipient and stream when the caller
 // supplies the eligible pools in canonical order; callers must perform the

@@ -1,3 +1,6 @@
+-- Copyright 2026 Synqronlabs Private Limited
+-- SPDX-License-Identifier: AGPL-3.0-only
+
 -- name: UpsertGlobalSuppression :one
 INSERT INTO global_suppression_list (email_address, canonical_email_address, reason)
 VALUES ($1, $2, $3)

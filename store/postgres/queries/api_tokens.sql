@@ -1,3 +1,6 @@
+-- Copyright 2026 Synqronlabs Private Limited
+-- SPDX-License-Identifier: AGPL-3.0-only
+
 -- name: CreateAPIToken :one
 INSERT INTO api_tokens (tenant_id, name, token_hash, scopes, created_by, expires_at)
 VALUES ($1, $2, $3, $4, $5, $6)

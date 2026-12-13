@@ -1,3 +1,6 @@
+// Copyright 2026 Synqronlabs Private Limited
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Package identity holds who a request is: the tokens the control plane issues, sessions, the roles
 // and their scopes, the principal a bearer token resolves to, and the security handler that
 // authorizes each operation (docs/design/identity.md). The control plane is the only token issuer,

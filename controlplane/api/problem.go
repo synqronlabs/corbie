@@ -1,3 +1,6 @@
+// Copyright 2026 Synqronlabs Private Limited
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Package api is the control plane's HTTP layer that every resource shares: RFC 9457 problem
 // responses and the one mapping from errors to them, request classification and the request-body
 // limit, pagination, list filters, request validation helpers, and the transaction runner. A

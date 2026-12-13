@@ -1,3 +1,6 @@
+// Copyright 2026 Synqronlabs Private Limited
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Package objectkey owns the path-safety rules for archive object keys: a
 // key is bucket-relative, uses / separators, has no empty, ., or .. segment,
 // contains no control characters, ends in .eml, and is at most MaxBytes. Both

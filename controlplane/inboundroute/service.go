@@ -1,3 +1,6 @@
+// Copyright 2026 Synqronlabs Private Limited
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Package inboundroute is the control plane's inbound-route resource: the domains a workspace
 // receives mail for, the MTA listener each one arrives at, and the DNS verification state the
 // scheduler maintains for them (core/ARCHITECTURE.md, "Control plane").

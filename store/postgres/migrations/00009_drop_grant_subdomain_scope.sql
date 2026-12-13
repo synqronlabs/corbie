@@ -1,3 +1,6 @@
+-- Copyright 2026 Synqronlabs Private Limited
+-- SPDX-License-Identifier: AGPL-3.0-only
+
 -- A sending-domain grant covers exactly its domain: the include_subdomains scope is removed
 -- (decided with the operator on 2026-12-12, #78). Subdomain senders under an include_subdomains
 -- grant could not be DKIM-signed, so no working configuration relied on it; a subdomain sends once

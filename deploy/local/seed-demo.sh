@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# Copyright 2026 Synqronlabs Private Limited
+# SPDX-License-Identifier: AGPL-3.0-only
+
 # Creates the local demo workspace, its mail configuration, and the simulated edge agent with its
 # pools and addresses through the control-plane API.
 #

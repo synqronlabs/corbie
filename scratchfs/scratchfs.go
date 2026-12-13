@@ -1,3 +1,6 @@
+// Copyright 2026 Synqronlabs Private Limited
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Package scratchfs opens a service's private scratch tree through an
 // *os.Root. A scratch path is composed from validated identifiers, but opening
 // it through the root means a mistake or a symlink cannot escape the tree.

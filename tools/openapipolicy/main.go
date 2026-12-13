@@ -1,3 +1,6 @@
+// Copyright 2026 Synqronlabs Private Limited
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Command openapipolicy generates the control plane's operation policy table from the contract, so
 // that authorization and the hold middleware read each operation's policy from the one place it is
 // declared rather than from a hand-kept copy. It reads every operation reachable from the root and

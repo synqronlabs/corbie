@@ -1,3 +1,6 @@
+// Copyright 2026 Synqronlabs Private Limited
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Package mailaddr is Corbie's single email-address policy.
 //
 // Every mail path parses addresses with raven's RFC 5321/5322 parser so the

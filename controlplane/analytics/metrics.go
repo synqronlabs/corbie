@@ -1,3 +1,6 @@
+// Copyright 2026 Synqronlabs Private Limited
+// SPDX-License-Identifier: AGPL-3.0-only
+
 package analytics
 
 // Metrics is the fixed aggregate metric catalog the overview reports. Every field is a count or a

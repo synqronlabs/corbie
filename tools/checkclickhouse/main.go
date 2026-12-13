@@ -1,3 +1,6 @@
+// Copyright 2026 Synqronlabs Private Limited
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Command checkclickhouse validates the rendered ClickHouse base: one cluster and one keeper
 // cluster, every service user's password from the clickhouse-auth Secret, and each user's exact
 // grants. It reads the rendered YAML on standard input, after kustomize and before kubeconform.

@@ -1,3 +1,6 @@
+// Copyright 2026 Synqronlabs Private Limited
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Package mailfacts builds the immutable, versioned fact model that routing
 // scripts read as `mail` (schema corbie/mail/v1) for both submission and MTA
 // listeners. The listener-type asymmetry is explicit data: groups a listener

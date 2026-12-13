@@ -1,3 +1,6 @@
+// Copyright 2026 Synqronlabs Private Limited
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Package relaycreds answers edge agents' requests for a smarthost's credentials
 // (core/docs/design/delivery.md, "Smarthost relays"). An agent asks on its own subject with the
 // grant accept signed into a relay task and the pool it fetched the task from. The broker answers

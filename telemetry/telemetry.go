@@ -1,3 +1,6 @@
+// Copyright 2026 Synqronlabs Private Limited
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Package telemetry initialises OpenTelemetry trace and metric providers that
 // export to an OTLP endpoint (Grafana, Jaeger, etc.).
 // Call Shutdown in a deferred function after the service exits.

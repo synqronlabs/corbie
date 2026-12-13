@@ -1,3 +1,6 @@
+-- Copyright 2026 Synqronlabs Private Limited
+-- SPDX-License-Identifier: AGPL-3.0-only
+
 -- name: GetSMTPRelay :one
 SELECT * FROM smtp_relays
 WHERE id = $1;

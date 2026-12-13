@@ -1,3 +1,6 @@
+// Copyright 2026 Synqronlabs Private Limited
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Package server builds the control plane's HTTP handler: the generated API with every resource's
 // handler composed by embedding, behind the middleware every core operation shares, the probes,
 // and the routes cloud mounts with a chain of their own (core/ARCHITECTURE.md, "Control plane").

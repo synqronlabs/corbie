@@ -1,3 +1,6 @@
+-- Copyright 2026 Synqronlabs Private Limited
+-- SPDX-License-Identifier: AGPL-3.0-only
+
 -- Contracts 00012 (issue #125): warmup belongs to the pool, and no running image reads
 -- warmup_schedules or writes ip_addresses.warmup_schedule_id or warmup_idle_through. The operator
 -- approved the drop once a release containing #124 was live in production.

@@ -1,3 +1,6 @@
+-- Copyright 2026 Synqronlabs Private Limited
+-- SPDX-License-Identifier: AGPL-3.0-only
+
 -- name: SearchTenantResources :many
 -- Keep each branch's search predicate aligned with its expression index in
 -- 00065_tenant_resource_search_trigram_indexes.sql.

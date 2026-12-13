@@ -1,3 +1,6 @@
+// Copyright 2026 Synqronlabs Private Limited
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Package secrets keeps the secret values Corbie stores outside Postgres, in OpenBao through the
 // Vault KV v2 API: a workspace's resource secrets (SMTP relay credentials, storage integration and
 // webhook endpoint secrets, identity provider client secrets) in VaultTenantResourceSecretStore,

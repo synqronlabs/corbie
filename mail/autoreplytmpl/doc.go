@@ -1,3 +1,6 @@
+// Copyright 2026 Synqronlabs Private Limited
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Package autoreplytmpl parses and renders auto-reply subject, body, and
 // header templates using the standard text and HTML template engines, and owns
 // the authoring-time content policy applied to an HTML body before it is

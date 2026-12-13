@@ -1,3 +1,6 @@
+// Copyright 2026 Synqronlabs Private Limited
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Package apitoken is the control plane's API token resource: a workspace's tokens for machines.
 // A token belongs to the workspace, not to the member who created it, and is stored only as a hash
 // (docs/design/identity.md, "Tokens").

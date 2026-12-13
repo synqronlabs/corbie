@@ -39,6 +39,10 @@ launch.
   `store.go`. No version prefixes, and no `legacy_` files.
 - Prefer one file per type when the type has more than a few methods.
 - Keep a file under about 800 lines. A longer file is usually two concerns.
+- Every source file (Go, protobuf, SQL, shell, C, and Lua) starts with the license header in
+  [`tools/license-header.txt`](../tools/license-header.txt), before any build constraint: a
+  copyright line and `SPDX-License-Identifier: AGPL-3.0-only`. `make license-headers` adds it and
+  `make lint-license` checks it. Generated files and the vendored Lua carry none.
 
 ## Names
 

@@ -1,3 +1,6 @@
+// Copyright 2026 Synqronlabs Private Limited
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Package feedbackreport parses MIME DSN and ARF reports into normalized
 // delivery recipients, feedback signals, and correlation tokens. It only
 // extracts evidence: callers must verify feedback tokens against their stored

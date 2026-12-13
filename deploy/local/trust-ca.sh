@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# Copyright 2026 Synqronlabs Private Limited
+# SPDX-License-Identifier: AGPL-3.0-only
+
 # Fetches the local root CA and, with --system, installs it in the host trust store. Without
 # --system it prints the file and the commands for a browser or the developer's language runtime.
 set -euo pipefail

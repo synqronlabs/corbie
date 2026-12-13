@@ -1,3 +1,6 @@
+// Copyright 2026 Synqronlabs Private Limited
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Package deliverability is the control plane's deliverability resource: a workspace's measured
 // sending reputation. Abuse findings and their policy are the hosted product's, and a hold is the
 // only thing core knows about them (core/ARCHITECTURE.md, "Services").

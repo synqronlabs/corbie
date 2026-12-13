@@ -1,4 +1,9 @@
 /*
+ * Copyright 2026 Synqronlabs Private Limited
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+/*
  * corbie_lua_user.h is included at the end of lua.h through LUA_USER_H. It adapts
  * the unmodified upstream Lua 5.4 sources to the routing sandbox without
  * patching them.

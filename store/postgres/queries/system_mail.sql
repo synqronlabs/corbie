@@ -1,3 +1,6 @@
+-- Copyright 2026 Synqronlabs Private Limited
+-- SPDX-License-Identifier: AGPL-3.0-only
+
 -- Queries for the system mail queue. Every producer enqueues from inside the
 -- transaction that changed the state it reports, so a notice can never describe
 -- a change that was rolled back, and a failure to queue one can never fail the

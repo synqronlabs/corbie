@@ -1,3 +1,6 @@
+-- Copyright 2026 Synqronlabs Private Limited
+-- SPDX-License-Identifier: AGPL-3.0-only
+
 -- name: GetUserIdentityBySubject :one
 SELECT sqlc.embed(i), u.status AS user_status
 FROM user_identities i

@@ -1,3 +1,6 @@
+// Copyright 2026 Synqronlabs Private Limited
+// SPDX-License-Identifier: AGPL-3.0-only
+
 package dns
 
 // DomainDNSConfig carries platform DNS settings for domain provisioning:

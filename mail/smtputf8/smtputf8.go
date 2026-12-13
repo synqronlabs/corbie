@@ -1,3 +1,6 @@
+// Copyright 2026 Synqronlabs Private Limited
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Package smtputf8 decides whether an accepted message needs the SMTPUTF8
 // extension (RFC 6531) when it is relayed onward.
 //

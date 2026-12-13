@@ -1,3 +1,6 @@
+// Copyright 2026 Synqronlabs Private Limited
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Package config loads application configuration through a two-phase boot sequence:
 //
 //  1. Bootstrap: read startup config from environment variables.

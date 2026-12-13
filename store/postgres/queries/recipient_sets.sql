@@ -1,3 +1,6 @@
+-- Copyright 2026 Synqronlabs Private Limited
+-- SPDX-License-Identifier: AGPL-3.0-only
+
 -- name: CreateRecipientSet :one
 INSERT INTO recipient_sets (tenant_id, set_ref, display_name, description)
 VALUES ($1, $2, $3, $4)

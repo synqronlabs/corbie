@@ -1,4 +1,9 @@
 /*
+ * Copyright 2026 Synqronlabs Private Limited
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+/*
  * shim.c is the routing sandbox guest's entry point. It owns the Lua state,
  * loads the trusted prelude, loads a revision's precompiled chunk, runs it,
  * and binds the five host imports.

@@ -1,3 +1,6 @@
+// Copyright 2026 Synqronlabs Private Limited
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Package listener is the control plane's listener resource: the SMTP entry points a workspace
 // owns, their Rspamd scanning switch, and their client notification setting
 // (core/ARCHITECTURE.md, "Control plane").

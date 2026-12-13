@@ -1,3 +1,6 @@
+-- Copyright 2026 Synqronlabs Private Limited
+-- SPDX-License-Identifier: AGPL-3.0-only
+
 -- An invite's token is minted by the system mail sender when it sends the invite, and only its hash
 -- is kept, on the mail job (docs/design/identity.md, "Membership"; decided with the operator on
 -- 2026-11-30). The invite row holds no token. No invite exists before this migration.

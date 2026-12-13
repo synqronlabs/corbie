@@ -1,3 +1,6 @@
+// Copyright 2026 Synqronlabs Private Limited
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Command checklimits compares the function-limit findings of golangci-lint with the limits
 // baseline, so that code copied from mxRaven can keep its existing violations until its refactor
 // lands while any new violation fails (core/docs/style.md, "Limits enforced in CI").

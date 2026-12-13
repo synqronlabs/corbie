@@ -1,3 +1,6 @@
+// Copyright 2026 Synqronlabs Private Limited
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Package argon2id provides self-describing Argon2id hashes for listener credential secrets.
 package argon2id
 

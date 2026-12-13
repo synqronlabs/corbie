@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# Copyright 2026 Synqronlabs Private Limited
+# SPDX-License-Identifier: AGPL-3.0-only
+
 # Brings the local stack up on k3d. It is safe to re-run: the cluster, generated state, and
 # Kubernetes objects are reused, while a new image is built and imported.
 set -euo pipefail

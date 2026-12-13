@@ -1,3 +1,6 @@
+-- Copyright 2026 Synqronlabs Private Limited
+-- SPDX-License-Identifier: AGPL-3.0-only
+
 -- Default limits for the public operations that identity and connected apps expose before a
 -- caller has a workspace: sign-in, code exchange, workspace creation, and the device-flow
 -- verification screen. They are enforced by controlplane/server's request middleware like every

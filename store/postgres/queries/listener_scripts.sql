@@ -1,3 +1,6 @@
+-- Copyright 2026 Synqronlabs Private Limited
+-- SPDX-License-Identifier: AGPL-3.0-only
+
 -- name: LockListenerForScriptMutation :one
 -- Serializes revision numbering, publication, and retention per listener.
 SELECT * FROM listeners

@@ -1,3 +1,6 @@
+// Copyright 2026 Synqronlabs Private Limited
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Command openapirefs fails when the control-plane contract has a $ref that ogen must not follow.
 // ogen resolves local files and remote URLs through one resolver, so its parser allows remote
 // references; this check runs before generation and permits only references to files inside the

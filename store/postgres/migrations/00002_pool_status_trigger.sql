@@ -1,3 +1,6 @@
+-- Copyright 2026 Synqronlabs Private Limited
+-- SPDX-License-Identifier: AGPL-3.0-only
+
 -- The baseline moved the pool status trigger from mxRaven's ip_pool_lifecycle, keyed by pool_id,
 -- onto ip_pools, keyed by id, but protect_referenced_dedicated_ip_pool still read OLD.pool_id, so
 -- no active pool could change status. Take the pool's id from the column the firing table has.

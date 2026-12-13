@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# Copyright 2026 Synqronlabs Private Limited
+# SPDX-License-Identifier: AGPL-3.0-only
+
 # Runs the notification-consumer example. It creates a short-lived nats-box pod, creates a pull
 # consumer over the CLIENT_NOTIFY event subjects on the hub, and fetches one event. The hub
 # credential is read from the generated Secret; the CA is mounted from the NATS Secret.

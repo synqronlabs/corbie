@@ -1,3 +1,6 @@
+-- Copyright 2026 Synqronlabs Private Limited
+-- SPDX-License-Identifier: AGPL-3.0-only
+
 -- name: GetStorageIntegration :one
 SELECT * FROM storage_integrations
 WHERE id = $1;

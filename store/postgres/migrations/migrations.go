@@ -1,3 +1,6 @@
+// Copyright 2026 Synqronlabs Private Limited
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Package migrations owns core's Postgres schema: the embedded goose migrations, starting from the
 // 00001_core.sql baseline.
 //

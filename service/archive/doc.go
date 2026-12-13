@@ -1,3 +1,6 @@
+// Copyright 2026 Synqronlabs Private Limited
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Package archive consumes S3EgressTask work from the S3_EGRESS JetStream
 // stream's s3.egress subject, resolves storage settings under the task's tenant,
 // and uploads the stored message, read from the SPOOL object store, to object

@@ -1,3 +1,6 @@
+// Copyright 2026 Synqronlabs Private Limited
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Package mta accepts public inbound SMTP, resolves each recipient to a
 // verified tenant-owned route, evaluates MTA policy independently per
 // recipient by running the listener's published routing script (see

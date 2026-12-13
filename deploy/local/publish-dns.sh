@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# Copyright 2026 Synqronlabs Private Limited
+# SPDX-License-Identifier: AGPL-3.0-only
+
 # Publishes the simulation zone from the database and OpenBao into the authoritative CoreDNS
 # ConfigMap, then restarts the server. It writes customer records (CNAMEs, DMARC, inbound TXT
 # and MX) and the platform's DKIM TXT records, so a domain created through the API can be

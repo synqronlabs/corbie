@@ -1,3 +1,6 @@
+-- Copyright 2026 Synqronlabs Private Limited
+-- SPDX-License-Identifier: AGPL-3.0-only
+
 -- name: CreateInboundRoute :one
 INSERT INTO inbound_routes (tenant_id, mta_listener_id, domain_id, domain_name, inbound_verification_token)
 SELECT sqlc.arg('tenant_id'), sqlc.arg('mta_listener_id'), domain.id, domain.domain_name, sqlc.arg('inbound_verification_token')

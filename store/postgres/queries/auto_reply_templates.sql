@@ -1,3 +1,6 @@
+-- Copyright 2026 Synqronlabs Private Limited
+-- SPDX-License-Identifier: AGPL-3.0-only
+
 -- name: CreateAutoReplyTemplate :one
 INSERT INTO auto_reply_templates (
     tenant_id,

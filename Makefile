@@ -122,6 +122,23 @@ lint-limits: ## Check the function limits in docs/style.md against .limits-basel
 		--output.text.path stderr --issues-exit-code 0 ./... 2>/dev/null \
 		| $(GO) run ./tools/checklimits -root $(CURDIR) -baseline $(CURDIR)/.limits-baseline
 
+# Every source file of ours carries tools/license-header.txt. Generated files (which addlicense
+# recognises by their "Code generated" line) and the vendored Lua, which keeps its own MIT
+# license, do not. find, not git ls-files, so new files count before they are added.
+LICENSED_FILES = find . \( -path './.*' -o -path ./routing/luabox/guest/lua \) -prune -o -type f \
+	\( -name '*.go' -o -name '*.proto' -o -name '*.sql' -o -name '*.sh' -o -name '*.c' \
+	-o -name '*.h' -o -name '*.lua' \) -print
+
+.PHONY: license-headers
+license-headers: ## Add the license header to every source file that lacks it
+	@$(LICENSED_FILES) | xargs $(GO) run github.com/google/addlicense@$(ADDLICENSE_VERSION) \
+		-f tools/license-header.txt
+
+.PHONY: lint-license
+lint-license: ## Fail if a source file lacks the license header
+	@$(LICENSED_FILES) | xargs $(GO) run github.com/google/addlicense@$(ADDLICENSE_VERSION) \
+		-check -f tools/license-header.txt
+
 .PHONY: check-boundary
 check-boundary: ## Fail if core names a commercial term
 	@$(GO) run ./tools/checkboundary
@@ -157,7 +174,7 @@ test: ## Run unit tests with the race detector
 # a package's container when several start together (store/spool's 100 MiB case was the first to
 # time out).
 .PHONY: check
-check: fmt-check lint lint-proto lint-limits check-boundary check-mod check-deploy check-deploy-local test ## Everything a pull request must pass, except integration tests
+check: fmt-check lint lint-proto lint-limits lint-license check-boundary check-mod check-deploy check-deploy-local test ## Everything a pull request must pass, except integration tests
 
 .PHONY: test-integration
 test-integration: ## Run integration tests (testcontainers; needs Docker)

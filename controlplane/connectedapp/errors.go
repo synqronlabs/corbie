@@ -1,3 +1,6 @@
+// Copyright 2026 Synqronlabs Private Limited
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Package connectedapp serves connected apps: operators register an app, a
 // signed-in member approves it for one workspace, and the app receives access
 // and refresh tokens through the RFC 8628 device flow

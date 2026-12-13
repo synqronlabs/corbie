@@ -1,3 +1,6 @@
+// Copyright 2026 Synqronlabs Private Limited
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Package migrations owns the versioned ClickHouse schema of the mail ledger.
 //
 // corbie migrate is the only process that changes the ClickHouse schema: it

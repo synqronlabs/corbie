@@ -1,3 +1,6 @@
+// Copyright 2026 Synqronlabs Private Limited
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Package actionvalidation validates routing-action JSON payloads and shares
 // the action contract between the control plane and runtime evaluators. The
 // registry is the source of truth for action names, terminality, payload types,

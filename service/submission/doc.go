@@ -1,3 +1,6 @@
+// Copyright 2026 Synqronlabs Private Limited
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Package submission authenticates SMTP clients, resolves one
 // tenant-owned listener, validates submitted mail, evaluates its rules, and
 // accepts the result through the accept package: the message is signed per

@@ -1,3 +1,6 @@
+// Copyright 2026 Synqronlabs Private Limited
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Package natsauth renders the NATS authorization configuration and the
 // per-service credentials the deployment consumes. It is the Go replacement for
 // mxRaven's create-nats-secrets.sh: the permission table lives here, next to the

@@ -1,3 +1,6 @@
+// Copyright 2026 Synqronlabs Private Limited
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Package luabox is the generic sandbox that runs tenant routing scripts: Lua
 // 5.4 compiled to WebAssembly and executed in-process by wazero. It has no
 // mail knowledge; internal/mailpolicy supplies the facts, helpers, and effect

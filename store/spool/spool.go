@@ -1,3 +1,6 @@
+// Copyright 2026 Synqronlabs Private Limited
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Package spool stores accepted messages in the SPOOL bucket, a JetStream object store
 // (core/docs/design/delivery.md, "The spool").
 //

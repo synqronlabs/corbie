@@ -1,3 +1,6 @@
+// Copyright 2026 Synqronlabs Private Limited
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Package cli dispatches the subcommands of the corbie and corbie-cloud binaries. It owns the
 // command table, top-level usage, version reporting, and the process context that a termination
 // signal cancels. Each command parses its own flags with the standard flag package; cli does not

@@ -1,3 +1,6 @@
+// Copyright 2026 Synqronlabs Private Limited
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Package ratelimit implements token, concurrency, and pending reservations
 // with in-memory and Valkey-backed limiters. It owns ephemeral limiter state,
 // not tenant policy or durable business state; callers choose bucket keys and

@@ -1,3 +1,6 @@
+-- Copyright 2026 Synqronlabs Private Limited
+-- SPDX-License-Identifier: AGPL-3.0-only
+
 -- name: CreateListenerCredential :one
 INSERT INTO listener_credentials (tenant_id, listener_id, username, secret_hash)
 VALUES ($1, $2, $3, $4)

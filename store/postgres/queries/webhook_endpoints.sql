@@ -1,3 +1,6 @@
+-- Copyright 2026 Synqronlabs Private Limited
+-- SPDX-License-Identifier: AGPL-3.0-only
+
 -- name: CreateWebhookEndpoint :one
 INSERT INTO webhook_endpoints (id, tenant_id, webhook_ref, display_name, target_url, signing_kid, vault_path, is_active, secret_present)
 VALUES (sqlc.arg('id'), sqlc.arg('tenant_id'), sqlc.arg('webhook_ref'), sqlc.arg('display_name'), sqlc.arg('target_url'), sqlc.arg('signing_kid'), sqlc.arg('vault_path'), FALSE, FALSE)

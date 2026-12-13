@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# Copyright 2026 Synqronlabs Private Limited
+# SPDX-License-Identifier: AGPL-3.0-only
+
 # luabox-wasm.sh builds the routing script sandbox guest and checks its digest.
 #
 #   core/tools/luabox-wasm.sh build    build core/routing/luabox/guest/dist/luabox.guest.wasm

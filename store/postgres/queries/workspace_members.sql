@@ -1,3 +1,6 @@
+-- Copyright 2026 Synqronlabs Private Limited
+-- SPDX-License-Identifier: AGPL-3.0-only
+
 -- name: ListActiveWorkspaceOwnerEmails :many
 -- The addresses a workspace's notices go to: every active owner that has one.
 -- Owners are equal (docs/design/identity.md), so each gets the notice.

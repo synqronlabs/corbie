@@ -1,3 +1,6 @@
+// Copyright 2026 Synqronlabs Private Limited
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Command checkboundary fails when a source, schema, template, configuration, or test-fixture file
 // under core contains a commercial term. The open core must not name the hosted product's
 // commercial concepts (docs/porting/rules.md, "Boundaries").

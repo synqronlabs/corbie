@@ -1,3 +1,6 @@
+// Copyright 2026 Synqronlabs Private Limited
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Package credential is the control plane's listener credential resource: the usernames and secrets
 // that authenticate a client to one listener. A submission listener's credential authenticates SMTP
 // submission and an MTA listener's authenticates the client notification channel. A secret is

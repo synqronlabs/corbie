@@ -1,3 +1,6 @@
+// Copyright 2026 Synqronlabs Private Limited
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Package httpcall performs routing-script HTTP calls (corbie.http) to
 // tenant-registered endpoints, the existing tenant-scoped webhook_endpoints
 // resources. The URL is always the endpoint's: a script chooses only the

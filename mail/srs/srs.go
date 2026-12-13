@@ -1,3 +1,6 @@
+// Copyright 2026 Synqronlabs Private Limited
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Package srs implements compact, stateful Sender Rewriting Scheme addresses
 // for forwarded mail. Callers persist the opaque token mapping separately.
 package srs

@@ -1,3 +1,6 @@
+// Copyright 2026 Synqronlabs Private Limited
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Package smtp is the delivery core shared by the services that send a task to a remote SMTP
 // server: edge, from a bound IP straight to the recipient's MX, and relay, through a smarthost.
 //

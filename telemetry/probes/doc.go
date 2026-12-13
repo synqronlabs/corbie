@@ -1,3 +1,6 @@
+// Copyright 2026 Synqronlabs Private Limited
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Package probes provides health and readiness HTTP endpoints for runtime
 // services. Health reports process liveness; readiness combines startup state
 // with bounded dependency checks and must be wired to every dependency required

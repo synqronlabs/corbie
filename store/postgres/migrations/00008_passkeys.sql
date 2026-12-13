@@ -1,3 +1,6 @@
+-- Copyright 2026 Synqronlabs Private Limited
+-- SPDX-License-Identifier: AGPL-3.0-only
+
 -- Passkeys are a third sign-in method (docs/design/identity.md, "Sign-in methods"). A passkey's
 -- identity is its credential: user_identities.issuer is the RP ID and subject is the base64url
 -- credential ID, so the existing unique (issuer, subject) lookup finds it. The credential record is

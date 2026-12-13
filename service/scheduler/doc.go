@@ -1,3 +1,6 @@
+// Copyright 2026 Synqronlabs Private Limited
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Package scheduler reconciles durable control-plane state with DNS and other
 // external systems. Periodic scans and JetStream hints enqueue jobs in
 // Postgres; the workflow table, leases, attempt counts, and capped backoff are

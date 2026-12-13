@@ -1,3 +1,6 @@
+// Copyright 2026 Synqronlabs Private Limited
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Package routingscript is the control plane's routing-script resource: a listener's draft
 // revisions, their compilation and dependency manifest, publication, rollback, export,
 // simulation, and body-access switch (core/ARCHITECTURE.md, "Control plane").

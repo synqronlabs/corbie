@@ -1,3 +1,6 @@
+// Copyright 2026 Synqronlabs Private Limited
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Package bus wraps NATS JetStream with Protobuf encoding/decoding
 // helpers and a lean publisher/subscriber abstraction used by all services.
 package bus

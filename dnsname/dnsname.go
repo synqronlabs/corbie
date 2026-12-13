@@ -1,3 +1,6 @@
+// Copyright 2026 Synqronlabs Private Limited
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Package dnsname validates the public DNS names Corbie stores as workspace configuration: sending
 // domains, inbound-route domains, and analytics recipient filters.
 package dnsname

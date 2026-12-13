@@ -1,3 +1,6 @@
+// Copyright 2026 Synqronlabs Private Limited
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Package rawtoken contains the shared JWT contract for raw .eml access.
 package rawtoken
 

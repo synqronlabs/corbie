@@ -1,3 +1,6 @@
+// Copyright 2026 Synqronlabs Private Limited
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Package natskeys generates and derives the NATS auth callout key material.
 //
 // It depends only on the nkeys library so the staging secrets script can run it

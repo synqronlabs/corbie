@@ -1,3 +1,6 @@
+// Copyright 2026 Synqronlabs Private Limited
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Package natscallout authenticates client notification connections on
 // the client-facing NATS tier and, when enabled, edge agents on the hub.
 //

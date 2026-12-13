@@ -1,3 +1,6 @@
+// Copyright 2026 Synqronlabs Private Limited
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Package kube is the small slice of the Kubernetes API the in-cluster setup
 // command needs: reading and writing named Secrets. It is deliberately not a
 // general client.

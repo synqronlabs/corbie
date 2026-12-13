@@ -1,3 +1,6 @@
+-- Copyright 2026 Synqronlabs Private Limited
+-- SPDX-License-Identifier: AGPL-3.0-only
+
 -- A published routing script's declared recipient sets are protected like its other declared
 -- resources (issue #94): a set cannot be deleted while a published script declares it, and a
 -- script cannot be published naming a set the workspace does not have. Emptying a declared set

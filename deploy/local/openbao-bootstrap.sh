@@ -1,4 +1,7 @@
 #!/bin/sh
+# Copyright 2026 Synqronlabs Private Limited
+# SPDX-License-Identifier: AGPL-3.0-only
+
 # Writes the local OpenBao policies, Kubernetes-auth roles, and service secrets. It runs with the
 # dev server's root token, never with a service identity. Each service logs in with its own
 # ServiceAccount's token for the openbao audience; OpenBao reviews it with its own account.

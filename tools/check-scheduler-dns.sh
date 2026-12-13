@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# Copyright 2026 Synqronlabs Private Limited
+# SPDX-License-Identifier: AGPL-3.0-only
+
 # Checks a rendered overlay (on stdin) for the scheduler's DNS guarantee: it re-checks customers'
 # DNS records without relying on cached negative answers (docs/concepts/domains/outbound-dns.md).
 # The scheduler must name the unbound Service's pinned address as its first nameserver, and

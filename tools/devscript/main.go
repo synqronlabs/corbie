@@ -1,3 +1,6 @@
+// Copyright 2026 Synqronlabs Private Limited
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Command devscript compiles a routing script for the local seed and prints the revision fields
 // as JSON. It is not part of the service runtime: deploy/local uses it to publish the routing
 // script that the local MTA test exercises. Production publishes scripts through the control

@@ -1,3 +1,6 @@
+// Copyright 2026 Synqronlabs Private Limited
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Package httpguard validates callback URLs and dials untrusted destinations
 // only after resolving and rejecting non-public addresses. This prevents
 // server-side request forgery, including redirect-based escape paths; callers

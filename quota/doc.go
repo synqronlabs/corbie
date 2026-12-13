@@ -1,3 +1,6 @@
+// Copyright 2026 Synqronlabs Private Limited
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Package quota enforces a workspace's effective limits. It is a library, not a resource: the
 // control plane writes limit profiles, and the resources that create workspace-owned rows ask this
 // package whether one more row fits. It holds no HTTP types and imports no resource package, so any

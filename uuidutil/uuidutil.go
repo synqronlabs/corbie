@@ -1,3 +1,6 @@
+// Copyright 2026 Synqronlabs Private Limited
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Package uuidutil provides the name-based UUIDs Corbie uses as deterministic idempotency keys.
 // The Go 1.27 standard library uuid package has random and time-ordered constructors but no
 // name-based one, so this package implements RFC 9562 version 5 without another UUID dependency.

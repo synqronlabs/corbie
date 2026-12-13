@@ -1,3 +1,6 @@
+// Copyright 2026 Synqronlabs Private Limited
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Package outcomes turns delivery outcomes into what follows from them (core/docs/design/delivery.md,
 // "Outcomes"). The senders, edge agents and relay, publish one DeliveryOutcome per attempt of a task
 // to OUTCOMES and know nothing about what happens next; this service consumes them and:
