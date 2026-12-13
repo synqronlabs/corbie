@@ -991,7 +991,10 @@ func (s *Service) emitStatus(ctx context.Context, task *events.S3EgressTask, des
 		return
 	}
 	if s.notifications != nil {
-		if err := s.notifications.PublishAttempt(ctx, metadata.GetTenantId(), metadata.GetListenerId(), metadata.GetTaskId(), attempt, string(status), payload); err != nil {
+		if err := s.notifications.PublishAttempt(ctx, mailnotify.Attempt{
+			TenantID: metadata.GetTenantId(), ListenerID: metadata.GetListenerId(), TaskID: metadata.GetTaskId(),
+			Number: attempt, Status: string(status),
+		}, payload); err != nil {
 			telemetry.LoggerWithTrace(s.logger, ctx).WarnContext(ctx, "s3 egress client notification publish failed", "task_id", metadata.GetTaskId(), "status", status, "err", err)
 		}
 	}

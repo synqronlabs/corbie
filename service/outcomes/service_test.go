@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	mailnotify "corbie.sh/notify"
+
 	"uuid"
 
 	"github.com/stretchr/testify/assert"
@@ -48,7 +50,8 @@ type recordedNotifier struct {
 	err  error
 }
 
-func (n *recordedNotifier) PublishAttempt(_ context.Context, _, _, _ string, _ uint64, status string, body []byte) error {
+func (n *recordedNotifier) PublishAttempt(_ context.Context, attempt mailnotify.Attempt, body []byte) error {
+	status := attempt.Status
 	var event StatusEvent
 	if err := json.Unmarshal(body, &event); err != nil {
 		return err

@@ -633,9 +633,11 @@ func (s *Service) subscribeDNSVerificationRequests(ctx context.Context, handler 
 	return messaging.Subscribe(
 		ctx,
 		s.messagingClient,
-		reconciliationStreamName,
-		"reconcile-dns-verification",
-		reconcile.SubjectDNSVerificationRequested,
+		messaging.Durable{
+			Stream:   reconciliationStreamName,
+			Consumer: "reconcile-dns-verification",
+			Subject:  reconcile.SubjectDNSVerificationRequested,
+		},
 		func() *eventsapi.DNSVerificationRequested { return &eventsapi.DNSVerificationRequested{} },
 		handler,
 	)

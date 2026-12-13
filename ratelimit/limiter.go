@@ -208,51 +208,11 @@ func (l *MemoryLimiter) reserve(buckets []Bucket, pending bool) (Reservation, er
 	defer l.mu.Unlock()
 	l.prune(now)
 
-	var deniedBucket string
-	var retryAfter time.Duration
-	for _, bucket := range normalized {
-		state := l.stateFor(bucket, now)
-		tokens := refillTokens(state, bucket, now)
-		if bucket.TokenCost > 0 && tokens < float64(bucket.TokenCost) {
-			wait := tokenWait(bucket, float64(bucket.TokenCost)-tokens)
-			if retryAfter == 0 || wait > retryAfter {
-				retryAfter = wait
-				deniedBucket = bucket.Key
-			}
-		}
-		if bucket.ConcurrencyCost > 0 && bucket.MaxConcurrency > 0 && memoryConcurrency(state)+bucket.ConcurrencyCost > bucket.MaxConcurrency {
-			wait := time.Second
-			if retryAfter == 0 || wait > retryAfter {
-				retryAfter = wait
-				deniedBucket = bucket.Key
-			}
-		}
-	}
-	if retryAfter > 0 {
-		return nil, &Error{Bucket: deniedBucket, RetryAfter: retryAfter}
+	if denied := l.denial(normalized, now); denied != nil {
+		return nil, denied
 	}
 
-	releaseCosts := make(map[string]int)
-	tokenRefunds := make(map[string]memoryTokenRefund)
-	for _, bucket := range normalized {
-		state := l.stateFor(bucket, now)
-		state.tokens = refillTokens(state, bucket, now)
-		if bucket.TokenCost > 0 {
-			state.tokens -= float64(bucket.TokenCost)
-			if pending {
-				tokenRefunds[bucket.Key] = memoryTokenRefund{cost: bucket.TokenCost, burst: bucket.Burst}
-			}
-		}
-		state.updatedAt = now
-		state.lastSeen = now
-		if bucket.ConcurrencyCost > 0 {
-			state.reservations[reservationID] = memoryReservationEntry{
-				cost:      bucket.ConcurrencyCost,
-				expiresAt: now.Add(l.ttl),
-			}
-			releaseCosts[bucket.Key] += bucket.ConcurrencyCost
-		}
-	}
+	releaseCosts, tokenRefunds := l.take(normalized, now, reservationID, pending)
 
 	if len(releaseCosts) == 0 && !pending {
 		return NoopReservation{}, nil
@@ -551,6 +511,60 @@ func (l *ValkeyLimiter) ReservePending(ctx context.Context, buckets []Bucket) (P
 	return valkeyRes, nil
 }
 
+// denial is the error for the bucket that must wait longest, or nil when every bucket has the
+// tokens and concurrency the reservation needs. The caller holds l.mu.
+func (l *MemoryLimiter) denial(normalized []Bucket, now time.Time) *Error {
+	var deniedBucket string
+	var retryAfter time.Duration
+	deny := func(bucket string, wait time.Duration) {
+		if retryAfter == 0 || wait > retryAfter {
+			retryAfter, deniedBucket = wait, bucket
+		}
+	}
+	for _, bucket := range normalized {
+		state := l.stateFor(bucket, now)
+		tokens := refillTokens(state, bucket, now)
+		if bucket.TokenCost > 0 && tokens < float64(bucket.TokenCost) {
+			deny(bucket.Key, tokenWait(bucket, float64(bucket.TokenCost)-tokens))
+		}
+		if bucket.ConcurrencyCost > 0 && bucket.MaxConcurrency > 0 && memoryConcurrency(state)+bucket.ConcurrencyCost > bucket.MaxConcurrency {
+			deny(bucket.Key, time.Second)
+		}
+	}
+	if retryAfter == 0 {
+		return nil
+	}
+	return &Error{Bucket: deniedBucket, RetryAfter: retryAfter}
+}
+
+// take spends each bucket's tokens and records the reservation's concurrency, returning what a
+// release gives back and, for a pending reservation, what a rollback refunds. The caller holds
+// l.mu.
+func (l *MemoryLimiter) take(normalized []Bucket, now time.Time, reservationID string, pending bool) (map[string]int, map[string]memoryTokenRefund) {
+	releaseCosts := make(map[string]int)
+	tokenRefunds := make(map[string]memoryTokenRefund)
+	for _, bucket := range normalized {
+		state := l.stateFor(bucket, now)
+		state.tokens = refillTokens(state, bucket, now)
+		if bucket.TokenCost > 0 {
+			state.tokens -= float64(bucket.TokenCost)
+			if pending {
+				tokenRefunds[bucket.Key] = memoryTokenRefund{cost: bucket.TokenCost, burst: bucket.Burst}
+			}
+		}
+		state.updatedAt = now
+		state.lastSeen = now
+		if bucket.ConcurrencyCost > 0 {
+			state.reservations[reservationID] = memoryReservationEntry{
+				cost:      bucket.ConcurrencyCost,
+				expiresAt: now.Add(l.ttl),
+			}
+			releaseCosts[bucket.Key] += bucket.ConcurrencyCost
+		}
+	}
+	return releaseCosts, tokenRefunds
+}
+
 func (l *ValkeyLimiter) reserve(ctx context.Context, buckets []Bucket, pending bool) (Reservation, error) {
 	normalized := NormalizeBuckets(buckets)
 	if len(normalized) == 0 {
@@ -564,65 +578,88 @@ func (l *ValkeyLimiter) reserve(ctx context.Context, buckets []Bucket, pending b
 	if err != nil {
 		return nil, fmt.Errorf("generate rate limit reservation id: %w", err)
 	}
-	keys := make([]string, 0, len(normalized)*3)
-	args := make([]string, 0, 2+len(normalized)*6)
-	args = append(args, fmt.Sprintf("%d", len(normalized)), reservationID)
-	releaseKeys := make([]string, 0, len(normalized)*2)
-	tokenKeys := make([]string, 0, len(normalized))
-	rollbackArgs := make([]string, 0, len(normalized)*2)
+	call := l.reserveCall(normalized, reservationID, pending)
+	values, err := l.reserveScript.Exec(ctx, l.client, call.keys, call.args).AsStrSlice()
+	if err != nil {
+		return nil, fmt.Errorf("rate limit reserve: %w", err)
+	}
+	if len(values) < 2 || values[0] != "1" {
+		return nil, reserveDenied(values)
+	}
+	if len(call.releaseKeys) == 0 && !pending {
+		return NoopReservation{}, nil
+	}
+	return &valkeyReservation{
+		limiter: l, id: reservationID, keys: call.releaseKeys, tokenKeys: call.tokenKeys,
+		rollbackArgs: call.rollbackArgs, committed: !pending,
+	}, nil
+}
+
+// valkeyReserveCall is the reserve script's keys and arguments, and the keys and arguments its
+// release and rollback need afterwards.
+type valkeyReserveCall struct {
+	keys, args                           []string
+	releaseKeys, tokenKeys, rollbackArgs []string
+}
+
+// reserveCall lays out the reserve script's input: three keys per bucket, and its count, the
+// reservation ID, and six arguments per bucket.
+func (l *ValkeyLimiter) reserveCall(normalized []Bucket, reservationID string, pending bool) valkeyReserveCall {
+	call := valkeyReserveCall{
+		keys:         make([]string, 0, len(normalized)*3),
+		args:         make([]string, 0, 2+len(normalized)*6),
+		releaseKeys:  make([]string, 0, len(normalized)*2),
+		tokenKeys:    make([]string, 0, len(normalized)),
+		rollbackArgs: make([]string, 0, len(normalized)*2),
+	}
+	call.args = append(call.args, fmt.Sprintf("%d", len(normalized)), reservationID)
 	for _, bucket := range normalized {
 		key := l.key(bucket.Key)
 		reservationKey := key + ":reservations"
 		expiryKey := key + ":reservation-expiry"
-		keys = append(keys, key, reservationKey, expiryKey)
-		stateTTLMillis := l.ttlMillis
-		if bucket.StateTTL > 0 {
-			stateTTLMillis = int64(bucket.StateTTL / time.Millisecond)
-			if stateTTLMillis <= 0 {
-				stateTTLMillis = 1
-			}
-		}
-		args = append(args,
+		call.keys = append(call.keys, key, reservationKey, expiryKey)
+		call.args = append(call.args,
 			formatRatePerMillisecond(bucket.RatePerMinute),
 			fmt.Sprintf("%d", bucket.Burst),
 			fmt.Sprintf("%d", bucket.TokenCost),
 			fmt.Sprintf("%d", bucket.MaxConcurrency),
 			fmt.Sprintf("%d", bucket.ConcurrencyCost),
-			fmt.Sprintf("%d", stateTTLMillis),
+			fmt.Sprintf("%d", l.stateTTLMillis(bucket)),
 		)
 		if bucket.ConcurrencyCost > 0 {
-			releaseKeys = append(releaseKeys, reservationKey, expiryKey)
+			call.releaseKeys = append(call.releaseKeys, reservationKey, expiryKey)
 		}
 		if pending && bucket.TokenCost > 0 {
-			tokenKeys = append(tokenKeys, key)
-			rollbackArgs = append(rollbackArgs, fmt.Sprintf("%d", bucket.TokenCost), fmt.Sprintf("%d", bucket.Burst))
+			call.tokenKeys = append(call.tokenKeys, key)
+			call.rollbackArgs = append(call.rollbackArgs, fmt.Sprintf("%d", bucket.TokenCost), fmt.Sprintf("%d", bucket.Burst))
 		}
 	}
+	return call
+}
 
-	values, err := l.reserveScript.Exec(ctx, l.client, keys, args).AsStrSlice()
-	if err != nil {
-		return nil, fmt.Errorf("rate limit reserve: %w", err)
+// stateTTLMillis is how long the bucket's state lives, in at least one millisecond: its own TTL, or
+// the limiter's.
+func (l *ValkeyLimiter) stateTTLMillis(bucket Bucket) int64 {
+	if bucket.StateTTL <= 0 {
+		return l.ttlMillis
 	}
-	if len(values) < 2 || values[0] != "1" {
-		retryAfter := time.Second
-		if len(values) >= 2 {
-			if millis, parseErr := parsePositiveInt64(values[1]); parseErr == nil && millis > 0 {
-				retryAfter = time.Duration(millis) * time.Millisecond
-			}
+	return max(int64(bucket.StateTTL/time.Millisecond), 1)
+}
+
+// reserveDenied reads the script's refusal: the retry delay in milliseconds (a second when absent)
+// and the bucket that refused.
+func reserveDenied(values []string) *Error {
+	retryAfter := time.Second
+	if len(values) >= 2 {
+		if millis, err := parsePositiveInt64(values[1]); err == nil && millis > 0 {
+			retryAfter = time.Duration(millis) * time.Millisecond
 		}
-		bucket := ""
-		if len(values) >= 3 {
-			bucket = values[2]
-		}
-		return nil, &Error{Bucket: bucket, RetryAfter: retryAfter}
 	}
-	if len(releaseKeys) == 0 && !pending {
-		return NoopReservation{}, nil
+	bucket := ""
+	if len(values) >= 3 {
+		bucket = values[2]
 	}
-	return &valkeyReservation{
-		limiter: l, id: reservationID, keys: releaseKeys, tokenKeys: tokenKeys,
-		rollbackArgs: rollbackArgs, committed: !pending,
-	}, nil
+	return &Error{Bucket: bucket, RetryAfter: retryAfter}
 }
 
 // Ping verifies Valkey connectivity for readiness reporting.
@@ -759,41 +796,42 @@ func NormalizeBuckets(buckets []Bucket) []Bucket {
 	merged := make(map[string]Bucket, len(buckets))
 	for _, bucket := range buckets {
 		bucket.Key = strings.TrimSpace(bucket.Key)
-		if bucket.Key == "" {
-			continue
-		}
-		if bucket.TokenCost <= 0 && bucket.ConcurrencyCost <= 0 {
+		if bucket.Key == "" || (bucket.TokenCost <= 0 && bucket.ConcurrencyCost <= 0) {
 			continue
 		}
 		if bucket.Burst <= 0 {
 			bucket.Burst = 1
 		}
-		existing, ok := merged[bucket.Key]
-		if !ok {
-			merged[bucket.Key] = bucket
-			continue
+		if existing, ok := merged[bucket.Key]; ok {
+			bucket = mergeBuckets(existing, bucket)
 		}
-		existing.TokenCost += bucket.TokenCost
-		existing.ConcurrencyCost += bucket.ConcurrencyCost
-		if bucket.RatePerMinute > 0 && (existing.RatePerMinute == 0 || bucket.RatePerMinute < existing.RatePerMinute) {
-			existing.RatePerMinute = bucket.RatePerMinute
-		}
-		if bucket.Burst > existing.Burst {
-			existing.Burst = bucket.Burst
-		}
-		if bucket.MaxConcurrency > 0 && (existing.MaxConcurrency == 0 || bucket.MaxConcurrency < existing.MaxConcurrency) {
-			existing.MaxConcurrency = bucket.MaxConcurrency
-		}
-		if bucket.StateTTL > existing.StateTTL {
-			existing.StateTTL = bucket.StateTTL
-		}
-		merged[bucket.Key] = existing
+		merged[bucket.Key] = bucket
 	}
 	normalized := make([]Bucket, 0, len(merged))
 	for _, bucket := range merged {
 		normalized = append(normalized, bucket)
 	}
 	return normalized
+}
+
+// mergeBuckets combines two buckets with one key: the costs add up, and each limit takes the
+// stricter value, where zero means unset. Burst and state TTL take the larger.
+func mergeBuckets(existing, bucket Bucket) Bucket {
+	existing.TokenCost += bucket.TokenCost
+	existing.ConcurrencyCost += bucket.ConcurrencyCost
+	existing.RatePerMinute = stricterLimit(existing.RatePerMinute, bucket.RatePerMinute)
+	existing.MaxConcurrency = stricterLimit(existing.MaxConcurrency, bucket.MaxConcurrency)
+	existing.Burst = max(existing.Burst, bucket.Burst)
+	existing.StateTTL = max(existing.StateTTL, bucket.StateTTL)
+	return existing
+}
+
+// stricterLimit is the smaller of two positive limits, ignoring an unset (non-positive) one.
+func stricterLimit[T int | float64](existing, next T) T {
+	if next > 0 && (existing == 0 || next < existing) {
+		return next
+	}
+	return existing
 }
 
 const valkeyReserveScript = `

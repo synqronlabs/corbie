@@ -225,50 +225,76 @@ func walkBody(headers mail.Headers, open BodyOpener, full bool) walkedParts {
 	defer func() { _ = file.Close() }()
 
 	walkErr := mail.WalkMIME(headers, file, mail.MIMEWalkOptions{MaxDepth: bodyWalkMaxDepth, MaxParts: bodyWalkMaxParts}, func(part *mail.MIMEWalkPart) error {
-		if part.IsMultipart() || part.Body == nil {
-			return nil
-		}
-		contentType := strings.ToLower(strings.TrimSpace(part.ContentType))
-		disposition := strings.ToLower(strings.TrimSpace(part.Headers.Get("Content-Disposition")))
-		isAttachment := part.Filename != "" || strings.HasPrefix(disposition, "attachment")
-		body := decodeTransfer(part.ContentTransferEncoding, part.Body)
-		switch {
-		case isAttachment:
-			if !full {
-				return nil
-			}
-			parts.attachmentCount++
-			if len(parts.attachments) < MaxAttachments {
-				size, _ := io.Copy(io.Discard, body)
-				parts.attachments = append(parts.attachments, Attachment{
-					Filename:    strings.ToValidUTF8(part.Filename, ""),
-					ContentType: contentType,
-					SizeBytes:   size,
-					Inline:      strings.HasPrefix(disposition, "inline"),
-				})
-			}
-		case (contentType == "" || contentType == "text/plain") && !parts.plainFound:
-			data, cut, readErr := readBounded(body, MaxBodyTextBytes)
-			if readErr != nil {
-				return readErr
-			}
-			parts.plain, parts.plainFound = strings.ToValidUTF8(string(data), "�"), true
-			parts.textCut = parts.textCut || cut
-			if !full {
-				return errWalkDone
-			}
-		case contentType == "text/html" && !parts.htmlFound:
-			data, cut, readErr := readBounded(body, maxHTMLBytes)
-			if readErr != nil {
-				return readErr
-			}
-			parts.html, parts.htmlFound = string(data), true
-			parts.textCut = parts.textCut || cut
-		}
-		return nil
+		return visitPart(&parts, part, full)
 	})
 	parts.walkIncomplete = walkErr != nil && !errors.Is(walkErr, errWalkDone)
 	return parts
+}
+
+// visitPart records one leaf part: an attachment (only for a full walk), the first text/plain part, or
+// the first text/html part. A walk that is not full stops after the plain text.
+func visitPart(parts *walkedParts, part *mail.MIMEWalkPart, full bool) error {
+	if part.IsMultipart() || part.Body == nil {
+		return nil
+	}
+	contentType := strings.ToLower(strings.TrimSpace(part.ContentType))
+	disposition := strings.ToLower(strings.TrimSpace(part.Headers.Get("Content-Disposition")))
+	isAttachment := part.Filename != "" || strings.HasPrefix(disposition, "attachment")
+	body := decodeTransfer(part.ContentTransferEncoding, part.Body)
+	switch {
+	case isAttachment:
+		if full {
+			addAttachment(parts, part.Filename, contentType, disposition, body)
+		}
+	case (contentType == "" || contentType == "text/plain") && !parts.plainFound:
+		if err := readPlain(parts, body); err != nil {
+			return err
+		}
+		if !full {
+			return errWalkDone
+		}
+	case contentType == "text/html" && !parts.htmlFound:
+		return readHTML(parts, body)
+	}
+	return nil
+}
+
+// readPlain keeps the first plain-text part, up to MaxBodyTextBytes, as valid UTF-8.
+func readPlain(parts *walkedParts, body io.Reader) error {
+	data, cut, err := readBounded(body, MaxBodyTextBytes)
+	if err != nil {
+		return err
+	}
+	parts.plain, parts.plainFound = strings.ToValidUTF8(string(data), "�"), true
+	parts.textCut = parts.textCut || cut
+	return nil
+}
+
+// readHTML keeps the first HTML part, up to maxHTMLBytes.
+func readHTML(parts *walkedParts, body io.Reader) error {
+	data, cut, err := readBounded(body, maxHTMLBytes)
+	if err != nil {
+		return err
+	}
+	parts.html, parts.htmlFound = string(data), true
+	parts.textCut = parts.textCut || cut
+	return nil
+}
+
+// addAttachment counts an attachment and describes the first MaxAttachments, measuring each by
+// reading its decoded body.
+func addAttachment(parts *walkedParts, filename, contentType, disposition string, body io.Reader) {
+	parts.attachmentCount++
+	if len(parts.attachments) >= MaxAttachments {
+		return
+	}
+	size, _ := io.Copy(io.Discard, body)
+	parts.attachments = append(parts.attachments, Attachment{
+		Filename:    strings.ToValidUTF8(filename, ""),
+		ContentType: contentType,
+		SizeBytes:   size,
+		Inline:      strings.HasPrefix(disposition, "inline"),
+	})
 }
 
 // readBounded reads at most limit bytes and reports whether there were more.
@@ -417,17 +443,9 @@ func (c *linkCollector) addHTML(document string) {
 		case html.ErrorToken:
 			return
 		case html.StartTagToken:
-			name, hasAttr := tokenizer.TagName()
-			if atom.Lookup(name) != atom.A {
+			href, isAnchor := anchorHref(tokenizer)
+			if !isAnchor {
 				continue
-			}
-			href := ""
-			for hasAttr {
-				var key, value []byte
-				key, value, hasAttr = tokenizer.TagAttr()
-				if string(key) == "href" {
-					href = string(value)
-				}
 			}
 			inAnchor, anchorHost = true, c.addURL(href)
 			anchorText.Reset()
@@ -445,6 +463,23 @@ func (c *linkCollector) addHTML(document string) {
 		case html.SelfClosingTagToken, html.CommentToken, html.DoctypeToken:
 		}
 	}
+}
+
+// anchorHref reads the current start tag: whether it is an <a>, and its href, empty when absent.
+func anchorHref(tokenizer *html.Tokenizer) (string, bool) {
+	name, hasAttr := tokenizer.TagName()
+	if atom.Lookup(name) != atom.A {
+		return "", false
+	}
+	href := ""
+	for hasAttr {
+		var key, value []byte
+		key, value, hasAttr = tokenizer.TagAttr()
+		if string(key) == "href" {
+			href = string(value)
+		}
+	}
+	return href, true
 }
 
 // checkMismatch records an anchor whose visible text names a domain whose

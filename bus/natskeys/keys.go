@@ -28,51 +28,28 @@ import (
 func WriteKeys(w io.Writer) error {
 	issuerSeed := strings.TrimSpace(os.Getenv("ISSUER_SEED"))
 	xkeySeed := strings.TrimSpace(os.Getenv("XKEY_SEED"))
-
-	var issuer, xkey nkeys.KeyPair
-	var err error
-	switch {
-	case issuerSeed == "" && xkeySeed == "":
-		issuer, err = nkeys.CreateAccount()
-		if err != nil {
-			return fmt.Errorf("create issuer account key: %w", err)
-		}
-		defer issuer.Wipe()
-		xkey, err = nkeys.CreateCurveKeys()
-		if err != nil {
-			return fmt.Errorf("create xkey: %w", err)
-		}
-		defer xkey.Wipe()
-	case issuerSeed == "" || xkeySeed == "":
+	if (issuerSeed == "") != (xkeySeed == "") {
 		return fmt.Errorf("set both ISSUER_SEED and XKEY_SEED, or neither to generate new keys")
-	default:
-		issuer, err = nkeys.FromSeed([]byte(issuerSeed))
-		if err != nil {
-			return fmt.Errorf("read issuer account seed: %w", err)
-		}
-		defer issuer.Wipe()
-		xkey, err = nkeys.FromCurveSeed([]byte(xkeySeed))
-		if err != nil {
-			return fmt.Errorf("read xkey seed: %w", err)
-		}
-		defer xkey.Wipe()
 	}
+	issuer, err := issuerKey(issuerSeed)
+	if err != nil {
+		return err
+	}
+	defer issuer.Wipe()
+	xkey, err := curveKey(xkeySeed)
+	if err != nil {
+		return err
+	}
+	defer xkey.Wipe()
 
-	if issuerSeed == "" {
-		seed, err := issuer.Seed()
-		if err != nil {
-			return fmt.Errorf("read issuer account seed: %w", err)
-		}
-		issuerSeed = string(seed)
+	issuerSeed, err = seedOf(issuer, issuerSeed, "issuer account")
+	if err != nil {
+		return err
 	}
-	if xkeySeed == "" {
-		seed, err := xkey.Seed()
-		if err != nil {
-			return fmt.Errorf("read xkey seed: %w", err)
-		}
-		xkeySeed = string(seed)
+	xkeySeed, err = seedOf(xkey, xkeySeed, "xkey")
+	if err != nil {
+		return err
 	}
-
 	issuerPublic, err := issuer.PublicKey()
 	if err != nil {
 		return fmt.Errorf("read issuer account public key: %w", err)
@@ -88,4 +65,48 @@ func WriteKeys(w io.Writer) error {
 		return fmt.Errorf("write key material: %w", err)
 	}
 	return nil
+}
+
+// issuerKey reads the issuer account key from its seed, or creates one when the seed is empty.
+func issuerKey(seed string) (nkeys.KeyPair, error) {
+	if seed == "" {
+		key, err := nkeys.CreateAccount()
+		if err != nil {
+			return nil, fmt.Errorf("create issuer account key: %w", err)
+		}
+		return key, nil
+	}
+	key, err := nkeys.FromSeed([]byte(seed))
+	if err != nil {
+		return nil, fmt.Errorf("read issuer account seed: %w", err)
+	}
+	return key, nil
+}
+
+// curveKey reads the xkey from its seed, or creates one when the seed is empty.
+func curveKey(seed string) (nkeys.KeyPair, error) {
+	if seed == "" {
+		key, err := nkeys.CreateCurveKeys()
+		if err != nil {
+			return nil, fmt.Errorf("create xkey: %w", err)
+		}
+		return key, nil
+	}
+	key, err := nkeys.FromCurveSeed([]byte(seed))
+	if err != nil {
+		return nil, fmt.Errorf("read xkey seed: %w", err)
+	}
+	return key, nil
+}
+
+// seedOf is the seed the key was read from, or the new key's seed when it was created.
+func seedOf(key nkeys.KeyPair, seed, name string) (string, error) {
+	if seed != "" {
+		return seed, nil
+	}
+	raw, err := key.Seed()
+	if err != nil {
+		return "", fmt.Errorf("read %s seed: %w", name, err)
+	}
+	return string(raw), nil
 }

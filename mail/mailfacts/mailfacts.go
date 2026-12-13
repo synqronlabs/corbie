@@ -176,6 +176,18 @@ type Facts struct {
 // body. ok is false when the fact is absent for this listener.
 func (f *Facts) Lookup(path string) (any, bool) {
 	switch path {
+	case "schema", "listener", "tenant", "message", "envelope", "route", "sender", "from", "headers":
+		return f.lookupMessage(path)
+	case "auth", "verdicts", "session", "received_at":
+		return f.lookupSession(path)
+	}
+	return f.lookupBody(path)
+}
+
+// lookupMessage answers the paths about the listener, the tenant, the envelope, and the message's
+// headers.
+func (f *Facts) lookupMessage(path string) (any, bool) {
+	switch path {
 	case "schema":
 		return SchemaV1, true
 	case "listener":
@@ -211,6 +223,14 @@ func (f *Facts) Lookup(path string) (any, bool) {
 			pairs = append(pairs, []any{header.Name, header.Value})
 		}
 		return pairs, true
+	}
+	return nil, false
+}
+
+// lookupSession answers the paths about authentication, verdicts, the SMTP session, and the
+// arrival time.
+func (f *Facts) lookupSession(path string) (any, bool) {
+	switch path {
 	case "auth":
 		if f.Auth == nil {
 			return nil, false
@@ -239,6 +259,12 @@ func (f *Facts) Lookup(path string) (any, bool) {
 			"weekday": strings.ToLower(at.Weekday().String()),
 		}, true
 	}
+	return nil, false
+}
+
+// lookupBody answers body.text:<max bytes>, body.attachments, and body.links, when the message's
+// content was parsed.
+func (f *Facts) lookupBody(path string) (any, bool) {
 	if rest, found := strings.CutPrefix(path, "body.text:"); found {
 		if f.Content == nil {
 			return nil, false

@@ -318,42 +318,52 @@ func authorizedSendingSourceRecords(sources []string, cfg Config) (map[string]st
 		if source == "" {
 			return nil, fmt.Errorf("dnsstore: authorized sending source must not be empty")
 		}
+		add := addAddressRecord
 		if strings.Contains(source, "/") {
-			prefix, err := netip.ParsePrefix(source)
-			if err != nil {
-				return nil, fmt.Errorf("dnsstore: parse authorized source %q: %w", source, err)
-			}
-			if !prefix.Addr().Is4() || (prefix.Bits() != 22 && prefix.Bits() != 24) || prefix != prefix.Masked() {
-				return nil, fmt.Errorf("dnsstore: authorized source %q must be a canonical IPv4 /22 or /24", source)
-			}
-			count := 1
-			if prefix.Bits() == 22 {
-				count = 4
-			}
-			base := prefix.Addr().As4()
-			for offset := range count {
-				third := int(base[2]) + offset
-				owner := fmt.Sprintf("%d.%d.%d.net24._spf.%s", third, base[1], base[0], cfg.Zone)
-				if err := addMembershipRecord(desired, owner, cfg); err != nil {
-					return nil, err
-				}
-			}
-			continue
+			add = addPrefixRecords
 		}
-
-		addr, err := netip.ParseAddr(source)
-		if err != nil {
-			return nil, fmt.Errorf("dnsstore: parse authorized source %q: %w", source, err)
-		}
-		owner, err := exactSPFOwner(addr.Unmap(), cfg.Zone)
-		if err != nil {
-			return nil, err
-		}
-		if err := addMembershipRecord(desired, owner, cfg); err != nil {
+		if err := add(desired, source, cfg); err != nil {
 			return nil, err
 		}
 	}
 	return desired, nil
+}
+
+// addPrefixRecords adds the net24 membership record for each /24 of a canonical IPv4 /22 or /24.
+func addPrefixRecords(desired map[string]string, source string, cfg Config) error {
+	prefix, err := netip.ParsePrefix(source)
+	if err != nil {
+		return fmt.Errorf("dnsstore: parse authorized source %q: %w", source, err)
+	}
+	if !prefix.Addr().Is4() || (prefix.Bits() != 22 && prefix.Bits() != 24) || prefix != prefix.Masked() {
+		return fmt.Errorf("dnsstore: authorized source %q must be a canonical IPv4 /22 or /24", source)
+	}
+	count := 1
+	if prefix.Bits() == 22 {
+		count = 4
+	}
+	base := prefix.Addr().As4()
+	for offset := range count {
+		third := int(base[2]) + offset
+		owner := fmt.Sprintf("%d.%d.%d.net24._spf.%s", third, base[1], base[0], cfg.Zone)
+		if err := addMembershipRecord(desired, owner, cfg); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// addAddressRecord adds the exact-address membership record for one IP address.
+func addAddressRecord(desired map[string]string, source string, cfg Config) error {
+	addr, err := netip.ParseAddr(source)
+	if err != nil {
+		return fmt.Errorf("dnsstore: parse authorized source %q: %w", source, err)
+	}
+	owner, err := exactSPFOwner(addr.Unmap(), cfg.Zone)
+	if err != nil {
+		return err
+	}
+	return addMembershipRecord(desired, owner, cfg)
 }
 
 func exactSPFOwner(addr netip.Addr, zone string) (string, error) {

@@ -10,6 +10,8 @@ import (
 	"log/slog"
 	"time"
 
+	mailnotify "corbie.sh/notify"
+
 	"github.com/nats-io/nats.go/jetstream"
 	"google.golang.org/protobuf/proto"
 
@@ -28,7 +30,7 @@ const (
 
 // Notifier publishes client status notifications. *notify.Publisher implements it.
 type Notifier interface {
-	PublishAttempt(ctx context.Context, tenantID, listenerID, taskID string, attempt uint64, status string, body []byte) error
+	PublishAttempt(ctx context.Context, attempt mailnotify.Attempt, body []byte) error
 }
 
 // Options are the service's dependencies. Notifications and DSN are optional: without them no

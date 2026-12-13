@@ -180,24 +180,29 @@ func ValidatePublicDestinationAddr(addr netip.Addr, blocked []netip.Prefix, allo
 			return fmt.Errorf("%s destination address %s is blocked by CIDR policy", contextLabel, addr)
 		}
 	}
-	if allowPrivate {
-		return nil
-	}
-	if !addr.IsGlobalUnicast() {
-		return fmt.Errorf("%s destination address %s is not public", contextLabel, addr)
-	}
-	if addr.Is6() && !publicIPv6UnicastPrefix.Contains(addr) {
-		return fmt.Errorf("%s destination address %s is not public", contextLabel, addr)
-	}
-	for _, prefix := range defaultNonPublicDestinationPrefixes {
-		if prefix.Contains(addr) {
-			return fmt.Errorf("%s destination address %s is not public", contextLabel, addr)
-		}
-	}
-	if addr.IsPrivate() || addr.IsLoopback() || addr.IsLinkLocalUnicast() || addr.IsLinkLocalMulticast() || addr.IsMulticast() || addr.IsUnspecified() {
+	if !allowPrivate && !isPublicAddr(addr) {
 		return fmt.Errorf("%s destination address %s is not public", contextLabel, addr)
 	}
 	return nil
+}
+
+// isPublicAddr reports whether an unmapped address is public: global unicast, inside the public
+// IPv6 unicast range, outside every default non-public prefix, and none of private, loopback,
+// link-local, multicast, or unspecified.
+func isPublicAddr(addr netip.Addr) bool {
+	if !addr.IsGlobalUnicast() {
+		return false
+	}
+	if addr.Is6() && !publicIPv6UnicastPrefix.Contains(addr) {
+		return false
+	}
+	for _, prefix := range defaultNonPublicDestinationPrefixes {
+		if prefix.Contains(addr) {
+			return false
+		}
+	}
+	return !addr.IsPrivate() && !addr.IsLoopback() && !addr.IsLinkLocalUnicast() &&
+		!addr.IsLinkLocalMulticast() && !addr.IsMulticast() && !addr.IsUnspecified()
 }
 
 // ParseBlockedPrefixes parses CIDR strings into prefixes, silently skipping

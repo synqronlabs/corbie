@@ -83,40 +83,52 @@ func Parse(raw []byte) (ParsedReport, error) {
 	if boundary == "" {
 		return out, fmt.Errorf("multipart feedback report missing boundary")
 	}
-	mr := multipart.NewReader(msg.Body, boundary)
-	for {
-		part, err := mr.NextPart()
-		if errors.Is(err, io.EOF) {
-			break
-		}
-		if err != nil {
-			return out, fmt.Errorf("read feedback report part: %w", err)
-		}
-		partMediaType, _, _ := mime.ParseMediaType(part.Header.Get("Content-Type"))
-		partMediaType = strings.ToLower(strings.TrimSpace(partMediaType))
-		body, err := io.ReadAll(part)
-		if err != nil {
-			return out, fmt.Errorf("read feedback report part body: %w", err)
-		}
-		switch partMediaType {
-		case "message/delivery-status", "message/global-delivery-status":
-			signal, tokens, recipients := parseDeliveryStatus(body)
-			out.Tokens = append(out.Tokens, tokens...)
-			out.DSNRecipients = append(out.DSNRecipients, recipients...)
-			if out.Signal == nil && signal != nil {
-				out.Signal = signal
-			}
-		case "message/feedback-report":
-			signal := parseFeedbackReport(body)
-			if out.Signal == nil && signal != nil {
-				out.Signal = signal
-			}
-		case "message/rfc822", "text/rfc822-headers", "message/global", "message/global-headers":
-			out.Tokens = append(out.Tokens, tokensFromRawHeaders(body)...)
-		}
+	if err := out.readParts(multipart.NewReader(msg.Body, boundary)); err != nil {
+		return out, err
 	}
 	out.Tokens = uniqueTokens(out.Tokens)
 	return out, nil
+}
+
+// readParts adds what each part of a multipart report says: signals and recipients from delivery
+// status and feedback-report parts, tokens from them and from returned messages and headers.
+func (out *ParsedReport) readParts(mr *multipart.Reader) error {
+	for {
+		part, err := mr.NextPart()
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("read feedback report part: %w", err)
+		}
+		partMediaType, _, _ := mime.ParseMediaType(part.Header.Get("Content-Type"))
+		body, err := io.ReadAll(part)
+		if err != nil {
+			return fmt.Errorf("read feedback report part body: %w", err)
+		}
+		out.addPart(strings.ToLower(strings.TrimSpace(partMediaType)), body)
+	}
+}
+
+// addPart records one part's contribution. The first signal any part gives is the report's.
+func (out *ParsedReport) addPart(mediaType string, body []byte) {
+	switch mediaType {
+	case "message/delivery-status", "message/global-delivery-status":
+		signal, tokens, recipients := parseDeliveryStatus(body)
+		out.Tokens = append(out.Tokens, tokens...)
+		out.DSNRecipients = append(out.DSNRecipients, recipients...)
+		out.keepFirstSignal(signal)
+	case "message/feedback-report":
+		out.keepFirstSignal(parseFeedbackReport(body))
+	case "message/rfc822", "text/rfc822-headers", "message/global", "message/global-headers":
+		out.Tokens = append(out.Tokens, tokensFromRawHeaders(body)...)
+	}
+}
+
+func (out *ParsedReport) keepFirstSignal(signal *ParsedSignal) {
+	if out.Signal == nil && signal != nil {
+		out.Signal = signal
+	}
 }
 
 func parseDeliveryStatus(raw []byte) (*ParsedSignal, []string, []DSNRecipient) {

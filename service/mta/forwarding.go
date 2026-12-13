@@ -163,19 +163,18 @@ func (s *session) publishSRSReturns(ctx context.Context, copies *scratchCopies, 
 		if disposition != "relayed" {
 			signalType = disposition
 		}
-		event, err := mailledger.ForwardingDSNReceivedEvent(
-			ref.TenantID.String(),
-			ref.ListenerID.String(),
-			ref.TaskID.String(),
-			ref.MessageRef,
-			telemetry.MailboxDomain(ref.ForwardRecipient),
-			signalType,
-			uint32(params.SmtpStatusCode), // #nosec G115 -- SMTP reply codes are 3-digit
-			params.EnhancedStatusCode,
-			fingerprint[:],
-			disposition == "relayed",
-			acceptedAt,
-		)
+		event, err := mailledger.ForwardingDSNReceivedEvent(mailledger.ForwardingDSN{
+			TenantID:        ref.TenantID.String(),
+			ListenerID:      ref.ListenerID.String(),
+			TaskID:          ref.TaskID.String(),
+			MessageRef:      ref.MessageRef,
+			RecipientDomain: telemetry.MailboxDomain(ref.ForwardRecipient),
+			SignalType:      signalType,
+			SMTPStatus:      uint32(params.SmtpStatusCode), // #nosec G115 -- SMTP reply codes are 3-digit
+			EnhancedStatus:  params.EnhancedStatusCode,
+			Fingerprint:     fingerprint[:],
+			Relayed:         disposition == "relayed",
+		}, acceptedAt)
 		if err != nil {
 			return err
 		}

@@ -210,15 +210,21 @@ func (c *Client) PublishBytes(ctx context.Context, subject string, data []byte, 
 	return nil
 }
 
+// Durable names a durable pull consumer: its stream, its name, and the subject it filters on.
+type Durable struct {
+	Stream, Consumer, Subject string
+}
+
 // Subscribe creates a durable pull consumer on the given subject.
 // handler receives a decoded Protobuf message; returning an error Nacks the message.
 func Subscribe[T proto.Message](
 	ctx context.Context,
 	c *Client,
-	stream, consumer, subject string,
+	durable Durable,
 	newMsg func() T,
 	handler func(context.Context, T) error,
 ) (jetstream.ConsumeContext, error) {
+	stream, consumer, subject := durable.Stream, durable.Consumer, durable.Subject
 	return c.StartConsumer(ctx, stream, jetstream.ConsumerConfig{
 		Name:          consumer,
 		Durable:       consumer,

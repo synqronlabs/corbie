@@ -307,9 +307,22 @@ func PublishRequired(ctx context.Context, pub Publisher, event *corbiev1.MailEve
 	}
 }
 
+// ForwardingDSN is a delivery status notification received for a forwarded message: the task it
+// answers, the forward recipient's domain, its signal and status, the fingerprint that makes the
+// event's identity, and whether it was relayed to the sender or suppressed.
+type ForwardingDSN struct {
+	TenantID, ListenerID, TaskID, MessageRef string
+	RecipientDomain, SignalType              string
+	SMTPStatus                               uint32
+	EnhancedStatus                           string
+	Fingerprint                              []byte
+	Relayed                                  bool
+}
+
 // ForwardingDSNReceivedEvent builds an idempotent ledger fact correlated to the
 // original forwarding task rather than the generated SRS return task.
-func ForwardingDSNReceivedEvent(tenantID, listenerID, taskID, messageRef, recipientDomain, signalType string, smtpStatus uint32, enhancedStatus string, fingerprint []byte, relayed bool, now time.Time) (*corbiev1.MailEvent, error) {
+func ForwardingDSNReceivedEvent(dsn ForwardingDSN, now time.Time) (*corbiev1.MailEvent, error) {
+	tenantID, listenerID, taskID := dsn.TenantID, dsn.ListenerID, dsn.TaskID
 	if _, err := uuid.Parse(strings.TrimSpace(tenantID)); err != nil {
 		return nil, fmt.Errorf("parse forwarding DSN tenant id: %w", err)
 	}
@@ -322,9 +335,9 @@ func ForwardingDSNReceivedEvent(tenantID, listenerID, taskID, messageRef, recipi
 	if now.IsZero() {
 		now = time.Now().UTC()
 	}
-	eventID := deterministicUUID("forwarding-dsn", taskID, fmt.Sprintf("%x", fingerprint))
+	eventID := deterministicUUID("forwarding-dsn", taskID, fmt.Sprintf("%x", dsn.Fingerprint))
 	eventType := corbiev1.MailEventType_MAIL_EVENT_TYPE_FORWARDING_DSN_SUPPRESSED
-	if relayed {
+	if dsn.Relayed {
 		eventType = corbiev1.MailEventType_MAIL_EVENT_TYPE_FEEDBACK_DSN_RECEIVED
 	}
 	return &corbiev1.MailEvent{
@@ -337,12 +350,12 @@ func ForwardingDSNReceivedEvent(tenantID, listenerID, taskID, messageRef, recipi
 		ListenerId:         strings.TrimSpace(listenerID),
 		Direction:          corbiev1.MailDirection_MAIL_DIRECTION_INBOUND,
 		StreamType:         corbiev1.MailStreamType_MAIL_STREAM_TYPE_SYSTEM,
-		MessageRef:         strings.TrimSpace(messageRef),
+		MessageRef:         strings.TrimSpace(dsn.MessageRef),
 		TaskId:             strings.TrimSpace(taskID),
-		RecipientDomain:    strings.ToLower(strings.TrimSpace(recipientDomain)),
-		SmtpStatusCode:     smtpStatus,
-		EnhancedStatusCode: strings.TrimSpace(enhancedStatus),
-		FeedbackSignalType: strings.TrimSpace(signalType),
+		RecipientDomain:    strings.ToLower(strings.TrimSpace(dsn.RecipientDomain)),
+		SmtpStatusCode:     dsn.SMTPStatus,
+		EnhancedStatusCode: strings.TrimSpace(dsn.EnhancedStatus),
+		FeedbackSignalType: strings.TrimSpace(dsn.SignalType),
 	}, nil
 }
 

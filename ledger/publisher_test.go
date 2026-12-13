@@ -371,24 +371,27 @@ func TestDeterministicTaskIDIsStable(t *testing.T) {
 
 func TestForwardingDSNReceivedEventCorrelatesOriginalTask(t *testing.T) {
 	taskID := uuid.New().String()
-	event, err := ForwardingDSNReceivedEvent(
-		uuid.New().String(),
-		uuid.New().String(),
-		taskID,
-		"message-ref",
-		"example.net",
-		"hard_bounce",
-		550,
-		"5.1.1",
-		[]byte("fingerprint"),
-		true,
-		time.Now(),
-	)
+	event, err := ForwardingDSNReceivedEvent(ForwardingDSN{
+		TenantID:        uuid.New().String(),
+		ListenerID:      uuid.New().String(),
+		TaskID:          taskID,
+		MessageRef:      "message-ref",
+		RecipientDomain: "example.net",
+		SignalType:      "hard_bounce",
+		SMTPStatus:      550,
+		EnhancedStatus:  "5.1.1",
+		Fingerprint:     []byte("fingerprint"),
+		Relayed:         true,
+	}, time.Now())
 	require.NoError(t, err)
 	assert.Equal(t, taskID, event.GetTaskId())
 	assert.Equal(t, corbiev1.MailEventType_MAIL_EVENT_TYPE_FEEDBACK_DSN_RECEIVED, event.GetEventType())
 
-	suppressed, err := ForwardingDSNReceivedEvent(uuid.New().String(), uuid.New().String(), taskID, "message-ref", "example.net", "unauthenticated", 0, "", []byte("other"), false, time.Now())
+	suppressed, err := ForwardingDSNReceivedEvent(ForwardingDSN{
+		TenantID: uuid.New().String(), ListenerID: uuid.New().String(), TaskID: taskID,
+		MessageRef: "message-ref", RecipientDomain: "example.net", SignalType: "unauthenticated",
+		Fingerprint: []byte("other"),
+	}, time.Now())
 	require.NoError(t, err)
 	assert.Equal(t, corbiev1.MailEventType_MAIL_EVENT_TYPE_FORWARDING_DSN_SUPPRESSED, suppressed.GetEventType())
 }

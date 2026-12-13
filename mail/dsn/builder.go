@@ -45,56 +45,89 @@ func Build(input Input) ([]byte, error) {
 	if err := validateInput(input); err != nil {
 		return nil, err
 	}
+	input = withDefaults(input)
+	boundary := "corbie-dsn-" + strings.ReplaceAll(input.TaskID, "-", "")
+	types, returned := reportTypes(input)
+
+	var out bytes.Buffer
+	writeReportHeaders(&out, input, types.report, boundary)
+	out.WriteString("--" + boundary + "\r\n")
+	out.WriteString("Content-Type: text/plain; charset=utf-8\r\n\r\n")
+	out.WriteString("Corbie accepted this message but could not deliver it to the forwarding destination.\r\n")
+
+	out.WriteString("\r\n--" + boundary + "\r\n")
+	out.WriteString("Content-Type: " + types.status + "\r\n\r\n")
+	writeDeliveryStatus(&out, input)
+
+	if len(returned) > 0 {
+		out.WriteString("\r\n--" + boundary + "\r\n")
+		out.WriteString("Content-Type: " + types.original + "\r\n\r\n")
+		out.Write(normalizeCRLF(returned))
+		if !bytes.HasSuffix(out.Bytes(), []byte("\r\n")) {
+			out.WriteString("\r\n")
+		}
+	}
+	out.WriteString("\r\n--" + boundary + "--\r\n")
+	return out.Bytes(), nil
+}
+
+// withDefaults fills the dates with now and the enhanced status code from the SMTP class.
+func withDefaults(input Input) Input {
 	if input.ArrivalDate.IsZero() {
 		input.ArrivalDate = time.Now().UTC()
 	}
 	if input.AttemptDate.IsZero() {
 		input.AttemptDate = time.Now().UTC()
 	}
-	status := strings.TrimSpace(input.EnhancedStatusCode)
-	if status == "" {
+	input.EnhancedStatusCode = strings.TrimSpace(input.EnhancedStatusCode)
+	if input.EnhancedStatusCode == "" {
 		if input.SMTPCode >= 400 && input.SMTPCode < 500 {
-			status = "4.0.0"
+			input.EnhancedStatusCode = "4.0.0"
 		} else {
-			status = "5.0.0"
+			input.EnhancedStatusCode = "5.0.0"
 		}
 	}
-	boundary := "corbie-dsn-" + strings.ReplaceAll(input.TaskID, "-", "")
-	reportType := "delivery-status"
-	statusContentType := "message/delivery-status"
-	originalContentType := "text/rfc822-headers"
+	return input
+}
+
+// contentTypes are the report's type and the content types of its status and returned parts.
+type contentTypes struct {
+	report, status, original string
+}
+
+// reportTypes picks the RFC 3464 types, or the RFC 6533 global ones for SMTPUTF8 mail, and what
+// the report returns: the whole original when asked and small enough, otherwise its headers.
+func reportTypes(input Input) (contentTypes, []byte) {
+	types := contentTypes{report: "delivery-status", status: "message/delivery-status", original: "text/rfc822-headers"}
 	if input.RequiresSMTPUTF8 {
-		reportType = "global-delivery-status"
-		statusContentType = "message/global-delivery-status"
-		originalContentType = "message/global-headers"
+		types = contentTypes{report: "global-delivery-status", status: "message/global-delivery-status", original: "message/global-headers"}
 	}
 	returned := originalHeaders(input.OriginalMessage)
 	if input.ReturnFull && len(input.OriginalMessage) <= MaxReturnedContentBytes {
 		returned = input.OriginalMessage
+		types.original = "message/rfc822"
 		if input.RequiresSMTPUTF8 {
-			originalContentType = "message/global"
-		} else {
-			originalContentType = "message/rfc822"
+			types.original = "message/global"
 		}
 	}
+	return types, returned
+}
 
-	var out bytes.Buffer
-	writeHeader(&out, "From", "Mail Delivery Subsystem <mailer-daemon@"+input.ReportingDomain+">")
-	writeHeader(&out, "To", input.OriginalMailFrom)
-	writeHeader(&out, "Subject", "Delivery Status Notification (Failure)")
-	writeHeader(&out, "Date", input.AttemptDate.UTC().Format(time.RFC1123Z))
-	writeHeader(&out, "Message-ID", "<"+input.TaskID+"@"+input.ReportingDomain+">")
-	writeHeader(&out, "Auto-Submitted", "auto-replied")
-	writeHeader(&out, "MIME-Version", "1.0")
-	writeHeader(&out, "Content-Type", fmt.Sprintf("multipart/report; report-type=%s; boundary=%q", reportType, boundary))
+// writeReportHeaders writes the report message's own header block and the blank line after it.
+func writeReportHeaders(out *bytes.Buffer, input Input, reportType, boundary string) {
+	writeHeader(out, "From", "Mail Delivery Subsystem <mailer-daemon@"+input.ReportingDomain+">")
+	writeHeader(out, "To", input.OriginalMailFrom)
+	writeHeader(out, "Subject", "Delivery Status Notification (Failure)")
+	writeHeader(out, "Date", input.AttemptDate.UTC().Format(time.RFC1123Z))
+	writeHeader(out, "Message-ID", "<"+input.TaskID+"@"+input.ReportingDomain+">")
+	writeHeader(out, "Auto-Submitted", "auto-replied")
+	writeHeader(out, "MIME-Version", "1.0")
+	writeHeader(out, "Content-Type", fmt.Sprintf("multipart/report; report-type=%s; boundary=%q", reportType, boundary))
 	out.WriteString("\r\n")
+}
 
-	out.WriteString("--" + boundary + "\r\n")
-	out.WriteString("Content-Type: text/plain; charset=utf-8\r\n\r\n")
-	out.WriteString("Corbie accepted this message but could not deliver it to the forwarding destination.\r\n")
-
-	out.WriteString("\r\n--" + boundary + "\r\n")
-	out.WriteString("Content-Type: " + statusContentType + "\r\n\r\n")
+// writeDeliveryStatus writes the per-message and per-recipient fields of the status part.
+func writeDeliveryStatus(out *bytes.Buffer, input Input) {
 	out.WriteString("Reporting-MTA: dns; " + cleanField(input.ReportingDomain) + "\r\n")
 	if envelopeID := cleanField(input.OriginalEnvelopeID); envelopeID != "" {
 		out.WriteString("Original-Envelope-ID: " + envelopeID + "\r\n")
@@ -106,7 +139,7 @@ func Build(input Input) ([]byte, error) {
 	}
 	out.WriteString("Final-Recipient: rfc822;" + cleanField(input.FinalRecipient) + "\r\n")
 	out.WriteString("Action: failed\r\n")
-	out.WriteString("Status: " + cleanField(status) + "\r\n")
+	out.WriteString("Status: " + cleanField(input.EnhancedStatusCode) + "\r\n")
 	if remoteMTA := cleanField(input.RemoteMTA); remoteMTA != "" {
 		out.WriteString("Remote-MTA: dns; " + remoteMTA + "\r\n")
 	}
@@ -114,17 +147,6 @@ func Build(input Input) ([]byte, error) {
 		out.WriteString("Diagnostic-Code: smtp; " + diagnostic + "\r\n")
 	}
 	out.WriteString("Last-Attempt-Date: " + input.AttemptDate.UTC().Format(time.RFC1123Z) + "\r\n")
-
-	if len(returned) > 0 {
-		out.WriteString("\r\n--" + boundary + "\r\n")
-		out.WriteString("Content-Type: " + originalContentType + "\r\n\r\n")
-		out.Write(normalizeCRLF(returned))
-		if !bytes.HasSuffix(out.Bytes(), []byte("\r\n")) {
-			out.WriteString("\r\n")
-		}
-	}
-	out.WriteString("\r\n--" + boundary + "--\r\n")
-	return out.Bytes(), nil
 }
 
 func validateInput(input Input) error {

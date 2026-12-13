@@ -1,24 +1,6 @@
 # Function-limit violations in code copied from mxRaven, one per line: path | function | linter.
 # Only a copy commit adds an entry; the refactor that brings the function within the limits
 # removes it, and an entry that no longer fails breaks the check. Empty by launch (T52).
-mail/dsn/builder.go | Build | funlen
-mail/dsn/builder.go | Build | gocognit
-mail/dsn/builder.go | Build | gocyclo
-mail/mailfacts/content.go | linkCollector.addHTML | gocognit
-mail/mailfacts/content.go | walkBody | gocognit
-mail/mailfacts/content.go | walkBody | gocyclo
-mail/mailfacts/mailfacts.go | Facts.Lookup | funlen
-mail/mailfacts/mailfacts.go | Facts.Lookup | gocognit
-mail/mailfacts/mailfacts.go | Facts.Lookup | gocyclo
-bus/natskeys/keys.go | WriteKeys | gocyclo
-dns/dnsstore.go | authorizedSendingSourceRecords | gocognit
-ratelimit/limiter.go | MemoryLimiter.reserve | gocognit
-ratelimit/limiter.go | MemoryLimiter.reserve | gocyclo
-ratelimit/limiter.go | NormalizeBuckets | gocognit
-ratelimit/limiter.go | NormalizeBuckets | gocyclo
-ratelimit/limiter.go | ValkeyLimiter.reserve | gocognit
-ratelimit/limiter.go | ValkeyLimiter.reserve | gocyclo
-httpguard/status_callback.go | ValidatePublicDestinationAddr | gocyclo
 routing/luabox/engine.go | hostCall | revive:argument-limit
 routing/luabox/value.go | appendValue | gocognit
 routing/luabox/value.go | appendValue | gocyclo
@@ -43,11 +25,6 @@ routing/policy/validate.go | resolveManifest | gocognit
 routing/httpcall/httpendpoints.go | Client.call | funlen
 routing/httpcall/httpendpoints.go | Client.call | gocognit
 routing/httpcall/httpendpoints.go | Client.call | gocyclo
-mail/feedbackreport/parser.go | Parse | gocognit
-mail/feedbackreport/parser.go | Parse | gocyclo
-bus/messaging.go | Subscribe | revive:argument-limit
-ledger/publisher.go | ForwardingDSNReceivedEvent | revive:argument-limit
-notify/publisher.go | Publisher.PublishAttempt | revive:argument-limit
 service/submission/egress_tasks.go | buildEgressTasks | funlen
 service/submission/egress_tasks.go | buildEgressTasks | gocyclo
 service/submission/message_storage.go | writeRenderedMessageFromFile | gocyclo

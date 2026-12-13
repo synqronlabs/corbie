@@ -207,8 +207,11 @@ func (s *Service) notify(ctx context.Context, outcome *events.DeliveryOutcome, s
 		logger.DebugContext(ctx, "outcomes status payload marshal failed", "task_id", metadata.GetTaskId(), "status", status, "err", err)
 		return
 	}
-	if err := s.notifications.PublishAttempt(ctx, metadata.GetTenantId(), metadata.GetListenerId(), metadata.GetTaskId(),
-		uint64(outcome.GetAttempt()), string(status), payload); err != nil {
+	attempt := mailnotify.Attempt{
+		TenantID: metadata.GetTenantId(), ListenerID: metadata.GetListenerId(), TaskID: metadata.GetTaskId(),
+		Number: uint64(outcome.GetAttempt()), Status: string(status),
+	}
+	if err := s.notifications.PublishAttempt(ctx, attempt, payload); err != nil {
 		logger.WarnContext(ctx, "outcomes client notification publish failed", "task_id", metadata.GetTaskId(), "status", status, "err", err)
 	}
 }

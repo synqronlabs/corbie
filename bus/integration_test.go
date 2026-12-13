@@ -55,7 +55,7 @@ func TestPublishSubscribeRoundtrip(t *testing.T) {
 	// Subscribe and verify roundtrip fidelity.
 	received := make(chan *events.Envelope, 1)
 	cc, err := bus.Subscribe(
-		ctx, client, streamName, consumerName, subject,
+		ctx, client, bus.Durable{Stream: streamName, Consumer: consumerName, Subject: subject},
 		func() *events.Envelope { return &events.Envelope{} },
 		func(_ context.Context, msg *events.Envelope) error {
 			received <- msg

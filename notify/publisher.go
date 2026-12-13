@@ -84,11 +84,19 @@ func NewPublisher(publisher BytesPublisher, enabled NotificationsEnabled) (*Publ
 	return &Publisher{publisher: publisher, enabled: enabled}, nil
 }
 
+// Attempt names one delivery attempt's status: the task's tenant, listener, and ID, the attempt
+// number, and the status it reached.
+type Attempt struct {
+	TenantID, ListenerID, TaskID string
+	Number                       uint64
+	Status                       string
+}
+
 // PublishAttempt publishes one egress worker's status body as an attempt event.
 // The event identity is derived from the task, attempt, and status so a retried
 // worker republishes the same event rather than a duplicate.
-func (p *Publisher) PublishAttempt(ctx context.Context, tenantID, listenerID, taskID string, attempt uint64, status string, body []byte) error {
-	return p.Publish(ctx, tenantID, listenerID, KindAttempt, AttemptEventID(taskID, attempt, status), body)
+func (p *Publisher) PublishAttempt(ctx context.Context, attempt Attempt, body []byte) error {
+	return p.Publish(ctx, attempt.TenantID, attempt.ListenerID, KindAttempt, AttemptEventID(attempt.TaskID, attempt.Number, attempt.Status), body)
 }
 
 // Publish sends one event when the listener's notifications are enabled. A
