@@ -22,17 +22,19 @@ type Tx interface {
 	RunInTx(ctx context.Context, fn func(db.Querier) error) error
 }
 
-// Accounts finds or creates users by (issuer, subject). Signing in creates a user and nothing else.
+// Accounts finds or creates users by (issuer, subject). Signing in creates a user and nothing else,
+// and only when SignUp admits the person.
 type Accounts struct {
-	tx Tx
+	tx     Tx
+	signUp SignUp
 }
 
-// NewAccounts returns Accounts.
-func NewAccounts(tx Tx) (*Accounts, error) {
+// NewAccounts returns Accounts that admit new users as signUp says.
+func NewAccounts(tx Tx, signUp SignUp) (*Accounts, error) {
 	if tx == nil {
 		return nil, errors.New("signin: transactions are required")
 	}
-	return &Accounts{tx: tx}, nil
+	return &Accounts{tx: tx, signUp: signUp}, nil
 }
 
 // SignIn returns the user and identity the claims name, creating both on a first sign-in and
@@ -45,7 +47,7 @@ func (a *Accounts) SignIn(ctx context.Context, claims Claims) (uuid.UUID, uuid.U
 	run := func() error {
 		return a.tx.RunInTx(ctx, func(q db.Querier) error {
 			var err error
-			userID, identityID, err = signIn(ctx, q, claims)
+			userID, identityID, err = a.signIn(ctx, q, claims)
 			return err
 		})
 	}
@@ -102,7 +104,7 @@ func isUniqueViolation(err error) bool {
 	return errors.As(err, &pgErr) && pgErr.Code == "23505"
 }
 
-func signIn(ctx context.Context, q db.Querier, claims Claims) (uuid.UUID, uuid.UUID, error) {
+func (a *Accounts) signIn(ctx context.Context, q db.Querier, claims Claims) (uuid.UUID, uuid.UUID, error) {
 	email := optional(claims.Email)
 	found, err := q.GetUserIdentityBySubject(ctx, db.GetUserIdentityBySubjectParams{Issuer: claims.Issuer, Subject: claims.Subject})
 	switch {
@@ -116,6 +118,9 @@ func signIn(ctx context.Context, q db.Querier, claims Claims) (uuid.UUID, uuid.U
 		return found.UserIdentity.UserID, found.UserIdentity.ID, nil
 	case !errors.Is(err, pgx.ErrNoRows):
 		return uuid.Nil(), uuid.Nil(), fmt.Errorf("signin: read identity: %w", err)
+	}
+	if err := a.signUp.admit(ctx, q, claims); err != nil {
+		return uuid.Nil(), uuid.Nil(), err
 	}
 	// The notification address is set only from a verified email.
 	var notify *string

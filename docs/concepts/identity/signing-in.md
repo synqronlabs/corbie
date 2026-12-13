@@ -12,6 +12,16 @@ Corbie never stores a password for you. You sign in through an **identity provid
 
 The sign-in page lists the methods your installation offers.
 
+## Who can create an account
+
+Signing in for the first time creates your account, if your installation admits you. The operator chooses who it admits:
+
+- **Anyone** who signs in with an offered provider.
+- **Invited people only**, the default: you need a pending invite to a workspace, sent to an email address your provider reports as verified. Sign in with that provider, then accept the invite.
+- **People at the operator's email domains**, with a verified address at one of them, as well as invited people.
+
+The first person to sign in to a new installation always gets an account. If the sign-in page says your installation does not admit new accounts, ask a workspace owner to invite you.
+
 ## Your sign-in methods
 
 Your account is identified by the sign-in method you used, not by your email address. Two providers that report the same email address are still two different sign-in methods, and Corbie never joins them on its own.

@@ -140,6 +140,8 @@ data:
       identity:
         public_url: https://api.corbie.localhost:8443
         dashboard_urls: ["https://app.corbie.localhost:8443"]
+        # The default: Dex's one static user is the first user; anyone else needs an invite.
+        sign_up: {mode: invite}
         webauthn:
           rp_id: corbie.localhost
           rp_name: Corbie Local

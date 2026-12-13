@@ -159,3 +159,21 @@ WHERE ui.user_id = sqlc.arg('user_id')
   AND i.status = 'pending'
   AND i.expires_at > CURRENT_TIMESTAMP
 ORDER BY i.created_at DESC, i.id DESC;
+
+-- Sign-up (control_plane.identity.sign_up). A first sign-in that would create a user takes this
+-- transaction-scoped lock before deciding, so two people cannot both become an empty
+-- installation's first user.
+-- name: LockSignUp :exec
+SELECT pg_advisory_xact_lock(hashtextextended('corbie.sign_up', 0));
+
+-- name: AnyUserExists :one
+SELECT EXISTS (SELECT 1 FROM users);
+
+-- A pending, unexpired invite to the address, matched as invite acceptance matches it.
+-- name: PendingInviteExists :one
+SELECT EXISTS (
+  SELECT 1 FROM workspace_invites
+  WHERE lower(email) = lower(sqlc.arg('email'))
+    AND status = 'pending'
+    AND expires_at > CURRENT_TIMESTAMP
+);

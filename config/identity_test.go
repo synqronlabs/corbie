@@ -159,6 +159,7 @@ control_plane:
     public_url: http://localhost:8080
     dashboard_urls: [http://localhost:3000/auth/callback]
     sessions: {absolute_hours: 24, idle_hours: 2}
+    sign_up: {mode: domains, domains: [example.com]}
     providers:
       - id: dex
         kind: oidc
@@ -177,4 +178,41 @@ control_plane:
 	assert.Equal(t, "secret", identity.Providers[0].ClientSecretRef.Field)
 	assert.Equal(t, []string{"openid", "email"}, identity.Providers[0].Scopes)
 	assert.Equal(t, 2*time.Hour, identity.Sessions.Idle())
+	assert.Equal(t, ControlPlaneIdentitySignUp{Mode: "domains", Domains: []string{"example.com"}}, identity.SignUp)
+}
+
+func TestResolveControlPlaneIdentitySignUp(t *testing.T) {
+	resolved, err := ResolveControlPlaneIdentity("production", validIdentity())
+	require.NoError(t, err)
+	assert.Equal(t, SignUpInvite, resolved.SignUp.Mode, "sign-up defaults to invite only")
+
+	open := validIdentity()
+	open.SignUp = ControlPlaneIdentitySignUp{Mode: " Open "}
+	resolved, err = ResolveControlPlaneIdentity("production", open)
+	require.NoError(t, err)
+	assert.Equal(t, SignUpOpen, resolved.SignUp.Mode)
+
+	domains := validIdentity()
+	domains.SignUp = ControlPlaneIdentitySignUp{Mode: "domains", Domains: []string{" Example.COM ", "corbie.sh"}}
+	resolved, err = ResolveControlPlaneIdentity("production", domains)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"example.com", "corbie.sh"}, resolved.SignUp.Domains)
+
+	cases := map[string]ControlPlaneIdentitySignUp{
+		"unknown mode":            {Mode: "anyone"},
+		"domains without any":     {Mode: "domains"},
+		"domains in another mode": {Mode: "invite", Domains: []string{"example.com"}},
+		"an address, not domain":  {Mode: "domains", Domains: []string{"ops@example.com"}},
+		"a wildcard":              {Mode: "domains", Domains: []string{"*.example.com"}},
+		"a single label":          {Mode: "domains", Domains: []string{"localhost"}},
+		"an empty domain":         {Mode: "domains", Domains: []string{" "}},
+	}
+	for name, signUp := range cases {
+		t.Run(name, func(t *testing.T) {
+			cfg := validIdentity()
+			cfg.SignUp = signUp
+			_, err := ResolveControlPlaneIdentity("production", cfg)
+			require.Error(t, err)
+		})
+	}
 }

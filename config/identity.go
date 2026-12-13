@@ -23,6 +23,8 @@ type ControlPlaneIdentity struct {
 	DashboardURLs []string                       `koanf:"dashboard_urls"`
 	Sessions      ControlPlaneIdentitySessions   `koanf:"sessions"`
 	Providers     []ControlPlaneIdentityProvider `koanf:"providers"`
+	// SignUp says who may become a user by signing in for the first time.
+	SignUp ControlPlaneIdentitySignUp `koanf:"sign_up"`
 	// WebAuthn configures passkeys. Empty disables them.
 	WebAuthn ControlPlaneIdentityWebAuthn `koanf:"webauthn"`
 }
@@ -33,6 +35,27 @@ type ControlPlaneIdentity struct {
 type ControlPlaneIdentityWebAuthn struct {
 	RPID   string `koanf:"rp_id"`
 	RPName string `koanf:"rp_name"`
+}
+
+// The sign-up modes (docs/concepts/configuration.md; decided with the operator on 2026-12-13).
+const (
+	// SignUpOpen lets anyone the providers authenticate become a user.
+	SignUpOpen = "open"
+	// SignUpInvite lets a person become a user only with a pending invite to a verified address
+	// they hold. It is the default.
+	SignUpInvite = "invite"
+	// SignUpDomains also lets a person whose verified address is at one of Domains become a user.
+	SignUpDomains = "domains"
+)
+
+// ControlPlaneIdentitySignUp restricts who may become a user. In every mode an existing user signs
+// in, and the first user of an installation with none may sign up.
+type ControlPlaneIdentitySignUp struct {
+	// Mode is open, invite, or domains; empty is invite.
+	Mode string `koanf:"mode"`
+	// Domains are the email domains domains mode admits, matched exactly: example.com admits
+	// ops@example.com, not ops@mail.example.com.
+	Domains []string `koanf:"domains"`
 }
 
 // ControlPlaneIdentitySessions are the session lifetimes; zero takes the defaults, 720 and 168
@@ -111,8 +134,47 @@ func ResolveControlPlaneIdentity(env string, cfg ControlPlaneIdentity) (ControlP
 	if err := resolveWebAuthn(&cfg, secure); err != nil {
 		return cfg, err
 	}
+	signUp, err := resolveSignUp(cfg.SignUp)
+	if err != nil {
+		return cfg, err
+	}
+	cfg.SignUp = signUp
 	return cfg, nil
 }
+
+// resolveSignUp checks the sign-up mode and normalizes its domains to lower case. Only domains mode
+// takes domains, and it needs at least one.
+func resolveSignUp(cfg ControlPlaneIdentitySignUp) (ControlPlaneIdentitySignUp, error) {
+	mode := strings.ToLower(strings.TrimSpace(cfg.Mode))
+	if mode == "" {
+		mode = SignUpInvite
+	}
+	switch mode {
+	case SignUpOpen, SignUpInvite:
+		if len(cfg.Domains) > 0 {
+			return cfg, fmt.Errorf("control_plane.identity.sign_up.domains applies only to mode %q", SignUpDomains)
+		}
+		return ControlPlaneIdentitySignUp{Mode: mode}, nil
+	case SignUpDomains:
+	default:
+		return cfg, fmt.Errorf("control_plane.identity.sign_up.mode %q is not open, invite, or domains", cfg.Mode)
+	}
+	if len(cfg.Domains) == 0 {
+		return cfg, fmt.Errorf("control_plane.identity.sign_up.domains must name at least one domain")
+	}
+	domains := make([]string, len(cfg.Domains))
+	for i, raw := range cfg.Domains {
+		domain := strings.ToLower(strings.TrimSpace(raw))
+		if !signUpDomainPattern.MatchString(domain) {
+			return cfg, fmt.Errorf("control_plane.identity.sign_up.domains[%d] %q is not a domain", i, raw)
+		}
+		domains[i] = domain
+	}
+	return ControlPlaneIdentitySignUp{Mode: mode, Domains: domains}, nil
+}
+
+// signUpDomainPattern is a domain of two or more labels: no wildcard, address, or port.
+var signUpDomainPattern = regexp.MustCompile(`^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$`)
 
 // resolveWebAuthn checks the passkey relying party: disabled when empty, otherwise both fields are
 // required and the RP ID must be a registrable suffix of every dashboard URL's host. The RP ID is

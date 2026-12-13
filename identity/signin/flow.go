@@ -213,6 +213,10 @@ func (f *Flow) Callback(ctx context.Context, providerID, state, code, providerEr
 		f.log(ctx).InfoContext(ctx, "sign-in refused for a disabled user", "provider", providerID)
 		return withQuery(entry.ReturnTo, "error", "access_denied"), nil
 	}
+	if errors.Is(err, identity.ErrSignUpClosed) {
+		f.log(ctx).InfoContext(ctx, "sign-up refused by the sign-up mode", "provider", providerID)
+		return withQuery(entry.ReturnTo, "error", "sign_up_closed"), nil
+	}
 	if err != nil {
 		return "", err
 	}

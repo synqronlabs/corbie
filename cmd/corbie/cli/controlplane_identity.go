@@ -91,7 +91,10 @@ func (a *controlPlaneApp) openSignIn(cfg config.ControlPlaneIdentity, keyPrefix 
 	if err != nil {
 		return nil, err
 	}
-	accounts, err := signin.NewAccounts(tx)
+	accounts, err := signin.NewAccounts(tx, signin.SignUp{
+		Open:    cfg.SignUp.Mode == config.SignUpOpen,
+		Domains: cfg.SignUp.Domains,
+	})
 	if err != nil {
 		return nil, err
 	}

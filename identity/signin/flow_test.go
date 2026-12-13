@@ -397,3 +397,11 @@ func mustCode(t *testing.T, raw string) string {
 	t.Helper()
 	return mustQuery(t, raw).Get("code")
 }
+
+func TestSignInTellsTheDashboardWhenSignUpIsClosed(t *testing.T) {
+	f := newFixture(t)
+	f.users.err = identity.ErrSignUpClosed
+	landing := f.signIn(t, "v")
+	assert.Equal(t, "sign_up_closed", mustQuery(t, landing).Get("error"))
+	assert.Empty(t, mustQuery(t, landing).Get("code"), "no session for a refused sign-up")
+}
