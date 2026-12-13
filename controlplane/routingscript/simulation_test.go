@@ -63,7 +63,8 @@ func TestSimulationFactsApplyNeutralDefaults(t *testing.T) {
 	assert.True(t, facts.Verdicts.IsSkipped)
 }
 
-// A submission listener has no auth, verdicts, or body facts, exactly as in production.
+// A submission listener has no auth, verdicts, or body content, exactly as in production, but
+// it has the size facts, because submission spools the body before routing too.
 func TestSimulationFactsLeaveSubmissionWithoutMTAFacts(t *testing.T) {
 	listener := db.Listener{ID: uuid.New(), ListenerType: mailfacts.ListenerSubmission}
 	facts, err := simulationFacts(listener, "acme", SimulationFixture{
@@ -76,6 +77,9 @@ func TestSimulationFactsLeaveSubmissionWithoutMTAFacts(t *testing.T) {
 	assert.Nil(t, facts.Auth)
 	assert.Nil(t, facts.Verdicts)
 	assert.Nil(t, facts.Content)
+	assert.True(t, facts.BodyKnown)
+	assert.Equal(t, int64(len("ignored")), facts.BodyBytes)
+	assert.Equal(t, facts.HeaderBytes+facts.BodyBytes, facts.SizeBytes)
 }
 
 func TestSimulationFactsRefuseHeaderLineBreaks(t *testing.T) {

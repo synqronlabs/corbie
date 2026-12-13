@@ -162,7 +162,13 @@ SimulationFixture:
     remote_addr: { type: string, maxLength: 64 }
     tls_active: { type: boolean }
     ehlo_name: { type: string, maxLength: 255 }
-    size_bytes: { type: integer, format: int64, minimum: 0 }
+    size_bytes:
+      type: integer
+      format: int64
+      minimum: 0
+      description: >-
+        mail.message.size_bytes, on either listener type. Defaults to the
+        headers plus body_text.
     body_text: { type: string, maxLength: 65536, description: The text/plain body mail.body:text() reads (MTA with body access). }
     body_html:
       type: string

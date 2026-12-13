@@ -30,7 +30,7 @@ func scriptSession(router scriptRouter) *session {
 }
 
 func TestResolveRoutingDecisionWithoutScriptDelivers(t *testing.T) {
-	decision, err := scriptSession(routingtest.Default{}).resolveRoutingDecision(context.Background(), mail.Headers{{Name: "Subject", Value: "Hi"}}, "ref", 10)
+	decision, err := scriptSession(routingtest.Default{}).resolveRoutingDecision(context.Background(), routingMessage{headers: mail.Headers{{Name: "Subject", Value: "Hi"}}, ref: "ref", headerBytes: 10})
 	require.NoError(t, err)
 	assert.Equal(t, actionDeliver, decision.TerminalAction)
 	assert.True(t, decision.UsedListenerDefault)
@@ -41,7 +41,7 @@ func TestResolveRoutingDecisionExplicitSharedDeliveryAsksForSharedPools(t *testi
 	router := routingtest.Script(t, listenerType, `function handle(mail, corbie)
   return corbie.deliver:shared()
 end`, nil)
-	decision, err := scriptSession(router).resolveRoutingDecision(context.Background(), mail.Headers{{Name: "Subject", Value: "Hi"}}, "ref", 10)
+	decision, err := scriptSession(router).resolveRoutingDecision(context.Background(), routingMessage{headers: mail.Headers{{Name: "Subject", Value: "Hi"}}, ref: "ref", headerBytes: 10})
 	require.NoError(t, err)
 	assert.Equal(t, actionDeliver, decision.TerminalAction)
 	assert.False(t, decision.UsedListenerDefault)
@@ -61,7 +61,7 @@ function handle(mail, corbie)
   end
 end`, map[string]string{"vip-outbound": poolID.String()})
 
-	decision, err := scriptSession(router).resolveRoutingDecision(context.Background(), mail.Headers{{Name: "Subject", Value: "Launch"}}, "ref", 10)
+	decision, err := scriptSession(router).resolveRoutingDecision(context.Background(), routingMessage{headers: mail.Headers{{Name: "Subject", Value: "Launch"}}, ref: "ref", headerBytes: 10})
 	require.NoError(t, err)
 	assert.Equal(t, actionDeliverDedicated, decision.TerminalAction)
 	assert.JSONEq(t, `{"pool_id":"`+poolID.String()+`"}`, string(decision.TerminalActionPayload))
@@ -79,7 +79,7 @@ func TestUnsafeHeaderEditsFaultToDefaultDelivery(t *testing.T) {
 		"protected header": `function handle(mail, corbie) corbie.header:append("X-Trace\r\nReturn-Path", "<spoof@example.test>") end`,
 	} {
 		t.Run(name, func(t *testing.T) {
-			decision, err := scriptSession(routingtest.Script(t, listenerType, source, nil)).resolveRoutingDecision(context.Background(), mail.Headers{{Name: "Subject", Value: "Launch"}}, "ref", 10)
+			decision, err := scriptSession(routingtest.Script(t, listenerType, source, nil)).resolveRoutingDecision(context.Background(), routingMessage{headers: mail.Headers{{Name: "Subject", Value: "Launch"}}, ref: "ref", headerBytes: 10})
 			require.NoError(t, err)
 			assert.Equal(t, actionDeliver, decision.TerminalAction)
 			assert.Empty(t, decision.HeaderOperations)
@@ -92,7 +92,7 @@ func TestUnsafeHeaderEditsFaultToDefaultDelivery(t *testing.T) {
 func TestDeferAndRejectTerminals(t *testing.T) {
 	decision, err := scriptSession(routingtest.Script(t, listenerType, `function handle(mail, corbie)
   return corbie.defer{ text = "risk service unavailable" }
-end`, nil)).resolveRoutingDecision(context.Background(), nil, "ref", 10)
+end`, nil)).resolveRoutingDecision(context.Background(), routingMessage{headers: nil, ref: "ref", headerBytes: 10})
 	require.NoError(t, err)
 	result, err := resolveTerminalAction(decision)
 	require.NoError(t, err)
@@ -104,7 +104,7 @@ end`, nil)).resolveRoutingDecision(context.Background(), nil, "ref", 10)
 
 	decision, err = scriptSession(routingtest.Script(t, listenerType, `function handle(mail, corbie)
   return corbie.reject{ text = "sending from " .. mail.sender.domain .. " is not permitted", reason = "blocked" }
-end`, nil)).resolveRoutingDecision(context.Background(), nil, "ref", 10)
+end`, nil)).resolveRoutingDecision(context.Background(), routingMessage{headers: nil, ref: "ref", headerBytes: 10})
 	require.NoError(t, err)
 	result, err = resolveTerminalAction(decision)
 	require.NoError(t, err)
@@ -116,10 +116,10 @@ end`, nil)).resolveRoutingDecision(context.Background(), nil, "ref", 10)
 func TestRoutingInfrastructureFaultIsAnError(t *testing.T) {
 	router := routingtest.Script(t, listenerType, `function handle(mail, corbie) end`, nil)
 	router.Err = errors.New("database unavailable")
-	_, err := scriptSession(router).resolveRoutingDecision(context.Background(), nil, "ref", 10)
+	_, err := scriptSession(router).resolveRoutingDecision(context.Background(), routingMessage{headers: nil, ref: "ref", headerBytes: 10})
 	require.Error(t, err)
 
-	_, err = scriptSession(nil).resolveRoutingDecision(context.Background(), nil, "ref", 10)
+	_, err = scriptSession(nil).resolveRoutingDecision(context.Background(), routingMessage{headers: nil, ref: "ref", headerBytes: 10})
 	require.ErrorIs(t, err, errScriptRouterUnavailable)
 }
 
@@ -132,7 +132,7 @@ func TestScriptSeesTheClientEHLOName(t *testing.T) {
 end`, nil))
 	session.conn = conn
 
-	decision, err := session.resolveRoutingDecision(context.Background(), nil, "ref", 10)
+	decision, err := session.resolveRoutingDecision(context.Background(), routingMessage{ref: "ref", headerBytes: 10})
 	require.NoError(t, err)
 	result, err := resolveTerminalAction(decision)
 	require.NoError(t, err)

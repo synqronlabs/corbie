@@ -758,6 +758,11 @@ func (s *session) Data(headers ravenserver.MessageHeaders, body io.Reader) (resu
 	if err := r.prepareEnvelope(ctx, headers); err != nil {
 		return err
 	}
+	if err := r.spoolBody(ctx, body); err != nil {
+		return err
+	}
+	defer os.Remove(r.bodyPath) //nolint:errcheck
+	defer s.capacity.FreeScratch(r.bodyBytes)
 	if err := r.resolveRoute(ctx); err != nil {
 		return err
 	}
@@ -768,11 +773,6 @@ func (s *session) Data(headers ravenserver.MessageHeaders, body io.Reader) (resu
 		return err
 	}
 	defer r.release(ctx)
-	if err := r.spoolBody(ctx, body); err != nil {
-		return err
-	}
-	defer os.Remove(r.bodyPath) //nolint:errcheck
-	defer s.capacity.FreeScratch(r.bodyBytes)
 	if err := r.prepareCopy(ctx); err != nil {
 		return err
 	}

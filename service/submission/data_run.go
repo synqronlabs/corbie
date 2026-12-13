@@ -87,8 +87,12 @@ func (r *submissionRun) finish(ctx context.Context, resultErr *error) {
 	r.s.finishCommand(ctx, r.span, "DATA", r.startedAt, *resultErr, r.commandReason)
 }
 
-// reject records the reason and answers with the rejection.
+// reject records the reason and answers with the rejection. Once the body is
+// spooled, every rejection reports its size.
 func (r *submissionRun) reject(ctx context.Context, rejection dataRejection) error {
+	if r.bodyPath != "" && !rejection.hasBodyBytes {
+		rejection.bodyBytes, rejection.hasBodyBytes = r.bodyBytes, true
+	}
 	r.commandReason = rejection.reason
 	return r.s.rejectDataMessage(ctx, r.span, rejection)
 }
@@ -191,7 +195,10 @@ func (r *submissionRun) authorizeFrom(ctx context.Context) error {
 // unreachable one.
 func (r *submissionRun) resolveRoute(ctx context.Context) error {
 	s := r.s
-	decision, err := s.resolveRoutingDecision(ctx, r.parsedHeaders, r.messageRef, r.headerBytes)
+	decision, err := s.resolveRoutingDecision(ctx, routingMessage{
+		headers: r.parsedHeaders, ref: r.messageRef,
+		headerBytes: r.headerBytes, bodyBytes: r.bodyBytes, has8Bit: r.bodyHas8Bit,
+	})
 	if err != nil {
 		if errors.Is(err, errSubmissionRecipientLimit) {
 			return r.reject(ctx, tooManySubmissionRecipientsRejection(r.headerBytes, err))
@@ -239,7 +246,7 @@ func (r *submissionRun) resolveRoute(ctx context.Context) error {
 	return nil
 }
 
-// rejectRouted reports a terminal reject or defer before any body is read.
+// rejectRouted reports a terminal reject or defer before the message is stored.
 func (r *submissionRun) rejectRouted(ctx context.Context) (bool, error) {
 	action := r.terminalAction
 	if action.smtpError == nil {
@@ -364,13 +371,15 @@ func (r *submissionRun) finishEnvelope(ctx context.Context) (runErr error) {
 	return nil
 }
 
-// spoolBody writes and validates the body.
+// spoolBody writes and validates the body before routing, so the routing
+// script sees its size and 8-bit content and the effective body type. The
+// scratch path is keyed by the transaction: the Message-ID is assigned later.
 func (r *submissionRun) spoolBody(ctx context.Context, body io.Reader) (runErr error) {
 	s := r.s
 	if body == nil {
 		body = strings.NewReader("")
 	}
-	r.bodyRelPath = bodyScratchRelativePath(s.tenantID, s.listener.ID, r.headerPlan.submissionMessageID, r.acceptedAt)
+	r.bodyRelPath = bodyScratchRelativePath(s.tenantID, s.listener.ID, r.transactionRef, time.Now())
 	bodyPath, bodyBytes, bodyHas8Bit, err := streamBodyToSpool(s.scratchRoot(), r.bodyRelPath, body)
 	if err != nil {
 		if errors.Is(err, ravenio.Err8BitIn7BitMode) {

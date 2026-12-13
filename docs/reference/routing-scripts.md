@@ -60,7 +60,7 @@ Names use letters, digits, `.`, `_`, and `-`. An effect that names something not
 | `mail.body:attachments()` | three values: up to 32 `{ filename, content_type, size_bytes, inline }`, `truncated` (`boolean`), and the attachment `count` | MTA with body access |
 | `mail.body:links()` | `{ urls, hosts, mismatched, truncated, url_count, host_count, mismatched_count }`: up to 64 URLs, 32 hosts, and 16 `{ text_host, href_host }` links whose visible domain differs from their target | MTA with body access |
 
-Header names are case-insensitive.
+Header names are case-insensitive. `mail.message.body_type` is `7BIT`, `8BITMIME`, or `BINARYMIME`: the client's `BODY=` parameter, or `7BIT` when a body declared `8BITMIME` has no 8-bit bytes. The sizes, `has_8bit`, and `body_type` describe the whole message, which is received before the script runs.
 
 The body lists are capped. `truncated` is `true` when a list may be missing entries: a count passed its cap, the message has more than 64 MIME parts or nests deeper than 8, or a text part (64 KiB) or HTML part (256 KiB) is longer than the bytes read from it. The counts include entries past the caps but not parts the walk never reached. A script that blocks on content should treat a truncated list as unknown, not as clean:
 

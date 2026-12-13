@@ -111,7 +111,7 @@ func (s *Service) Simulate(ctx context.Context, t tenant.Tenant, listenerID uuid
 }
 
 // simulationFacts builds the fact model for a simulated run. Omitted fields take neutral
-// defaults; auth and verdicts exist only for MTA listeners.
+// defaults; auth, verdicts, and body content exist only for MTA listeners.
 func simulationFacts(listener db.Listener, tenantSlug string, fixture SimulationFixture) (*mailfacts.Facts, error) {
 	rcptTo := fixture.RcptTo
 	if len(rcptTo) == 0 {
@@ -134,10 +134,11 @@ func simulationFacts(listener db.Listener, tenantSlug string, fixture Simulation
 			EHLOName:   orDefault(fixture.EhloName, "client.example.com"),
 		},
 	}
+	applyBodySize(facts, fixture, headerBytes)
 	if listener.ListenerType != mailfacts.ListenerMTA {
 		return facts, nil
 	}
-	applyMTADefaults(facts, fixture, headerBytes)
+	applyMTADefaults(facts)
 	if err := applyFixtureOverrides(facts, fixture); err != nil {
 		return nil, err
 	}
@@ -161,21 +162,26 @@ func simulationHeaders(fixture []SimulationHeader) (mail.Headers, int64, error) 
 	return headers, headerBytes, nil
 }
 
-// applyMTADefaults fills the facts only an MTA listener produces: one recipient context, a known
-// body, and the verdict groups a script may branch on.
-func applyMTADefaults(facts *mailfacts.Facts, fixture SimulationFixture, headerBytes int64) {
-	facts.Rcpt = facts.RcptTo[0]
-	facts.RcptTo = facts.RcptTo[:1]
-	if at := strings.LastIndexByte(facts.Rcpt, '@'); at >= 0 {
-		facts.RouteLocalPart = facts.Rcpt[:at]
-		facts.RouteDomain = strings.ToLower(facts.Rcpt[at+1:])
-	}
+// applyBodySize fills the size facts both listener types produce, since both spool the body
+// before the script runs.
+func applyBodySize(facts *mailfacts.Facts, fixture SimulationFixture, headerBytes int64) {
 	facts.BodyKnown = true
 	facts.SizeBytes = headerBytes + int64(len(fixture.BodyText))
 	if fixture.SizeBytes != nil {
 		facts.SizeBytes = *fixture.SizeBytes
 	}
 	facts.BodyBytes = facts.SizeBytes - headerBytes
+}
+
+// applyMTADefaults fills the facts only an MTA listener produces: one recipient context and the
+// verdict groups a script may branch on.
+func applyMTADefaults(facts *mailfacts.Facts) {
+	facts.Rcpt = facts.RcptTo[0]
+	facts.RcptTo = facts.RcptTo[:1]
+	if at := strings.LastIndexByte(facts.Rcpt, '@'); at >= 0 {
+		facts.RouteLocalPart = facts.Rcpt[:at]
+		facts.RouteDomain = strings.ToLower(facts.Rcpt[at+1:])
+	}
 	facts.Auth = &mailfacts.Auth{
 		SPF:   mailfacts.SPF{Status: "none"},
 		DKIM:  mailfacts.DKIM{Status: "none"},

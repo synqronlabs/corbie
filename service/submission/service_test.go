@@ -107,7 +107,7 @@ func TestSessionResolveRoutingDecisionUsesProvidedParentContext(t *testing.T) {
 	}
 
 	parentCtx, parentSpan := sess.startSpan("smtp.submission.data")
-	_, err := sess.resolveRoutingDecision(parentCtx, mail.Headers{{Name: "Subject", Value: "Launch"}}, "ref-1", 64)
+	_, err := sess.resolveRoutingDecision(parentCtx, routingMessage{headers: mail.Headers{{Name: "Subject", Value: "Launch"}}, ref: "ref-1", headerBytes: 64})
 	parentSpan.End()
 	require.NoError(t, err)
 

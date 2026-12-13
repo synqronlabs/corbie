@@ -451,9 +451,11 @@ func TestSessionDataRejectsWhenTaskMessageIDStampingCreatesInvalidHeaders(t *tes
 		sessionID: uuid.New().String(),
 		domain:    "bad domain",
 		conn:      conn,
-		rules:     queries,
-		evaluator: routingtest.Default{},
-		tenantID:  tenantID,
+		// The body is spooled before the header plan, so it needs scratch space.
+		scratchDir: t.TempDir(),
+		rules:      queries,
+		evaluator:  routingtest.Default{},
+		tenantID:   tenantID,
 		listener: db.Listener{
 			ID:           listenerID,
 			TenantID:     tenantID,

@@ -56,9 +56,19 @@ type routingDecision struct {
 	Outcome               *mailpolicy.Outcome
 }
 
+// routingMessage is what the routing script sees of the message. The body is
+// spooled before routing, so its size and 8-bit content are known.
+type routingMessage struct {
+	headers     mail.Headers
+	ref         string
+	headerBytes int64
+	bodyBytes   int64
+	has8Bit     bool
+}
+
 // resolveRoutingDecision runs the listener's routing script once for the
 // whole transaction: every accepted recipient after the Bcc merge.
-func (s *session) resolveRoutingDecision(ctx context.Context, headers mail.Headers, messageRef string, headerBytes int64) (routingDecision, error) {
+func (s *session) resolveRoutingDecision(ctx context.Context, message routingMessage) (routingDecision, error) {
 	ctx, span := s.startSpanFromContext(
 		ctx,
 		"smtp.submission.resolve_routing",
@@ -77,19 +87,7 @@ func (s *session) resolveRoutingDecision(ctx context.Context, headers mail.Heade
 		recordSpanError(span, wrappedErr)
 		return routingDecision{}, wrappedErr
 	}
-	facts := &mailfacts.Facts{
-		ListenerID: s.listener.ID, ListenerType: mailfacts.ListenerSubmission, ListenerStream: s.listener.StreamType,
-		ListenerDisplayName: s.listener.DisplayName, TenantID: s.tenantID, TenantSlug: slug,
-		MessageRef: messageRef, HeaderBytes: headerBytes, BodyType: string(s.bodyType),
-		MailFrom: s.from, RcptTo: append([]string(nil), s.to...), Headers: headers,
-		Session: mailfacts.Session{
-			RemoteAddr: remoteAddr(s.conn),
-			TLSActive:  s.conn != nil && s.conn.TLS() != nil,
-			TLSVersion: tlsVersion(s.conn),
-			EHLOName:   ehloName(s.conn),
-		},
-		ReceivedAt: time.Now().UTC(),
-	}
+	facts := s.routingFacts(slug, message)
 	var sets recipientsets.Source
 	if resolver, ok := s.rules.(recipientSetSnapshotResolver); ok {
 		sets = recipientsets.NewLazySource(func() (recipientsets.Snapshot, error) {
@@ -179,4 +177,22 @@ func (d routingDecision) scriptRevision() int32 {
 		return 0
 	}
 	return d.Outcome.Revision
+}
+
+// routingFacts builds the fact model for the whole transaction.
+func (s *session) routingFacts(slug string, message routingMessage) *mailfacts.Facts {
+	return &mailfacts.Facts{
+		ListenerID: s.listener.ID, ListenerType: mailfacts.ListenerSubmission, ListenerStream: s.listener.StreamType,
+		ListenerDisplayName: s.listener.DisplayName, TenantID: s.tenantID, TenantSlug: slug,
+		MessageRef: message.ref, SizeBytes: message.headerBytes + message.bodyBytes, HeaderBytes: message.headerBytes,
+		BodyBytes: message.bodyBytes, BodyKnown: true, Has8Bit: message.has8Bit, BodyType: string(s.bodyType),
+		MailFrom: s.from, RcptTo: append([]string(nil), s.to...), Headers: message.headers,
+		Session: mailfacts.Session{
+			RemoteAddr: remoteAddr(s.conn),
+			TLSActive:  s.conn != nil && s.conn.TLS() != nil,
+			TLSVersion: tlsVersion(s.conn),
+			EHLOName:   ehloName(s.conn),
+		},
+		ReceivedAt: time.Now().UTC(),
+	}
 }
