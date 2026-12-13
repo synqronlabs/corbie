@@ -17,7 +17,7 @@ A routing script on an **MTA Listener** (`listener_type: "mta"`) runs once for *
 | `corbie.relay:smtp{ ref = "…", pool = "…" }` | **Yes** | Relay to one of your SMTP servers (for example Google Workspace or Microsoft 365). |
 | `corbie.reply{ template = "…" }` | **Yes** | Send an automatic reply, subject to the anti-loop safeguards. |
 | `corbie.drop{ reason = "…" }` | **Yes** | Accept the recipient (`250 OK`) and deliver nothing; staged side effects still run. |
-| `corbie.reject{ code, enhanced, text }` | **Yes** | Refuse this recipient by policy and discard its staged side effects. |
+| `corbie.reject{ code, enhanced, text }` | **Yes** | Refuse this recipient by policy and discard its staged side effects. In a mixed message the recipient is suppressed instead (see below). |
 | `corbie.defer{ code, enhanced, text }` | **Yes** | Answer the whole message with a `4xx` so the sender retries. |
 
 > [!TIP]
@@ -25,7 +25,7 @@ A routing script on an **MTA Listener** (`listener_type: "mta"`) runs once for *
 >
 > Every accepted message publishes an `accepted` event on the listener's [Client Notification Stream](../webhooks-and-events/client-notification-stream.md), carrying the envelope, headers, verdicts, routing decision, and a signed link to the raw message. If your application processes mail from the stream, a script can simply accept and drop: `return corbie.drop{}`. Turn the listener's notifications on first.
 
-If every recipient of a message rejects, Corbie answers the sender with the first recipient's rejection. In a mixed message, rejected recipients are refused and recorded as inbound routing outcomes while the others proceed. A defer from any recipient defers the whole message before anything runs, so the sender's retry never repeats a side effect.
+If every recipient of a message rejects, Corbie refuses the message with the first recipient's rejection. In a mixed message, where some recipients reject and others do not, the sender gets `250` for the message: rejected recipients are **suppressed**, not refused, and are recorded as inbound routing outcomes but not delivered, while the others proceed. The sender receives no SMTP refusal or bounce for the suppressed recipients. A defer from any recipient defers the whole message before any staged effect runs, so the sender's retry never repeats a staged mail effect; a `corbie.http` call is the exception: it reaches your endpoint while the script runs, so a retry makes it again.
 
 ---
 

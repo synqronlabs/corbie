@@ -173,22 +173,22 @@ function handle(mail, corbie)
       },
     },
   }
-  if r.error ~= nil or r.status ~= 200 or r.json == nil then
-    return corbie.relay:smtp{ ref = "google-workspace" }
-  end
-  local answers = r.json.answers
-  if answers.phishing.noul >= 0.9 then
+  local answers = (r.error == nil and r.status == 200 and r.json and r.json.answers) or {}
+  local phishing = answers.phishing or {}
+  if type(phishing.noul) == "number" and phishing.noul >= 0.9 then
     return corbie.reject{ text = "message rejected by recipient policy", reason = "phishing" }
   end
-  corbie.header:set("X-Topic", answers.topic.choice)
-  if answers.topic.choice == "invoice" and answers.topic.confidence >= 0.7 then
+  local topic = answers.topic or {}
+  local choice = type(topic.choice) == "string" and topic.choice or "other"
+  corbie.header:set("X-Topic", choice)
+  if choice == "invoice" and type(topic.confidence) == "number" and topic.confidence >= 0.7 then
     return corbie.relay:smtp{ ref = "finance" }
   end
   return corbie.relay:smtp{ ref = "google-workspace" }
 end
 ```
 
-`answers.phishing.noul` is the probability that the answer is yes, and `answers.topic` carries the chosen option with its `confidence`. Any failure (a timeout, an error status, or an unreadable reply) delivers to the inbox, so the classifier never blocks mail. Jev usually answers well inside the 800 ms limit, and a message for several recipients is classified once. The content you put in `state` is sent to TypeSafe, so include only what the questions need.
+`answers.phishing.noul` is the probability that the answer is yes, and `answers.topic` carries the chosen option with its `confidence`. Any failure (a timeout, an error status, an unreadable reply, or a reply missing either answer) delivers to the inbox, so the classifier never blocks mail. Jev usually answers well inside the 800 ms limit, and a message for several recipients is classified once. The content you put in `state` is sent to TypeSafe, so include only what the questions need.
 
 ### Route aliases with a table
 

@@ -73,7 +73,7 @@ end
 
 ## Effects
 
-Non-terminal effects run in the order they are staged. The first terminal call wins; a second one faults.
+Non-terminal effects are kept in the order they are staged; on an MTA listener, archive and forward copies are delivered concurrently and can complete in any order. A script stages exactly one terminal: a second terminal call faults, which discards every staged intent, including the first terminal, and applies the fault fallback.
 
 | Effect | Listener | Arguments |
 | --- | --- | --- |

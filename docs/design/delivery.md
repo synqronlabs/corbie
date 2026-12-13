@@ -452,8 +452,9 @@ its own, because no IP lives in compute.
 ## Changed from mxRaven
 
 - **Signing happens once per task, at acceptance.** mxRaven signed on every delivery attempt, minting
-  a new feedback token each time, and prepended the `Feedback-ID` and one-click unsubscribe headers
-  after the DKIM signature, which therefore did not cover them. The signature now covers both.
+  a new feedback token each time, and prepended the `X-Corbie-Feedback-ID` header and, on marketing
+  mail, the one-click unsubscribe headers after the DKIM signature, which therefore did not cover
+  them. The signature now covers both.
 - **A pause is retryable, not permanent.** `submission` answers `451 4.7.1` for an `outbound` hold
   instead of the old `554`, so a short pause does not force the customer's queue to bounce mail.
 - **Holds are suppressed at acceptance.** mxRaven published the task and dropped it at egress; nothing

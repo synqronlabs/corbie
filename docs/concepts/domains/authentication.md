@@ -21,7 +21,7 @@ Corbie handles the cryptographic heavy lifting automatically in both directions:
 When your application submits a message through a submission listener from `From: receipts@acme.com`:
 
 1. **Aligned Return-Path Rewriting (SPF):** Corbie rewrites the outbound SMTP envelope sender (`MAIL FROM`) to `<b+<delivery_token>@bounces.acme.com>`. Because `bounces.acme.com` is a subdomain of `acme.com` delegated via CNAME to Corbie, the recipient's server checks Corbie's SPF record, sees a pass, and confirms **relaxed DMARC SPF alignment** with `acme.com`—plus any asynchronous bounce DSN routes directly back to Corbie with the correlation token intact.
-2. **RSA-2048 DKIM Signing:** When it accepts the message, before answering `250`, Corbie signs it once using the active DKIM selector (`s1` or `s2`) for `acme.com`. The signature covers the `Feedback-ID` and one-click unsubscribe headers Corbie adds, and the signed message is what every delivery attempt sends.
+2. **RSA-2048 DKIM Signing:** When it accepts the message, before answering `250`, Corbie signs it once using the active DKIM selector (`s1` or `s2`) for `acme.com`. The signature covers the `X-Corbie-Feedback-ID` header Corbie adds and, on marketing-stream mail only, the one-click `List-Unsubscribe` and `List-Unsubscribe-Post` headers. The signed message is what every delivery attempt sends.
 
 ### Outbound signing policies
 
@@ -53,10 +53,10 @@ function handle(mail, corbie)
 end
 ```
 
-Every emitted copy of an inbound message carries an `Authentication-Results` header naming the receiving MTA as the verifier, for example:
+Every emitted copy of an inbound message carries an `Authentication-Results` header naming the receiving MTA (its configured `smtp_mta.domain`) as the verifier, for example:
 
 ```text
-Authentication-Results: @@SMTP_SUBMISSION_HOST@@; spf=pass smtp.mailfrom=sender.org;
+Authentication-Results: @@SMTP_MTA_HOST@@; spf=pass smtp.mailfrom=sender.org;
     dkim=pass header.d=sender.org header.s=sel header.i=@sender.org;
     dmarc=pass header.from=sender.org; arc=none
 ```
@@ -70,6 +70,6 @@ A naive email forwarding would re-send an incoming message from a new IP address
 Corbie's `corbie.forward:smtp` avoids both traps:
 
 1. It requires at least one **aligned passing DKIM signature** on the incoming message; without one the forward is skipped and reported.
-2. It preserves the signed headers and body so the original sender's DKIM signature normally still verifies at the final destination; Corbie only prepends its own `Authentication-Results` header. A signature that oversigned a previously absent `Authentication-Results` header can be the exception, and the ARC set covers the hop for receivers that validate ARC.
+2. It preserves the signed headers and body so the original sender's DKIM signature normally still verifies at the final destination. Corbie adds headers only by prepending them: its own `Authentication-Results` header and the ARC set described below. It does not add a workspace DKIM signature. A signature that oversigned a previously absent `Authentication-Results` header can be the exception, and the ARC set covers the hop for receivers that validate ARC.
 3. It seals the original SPF/DKIM/DMARC verification results in a cryptographic **ARC** chain (`ARC-Authentication-Results`, `ARC-Message-Signature`, `ARC-Seal`).
 4. It rewrites non-null envelope reverse paths using **SRS** (Sender Rewriting Scheme) under Corbie's forwarding identity so downstream bounces return cleanly without triggering SPF failures.

@@ -21,7 +21,7 @@ The **Submission** column covers mail your application sends through a submissio
 | **`PIPELINING`** | [RFC 2920](https://www.rfc-editor.org/rfc/rfc2920.html) | Supported | Supported | Supported |
 | **`SMTPUTF8`** | [RFC 6531](https://www.rfc-editor.org/rfc/rfc6531.html) | Supported | Supported | Derived & enforced when UTF-8 present |
 | **`8BITMIME`** | [RFC 6152](https://www.rfc-editor.org/rfc/rfc6152.html) | Supported | Supported | Derived & enforced when 8-bit present |
-| **`SIZE`** | [RFC 1870](https://www.rfc-editor.org/rfc/rfc1870.html) | Advertised (`25 MiB`) | Advertised (`100 MiB`) | Checked before `DATA` / `BDAT` |
+| **`SIZE`** | [RFC 1870](https://www.rfc-editor.org/rfc/rfc1870.html) | Advertised (`25 MiB`) | Advertised (`100 MiB`) | `SIZE=` sent to the remote; its `MAIL FROM` rejection is honored |
 | **`ENHANCEDSTATUSCODES`** | [RFC 2034](https://www.rfc-editor.org/rfc/rfc2034.html) | Supported | Supported | Parsed & recorded on every attempt |
 
 ---

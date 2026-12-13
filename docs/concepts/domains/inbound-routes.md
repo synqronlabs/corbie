@@ -16,7 +16,9 @@ An inbound route requires only **two DNS records**:
 | Record | Type | Purpose |
 | --- | --- | --- |
 | **Ownership challenge** | `TXT` | Route-specific verification token that proves your workspace controls DNS for the recipient domain. |
-| **Mail exchanger** | `MX` | Directs remote mail servers to deliver incoming email for the domain to Corbie's inbound SMTP fleet at the specified priority. |
+| **Mail exchanger** | `MX` | Directs remote mail servers to deliver incoming email for the domain to Corbie's inbound SMTP fleet. You choose its priority in your DNS provider. |
+
+Corbie does not set or verify the `MX` priority: verification checks only that the record points at Corbie's inbound host. To receive mail reliably, give Corbie's `MX` the highest priority for the domain, which in DNS is the lowest preference number (we suggest `10`), and do not publish another `MX` record with a lower number. Remote servers try lower numbers first, so a competing record with a lower number takes the mail instead of Corbie.
 
 > [!WARNING]
 > **Replacing MX records redirects live mail**
@@ -91,4 +93,4 @@ curl -sS -X POST "@@CONTROL_PLANE_BASE_URL@@/v1/tenants/acme-prod/inbound-routes
 Like outbound domains, inbound routes move through `pending`, `verified`, and `suspended` states:
 
 - While a route is **`pending`** or **`suspended`**, Corbie's MTA servers reject `RCPT TO` commands for that domain with a generic `550` response so external senders never see internal workspace state.
-- As soon as both the `TXT` challenge and `MX` record pass verification (`is_verified: true`), the bound MTA listener begins accepting mail for the domain and running its routing script. Publish the listener's script first: without one, an MTA listener accepts and drops mail.
+- Once both the `TXT` challenge and `MX` record pass verification (`is_verified: true`), the bound MTA listener begins accepting mail for the domain and running its routing script. Corbie checks route DNS every five minutes, and MTA servers cache route lookups for up to five seconds, so acceptance starts within a few minutes of the records being published, not instantly. Publish the listener's script first: without one, an MTA listener accepts and drops mail.

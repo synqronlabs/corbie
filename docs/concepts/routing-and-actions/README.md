@@ -25,10 +25,10 @@ end
 
 ## The model: staged effects, one terminal
 
-A script never sends mail or calls a service directly. Each `corbie` call **stages an intent**; after `handle` returns, Corbie validates every intent and executes them together.
+A script never sends mail directly. Each mail **effect** call stages an intent; after `handle` returns, Corbie validates every intent and executes them together. Helpers (`corbie.sets`, `corbie.cidr`, `corbie.addr`, `corbie.text`, `corbie.hash`, `corbie.json`), `corbie.log`, and `corbie.http` are not effects: they run inline and return their result to the script, so a `corbie.http` call reaches your endpoint while `handle` is still running.
 
-1. **Side effects** (non-terminal): edit headers, add recipients, archive to S3, forward a copy. They run in the order you staged them.
-2. **Terminal** (one): deliver, relay, auto-reply, drop, reject, or defer. The first terminal call wins.
+1. **Side effects** (non-terminal): edit headers, add recipients, archive to S3, forward a copy. Corbie keeps them in the order you staged them, but on an MTA listener archive and forward copies are handed to delivery together and can complete in any order, so do not rely on one finishing before another.
+2. **Terminal** (exactly one): deliver, relay, auto-reply, drop, reject, or defer. A second terminal call is a fault: it discards every staged intent, including the first terminal, and the fault fallback applies.
 
 If the script stages no terminal, the **listener-type default** applies: a submission listener delivers through the shared pool, and an MTA listener accepts and drops. A listener without a published script uses the same default.
 

@@ -31,7 +31,7 @@ Before returning `250 2.0.0 accepted; message_ref=<uuid>` at the end of `DATA` o
 | **Recipient Limit** | Up to **100** deduplicated recipients per transaction across `RCPT TO`, `Bcc`, and `corbie.recipients:add` in the routing script. |
 | **Loop Prevention** | At most **3** `Received:` headers total (meaning at most **2** existing `Received:` headers before Corbie adds its own). |
 | **Size Limit** | Up to the advertised `SIZE` limit (default **25 MiB**). |
-| **Automatic `Bcc` Stripping** | Any literal `Bcc:` header in the submitted message is merged into the recipient envelope and stripped from the stored RFC 5322 headers during canonicalization so recipients never see blind-copied addresses. |
+| **Automatic `Bcc` Stripping** | Any literal `Bcc:` header in the submitted message is merged into the recipient envelope, and its addresses are removed from the stored RFC 5322 headers during canonicalization so recipients never see blind-copied addresses. When the message has no `To:` or `Cc:` header, an empty `Bcc:` header remains. |
 
 ## Sending an email
 

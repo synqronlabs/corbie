@@ -94,7 +94,7 @@ curl -sS -X POST "@@CONTROL_PLANE_BASE_URL@@/v1/tenants/acme-prod/domains" \
   "id": "01958f22-6c10-7a11-8a42-9c83012d4b00",
   "tenant_id": "01958f1c-3d77-7be0-9f4a-0c6b1e5d2a38",
   "domain_name": "acme.com",
-  "verification_token": "4f9c2a1b",
+  "verification_token": "vabcdefghijklmnopqrstuvwxyz",
   "sending_enabled": true,
   "dkim_active_selector": "s1",
   "dkim_rotated_at": "2026-12-12T09:30:00Z",
@@ -110,21 +110,21 @@ curl -sS -X POST "@@CONTROL_PLANE_BASE_URL@@/v1/tenants/acme-prod/domains" \
       "purpose": "bounce_spf",
       "name": "bounces.acme.com",
       "type": "CNAME",
-      "value": "4f9c2a1b.@@BOUNCES_DELEGATION_HOST@@",
+      "value": "vabcdefghijklmnopqrstuvwxyz.@@BOUNCES_DELEGATION_HOST@@",
       "verified": false
     },
     {
       "purpose": "dkim_active",
       "name": "s1._domainkey.acme.com",
       "type": "CNAME",
-      "value": "4f9c2a1b.s1._domainkey.@@DKIM_DELEGATION_HOST@@",
+      "value": "vabcdefghijklmnopqrstuvwxyz.s1._domainkey.@@DKIM_DELEGATION_HOST@@",
       "verified": false
     },
     {
       "purpose": "dkim_staging",
       "name": "s2._domainkey.acme.com",
       "type": "CNAME",
-      "value": "4f9c2a1b.s2._domainkey.@@DKIM_DELEGATION_HOST@@",
+      "value": "vabcdefghijklmnopqrstuvwxyz.s2._domainkey.@@DKIM_DELEGATION_HOST@@",
       "verified": false
     },
     {
@@ -144,9 +144,9 @@ Corbie continuously re-checks your domain's DNS records without relying on cache
 
 | Status | Meaning |
 | --- | --- |
-| `pending` | One or more of the four required DNS records have not resolved to the expected target yet. |
+| `pending` | One or more required DNS or authentication checks fail. Beyond the four customer records, verification also needs Corbie's own published records (the SPF and MX records at the return-path target and the DKIM key records for both selectors) and a `_dmarc` policy of `p=quarantine` or `p=reject` with a matching `rua` when a report address is set. A domain can therefore stay `pending` while all four customer records resolve. |
 | `verified` | `spf_verified`, `dkim_verified` (both `s1` and `s2`), and `dmarc_verified` all pass. While a [key rotation](#dkim-key-rotation) publishes a new standby key, the domain stays verified on its active selector for up to 48 hours. The domain is ready to send once granted in a [Sending Domain Policy](sending-policies.md). |
-| `suspended` | A previously verified domain no longer passes required DNS checks (for example, if a CNAME was deleted or proxied). Outbound submissions using this domain are rejected until DNS is restored. |
+| `suspended` | A previously verified domain no longer passes required DNS checks (for example, if a CNAME was deleted or proxied). Once Corbie observes the suspension, outbound submissions using this domain are rejected until DNS is restored and the domain verifies again. Corbie checks DNS every five minutes, and submission listeners cache domain status for up to two minutes, so both suspension and recovery take effect within a few minutes rather than instantly. |
 
 ## DKIM key rotation
 

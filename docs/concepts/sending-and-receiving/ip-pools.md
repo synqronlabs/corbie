@@ -5,7 +5,7 @@ sidebar:
   order: 5
 ---
 
-Once a message is accepted and its routing script chooses an outbound delivery (`corbie.deliver:shared`, `corbie.deliver:dedicated`, `corbie.deliver:smarthost`, `corbie.relay:smtp`, or `corbie.forward:smtp`), Corbie has already done everything that needs your configuration: the pool is chosen, the message is DKIM-signed, and its delivery tasks are durably queued. Only then does your client receive `250`.
+Once a message is accepted and its routing script chooses an outbound delivery (`corbie.deliver:shared`, `corbie.deliver:dedicated`, `corbie.deliver:smarthost`, `corbie.relay:smtp`, or `corbie.forward:smtp`), Corbie has already done everything that needs your configuration: the pool is chosen, the message is signed, and its delivery tasks are durably queued. Signing depends on the action: a submission `corbie.deliver:*` is signed with your workspace domain's DKIM key, while inbound mail sent on with `corbie.forward:smtp` or `corbie.relay:smtp` keeps the original message, gains a prepended `Authentication-Results` header, and is sealed with a platform ARC set rather than a workspace DKIM signature ([SPF, DKIM, DMARC & ARC](../domains/authentication.md)). Only then does your client receive `250`.
 
 Delivery itself happens on **edge agents**: small Corbie processes on the machines that hold the sending IP addresses. Each agent pulls tasks from the queues of the pools its IPs belong to and delivers them from its own IPs.
 

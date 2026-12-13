@@ -32,7 +32,7 @@ local deps = {
 
 When you save, Corbie resolves each name in your workspace and checks it is usable: a forward destination must be verified, a template active with a DKIM-verified `From` domain, a pool leased to you on the listener's traffic class. Effects may compute a name (a table lookup, a string join), but only declared names are accepted at run time. While a published script declares a resource, that resource cannot be deactivated or deleted.
 
-Dedicated pools are named by their lease's `ref` (shown on the dashboard's dedicated IP pools page), not by a pool ID.
+Dedicated pools are named by their lease's `ref`, not by a pool ID. The dashboard does not show tenants their dedicated pools yet; list your leases and their `ref` values with `GET /v1/tenants/{slug}/dedicated-ip-pools`.
 
 ## Facts (`mail`)
 
@@ -61,7 +61,7 @@ Dedicated pools are named by their lease's `ref` (shown on the dashboard's dedic
 The effects available on each listener type are listed in [Outbound Submission Effects](outbound-actions.md) and [Inbound MTA Effects](inbound-actions.md). On both:
 
 - `corbie.drop{ reason = "…" }` accepts the message and delivers nothing. Staged side effects still run, so "archive, then drop" works.
-- `corbie.reject{ code = 550, enhanced = "5.7.1", text = "…" }` refuses with a `5xx` and discards staged side effects.
+- `corbie.reject{ code = 550, enhanced = "5.7.1", text = "…" }` refuses with a `5xx` and discards staged side effects. On an MTA listener, a recipient that rejects in a message other recipients accept is suppressed instead: the message gets `250` and that recipient is not delivered ([Inbound Actions](inbound-actions.md)).
 - `corbie.defer{ code = 451, enhanced = "4.3.0", text = "…" }` answers with a `4xx` so the sender retries later, and discards staged side effects.
 
 Helpers that never cause an effect:
@@ -118,7 +118,7 @@ The URL is always the endpoint's own; the script chooses the method, query, body
 | A non-terminal effect fails its check (a forward without an aligned DKIM pass, an edit to a signed header, a destination that stopped being usable) | That effect is skipped and reported; the terminal still runs. |
 | A failure on Corbie's side | `451`; the sender retries. |
 
-An MTA message shares one 2 s budget across all its recipients' script calls; spam scanning and authentication checks happen before it starts and never spend it. A recipient reached after the budget is spent is deferred with `451` and does not count toward quarantine. If any recipient's call defers, the whole message is deferred before anything runs, so a retry never repeats a side effect.
+An MTA message shares one 2 s budget across all its recipients' script calls; spam scanning and authentication checks happen before it starts and never spend it. A recipient reached after the budget is spent is deferred with `451` and does not count toward quarantine. If any recipient's call defers, the whole message is deferred before any staged effect runs, so a retry never repeats a staged mail effect. A `corbie.http` call is the exception: it reaches your endpoint while the script runs, so a retry makes it again. Make your endpoint tolerate being called more than once for the same message.
 
 After 20 faults in 5 minutes, a revision is **quarantined**: it stops running and the fault fallback applies (MTA defers, submission delivers) until the window passes. Publishing a fix lifts the quarantine immediately. Simulate before publishing: an MTA script that faults defers your inbound mail until it is fixed.
 

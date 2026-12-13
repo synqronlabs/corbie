@@ -35,7 +35,7 @@ Before running your routing script, Corbie verifies the incoming message's crypt
 
 | Variable | Possible values | Description |
 | --- | --- | --- |
-| `mail.auth.spf.status` | `"pass"`, `"fail"`, `"softfail"`, `"neutral"`, `"none"`, `"temperror"`, `"permerror"` | SPF check on the connecting IP and `MAIL FROM` identity. |
+| `mail.auth.spf.status` | `"pass"`, `"fail"`, `"softfail"`, `"neutral"`, `"none"`, `"temperror"`, `"permerror"` | SPF check on the connecting IP and the `MAIL FROM` identity, or the HELO identity for a null `MAIL FROM:<>` ([RFC 7208 §2.4](https://www.rfc-editor.org/rfc/rfc7208.html#section-2.4)). |
 | `mail.auth.dkim.status` | `"pass"`, `"fail"`, `"policy"`, `"neutral"`, `"none"`, `"temperror"`, `"permerror"` | Aggregate result of verifying `DKIM-Signature` headers on the message. |
 | `mail.auth.dkim.any_pass` | `true`, `false` | Whether at least one `DKIM-Signature` verified. |
 | `mail.auth.dkim.any_aligned_pass` | `true`, `false` | Whether at least one passing signature aligns with the `From:` domain. |
@@ -54,7 +54,7 @@ When enabled, Corbie scans the raw message before your routing script runs and p
 
 | Field | Type | Meaning |
 | --- | --- | --- |
-| `verdicts.is_spam` | `bool` | `true` when the message exceeded the spam threshold. |
+| `verdicts.is_spam` | `bool` | `true` when Rspamd's action is stronger than `no action` or `greylist` (`add header`, `rewrite subject`, `soft reject`, or `reject`); it is not a direct `score >= required_score` comparison. Rspamd also uses `soft reject` for rate limits, so `is_spam` can be `true` for mail that is not spam; check `verdicts.action` to tell them apart. |
 | `verdicts.has_malware` | `bool` | `true` when malware signatures were detected. |
 | `verdicts.malware_names` | `string[]` | Names of detected malware signatures (empty when clean). |
 | `verdicts.score` | `float` | Numeric spam score assigned by Rspamd. |

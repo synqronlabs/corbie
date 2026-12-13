@@ -1,13 +1,13 @@
 ---
 title: Sending Domain Policies
-description: Authorize which submission listeners can send from each verified domain.
+description: Authorize which submission listeners can send from each of your workspace's domains.
 sidebar:
   order: 3
 ---
 
 Verifying a domain in your workspace proves you own it, but it does **not** automatically allow every submission listener in your workspace to send from it.
 
-Each submission listener has its own **Sending Domain Policy**: an explicit allowlist of verified workspace domains. New submission listeners start with an empty policy (`grants: []`), which will refuse all outbound mail until you grant at least one domain.
+Each submission listener has its own **Sending Domain Policy**: an explicit allowlist of sending-enabled workspace domains. Pending or suspended domains may be configured, but runtime sending requires verified status. New submission listeners start with an empty policy (`grants: []`), which will refuse all outbound mail until you grant at least one domain.
 
 ## Checks on every submission
 
@@ -91,4 +91,4 @@ curl -sS -X PUT "@@CONTROL_PLANE_BASE_URL@@/v1/tenants/acme-prod/listeners/$LIST
 > [!TIP]
 > **Pre-authorizing pending domains**
 >
-> You can include a domain in a listener's sending-domain policy while its DNS status is still `pending`. The grant is saved immediately and becomes active for sending as soon as the domain reaches `verified`.
+> You can include a domain in a listener's sending-domain policy while its DNS status is still `pending`. The grant is saved immediately and becomes active for sending once the domain reaches `verified` and submission listeners observe the change. Corbie checks DNS every five minutes, and submission caches domain status and policies for up to two minutes, so allow a few minutes after the DNS records are published.
