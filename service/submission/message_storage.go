@@ -105,23 +105,7 @@ func writeRenderedMessageFromFile(spoolRoot, relativePath string, headerBlock []
 		return "", 0, fmt.Errorf("create rendered message file %q: %w", resultPath, err)
 	}
 
-	var writeErr error
-
-	nHeader, err := f.Write(headerBlock)
-	total += int64(nHeader)
-	writeErr = err
-
-	if writeErr == nil {
-		nCRLF, err := f.WriteString("\r\n")
-		total += int64(nCRLF)
-		writeErr = err
-	}
-
-	if writeErr == nil {
-		nBody, err := io.Copy(f, bodyFile)
-		total += nBody
-		writeErr = err
-	}
+	total, writeErr := writeMessageParts(f, headerBlock, bodyFile)
 	if writeErr == nil {
 		if err := f.Sync(); err != nil {
 			writeErr = fmt.Errorf("sync rendered message file %q: %w", resultPath, err)
@@ -142,6 +126,24 @@ func writeRenderedMessageFromFile(spoolRoot, relativePath string, headerBlock []
 	}
 
 	return resultPath, total, nil
+}
+
+// writeMessageParts writes the header block, the blank line, and the body, and returns the bytes
+// written.
+func writeMessageParts(w io.Writer, headerBlock []byte, body io.Reader) (int64, error) {
+	var total int64
+	n, err := w.Write(headerBlock)
+	total += int64(n)
+	if err != nil {
+		return total, err
+	}
+	n, err = io.WriteString(w, "\r\n")
+	total += int64(n)
+	if err != nil {
+		return total, err
+	}
+	nBody, err := io.Copy(w, body)
+	return total + nBody, err
 }
 
 // bodyScratchRelativePath returns the relative spool path for the temporary body

@@ -107,103 +107,137 @@ type Acceptance struct {
 	Acceptor *accept.Acceptor
 }
 
+// Options are what the submission service is built from.
+type Options struct {
+	Logger    *slog.Logger
+	Bootstrap *config.Bootstrap
+	Secrets   config.SecretProvider
+	Queries   db.Querier
+	Messaging *messaging.Client
+	Listener  config.SMTPSubmission
+	// Acceptance is required.
+	Acceptance Acceptance
+	// Scripts evaluates listener routing scripts; without it every message defers with 451.
+	Scripts       *routingruntime.Runtime
+	Notifications mailnotify.ProducerOptions
+}
+
+func (opts Options) validate() error {
+	switch {
+	case opts.Bootstrap == nil:
+		return fmt.Errorf("smtp submission: bootstrap config is nil")
+	case opts.Secrets == nil:
+		return fmt.Errorf("smtp submission: secret provider is nil")
+	case opts.Queries == nil:
+		return fmt.Errorf("smtp submission: database queries are nil")
+	case opts.Messaging == nil:
+		return fmt.Errorf("smtp submission: messaging client is nil")
+	case opts.Acceptance.Acceptor == nil:
+		return fmt.Errorf("smtp submission: acceptor is nil")
+	}
+	return nil
+}
+
 // New constructs the STARTTLS submission service, which authenticates callers against
-// workspace-scoped listener credentials in the primary database. scripts evaluates listener routing scripts;
-// without it every message defers with 451.
-func New(ctx context.Context, logger *slog.Logger, boot *config.Bootstrap, secretProvider config.SecretProvider, queries db.Querier, messageClient *messaging.Client, listenerCfg config.SMTPSubmission, acceptance Acceptance, scripts *routingruntime.Runtime, notificationOptions ...mailnotify.ProducerOptions) (*Service, error) {
-	if boot == nil {
-		return nil, fmt.Errorf("smtp submission: bootstrap config is nil")
+// workspace-scoped listener credentials in the primary database.
+func New(ctx context.Context, opts Options) (*Service, error) {
+	if err := opts.validate(); err != nil {
+		return nil, err
 	}
-	if secretProvider == nil {
-		return nil, fmt.Errorf("smtp submission: secret provider is nil")
-	}
-	if queries == nil {
-		return nil, fmt.Errorf("smtp submission: database queries are nil")
-	}
-	if messageClient == nil {
-		return nil, fmt.Errorf("smtp submission: messaging client is nil")
-	}
-	if acceptance.Acceptor == nil {
-		return nil, fmt.Errorf("smtp submission: acceptor is nil")
-	}
+	logger := opts.Logger
 	if logger == nil {
 		logger = slog.Default()
 	}
 	logger = logger.With("component", "smtp_submission")
 
-	cachedQueries := newCachedSubmissionStore(queries)
-	auth := newAuthVerifier(cachedQueries)
+	cachedQueries := newCachedSubmissionStore(opts.Queries)
 	tracer := otel.Tracer(instrumentationName)
-	resolvedListenerCfg, err := config.ResolveSMTPSubmission(listenerCfg)
+	resolvedListenerCfg, err := config.ResolveSMTPSubmission(opts.Listener)
 	if err != nil {
 		return nil, fmt.Errorf("smtp submission: listener config: %w", err)
 	}
-	sourceAbuse, err := newSourceAbuseControlsFromConfig(ctx, resolvedListenerCfg.SourceAbuse)
+	guards, err := openGuards(ctx, resolvedListenerCfg, cachedQueries)
 	if err != nil {
-		return nil, fmt.Errorf("smtp submission: source abuse controls: %w", err)
-	}
-	reputationThrottle, err := newReputationThrottleFromConfig(ctx, resolvedListenerCfg.ReputationThrottle, cachedQueries)
-	if err != nil {
-		sourceAbuse.Close()
 		return nil, err
 	}
+	tlsReloader, err := newTLSReloader(ctx, resolvedListenerCfg, opts.Secrets, logger, tracer)
+	if err != nil {
+		guards.close()
+		return nil, fmt.Errorf("smtp submission: tls config: %w", err)
+	}
+	acceptCfg, err := config.ResolveAccept(opts.Acceptance.Config)
+	if err != nil {
+		tlsReloader.Close()
+		guards.close()
+		return nil, fmt.Errorf("smtp submission: accept config: %w", err)
+	}
 
-	tlsReloader, err := tlsreload.New(ctx, tlsreload.Options{
-		Hostname:        resolvedListenerCfg.Domain,
-		RefreshInterval: time.Duration(resolvedListenerCfg.TLS.RefreshIntervalSeconds) * time.Second,
+	service, err := newService(serviceParts{
+		logger:             logger,
+		listenerCfg:        resolvedListenerCfg,
+		tlsConfig:          tlsReloader.TLSConfig(),
+		auth:               newAuthVerifier(cachedQueries),
+		scratch:            scratchSpace{dir: acceptCfg.Scratch.Dir, capacity: accept.NewCapacity(acceptCfg.MaxSessions, acceptCfg.Scratch.MaxBytes)},
+		rules:              cachedQueries,
+		egressPublisher:    newEgressTaskPublisher(opts.Messaging, cachedQueries, opts.Acceptance.Acceptor),
+		sourceAbuse:        guards.sourceAbuse,
+		reputationThrottle: guards.reputationThrottle,
+		tracer:             tracer,
+		scripts:            scriptRouterOrNil(opts.Scripts),
+		notifications:      opts.Notifications,
+	})
+	if err != nil {
+		tlsReloader.Close()
+		guards.close()
+		return nil, err
+	}
+	service.tlsReloader = tlsReloader
+	tlsReloader.Start(ctx)
+	return service, nil
+}
+
+// guards are the source-abuse controls and the reputation throttle, which hold resources until
+// closed.
+type guards struct {
+	sourceAbuse        *sourceAbuseControls
+	reputationThrottle *reputationThrottle
+}
+
+func openGuards(ctx context.Context, cfg config.SMTPSubmission, queries *cachedSubmissionStore) (guards, error) {
+	sourceAbuse, err := newSourceAbuseControlsFromConfig(ctx, cfg.SourceAbuse)
+	if err != nil {
+		return guards{}, fmt.Errorf("smtp submission: source abuse controls: %w", err)
+	}
+	reputationThrottle, err := newReputationThrottleFromConfig(ctx, cfg.ReputationThrottle, queries)
+	if err != nil {
+		sourceAbuse.Close()
+		return guards{}, err
+	}
+	return guards{sourceAbuse: sourceAbuse, reputationThrottle: reputationThrottle}, nil
+}
+
+func (g guards) close() {
+	g.sourceAbuse.Close()
+	if g.reputationThrottle != nil {
+		g.reputationThrottle.Close()
+	}
+}
+
+// newTLSReloader loads the listener's certificate from its secret and keeps it current.
+func newTLSReloader(ctx context.Context, cfg config.SMTPSubmission, secrets config.SecretProvider, logger *slog.Logger, tracer trace.Tracer) (*tlsreload.Reloader, error) {
+	return tlsreload.New(ctx, tlsreload.Options{
+		Hostname:        cfg.Domain,
+		RefreshInterval: time.Duration(cfg.TLS.RefreshIntervalSeconds) * time.Second,
 		LoadSecret: func(ctx context.Context) (map[string]any, error) {
-			secretData, err := config.ReadTLSSecret(ctx, secretProvider, "smtp-submission", resolvedListenerCfg.TLS.SecretPath)
+			secretData, err := config.ReadTLSSecret(ctx, secrets, "smtp-submission", cfg.TLS.SecretPath)
 			if err != nil {
-				return nil, fmt.Errorf("read tls secret %q: %w", resolvedListenerCfg.TLS.SecretPath, err)
+				return nil, fmt.Errorf("read tls secret %q: %w", cfg.TLS.SecretPath, err)
 			}
 			return secretData, nil
 		},
 		Logger: logger.With("component", "tls_certificate"),
 		Tracer: tracer,
 	})
-	if err != nil {
-		sourceAbuse.Close()
-		if reputationThrottle != nil {
-			reputationThrottle.Close()
-		}
-		return nil, fmt.Errorf("smtp submission: tls config: %w", err)
-	}
-
-	acceptCfg, err := config.ResolveAccept(acceptance.Config)
-	if err != nil {
-		tlsReloader.Close()
-		sourceAbuse.Close()
-		if reputationThrottle != nil {
-			reputationThrottle.Close()
-		}
-		return nil, fmt.Errorf("smtp submission: accept config: %w", err)
-	}
-
-	service, err := newService(
-		logger,
-		resolvedListenerCfg,
-		tlsReloader.TLSConfig(),
-		auth,
-		scratchSpace{dir: acceptCfg.Scratch.Dir, capacity: accept.NewCapacity(acceptCfg.MaxSessions, acceptCfg.Scratch.MaxBytes)},
-		cachedQueries,
-		newEgressTaskPublisher(messageClient, cachedQueries, acceptance.Acceptor),
-		sourceAbuse,
-		reputationThrottle,
-		tracer,
-		scriptRouterOrNil(scripts),
-		firstNotificationOptions(notificationOptions),
-	)
-	if err != nil {
-		tlsReloader.Close()
-		sourceAbuse.Close()
-		if reputationThrottle != nil {
-			reputationThrottle.Close()
-		}
-		return nil, err
-	}
-	service.tlsReloader = tlsReloader
-	tlsReloader.Start(ctx)
-	return service, nil
 }
 
 // scriptRouterOrNil keeps a nil runtime a nil interface, so the DATA path
@@ -215,32 +249,28 @@ func scriptRouterOrNil(runtime *routingruntime.Runtime) scriptRouter {
 	return runtime
 }
 
-func newService(
-	logger *slog.Logger,
-	listenerCfg config.SMTPSubmission,
-	tlsConfig *tls.Config,
-	auth authVerifier,
-	scratch scratchSpace,
-	rules ruleStore,
-	egressPublisher *egressTaskPublisher,
-	sourceAbuse *sourceAbuseControls,
-	reputationThrottle *reputationThrottle,
-	tracer trace.Tracer,
-	scripts scriptRouter,
-	notificationOptions ...mailnotify.ProducerOptions,
-) (*Service, error) {
-	if auth == nil {
-		return nil, fmt.Errorf("smtp submission: auth verifier is nil")
+// serviceParts are what newService assembles; New builds them from configuration and tests
+// supply their own.
+type serviceParts struct {
+	logger             *slog.Logger
+	listenerCfg        config.SMTPSubmission
+	tlsConfig          *tls.Config
+	auth               authVerifier
+	scratch            scratchSpace
+	rules              ruleStore
+	egressPublisher    *egressTaskPublisher
+	sourceAbuse        *sourceAbuseControls
+	reputationThrottle *reputationThrottle
+	tracer             trace.Tracer
+	scripts            scriptRouter
+	notifications      mailnotify.ProducerOptions
+}
+
+func newService(p serviceParts) (*Service, error) {
+	if err := p.validate(); err != nil {
+		return nil, err
 	}
-	if rules == nil {
-		return nil, fmt.Errorf("smtp submission: rule store is nil")
-	}
-	if egressPublisher == nil {
-		return nil, fmt.Errorf("smtp submission: egress publisher is nil")
-	}
-	if tlsConfig == nil {
-		return nil, fmt.Errorf("smtp submission: tls config is nil")
-	}
+	logger, tracer := p.logger, p.tracer
 	if logger == nil {
 		logger = slog.Default()
 	}
@@ -248,12 +278,12 @@ func newService(
 		tracer = otel.Tracer(instrumentationName)
 	}
 
-	resolvedScratchDir, err := ensureScratchRoot(scratch.dir)
+	resolvedScratchDir, err := ensureScratchRoot(p.scratch.dir)
 	if err != nil {
 		return nil, fmt.Errorf("smtp submission: scratch directory: %w", err)
 	}
 
-	resolvedCfg, err := config.ResolveSMTPSubmission(listenerCfg)
+	resolvedCfg, err := config.ResolveSMTPSubmission(p.listenerCfg)
 	if err != nil {
 		return nil, fmt.Errorf("smtp submission: listener config: %w", err)
 	}
@@ -262,28 +292,54 @@ func newService(
 	if err != nil {
 		return nil, fmt.Errorf("smtp submission: metrics: %w", err)
 	}
-	abuseControls, _ := rules.(abuseControlStore)
-	tenantState, _ := rules.(tenantSuspensionStore)
+	abuseControls, _ := p.rules.(abuseControlStore)
+	tenantState, _ := p.rules.(tenantSuspensionStore)
 
 	b := &backend{
 		logger:             logger,
 		tracer:             tracer,
 		domain:             resolvedCfg.Domain,
-		auth:               auth,
+		auth:               p.auth,
 		scratchDir:         resolvedScratchDir,
-		capacity:           scratch.capacity,
-		rules:              rules,
-		evaluator:          scripts,
+		capacity:           p.scratch.capacity,
+		rules:              p.rules,
+		evaluator:          p.scripts,
 		metrics:            metrics,
-		egressPublisher:    egressPublisher,
-		notifications:      firstNotificationOptions(notificationOptions),
-		sourceAbuse:        sourceAbuse,
-		reputationThrottle: reputationThrottle,
+		egressPublisher:    p.egressPublisher,
+		notifications:      p.notifications,
+		sourceAbuse:        p.sourceAbuse,
+		reputationThrottle: p.reputationThrottle,
 		abuseControls:      abuseControls,
 		tenantState:        tenantState,
 		connections:        make(map[*ravenserver.Conn]*connectionAuthState),
 	}
-	srv := ravenserver.NewServer(b, ravenserver.ServerConfig{
+	return &Service{
+		logger:             logger,
+		server:             newServer(b, resolvedCfg, p.tlsConfig, logger),
+		addr:               resolvedCfg.Addr,
+		domain:             resolvedCfg.Domain,
+		sourceAbuse:        p.sourceAbuse,
+		reputationThrottle: p.reputationThrottle,
+	}, nil
+}
+
+func (p serviceParts) validate() error {
+	switch {
+	case p.auth == nil:
+		return fmt.Errorf("smtp submission: auth verifier is nil")
+	case p.rules == nil:
+		return fmt.Errorf("smtp submission: rule store is nil")
+	case p.egressPublisher == nil:
+		return fmt.Errorf("smtp submission: egress publisher is nil")
+	case p.tlsConfig == nil:
+		return fmt.Errorf("smtp submission: tls config is nil")
+	}
+	return nil
+}
+
+// newServer is the SMTP server for b, with the submission listener's protocol settings.
+func newServer(b *backend, resolvedCfg config.SMTPSubmission, tlsConfig *tls.Config, logger *slog.Logger) *ravenserver.Server {
+	return ravenserver.NewServer(b, ravenserver.ServerConfig{
 		Domain:               resolvedCfg.Domain,
 		Addr:                 resolvedCfg.Addr,
 		TLSConfig:            tlsConfig,
@@ -299,15 +355,6 @@ func newService(
 		EnableBINARYMIME:     true,
 		HeaderFixups:         submissionHeaderFixups(resolvedCfg.HeaderFixups),
 	})
-
-	return &Service{
-		logger:             logger,
-		server:             srv,
-		addr:               resolvedCfg.Addr,
-		domain:             resolvedCfg.Domain,
-		sourceAbuse:        sourceAbuse,
-		reputationThrottle: reputationThrottle,
-	}, nil
 }
 
 // droppedAcceptanceTasks describes, for each recipient of a dropped message, the accepted event
@@ -433,13 +480,6 @@ func (s *Service) Close() error {
 		s.sourceAbuse.Close()
 	}
 	return nil
-}
-
-func firstNotificationOptions(options []mailnotify.ProducerOptions) mailnotify.ProducerOptions {
-	if len(options) == 0 {
-		return mailnotify.ProducerOptions{}
-	}
-	return options[0]
 }
 
 type backend struct {
@@ -670,39 +710,58 @@ func (s *session) Mail(from string, opts *ravenserver.MailOptions) (resultErr er
 	}
 	if senderErr != nil {
 		commandReason = sendingDomainRejectionReason(senderErr)
-		smtpCode := 550
-		enhancedCode := ravenserver.EnhancedCode{5, 7, 1}
-		message := "MAIL FROM must use a verified domain granted to this submission listener"
-		if errors.Is(senderErr, errSendingDomainLookup) {
-			smtpCode = 451
-			enhancedCode = ravenserver.EnhancedCode{4, 3, 0}
-			message = "unable to verify MAIL FROM domain authorization"
-		}
-		rejectedErr := &ravenserver.SMTPError{
-			Code:         smtpCode,
-			EnhancedCode: enhancedCode,
-			Message:      message,
-		}
-		recordSpanError(span, senderErr)
-		s.span.AddEvent("smtp submission command rejected", trace.WithAttributes(
-			attribute.String("corbie.smtp.command", "MAIL"),
-			attribute.String("corbie.smtp.rejection_reason", commandReason),
-		))
-		telemetry.LoggerWithTrace(s.logger, ctx).Warn(
-			"rejected smtp submission command",
-			telemetry.AppendMailboxFields([]any{
-				"command", "MAIL",
-				"reason", commandReason,
-				"err", senderErr,
-			}, "mail_from", from)...,
-		)
-		return rejectedErr
+		return s.refuseSender(ctx, span, from, commandReason, senderErr)
 	}
 	span.SetAttributes(
 		attribute.String("corbie.smtp.verified_sending_domain", verifiedDomain.DomainName),
 		attribute.Bool("corbie.smtp.null_reverse_path", nullReversePath),
 	)
 
+	s.startTransaction(from, opts)
+	telemetry.LoggerWithTrace(s.logger, ctx).Debug(
+		"smtp mail from accepted",
+		"verified_sending_domain", verifiedDomain.DomainName,
+		"mail_from_domain", telemetry.MailboxDomain(from),
+		"body_type", s.bodyType,
+		"requires_utf8", s.requiresUTF8,
+		"require_tls", s.requireTLS,
+	)
+	return nil
+}
+
+// refuseSender answers a MAIL FROM whose domain is not a verified domain granted to the
+// listener: permanently, unless the lookup itself failed.
+func (s *session) refuseSender(ctx context.Context, span trace.Span, from, reason string, senderErr error) error {
+	smtpCode := 550
+	enhancedCode := ravenserver.EnhancedCode{5, 7, 1}
+	message := "MAIL FROM must use a verified domain granted to this submission listener"
+	if errors.Is(senderErr, errSendingDomainLookup) {
+		smtpCode = 451
+		enhancedCode = ravenserver.EnhancedCode{4, 3, 0}
+		message = "unable to verify MAIL FROM domain authorization"
+	}
+	recordSpanError(span, senderErr)
+	s.span.AddEvent("smtp submission command rejected", trace.WithAttributes(
+		attribute.String("corbie.smtp.command", "MAIL"),
+		attribute.String("corbie.smtp.rejection_reason", reason),
+	))
+	telemetry.LoggerWithTrace(s.logger, ctx).Warn(
+		"rejected smtp submission command",
+		telemetry.AppendMailboxFields([]any{
+			"command", "MAIL",
+			"reason", reason,
+			"err", senderErr,
+		}, "mail_from", from)...,
+	)
+	return &ravenserver.SMTPError{
+		Code:         smtpCode,
+		EnhancedCode: enhancedCode,
+		Message:      message,
+	}
+}
+
+// startTransaction begins a mail transaction from the accepted sender with MAIL's parameters.
+func (s *session) startTransaction(from string, opts *ravenserver.MailOptions) {
 	s.bodyType = ravenserver.Body7Bit
 	s.requiresUTF8 = false
 	s.requireTLS = false
@@ -715,15 +774,6 @@ func (s *session) Mail(from string, opts *ravenserver.MailOptions) (resultErr er
 		s.requireTLS = opts.RequireTLS
 		s.deliveryBy = opts.DeliveryBy
 	}
-	telemetry.LoggerWithTrace(s.logger, ctx).Debug(
-		"smtp mail from accepted",
-		"verified_sending_domain", verifiedDomain.DomainName,
-		"mail_from_domain", telemetry.MailboxDomain(from),
-		"body_type", s.bodyType,
-		"requires_utf8", s.requiresUTF8,
-		"require_tls", s.requireTLS,
-	)
-	return nil
 }
 
 // Rcpt implements the Rcpt control-plane operation for the calling tenant.
@@ -1077,10 +1127,34 @@ func (a databaseAuthVerifier) Verify(ctx context.Context, creds *sasl.Credential
 		return result, fmt.Errorf("listing listener credentials for prefix %q: %w", creds.AuthenticationID, err)
 	}
 
+	matches, verifyErr := matchCredentials(creds.Password, candidates)
+	switch len(matches) {
+	case 0:
+		if verifyErr != nil && len(candidates) > 0 {
+			return result, verifyErr
+		}
+		return result, errInvalidCredentials
+	case 1:
+		result, err = a.bind(ctx, matches[0])
+		if err != nil {
+			return authResult{}, err
+		}
+		if a.cache != nil {
+			a.cache.Add(cacheKey, cloneAuthResult(result))
+		}
+		return result, nil
+	default:
+		return result, errAmbiguousCredentials
+	}
+}
+
+// matchCredentials returns the candidates whose hash password matches, and the last error a hash
+// check returned.
+func matchCredentials(password string, candidates []db.ListenerCredential) ([]db.ListenerCredential, error) {
 	matches := make([]db.ListenerCredential, 0, 1)
 	var verifyErr error
 	for _, candidate := range candidates {
-		ok, err := credentials.Verify(creds.Password, candidate.SecretHash)
+		ok, err := credentials.Verify(password, candidate.SecretHash)
 		if err != nil {
 			verifyErr = fmt.Errorf("verifying listener credential hash for listener %s: %w", candidate.ListenerID, err)
 			continue
@@ -1089,35 +1163,23 @@ func (a databaseAuthVerifier) Verify(ctx context.Context, creds *sasl.Credential
 			matches = append(matches, candidate)
 		}
 	}
+	return matches, verifyErr
+}
 
-	switch len(matches) {
-	case 0:
-		if verifyErr != nil && len(candidates) > 0 {
-			return result, verifyErr
-		}
-		return result, errInvalidCredentials
-	case 1:
-		matched := matches[0]
-		listener, err := a.queries.GetListener(ctx, matched.ListenerID)
-		if err != nil {
-			return result, fmt.Errorf("loading listener %s: %w", matched.ListenerID, err)
-		}
-		if listener.ListenerType != listenerType {
-			return result, fmt.Errorf("listener %s has type %q", listener.ID, listener.ListenerType)
-		}
-		if listener.TenantID != matched.TenantID {
-			return result, fmt.Errorf("listener %s tenant %s does not match listener credential tenant %s", listener.ID, listener.TenantID, matched.TenantID)
-		}
-
-		result.tenantID = matched.TenantID
-		result.listener = listener
-		if a.cache != nil {
-			a.cache.Add(cacheKey, cloneAuthResult(result))
-		}
-		return result, nil
-	default:
-		return result, errAmbiguousCredentials
+// bind loads the matched credential's listener and checks it is a submission listener of the
+// credential's own tenant.
+func (a databaseAuthVerifier) bind(ctx context.Context, matched db.ListenerCredential) (authResult, error) {
+	listener, err := a.queries.GetListener(ctx, matched.ListenerID)
+	if err != nil {
+		return authResult{}, fmt.Errorf("loading listener %s: %w", matched.ListenerID, err)
 	}
+	if listener.ListenerType != listenerType {
+		return authResult{}, fmt.Errorf("listener %s has type %q", listener.ID, listener.ListenerType)
+	}
+	if listener.TenantID != matched.TenantID {
+		return authResult{}, fmt.Errorf("listener %s tenant %s does not match listener credential tenant %s", listener.ID, listener.TenantID, matched.TenantID)
+	}
+	return authResult{tenantID: matched.TenantID, listener: listener}, nil
 }
 
 func cloneAuthResult(result authResult) authResult {
@@ -1133,7 +1195,6 @@ func (s *session) verifyCredentials(mechanism string, creds *sasl.Credentials) (
 		s.finishCommand(ctx, span, "AUTH", commandStartedAt, resultErr, commandReason)
 	}()
 
-	logger := telemetry.LoggerWithTrace(s.logger, ctx)
 	var authcid string
 	if creds != nil {
 		authcid = creds.AuthenticationID
@@ -1141,59 +1202,50 @@ func (s *session) verifyCredentials(mechanism string, creds *sasl.Credentials) (
 	if authcid != "" {
 		span.SetAttributes(attribute.String("corbie.smtp.authcid", authcid))
 	}
-	reject := func(reason string, cause, response error) error {
-		commandReason = reason
-		s.metrics.recordAuthFailure(ctx, mechanism, reason)
-		recordSpanError(span, cause)
-		s.span.AddEvent("smtp auth failed", trace.WithAttributes(
-			attribute.String("corbie.smtp.auth_mechanism", mechanism),
-			attribute.String("corbie.smtp.authcid", authcid),
-		))
-		logFields := telemetry.AppendHashedField([]any{
-			"auth_mechanism", mechanism,
-			"reason", reason,
-			"err", cause,
-		}, "authcid_hash", authcid)
-		logger.Warn("smtp auth failed", logFields...)
-		return response
+	if refusal := s.authenticate(ctx, creds); refusal != nil {
+		commandReason = refusal.reason
+		s.recordAuthRefusal(ctx, span, mechanism, authcid, refusal)
+		return refusal.response
 	}
+	s.recordAuthSuccess(ctx, span, mechanism, creds.Identity())
+	return nil
+}
 
+// authRefusal is why AUTH failed: the reason for metrics and logs, the cause, and the response
+// the client gets.
+type authRefusal struct {
+	reason   string
+	cause    error
+	response error
+}
+
+// authenticate checks the source and the credentials and binds the session to the tenant and
+// listener they resolve to. Only invalid or ambiguous credentials reach the client as such; every
+// other failure is a temporary error.
+func (s *session) authenticate(ctx context.Context, creds *sasl.Credentials) *authRefusal {
 	sourceIP := telemetry.HostFromAddr(remoteAddr(s.conn))
 	if s.sourceAbuse != nil {
 		locked, lockErr := s.sourceAbuse.AuthLocked(ctx, sourceIP)
 		if lockErr != nil {
-			return reject("source_abuse_backend_error", lockErr, smtpSourceAuthError())
+			return &authRefusal{"source_abuse_backend_error", lockErr, smtpSourceAuthError()}
 		}
 		if locked {
-			return reject("source_locked", errors.New("source temporarily locked after authentication failures"), smtpSourceAuthError())
+			return &authRefusal{"source_locked", errors.New("source temporarily locked after authentication failures"), smtpSourceAuthError()}
 		}
 	}
 
 	resolvedAuth, err := s.auth.Verify(ctx, creds)
 	if err != nil {
-		reason := authFailureReason(err)
-		if errors.Is(err, errInvalidCredentials) || errors.Is(err, errAmbiguousCredentials) {
-			if s.sourceAbuse != nil {
-				locked, limitErr := s.sourceAbuse.RecordAuthFailure(ctx, sourceIP)
-				if limitErr != nil {
-					return reject("source_abuse_backend_error", limitErr, smtpSourceAuthError())
-				}
-				if locked {
-					return reject("source_locked", err, smtpSourceAuthError())
-				}
-			}
-			return reject(reason, err, err)
-		}
-		return reject(reason, err, smtpSourceAuthError())
+		return s.credentialsRefused(ctx, sourceIP, err)
 	}
 
 	s.tenantID = resolvedAuth.tenantID
 	s.listener = resolvedAuth.listener
 	if !validAuthBinding(resolvedAuth) {
-		return reject("invalid_listener_binding", errors.New("authentication resolved an invalid tenant/listener binding"), smtpSourceAuthError())
+		return &authRefusal{"invalid_listener_binding", errors.New("authentication resolved an invalid tenant/listener binding"), smtpSourceAuthError()}
 	}
 	if s.connectionState == nil {
-		return reject("missing_connection_state", errors.New("smtp connection authentication state is unavailable"), smtpSourceAuthError())
+		return &authRefusal{"missing_connection_state", errors.New("smtp connection authentication state is unavailable"), smtpSourceAuthError()}
 	}
 	s.connectionState.store(resolvedAuth)
 	if s.tenantID != uuid.Nil() {
@@ -1206,25 +1258,56 @@ func (s *session) verifyCredentials(mechanism string, creds *sasl.Credentials) (
 			"listener_stream_type", s.listener.StreamType,
 		)
 	}
-	logger = telemetry.LoggerWithTrace(s.logger, ctx)
+	return nil
+}
 
-	authIdentity := creds.Identity()
+// credentialsRefused counts invalid or ambiguous credentials against the source, which a lockout
+// can then refuse; any other verification error is a temporary failure.
+func (s *session) credentialsRefused(ctx context.Context, sourceIP string, err error) *authRefusal {
+	reason := authFailureReason(err)
+	if !errors.Is(err, errInvalidCredentials) && !errors.Is(err, errAmbiguousCredentials) {
+		return &authRefusal{reason, err, smtpSourceAuthError()}
+	}
+	if s.sourceAbuse != nil {
+		locked, limitErr := s.sourceAbuse.RecordAuthFailure(ctx, sourceIP)
+		if limitErr != nil {
+			return &authRefusal{"source_abuse_backend_error", limitErr, smtpSourceAuthError()}
+		}
+		if locked {
+			return &authRefusal{"source_locked", err, smtpSourceAuthError()}
+		}
+	}
+	return &authRefusal{reason, err, err}
+}
+
+func (s *session) recordAuthRefusal(ctx context.Context, span trace.Span, mechanism, authcid string, refusal *authRefusal) {
+	s.metrics.recordAuthFailure(ctx, mechanism, refusal.reason)
+	recordSpanError(span, refusal.cause)
+	s.span.AddEvent("smtp auth failed", trace.WithAttributes(
+		attribute.String("corbie.smtp.auth_mechanism", mechanism),
+		attribute.String("corbie.smtp.authcid", authcid),
+	))
+	logFields := telemetry.AppendHashedField([]any{
+		"auth_mechanism", mechanism,
+		"reason", refusal.reason,
+		"err", refusal.cause,
+	}, "authcid_hash", authcid)
+	telemetry.LoggerWithTrace(s.logger, ctx).Warn("smtp auth failed", logFields...)
+}
+
+func (s *session) recordAuthSuccess(ctx context.Context, span trace.Span, mechanism, authIdentity string) {
+	binding := []attribute.KeyValue{
+		attribute.String("corbie.smtp.tenant_id", s.tenantID.String()),
+		attribute.String("corbie.smtp.listener_id", s.listener.ID.String()),
+		attribute.String("corbie.smtp.listener_type", s.listener.ListenerType),
+		attribute.String("corbie.smtp.listener_stream_type", s.listener.StreamType),
+	}
 	if authIdentity != "" {
 		span.SetAttributes(attribute.String("corbie.smtp.auth_identity", authIdentity))
 	}
-	span.SetAttributes(
-		attribute.String("corbie.smtp.tenant_id", s.tenantID.String()),
-		attribute.String("corbie.smtp.listener_id", s.listener.ID.String()),
-		attribute.String("corbie.smtp.listener_type", s.listener.ListenerType),
-		attribute.String("corbie.smtp.listener_stream_type", s.listener.StreamType),
-	)
+	span.SetAttributes(binding...)
 	s.span.SetAttributes(attribute.Bool("corbie.smtp.authenticated", true))
-	s.span.SetAttributes(
-		attribute.String("corbie.smtp.tenant_id", s.tenantID.String()),
-		attribute.String("corbie.smtp.listener_id", s.listener.ID.String()),
-		attribute.String("corbie.smtp.listener_type", s.listener.ListenerType),
-		attribute.String("corbie.smtp.listener_stream_type", s.listener.StreamType),
-	)
+	s.span.SetAttributes(binding...)
 	if authIdentity != "" {
 		s.span.SetAttributes(attribute.String("corbie.smtp.auth_identity", authIdentity))
 	}
@@ -1237,8 +1320,7 @@ func (s *session) verifyCredentials(mechanism string, creds *sasl.Credentials) (
 	logFields := telemetry.AppendHashedField([]any{
 		"auth_mechanism", mechanism,
 	}, "auth_identity_hash", authIdentity)
-	logger.Debug("smtp auth succeeded", logFields...)
-	return nil
+	telemetry.LoggerWithTrace(s.logger, ctx).Debug("smtp auth succeeded", logFields...)
 }
 
 func (s *session) startSpanFromContext(parent context.Context, name string, attrs ...attribute.KeyValue) (context.Context, trace.Span) {
@@ -1353,12 +1435,26 @@ func newMetrics(meter otelmetric.Meter) (metrics, error) {
 		return metrics{}, fmt.Errorf("create auth failures counter: %w", err)
 	}
 
+	m := metrics{
+		activeSessions:  activeSessions,
+		commandTotal:    commandTotal,
+		commandDuration: commandDuration,
+		authFailures:    authFailures,
+	}
+	if err := addMessageMetrics(meter, &m); err != nil {
+		return metrics{}, err
+	}
+	return m, nil
+}
+
+// addMessageMetrics creates the instruments that describe accepted messages.
+func addMessageMetrics(meter otelmetric.Meter, m *metrics) error {
 	acceptedMessages, err := meter.Int64Counter(
 		metricAcceptedMessages,
 		otelmetric.WithDescription("Count of accepted SMTP submission messages by routing outcome."),
 	)
 	if err != nil {
-		return metrics{}, fmt.Errorf("create accepted messages counter: %w", err)
+		return fmt.Errorf("create accepted messages counter: %w", err)
 	}
 
 	acceptedMessageSize, err := meter.Int64Histogram(
@@ -1367,7 +1463,7 @@ func newMetrics(meter otelmetric.Meter) (metrics, error) {
 		otelmetric.WithUnit("By"),
 	)
 	if err != nil {
-		return metrics{}, fmt.Errorf("create accepted message size histogram: %w", err)
+		return fmt.Errorf("create accepted message size histogram: %w", err)
 	}
 
 	recipientCount, err := meter.Int64Histogram(
@@ -1376,7 +1472,7 @@ func newMetrics(meter otelmetric.Meter) (metrics, error) {
 		otelmetric.WithUnit("{recipient}"),
 	)
 	if err != nil {
-		return metrics{}, fmt.Errorf("create recipient count histogram: %w", err)
+		return fmt.Errorf("create recipient count histogram: %w", err)
 	}
 
 	egressTasks, err := meter.Int64Counter(
@@ -1385,7 +1481,7 @@ func newMetrics(meter otelmetric.Meter) (metrics, error) {
 		otelmetric.WithUnit("{task}"),
 	)
 	if err != nil {
-		return metrics{}, fmt.Errorf("create egress tasks counter: %w", err)
+		return fmt.Errorf("create egress tasks counter: %w", err)
 	}
 
 	messageOutcomes, err := meter.Int64Counter(
@@ -1393,20 +1489,15 @@ func newMetrics(meter otelmetric.Meter) (metrics, error) {
 		otelmetric.WithDescription("Count of SMTP submission message outcomes by disposition and rejection reason."),
 	)
 	if err != nil {
-		return metrics{}, fmt.Errorf("create message outcomes counter: %w", err)
+		return fmt.Errorf("create message outcomes counter: %w", err)
 	}
 
-	return metrics{
-		activeSessions:      activeSessions,
-		commandTotal:        commandTotal,
-		commandDuration:     commandDuration,
-		authFailures:        authFailures,
-		acceptedMessages:    acceptedMessages,
-		acceptedMessageSize: acceptedMessageSize,
-		recipientCount:      recipientCount,
-		egressTasks:         egressTasks,
-		messageOutcomes:     messageOutcomes,
-	}, nil
+	m.acceptedMessages = acceptedMessages
+	m.acceptedMessageSize = acceptedMessageSize
+	m.recipientCount = recipientCount
+	m.egressTasks = egressTasks
+	m.messageOutcomes = messageOutcomes
+	return nil
 }
 
 func (m metrics) addActiveSession(ctx context.Context, delta int64) {
@@ -1442,39 +1533,41 @@ func (m metrics) recordCommand(ctx context.Context, command string, duration tim
 	}
 }
 
-func (m metrics) recordAcceptedMessage(
-	ctx context.Context,
-	streamType string,
-	disposition string,
-	terminalAction string,
-	usedListenerDefault bool,
-	recipientCount int,
-	egressTaskCount int,
-	messageBytes int64,
-) {
+// acceptedMessage is what the acceptance metrics record about one accepted message.
+type acceptedMessage struct {
+	streamType          string
+	disposition         string
+	terminalAction      string
+	usedListenerDefault bool
+	recipients          int
+	egressTasks         int
+	bytes               int64
+}
+
+func (m metrics) recordAcceptedMessage(ctx context.Context, accepted acceptedMessage) {
 	attrs := make([]attribute.KeyValue, 0, 4)
-	if streamType != "" {
-		attrs = append(attrs, attribute.String("listener_stream_type", streamType))
+	if accepted.streamType != "" {
+		attrs = append(attrs, attribute.String("listener_stream_type", accepted.streamType))
 	}
-	if disposition != "" {
-		attrs = append(attrs, attribute.String("disposition", disposition))
+	if accepted.disposition != "" {
+		attrs = append(attrs, attribute.String("disposition", accepted.disposition))
 	}
-	if terminalAction != "" {
-		attrs = append(attrs, attribute.String("terminal_action", terminalAction))
+	if accepted.terminalAction != "" {
+		attrs = append(attrs, attribute.String("terminal_action", accepted.terminalAction))
 	}
-	attrs = append(attrs, attribute.Bool("used_listener_default", usedListenerDefault))
+	attrs = append(attrs, attribute.Bool("used_listener_default", accepted.usedListenerDefault))
 
 	if m.acceptedMessages != nil {
 		m.acceptedMessages.Add(ctx, 1, otelmetric.WithAttributes(attrs...))
 	}
 	if m.acceptedMessageSize != nil {
-		m.acceptedMessageSize.Record(ctx, messageBytes, otelmetric.WithAttributes(attrs...))
+		m.acceptedMessageSize.Record(ctx, accepted.bytes, otelmetric.WithAttributes(attrs...))
 	}
 	if m.recipientCount != nil {
-		m.recipientCount.Record(ctx, int64(recipientCount), otelmetric.WithAttributes(attrs...))
+		m.recipientCount.Record(ctx, int64(accepted.recipients), otelmetric.WithAttributes(attrs...))
 	}
-	if m.egressTasks != nil && egressTaskCount > 0 {
-		m.egressTasks.Add(ctx, int64(egressTaskCount), otelmetric.WithAttributes(attrs...))
+	if m.egressTasks != nil && accepted.egressTasks > 0 {
+		m.egressTasks.Add(ctx, int64(accepted.egressTasks), otelmetric.WithAttributes(attrs...))
 	}
 }
 

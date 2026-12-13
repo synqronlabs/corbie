@@ -114,10 +114,16 @@ func runSubmissionCharacterization(t *testing.T, tc charCase) {
 	recorder := &characterize.Recorder{}
 	stored := &spooltest.Spool{}
 	scratchDir := filepath.Join(opts.OutputDir, "scratch")
-	svc, err := newService(slog.New(slog.DiscardHandler), config.SMTPSubmission{Domain: opts.Domain, Addr: opts.Addr},
-		tlsConfig, newAuthVerifier(store), scratchSpace{dir: scratchDir}, store,
-		newEgressTaskPublisher(recorder, store, charAcceptor(t, store, recorder, stored)),
-		nil, nil, nil, router)
+	svc, err := newService(serviceParts{
+		logger:          slog.New(slog.DiscardHandler),
+		listenerCfg:     config.SMTPSubmission{Domain: opts.Domain, Addr: opts.Addr},
+		tlsConfig:       tlsConfig,
+		auth:            newAuthVerifier(store),
+		scratch:         scratchSpace{dir: scratchDir},
+		rules:           store,
+		egressPublisher: newEgressTaskPublisher(recorder, store, charAcceptor(t, store, recorder, stored)),
+		scripts:         router,
+	})
 	if err != nil {
 		t.Fatal(err)
 	}

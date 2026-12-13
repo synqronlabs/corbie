@@ -42,35 +42,15 @@ type egressTaskInput struct {
 }
 
 func buildEgressTasks(input egressTaskInput, delivery *smtpDelivery) ([]*events.SmtpEgressTask, error) {
-	if delivery == nil {
-		return nil, fmt.Errorf("submission smtp delivery is nil")
+	if err := input.validate(delivery); err != nil {
+		return nil, err
 	}
-	if input.tenantID == uuid.Nil() {
-		return nil, fmt.Errorf("submission tenant id is not resolved")
-	}
-	if input.listenerID == uuid.Nil() {
-		return nil, fmt.Errorf("submission listener id is not resolved")
-	}
-	if input.acceptedAt.IsZero() {
-		return nil, fmt.Errorf("submission accepted time is not set")
-	}
-	if input.copy == nil {
-		return nil, fmt.Errorf("submission message copy is missing")
-	}
-	if len(input.recipients) == 0 {
-		return nil, fmt.Errorf("submission recipients are empty")
-	}
-	if len(input.headerPlan.headerBlock) == 0 {
-		return nil, fmt.Errorf("submission header block is empty")
-	}
-
 	// SMTPUTF8 is required only when the accepted envelope or headers contain
 	// non-ASCII text, not merely because the client asserted the parameter.
 	requiresSMTPUTF8 := smtputf8.Requires(input.mailFrom, input.recipients, input.headerPlan.headerBlock)
 	if _, err := uuid.Parse(strings.TrimSpace(input.transactionRef)); err != nil {
 		return nil, fmt.Errorf("submission transaction reference is invalid: %w", err)
 	}
-
 	bodyType, err := toBodyType(input.bodyType)
 	if err != nil {
 		return nil, err
@@ -79,62 +59,100 @@ func buildEgressTasks(input egressTaskInput, delivery *smtpDelivery) ([]*events.
 	if err != nil {
 		return nil, err
 	}
-	acceptedAtUnix := input.acceptedAt.UTC().Unix()
 	originatedAtUnixMS := input.acceptedAt.UTC().UnixMilli()
+	shared := egressShared{
+		requiresSMTPUTF8:   requiresSMTPUTF8,
+		bodyType:           bodyType,
+		deliveryTarget:     deliveryTarget,
+		acceptedAtUnix:     input.acceptedAt.UTC().Unix(),
+		originatedAtUnixMS: &originatedAtUnixMS,
+	}
 
 	tasks := make([]*events.SmtpEgressTask, 0, len(input.recipients))
 	for index, recipient := range input.recipients {
-		recipient = strings.TrimSpace(recipient)
-		if recipient == "" {
-			return nil, fmt.Errorf("submission recipient at index %d is empty", index)
-		}
-
-		deliveryBy, err := toEgressDeliveryBy(input.deliveryBy)
+		task, err := input.task(delivery, shared, index, recipient)
 		if err != nil {
 			return nil, err
 		}
-
-		taskAction := delivery.terminalActionType.String()
-		if input.deduplicate {
-			taskAction = "message-id-deduplicated"
-		}
-		taskID := mailledger.DeterministicTaskID(input.transactionRef, "smtp", recipient, taskAction)
-
-		metadata := &events.EgressMetadata{
-			TaskId:                 taskID,
-			TenantId:               input.tenantID.String(),
-			ListenerId:             input.listenerID.String(),
-			AcceptedAtUtc:          acceptedAtUnix,
-			TaskOriginatedAtUnixMs: &originatedAtUnixMS,
-			RoutingDecision:        routingDecisionProto(input.routingDecision, delivery.terminalActionType),
-			MailDirection:          events.MailDirection_MAIL_DIRECTION_OUTBOUND,
-			MailStreamType:         toEgressMailStreamType(input.streamType),
-			MessageRef:             input.transactionRef,
-		}
-
-		recipientHeaders, err := input.headerPlan.recipientHeaders(input.domain)
-		if err != nil {
-			return nil, fmt.Errorf("build smtp egress headers for recipient %q: %w", recipient, err)
-		}
-
-		tasks = append(tasks, &events.SmtpEgressTask{
-			Metadata: metadata,
-			Payload: input.copy.payload(&events.Envelope{
-				MailFrom:         input.mailFrom,
-				RcptTo:           []*events.Recipient{{Address: recipient}},
-				BodyType:         bodyType,
-				RequiresSmtputf8: requiresSMTPUTF8,
-				RequireTls:       input.requireTLS,
-				DeliveryBy:       deliveryBy,
-			}),
-			DeliveryTarget:        delivery.deliveryTargetOrClone(deliveryTarget),
-			SigningPolicy:         events.SmtpSigningPolicy_SMTP_SIGNING_POLICY_STANDARD,
-			StandardSigningDomain: input.signingDomain,
-			HeaderBlock:           []byte(recipientHeaders),
-		})
+		tasks = append(tasks, task)
 	}
-
 	return tasks, nil
+}
+
+// validate checks that the transaction resolved everything a task carries.
+func (input egressTaskInput) validate(delivery *smtpDelivery) error {
+	switch {
+	case delivery == nil:
+		return fmt.Errorf("submission smtp delivery is nil")
+	case input.tenantID == uuid.Nil():
+		return fmt.Errorf("submission tenant id is not resolved")
+	case input.listenerID == uuid.Nil():
+		return fmt.Errorf("submission listener id is not resolved")
+	case input.acceptedAt.IsZero():
+		return fmt.Errorf("submission accepted time is not set")
+	case input.copy == nil:
+		return fmt.Errorf("submission message copy is missing")
+	case len(input.recipients) == 0:
+		return fmt.Errorf("submission recipients are empty")
+	case len(input.headerPlan.headerBlock) == 0:
+		return fmt.Errorf("submission header block is empty")
+	}
+	return nil
+}
+
+// egressShared is what every recipient's task of one transaction shares.
+type egressShared struct {
+	requiresSMTPUTF8   bool
+	bodyType           events.BodyType
+	deliveryTarget     *events.SmtpDeliveryTarget
+	acceptedAtUnix     int64
+	originatedAtUnixMS *int64
+}
+
+// task builds the egress task for one recipient.
+func (input egressTaskInput) task(delivery *smtpDelivery, shared egressShared, index int, recipient string) (*events.SmtpEgressTask, error) {
+	recipient = strings.TrimSpace(recipient)
+	if recipient == "" {
+		return nil, fmt.Errorf("submission recipient at index %d is empty", index)
+	}
+	deliveryBy, err := toEgressDeliveryBy(input.deliveryBy)
+	if err != nil {
+		return nil, err
+	}
+	taskAction := delivery.terminalActionType.String()
+	if input.deduplicate {
+		taskAction = "message-id-deduplicated"
+	}
+	metadata := &events.EgressMetadata{
+		TaskId:                 mailledger.DeterministicTaskID(input.transactionRef, "smtp", recipient, taskAction),
+		TenantId:               input.tenantID.String(),
+		ListenerId:             input.listenerID.String(),
+		AcceptedAtUtc:          shared.acceptedAtUnix,
+		TaskOriginatedAtUnixMs: shared.originatedAtUnixMS,
+		RoutingDecision:        routingDecisionProto(input.routingDecision, delivery.terminalActionType),
+		MailDirection:          events.MailDirection_MAIL_DIRECTION_OUTBOUND,
+		MailStreamType:         toEgressMailStreamType(input.streamType),
+		MessageRef:             input.transactionRef,
+	}
+	recipientHeaders, err := input.headerPlan.recipientHeaders(input.domain)
+	if err != nil {
+		return nil, fmt.Errorf("build smtp egress headers for recipient %q: %w", recipient, err)
+	}
+	return &events.SmtpEgressTask{
+		Metadata: metadata,
+		Payload: input.copy.payload(&events.Envelope{
+			MailFrom:         input.mailFrom,
+			RcptTo:           []*events.Recipient{{Address: recipient}},
+			BodyType:         shared.bodyType,
+			RequiresSmtputf8: shared.requiresSMTPUTF8,
+			RequireTls:       input.requireTLS,
+			DeliveryBy:       deliveryBy,
+		}),
+		DeliveryTarget:        delivery.deliveryTargetOrClone(shared.deliveryTarget),
+		SigningPolicy:         events.SmtpSigningPolicy_SMTP_SIGNING_POLICY_STANDARD,
+		StandardSigningDomain: input.signingDomain,
+		HeaderBlock:           []byte(recipientHeaders),
+	}, nil
 }
 
 func buildDroppedAcceptanceTask(input egressTaskInput) (*events.SmtpEgressTask, error) {

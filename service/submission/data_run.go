@@ -620,16 +620,15 @@ func (r *submissionRun) record(ctx context.Context) error {
 	s.publishAcceptanceNotifications(ctx, r.scratch, r.notificationTasks, r.recipientHeaders, r.acceptedAt)
 	s.dataSuccessResponse = "message_ref=" + r.messageRef
 	s.metrics.recordMessageOutcome(ctx, s.listener.StreamType, r.terminalAction.disposition, r.routingDecision.TerminalAction, r.routingDecision.UsedListenerDefault, "")
-	s.metrics.recordAcceptedMessage(
-		ctx,
-		s.listener.StreamType,
-		r.terminalAction.disposition,
-		r.routingDecision.TerminalAction,
-		r.routingDecision.UsedListenerDefault,
-		len(s.to),
-		r.egressTasks,
-		r.messageBytes,
-	)
+	s.metrics.recordAcceptedMessage(ctx, acceptedMessage{
+		streamType:          s.listener.StreamType,
+		disposition:         r.terminalAction.disposition,
+		terminalAction:      r.routingDecision.TerminalAction,
+		usedListenerDefault: r.routingDecision.UsedListenerDefault,
+		recipients:          len(s.to),
+		egressTasks:         r.egressTasks,
+		bytes:               r.messageBytes,
+	})
 	s.acceptedMessages++
 	r.recordTelemetry(ctx)
 	return nil

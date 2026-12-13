@@ -443,19 +443,18 @@ func startDevelopmentSubmission(t *testing.T, opts DevelopmentOptions, sourceAbu
 	require.NoError(t, err)
 	egressPublisher, stored := testEgressPublisher(t, sink, queryStore)
 
-	service, err := newService(
-		slog.New(slog.DiscardHandler).With("component", "smtp_submission"),
-		config.SMTPSubmission{Domain: resolved.Domain, Addr: resolved.Addr},
-		tlsConfig,
-		newAuthVerifier(queryStore),
-		scratchSpace{dir: filepath.Join(resolved.OutputDir, "scratch")},
-		queryStore,
-		egressPublisher,
-		sourceAbuse,
-		nil,
-		otel.Tracer("smtp-submission-e2e"),
-		routingtest.Script(t, listenerType, developmentRoutingScript, developmentRoutingPools()),
-	)
+	service, err := newService(serviceParts{
+		logger:          slog.New(slog.DiscardHandler).With("component", "smtp_submission"),
+		listenerCfg:     config.SMTPSubmission{Domain: resolved.Domain, Addr: resolved.Addr},
+		tlsConfig:       tlsConfig,
+		auth:            newAuthVerifier(queryStore),
+		scratch:         scratchSpace{dir: filepath.Join(resolved.OutputDir, "scratch")},
+		rules:           queryStore,
+		egressPublisher: egressPublisher,
+		sourceAbuse:     sourceAbuse,
+		tracer:          otel.Tracer("smtp-submission-e2e"),
+		scripts:         routingtest.Script(t, listenerType, developmentRoutingScript, developmentRoutingPools()),
+	})
 	require.NoError(t, err)
 
 	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")

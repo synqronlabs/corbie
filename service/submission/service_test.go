@@ -848,6 +848,47 @@ func TestAuthVerifierRejectsDelegatedIdentity(t *testing.T) {
 	queries.AssertNotCalled(t, "ListListenerCredentialsByUsername", mock.Anything, mock.Anything)
 }
 
+func TestAuthVerifierRefusesAListenerThatIsNotASubmissionListenerOfTheCredentialsTenant(t *testing.T) {
+	tenantID := uuid.New()
+	passwordHash, err := credentials.Hash("dev-secret")
+	require.NoError(t, err)
+	cases := map[string]db.Listener{
+		"another tenant's listener": {TenantID: uuid.New(), ListenerType: listenerType},
+		"an MTA listener":           {TenantID: tenantID, ListenerType: "mta"},
+	}
+	for name, listener := range cases {
+		t.Run(name, func(t *testing.T) {
+			listener.ID = uuid.New()
+			queries := &dbmocks.MockQuerier{}
+			queries.EXPECT().ListListenerCredentialsByUsername(mock.Anything, "crb_tx_demo").Return([]db.ListenerCredential{{
+				TenantID: tenantID, ListenerID: listener.ID, Username: "crb_tx_demo", SecretHash: passwordHash,
+			}}, nil).Once()
+			queries.EXPECT().GetListener(mock.Anything, listener.ID).Return(listener, nil).Once()
+			verifier := newAuthVerifier(queries)
+
+			resolved, err := verifier.Verify(context.Background(), &sasl.Credentials{AuthenticationID: "crb_tx_demo", Password: "dev-secret"})
+
+			require.Error(t, err)
+			require.NotErrorIs(t, err, errInvalidCredentials, "a broken binding is a server fault, not the client's")
+			assert.Equal(t, authResult{}, resolved)
+			queries.AssertExpectations(t)
+		})
+	}
+}
+
+func TestAuthVerifierReturnsAHashErrorOnlyWhenNoCandidateMatched(t *testing.T) {
+	queries := &dbmocks.MockQuerier{}
+	queries.EXPECT().ListListenerCredentialsByUsername(mock.Anything, "crb_tx_demo").Return([]db.ListenerCredential{{
+		TenantID: uuid.New(), ListenerID: uuid.New(), Username: "crb_tx_demo", SecretHash: "not-a-hash",
+	}}, nil).Once()
+
+	_, err := newAuthVerifier(queries).Verify(context.Background(), &sasl.Credentials{AuthenticationID: "crb_tx_demo", Password: "dev-secret"})
+
+	require.Error(t, err)
+	require.NotErrorIs(t, err, errInvalidCredentials)
+	assert.ErrorContains(t, err, "verifying listener credential hash")
+}
+
 func TestSubmissionMetricsRecordLifecycleFailuresAndSizes(t *testing.T) {
 	reader := sdkmetric.NewManualReader()
 	provider := sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader))
@@ -859,7 +900,7 @@ func TestSubmissionMetricsRecordLifecycleFailuresAndSizes(t *testing.T) {
 	metrics.recordAuthFailure(ctx, "plain", "invalid_credentials")
 	metrics.recordCommand(ctx, "data", 175*time.Millisecond, "temporary_failure", "invalid_body")
 	metrics.recordMessageOutcome(ctx, "transactional", "rejected", "REJECT", false, "invalid_body")
-	metrics.recordAcceptedMessage(ctx, "transactional", "delivered", "DELIVER", true, 2, 2, 1536)
+	metrics.recordAcceptedMessage(ctx, acceptedMessage{streamType: "transactional", disposition: "delivered", terminalAction: "DELIVER", usedListenerDefault: true, recipients: 2, egressTasks: 2, bytes: 1536})
 
 	rm := collectMetrics(t, reader)
 	active := int64SumMetric(t, rm, metricActiveSessions)

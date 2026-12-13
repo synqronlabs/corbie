@@ -178,8 +178,17 @@ func (a *submissionApp) openService(ctx context.Context, cfg *config.App, boot *
 	if err != nil {
 		return fmt.Errorf("resolve smtp submission config: %w", err)
 	}
-	a.service, err = submission.New(ctx, a.logger, boot, a.provider, queries, a.bus, submissionCfg,
-		submission.Acceptance{Config: acceptCfg, Acceptor: acceptor}, scripts, notifications)
+	a.service, err = submission.New(ctx, submission.Options{
+		Logger:        a.logger,
+		Bootstrap:     boot,
+		Secrets:       a.provider,
+		Queries:       queries,
+		Messaging:     a.bus,
+		Listener:      submissionCfg,
+		Acceptance:    submission.Acceptance{Config: acceptCfg, Acceptor: acceptor},
+		Scripts:       scripts,
+		Notifications: notifications,
+	})
 	if err != nil {
 		return fmt.Errorf("create smtp submission service: %w", err)
 	}
