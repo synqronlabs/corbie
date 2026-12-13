@@ -115,6 +115,9 @@ recipientSet:
     tags: [Recipient Sets]
     operationId: deleteRecipientSet
     summary: Delete a recipient set and its members
+    description: >-
+      Refused with 409 `recipient_set_referenced` while a published routing script declares the
+      set. Removing every member of a declared set is allowed; the script then sees no members.
     x-tenant-bound: true
     x-required-scopes: [tenant.write]
     responses:

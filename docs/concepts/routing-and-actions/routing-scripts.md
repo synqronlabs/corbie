@@ -30,7 +30,7 @@ local deps = {
 }
 ```
 
-When you save, Corbie resolves each name in your workspace and checks it is usable: a forward destination must be verified, a template active with a DKIM-verified `From` domain, a pool leased to you on the listener's traffic class. Effects may compute a name (a table lookup, a string join), but only declared names are accepted at run time. While a published script declares a resource, that resource cannot be deactivated or deleted.
+When you save, Corbie resolves each name in your workspace and checks it is usable: a forward destination must be verified, a template active with a DKIM-verified `From` domain, a pool leased to you on the listener's traffic class. Effects may compute a name (a table lookup, a string join), but only declared names are accepted at run time. While a published script declares a resource, that resource cannot be deactivated or deleted. A declared recipient set can still be emptied; the script then sees no members.
 
 Dedicated pools are named by their lease's `ref`, not by a pool ID. The dashboard does not show tenants their dedicated pools yet; list your leases and their `ref` values with `GET /v1/tenants/{slug}/dedicated-ip-pools`.
 

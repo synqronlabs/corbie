@@ -25,6 +25,8 @@ The first statement may declare `local deps = { … }`, a literal table whose ke
 
 Names use letters, digits, `.`, `_`, and `-`. An effect that names something not declared under its kind faults.
 
+While a published script declares a resource, that resource cannot be deactivated or deleted; the API answers `409`. A declared recipient set may still be emptied, and the script then sees no members.
+
 ## Facts: `mail` (`corbie/mail/v1`)
 
 | Field | Type | Listener |

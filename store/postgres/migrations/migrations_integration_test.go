@@ -6,6 +6,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"regexp"
 	"testing"
 	"time"
 
@@ -216,4 +217,125 @@ func TestIntegrationPoolWarmupDatesActiveIPsFromWhenTheyWereRecorded(t *testing.
 		`SELECT warmup_started_at FROM ip_addresses WHERE ip_address = '203.0.113.2'`).Scan(&provisioning))
 	assert.True(t, recorded.Equal(active.Time))
 	assert.False(t, provisioning.Valid, "an IP that never sent starts its warmup when it becomes active")
+}
+
+// referencedResources creates, for each kind a routing script can declare, one usable resource named
+// "ref" in the tenant, and returns the statement that deletes it. A new kind fails the test below
+// until it is added here, so no declared resource ships without a deletion guard.
+var referencedResources = map[string]struct{ create, remove string }{
+	"forward": {
+		create: `INSERT INTO smtp_forward_destinations
+			(tenant_id, destination_ref, display_name, email_address, verification_status, verification_method, verified_at)
+			VALUES ($1, 'ref', 'Ref', 'ops@example.test', 'verified', 'email', now())`,
+		remove: "DELETE FROM smtp_forward_destinations WHERE tenant_id = $1 AND destination_ref = 'ref'",
+	},
+	"relay": {
+		create: `INSERT INTO smtp_relays (tenant_id, relay_ref, display_name, vault_path)
+			VALUES ($1, 'ref', 'Ref', 'relay/ref')`,
+		remove: "DELETE FROM smtp_relays WHERE tenant_id = $1 AND relay_ref = 'ref'",
+	},
+	"storage": {
+		create: `INSERT INTO storage_integrations (tenant_id, storage_ref, display_name, vault_path)
+			VALUES ($1, 'ref', 'Ref', 'storage/ref')`,
+		remove: "DELETE FROM storage_integrations WHERE tenant_id = $1 AND storage_ref = 'ref'",
+	},
+	"endpoint": {
+		create: `INSERT INTO webhook_endpoints (tenant_id, webhook_ref, display_name, target_url, signing_kid, vault_path)
+			VALUES ($1, 'ref', 'Ref', 'https://hooks.example.test', 'kid', 'webhook/ref')`,
+		remove: "DELETE FROM webhook_endpoints WHERE tenant_id = $1 AND webhook_ref = 'ref'",
+	},
+	"template": {
+		create: `INSERT INTO auto_reply_templates (tenant_id, template_ref, display_name, from_address, subject, text_body, is_active)
+			VALUES ($1, 'ref', 'Ref', 'noreply@example.test', 'Away', 'Away', TRUE)`,
+		remove: "DELETE FROM auto_reply_templates WHERE tenant_id = $1 AND template_ref = 'ref'",
+	},
+	"pool": {
+		create: `WITH agent AS (
+				INSERT INTO edge_agents (name, status, credential_ref) VALUES ('edge-1', 'active', 'cred') RETURNING id
+			), pool AS (
+				INSERT INTO ip_pools (name, stream_type, status) VALUES ('dedicated', 'transactional', 'active') RETURNING id
+			), address AS (
+				INSERT INTO ip_addresses (ip_address, pool_id, agent_id, ptr_hostname, fcrdns_checked_at, status)
+				SELECT '192.0.2.10', pool.id, agent.id, 'mta.example.test', now(), 'active' FROM pool, agent
+			)
+			INSERT INTO dedicated_ip_leases (tenant_id, pool_id, ref) SELECT $1, pool.id, 'ref' FROM pool`,
+		remove: "DELETE FROM dedicated_ip_leases WHERE tenant_id = $1 AND ref = 'ref'",
+	},
+	"sets": {
+		create: "INSERT INTO recipient_sets (tenant_id, set_ref) VALUES ($1, 'ref')",
+		remove: "DELETE FROM recipient_sets WHERE tenant_id = $1 AND set_ref = 'ref'",
+	},
+}
+
+// Every kind a published script can declare is protected from deletion while it is declared, and
+// can be deleted once no published script declares it.
+func TestIntegrationADeclaredResourceCannotBeDeleted(t *testing.T) {
+	ctx := context.Background()
+	db := newDatabase(t)
+	require.NoError(t, migrations.Up(ctx, db))
+
+	var kindCheck string
+	require.NoError(t, db.QueryRowContext(ctx, `SELECT pg_get_constraintdef(oid) FROM pg_constraint
+		WHERE conname = 'listener_script_dependencies_kind_check'`).Scan(&kindCheck))
+	kinds := regexp.MustCompile(`'([a-z]+)'::character varying`).FindAllStringSubmatch(kindCheck, -1)
+	require.NotEmpty(t, kinds)
+
+	for _, match := range kinds {
+		kind := match[1]
+		t.Run(kind, func(t *testing.T) {
+			resource, ok := referencedResources[kind]
+			require.True(t, ok, "add the %q kind to referencedResources", kind)
+
+			var tenantID, listenerID string
+			require.NoError(t, db.QueryRowContext(ctx,
+				"INSERT INTO tenants (slug) VALUES ($1) RETURNING id", "t-"+kind).Scan(&tenantID))
+			require.NoError(t, db.QueryRowContext(ctx,
+				`INSERT INTO listeners (tenant_id, listener_type, stream_type, display_name)
+				VALUES ($1, 'mta', 'transactional', 'Inbound') RETURNING id`, tenantID).Scan(&listenerID))
+			_, err := db.ExecContext(ctx, resource.create, tenantID)
+			require.NoError(t, err)
+
+			_, err = db.ExecContext(ctx, `INSERT INTO listener_script_dependencies (listener_id, tenant_id, kind, ref)
+				VALUES ($1, $2, $3, 'ref')`, listenerID, tenantID, kind)
+			require.NoError(t, err)
+			_, err = db.ExecContext(ctx, resource.remove, tenantID)
+			require.ErrorContains(t, err, "referenced by a published routing script")
+
+			_, err = db.ExecContext(ctx, "DELETE FROM listener_script_dependencies WHERE listener_id = $1", listenerID)
+			require.NoError(t, err)
+			_, err = db.ExecContext(ctx, resource.remove, tenantID)
+			require.NoError(t, err, "a resource no published script declares can be deleted")
+		})
+	}
+}
+
+// A script cannot be published naming a recipient set the workspace does not have, and a declared
+// set may be emptied.
+func TestIntegrationADeclaredRecipientSetMustExistAndMayBeEmptied(t *testing.T) {
+	ctx := context.Background()
+	db := newDatabase(t)
+	require.NoError(t, migrations.Up(ctx, db))
+
+	var tenantID, listenerID, setID string
+	require.NoError(t, db.QueryRowContext(ctx,
+		"INSERT INTO tenants (slug) VALUES ('acme') RETURNING id").Scan(&tenantID))
+	require.NoError(t, db.QueryRowContext(ctx,
+		`INSERT INTO listeners (tenant_id, listener_type, stream_type, display_name)
+		VALUES ($1, 'mta', 'transactional', 'Inbound') RETURNING id`, tenantID).Scan(&listenerID))
+	declare := `INSERT INTO listener_script_dependencies (listener_id, tenant_id, kind, ref)
+		VALUES ($1, $2, 'sets', 'vip')`
+
+	_, err := db.ExecContext(ctx, declare, listenerID, tenantID)
+	require.ErrorContains(t, err, "script dependency sets vip is unavailable")
+
+	require.NoError(t, db.QueryRowContext(ctx,
+		"INSERT INTO recipient_sets (tenant_id, set_ref) VALUES ($1, 'vip') RETURNING id", tenantID).Scan(&setID))
+	_, err = db.ExecContext(ctx,
+		"INSERT INTO recipient_set_members (recipient_set_id, email_address) VALUES ($1, 'ceo@example.test')", setID)
+	require.NoError(t, err)
+	_, err = db.ExecContext(ctx, declare, listenerID, tenantID)
+	require.NoError(t, err)
+
+	_, err = db.ExecContext(ctx, "DELETE FROM recipient_set_members WHERE recipient_set_id = $1", setID)
+	require.NoError(t, err, "a declared set may be emptied")
 }

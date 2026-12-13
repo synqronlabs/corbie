@@ -16,6 +16,8 @@ A **Recipient Set** is a named, workspace-scoped collection of email addresses i
 
 Only sets declared under `deps.sets` can be checked. Membership is read from a snapshot refreshed about every 30 seconds.
 
+While a published script declares a set, the set cannot be deleted: the API answers `409 recipient_set_referenced`. Publish a script that no longer declares it first. Removing every member is allowed, and the script then sees no members.
+
 ### Example: Phased mailbox migration between Google Workspace and Microsoft 365
 
 Suppose half your company has migrated to Microsoft 365 while the rest remain on Google Workspace:

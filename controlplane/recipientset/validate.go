@@ -1,9 +1,12 @@
 package recipientset
 
 import (
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
+
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"corbie.sh/controlplane/api"
 	"corbie.sh/mail/mailaddr"
@@ -15,6 +18,16 @@ const (
 	maxDescriptionRunes = 4096
 	maxBatchSize        = 1000
 )
+
+// constraintReferenced is the constraint the reference-protection trigger raises when a published
+// routing script declares the set being deleted.
+const constraintReferenced = "tenant_resource_referenced"
+
+// constraintOn reports whether err is a Postgres constraint violation of the named constraint.
+func constraintOn(err error, constraint string) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.ConstraintName == constraint
+}
 
 // setRef normalizes a reference a caller chose for a set.
 func setRef(value string) (string, error) {

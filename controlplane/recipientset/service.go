@@ -200,7 +200,8 @@ func (s *Service) Update(ctx context.Context, t tenant.Tenant, ref string, displ
 	return updated, nil
 }
 
-// Delete removes the set; the schema cascades its members.
+// Delete removes the set; the schema cascades its members. The schema refuses while a published
+// routing script declares the set.
 func (s *Service) Delete(ctx context.Context, t tenant.Tenant, ref string) error {
 	ref, err := setRefForRead(ref)
 	if err != nil {
@@ -209,6 +210,9 @@ func (s *Service) Delete(ctx context.Context, t tenant.Tenant, ref string) error
 	_, err = s.store.DeleteRecipientSet(ctx, db.DeleteRecipientSetParams{TenantID: t.ID, SetRef: ref})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrNotFound
+	}
+	if constraintOn(err, constraintReferenced) {
+		return ErrReferenced
 	}
 	if err != nil {
 		return fmt.Errorf("recipientset: delete: %w", err)

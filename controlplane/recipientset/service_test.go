@@ -342,6 +342,13 @@ func TestDeleteMapsNoRowsToNotFound(t *testing.T) {
 	assert.Equal(t, "priority", store.deleteParams.SetRef)
 }
 
+func TestDeleteRefusesASetAPublishedScriptDeclares(t *testing.T) {
+	store := &fakeStore{deleteErr: &pgconn.PgError{Code: "23503", ConstraintName: constraintReferenced}}
+	svc := newTestService(t, store)
+	err := svc.Delete(context.Background(), tenant.Tenant{ID: uuid.New()}, "priority")
+	require.ErrorIs(t, err, ErrReferenced)
+}
+
 func TestDeleteTreatsAnUnusableReferenceAsNotFound(t *testing.T) {
 	store := &fakeStore{deleteErr: errors.New("must not be deleted")}
 	svc := newTestService(t, store)
