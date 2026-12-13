@@ -3,9 +3,11 @@ package ippool
 import (
 	"context"
 	"testing"
+	"time"
 	"uuid"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -29,18 +31,21 @@ func TestCreateIPPoolReturns201WithLocation(t *testing.T) {
 	handler := NewHandler(newService(t, store), nil, newErrors(t))
 
 	res, err := handler.CreateIPPool(context.Background(), &gen.CreateIPPoolRequest{
-		Name: "pool-a", PoolType: gen.CreateIPPoolRequestPoolTypeDedicated, StreamType: gen.CreateIPPoolRequestStreamTypeTransactional,
+		Name: "pool-a", StreamType: gen.IPPoolStreamTypeTransactional,
 	})
 	require.NoError(t, err)
 	created, ok := res.(*gen.IPPoolHeaders)
 	require.True(t, ok, "got %T", res)
 	location, _ := created.Location.Get()
 	assert.Equal(t, "/v1/platform/ip-pools/"+poolID.String(), location)
-	assert.Equal(t, gen.IPPoolPoolTypeShared, created.Response.PoolType, "a pool is dedicated only when leased")
+	assert.False(t, created.Response.Dedicated, "a pool is dedicated only when leased")
+	assert.Equal(t, gen.IPPoolWeight(100), created.Response.Weight)
+	assert.Nil(t, created.Response.WarmupSteps)
+	assert.NoError(t, created.Response.Validate())
 }
 
 // The server validates every response against the contract, so a new address must be a valid
-// response: in provisioning, with the max_concurrency the warmup schedule replaced, as zero.
+// response: in provisioning, with no warmup start and no cap yet.
 func TestListIPAddressesReturnsANewAddressTheContractAccepts(t *testing.T) {
 	poolID := uuid.New()
 	store := &fakeStore{
@@ -58,22 +63,28 @@ func TestListIPAddressesReturnsANewAddressTheContractAccepts(t *testing.T) {
 	require.True(t, isOK, "got %T", res)
 	require.Len(t, ok.Response, 1)
 	assert.Equal(t, gen.IPAddressStatusProvisioning, ok.Response[0].Status)
+	assert.True(t, ok.Response[0].WarmupDailyCap.Null)
 	assert.NoError(t, ok.Response[0].Validate())
 }
 
-func TestUpdateIPAddressReputationScoreMapsTo422(t *testing.T) {
+func TestGetIPAddressShowsTodaysCapFromThePoolsSteps(t *testing.T) {
 	poolID, addressID := uuid.New(), uuid.New()
-	store := &fakeStore{address: db.IpAddress{ID: addressID}}
+	store := &fakeStore{
+		pool: db.IpPool{ID: poolID, Status: poolStatusActive, WarmupSteps: []byte(`[{"day":1,"daily_cap":50},{"day":3,"daily_cap":500}]`)},
+		address: db.IpAddress{
+			ID: addressID, IpAddress: mustAddr("203.0.113.21"), Status: addressStatusActive, PoolID: &poolID,
+			WarmupStartedAt: pgtype.Timestamptz{Time: time.Now().Add(-49 * time.Hour), Valid: true},
+		},
+	}
 	handler := NewHandler(newService(t, store), nil, newErrors(t))
 
-	res, err := handler.UpdateIPAddressReputationScore(context.Background(),
-		&gen.UpdateIPAddressReputationScoreRequest{ReputationScore: 90},
-		gen.UpdateIPAddressReputationScoreParams{PoolID: poolID, IPAddressID: addressID},
-	)
+	res, err := handler.GetIPAddress(context.Background(), gen.GetIPAddressParams{PoolID: poolID, IPAddressID: addressID})
+
 	require.NoError(t, err)
-	unprocessable, ok := res.(*gen.UnprocessableContentHeaders)
+	got, ok := res.(*gen.GetIPAddressOKHeaders)
 	require.True(t, ok, "got %T", res)
-	assert.Equal(t, "reputation_not_stored", unprocessable.Response.Code)
+	assert.Equal(t, int64(500), got.Response.WarmupDailyCap.Value, "49 hours after the start is day 3")
+	assert.NoError(t, got.Response.Validate())
 }
 
 func TestCreateDedicatedIPLeaseReturns201WithLocation(t *testing.T) {

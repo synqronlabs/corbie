@@ -22,15 +22,18 @@ const (
 )
 
 // CreatePool adds a pool in provisioning. The scheduler activates it once its stream and consumer
-// exist and it holds an active address (core/docs/design/delivery.md, "Pools and queues"). The
-// contract's pool_type is not stored: a pool is dedicated when it has a lease.
+// exist and it holds an active address (core/docs/design/delivery.md, "Pools and queues").
 func (s *Service) CreatePool(ctx context.Context, in PoolInput) (db.IpPool, error) {
 	normalized, err := validatePool(in, false)
 	if err != nil {
 		return db.IpPool{}, err
 	}
+	steps, err := encodeWarmupSteps(normalized.WarmupSteps)
+	if err != nil {
+		return db.IpPool{}, err
+	}
 	pool, err := s.store.CreateIPPool(ctx, db.CreateIPPoolParams{
-		Name: normalized.Name, StreamType: normalized.StreamType, Weight: defaultPoolWeight,
+		Name: normalized.Name, StreamType: normalized.StreamType, Weight: *normalized.Weight, WarmupSteps: steps,
 	})
 	if uniqueOn(err, constraintPoolName) {
 		return db.IpPool{}, ErrPoolNameTaken
@@ -90,20 +93,20 @@ func (s *Service) ListPools(ctx context.Context, page api.Page) ([]db.IpPool, er
 
 // ReconcilePool moves a pool to the declared state, creating it when it does not exist yet and the
 // declared state is provisioning. The query is the authority on the transitions it allows and
-// refuses a stream-type change on a pool with addresses or a lease; the weight the contract does
-// not carry is preserved.
+// refuses a stream-type change on a pool with addresses or a lease. A change to the weight or the
+// warmup steps reaches the agents with the next configuration sweep.
 func (s *Service) ReconcilePool(ctx context.Context, id uuid.UUID, in PoolInput) (db.IpPool, error) {
 	normalized, err := validatePool(in, true)
 	if err != nil {
 		return db.IpPool{}, err
 	}
-	weight, err := s.poolWeight(ctx, id)
+	steps, err := encodeWarmupSteps(normalized.WarmupSteps)
 	if err != nil {
 		return db.IpPool{}, err
 	}
 	updated, err := s.store.ReconcileIPPool(ctx, db.ReconcileIPPoolParams{
 		ID: id, Name: normalized.Name, StreamType: normalized.StreamType,
-		Status: normalized.Status, Weight: weight,
+		Status: normalized.Status, Weight: *normalized.Weight, WarmupSteps: steps,
 	})
 	switch {
 	case uniqueOn(err, constraintPoolName):
@@ -114,18 +117,6 @@ func (s *Service) ReconcilePool(ctx context.Context, id uuid.UUID, in PoolInput)
 		return db.IpPool{}, fmt.Errorf("ippool: reconcile pool: %w", err)
 	}
 	return updated, nil
-}
-
-// poolWeight is the weight a reconcile keeps. A pool that does not exist yet takes the default.
-func (s *Service) poolWeight(ctx context.Context, id uuid.UUID) (int32, error) {
-	pool, err := s.store.GetIPPool(ctx, id)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return defaultPoolWeight, nil
-	}
-	if err != nil {
-		return 0, fmt.Errorf("ippool: read pool: %w", err)
-	}
-	return pool.Weight, nil
 }
 
 // DeletePool removes a drained pool that holds no address and no lease.
@@ -142,15 +133,12 @@ func (s *Service) DeletePool(ctx context.Context, id uuid.UUID) error {
 	return nil
 }
 
-// PoolType reports whether a pool is dedicated: a pool is dedicated exactly when a workspace leases
-// it, so the answer follows the lease and is never configured.
-func (s *Service) PoolType(ctx context.Context, id uuid.UUID) (string, error) {
+// Dedicated reports whether a workspace leases the pool: a pool is dedicated exactly when it has a
+// lease, so the answer follows the lease and is never configured.
+func (s *Service) Dedicated(ctx context.Context, id uuid.UUID) (bool, error) {
 	leases, err := s.store.ListDedicatedIPLeasesByPool(ctx, id)
 	if err != nil {
-		return "", fmt.Errorf("ippool: read pool leases: %w", err)
+		return false, fmt.Errorf("ippool: read pool leases: %w", err)
 	}
-	if len(leases) > 0 {
-		return poolTypeDedicated, nil
-	}
-	return poolTypeShared, nil
+	return len(leases) > 0, nil
 }

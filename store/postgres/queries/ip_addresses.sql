@@ -1,5 +1,6 @@
--- IPs are reported by the edge agent that holds them; an operator assigns each one to a pool, a
--- warmup schedule, and a status (core/docs/design/delivery.md, "IP inventory").
+-- IPs are reported by the edge agent that holds them; an operator assigns each one to a pool and a
+-- status (core/docs/design/delivery.md, "IP inventory"). Warmup follows the pool's steps from the
+-- IP's warmup start.
 
 -- name: ReportIPAddress :one
 -- Records what an agent reports about an IP. An IP reported for the first time is provisioning with
@@ -36,8 +37,9 @@ SET bind_address = EXCLUDED.bind_address,
 RETURNING *;
 
 -- name: AssignIPAddress :one
--- Places an IP in a pool with a warmup schedule. The pool must not be draining; the IP keeps its
--- status, so an active IP moves only between pools that can take it.
+-- Places an IP in a pool. The pool must not be draining; the IP keeps its status, so an active IP
+-- moves only between pools that can take it. warmup_started_at is null, so the IP's warmup starts
+-- when it becomes active, unless the operator dates an already warm IP's start earlier.
 WITH eligible_pool AS MATERIALIZED (
     SELECT pools.id
     FROM ip_pools AS pools
@@ -47,9 +49,7 @@ WITH eligible_pool AS MATERIALIZED (
 )
 UPDATE ip_addresses AS address
 SET pool_id = eligible_pool.id,
-    warmup_schedule_id = sqlc.narg('warmup_schedule_id'),
-    warmup_started_at = sqlc.narg('warmup_started_at'),
-    warmup_idle_through = NULL
+    warmup_started_at = sqlc.narg('warmup_started_at')
 FROM eligible_pool
 WHERE address.id = sqlc.arg('id')
 RETURNING address.*;
@@ -103,10 +103,15 @@ WHERE pool_id = $1;
 
 -- name: UpdateIPAddressStatus :one
 -- An IP becomes active only in a pool that is provisioning or active; the table's checks require
--- its agent, PTR hostname, and FCrDNS check. A paused IP carries the reason.
+-- its agent, PTR hostname, and FCrDNS check. A paused IP carries the reason. An IP's warmup starts
+-- the first time it becomes active in its pool.
 UPDATE ip_addresses AS address
 SET status = sqlc.arg('status'),
-    pause_reason = CASE WHEN sqlc.arg('status')::varchar = 'paused' THEN sqlc.narg('pause_reason')::text END
+    pause_reason = CASE WHEN sqlc.arg('status')::varchar = 'paused' THEN sqlc.narg('pause_reason')::text END,
+    warmup_started_at = CASE
+        WHEN sqlc.arg('status')::varchar = 'active' THEN COALESCE(address.warmup_started_at, CURRENT_TIMESTAMP)
+        ELSE address.warmup_started_at
+    END
 FROM ip_pools AS pools
 WHERE address.id = sqlc.arg('id')
   AND pools.id = address.pool_id
@@ -118,9 +123,7 @@ RETURNING address.*;
 -- keeps its status and its agent, so a later assignment can place it again.
 UPDATE ip_addresses
 SET pool_id = NULL,
-    warmup_schedule_id = NULL,
-    warmup_started_at = NULL,
-    warmup_idle_through = NULL
+    warmup_started_at = NULL
 WHERE id = sqlc.arg('id')
   AND pool_id = sqlc.arg('pool_id')
   AND status = 'paused'
@@ -133,27 +136,13 @@ WHERE id = $1
   AND status IN ('provisioning', 'paused')
 RETURNING id;
 
--- name: ListWarmingIPAddresses :many
--- The IPs on a warmup schedule, with the schedule's steps, for the idle step-back
--- (store/postgres/migrations/00010_warmup_idle_and_warmth.sql).
-SELECT
-    address.id,
-    address.warmup_started_at,
-    address.warmup_idle_through,
-    address.last_sent_at,
-    schedule.steps
-FROM ip_addresses AS address
-JOIN warmup_schedules AS schedule ON schedule.id = address.warmup_schedule_id
-WHERE address.warmup_started_at IS NOT NULL
-ORDER BY address.id;
-
--- name: StepBackIdleIPAddress :execrows
--- Records an idle step-back. It applies only while the IP's warmup start, idle mark, and last send
--- are the ones the scheduler read, so a send or a new placement in between wins.
-UPDATE ip_addresses
-SET warmup_started_at = sqlc.arg('new_started_at'),
-    warmup_idle_through = sqlc.arg('idle_through')
-WHERE id = sqlc.arg('id')
-  AND warmup_started_at = sqlc.arg('started_at')
-  AND warmup_idle_through IS NOT DISTINCT FROM sqlc.narg('previous_idle_through')
-  AND last_sent_at IS NOT DISTINCT FROM sqlc.narg('last_sent_at');
+-- name: RestartIdleIPAddressWarmup :execrows
+-- An IP in a pool with warmup steps that has neither started its warmup nor sent since idle_before
+-- starts its pool's ramp again from day 1 (core/docs/design/delivery.md, "Warmup and throttling").
+UPDATE ip_addresses AS address
+SET warmup_started_at = CURRENT_TIMESTAMP
+FROM ip_pools AS pool
+WHERE pool.id = address.pool_id
+  AND pool.warmup_steps IS NOT NULL
+  AND address.warmup_started_at < sqlc.arg('idle_before')
+  AND (address.last_sent_at IS NULL OR address.last_sent_at < sqlc.arg('idle_before'));

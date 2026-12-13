@@ -2,7 +2,6 @@ package ippool
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -39,21 +38,12 @@ type Bucket interface {
 	ListKeys(ctx context.Context, opts ...jetstream.WatchOpt) (jetstream.KeyLister, error)
 }
 
-// WarmupSchedules reads an address's named warmup schedule. The baseline has no query for
-// warmup_schedules yet, so a Journal may be built without one; publishing an address that has a
-// schedule then fails rather than treating a warming address as warm.
-type WarmupSchedules interface {
-	GetWarmupSchedule(ctx context.Context, id uuid.UUID) (db.WarmupSchedule, error)
-}
-
-// JournalOptions are what a Journal is built from. Store, Streams, the two buckets, and Logger are
-// required; Schedules is needed only once an address carries a warmup schedule.
+// JournalOptions are what a Journal is built from; all are required.
 type JournalOptions struct {
 	Store        Store
 	Streams      Streams
 	Configs      Bucket
 	Suppressions Bucket
-	Schedules    WarmupSchedules
 	Logger       *slog.Logger
 }
 
@@ -68,7 +58,6 @@ type Journal struct {
 	streams      Streams
 	configs      Bucket
 	suppressions Bucket
-	schedules    WarmupSchedules
 	logger       *slog.Logger
 }
 
@@ -79,7 +68,7 @@ func NewJournal(opts JournalOptions) (*Journal, error) {
 	}
 	return &Journal{
 		store: opts.Store, streams: opts.Streams, configs: opts.Configs, suppressions: opts.Suppressions,
-		schedules: opts.Schedules, logger: opts.Logger,
+		logger: opts.Logger,
 	}, nil
 }
 
@@ -293,6 +282,7 @@ func (j *Journal) converge(ctx context.Context, pool db.IpPool) (bool, error) {
 	}
 	_, err := j.store.ReconcileIPPool(ctx, db.ReconcileIPPoolParams{
 		ID: pool.ID, Name: pool.Name, StreamType: pool.StreamType, Status: poolStatusActive, Weight: pool.Weight,
+		WarmupSteps: pool.WarmupSteps,
 	})
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
@@ -317,9 +307,9 @@ func (j *Journal) PublishAgentConfig(ctx context.Context, agentID uuid.UUID, gen
 		return fmt.Errorf("ippool: list agent %s addresses: %w", agentID, err)
 	}
 	config := &events.EdgeAgentConfig{AgentId: agentID.String(), Generation: uint64(generation)} // #nosec G115 -- generation is positive above
-	relayPools := make(map[uuid.UUID]bool)
+	warmups := make(map[uuid.UUID]*events.WarmupSchedule)
 	for _, address := range addresses {
-		agentIP, err := j.agentIP(ctx, address, relayPools)
+		agentIP, err := j.agentIP(ctx, address, warmups)
 		if err != nil {
 			return err
 		}
@@ -343,94 +333,44 @@ func (j *Journal) RemoveAgentConfig(ctx context.Context, agentID uuid.UUID) erro
 	return nil
 }
 
-// agentIP renders one address of an agent's configuration. relayPools caches, by pool, whether
-// the pool is a relay pool.
-func (j *Journal) agentIP(ctx context.Context, address db.IpAddress, relayPools map[uuid.UUID]bool) (*events.AgentIP, error) {
+// agentIP renders one address of an agent's configuration. warmups caches each pool's warmup.
+func (j *Journal) agentIP(ctx context.Context, address db.IpAddress, warmups map[uuid.UUID]*events.WarmupSchedule) (*events.AgentIP, error) {
 	out := &events.AgentIP{
 		PublicIp:      address.IpAddress.String(),
 		Status:        agentIPStatus(address.Status),
 		SentToday:     uint64(address.SentToday), // #nosec G115 -- sent_today is a non-negative DB count
 		SentTodayDate: addressDate(address.SentTodayDate),
 	}
-	if address.PoolID != nil {
-		out.PoolId = address.PoolID.String()
-	}
 	if address.WarmupStartedAt.Valid {
 		out.WarmupStartedAtUnixMs = address.WarmupStartedAt.Time.UnixMilli()
 	}
-	if address.WarmupScheduleID == nil {
+	if address.PoolID == nil {
 		return out, nil
 	}
-	relay, err := j.inRelayPool(ctx, address, relayPools)
-	if err != nil || relay {
-		return out, err
-	}
-	schedule, err := j.warmupSchedule(ctx, *address.WarmupScheduleID)
+	out.PoolId = address.PoolID.String()
+	warmup, err := j.poolWarmup(ctx, *address.PoolID, warmups)
 	if err != nil {
 		return nil, err
 	}
-	out.Warmup = schedule
+	out.Warmup = warmup
 	return out, nil
 }
 
-// inRelayPool reports whether the address is in a relay pool. A relay pool's IPs carry no warmup
-// to their agent, whatever schedule they have: smarthosts judge a relay's credentials, not the
-// sending IP (core/docs/design/delivery.md, "Smarthost relays").
-func (j *Journal) inRelayPool(ctx context.Context, address db.IpAddress, relayPools map[uuid.UUID]bool) (bool, error) {
-	if address.PoolID == nil {
-		return false, nil
+// poolWarmup returns a pool's warmup as an agent's configuration carries it, nil for none.
+func (j *Journal) poolWarmup(ctx context.Context, poolID uuid.UUID, warmups map[uuid.UUID]*events.WarmupSchedule) (*events.WarmupSchedule, error) {
+	if warmup, ok := warmups[poolID]; ok {
+		return warmup, nil
 	}
-	if relay, ok := relayPools[*address.PoolID]; ok {
-		return relay, nil
-	}
-	pool, err := j.store.GetIPPool(ctx, *address.PoolID)
+	pool, err := j.store.GetIPPool(ctx, poolID)
 	if err != nil {
-		return false, fmt.Errorf("ippool: read pool %s of address %s: %w", *address.PoolID, address.ID, err)
+		return nil, fmt.Errorf("ippool: read pool %s: %w", poolID, err)
 	}
-	relayPools[*address.PoolID] = pool.StreamType == streamTypeRelay
-	return relayPools[*address.PoolID], nil
-}
-
-// warmupSchedule reads and decodes one named schedule.
-func (j *Journal) warmupSchedule(ctx context.Context, id uuid.UUID) (*events.WarmupSchedule, error) {
-	if j.schedules == nil {
-		return nil, ErrWarmupScheduleUnavailable
-	}
-	schedule, err := j.schedules.GetWarmupSchedule(ctx, id)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, fmt.Errorf("ippool: warmup schedule %s not found", id)
-	}
+	steps, err := decodeWarmupSteps(pool.WarmupSteps)
 	if err != nil {
-		return nil, fmt.Errorf("ippool: read warmup schedule %s: %w", id, err)
+		return nil, fmt.Errorf("ippool: pool %s: %w", poolID, err)
 	}
-	steps, err := decodeWarmupSteps(schedule.Steps)
-	if err != nil {
-		return nil, fmt.Errorf("ippool: warmup schedule %s: %w", id, err)
-	}
-	return &events.WarmupSchedule{Name: schedule.Name, Steps: steps}, nil
-}
-
-// warmupStep is one step of a schedule as warmup_schedules.steps stores it.
-type warmupStep struct {
-	Day      uint32 `json:"day"`
-	DailyCap uint64 `json:"daily_cap"`
-}
-
-func decodeWarmupSteps(raw []byte) ([]*events.WarmupStep, error) {
-	var steps []warmupStep
-	if err := json.Unmarshal(raw, &steps); err != nil {
-		return nil, fmt.Errorf("decode steps: %w", err)
-	}
-	out := make([]*events.WarmupStep, len(steps))
-	previous := uint32(0)
-	for i, step := range steps {
-		if step.Day == 0 || step.Day <= previous || step.DailyCap == 0 {
-			return nil, errors.New("steps must have ascending days from 1 and a positive daily cap")
-		}
-		previous = step.Day
-		out[i] = &events.WarmupStep{Day: step.Day, DailyCap: step.DailyCap}
-	}
-	return out, nil
+	warmups[poolID] = agentWarmup(pool.Name, steps)
+	return warmups[poolID], nil
 }
 
 func agentIPStatus(status string) events.AgentIPStatus {

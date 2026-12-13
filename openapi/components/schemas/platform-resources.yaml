@@ -1,37 +1,86 @@
 IPPool:
   type: object
   additionalProperties: false
-  required: [id, name, pool_type, stream_type, status]
+  required: [id, name, stream_type, status, weight, warmup_steps, dedicated]
   properties:
     id: { type: string, format: uuid }
     name: { type: string, minLength: 1, maxLength: 100 }
-    pool_type: { type: string, enum: [shared, dedicated] }
-    stream_type: { type: string, enum: [transactional, marketing, system] }
-    status: { type: string, enum: [provisioning, active, draining, retired] }
+    stream_type: { $ref: "#/IPPoolStreamType" }
+    status:
+      type: string
+      enum: [provisioning, active, paused, draining]
+      description: >-
+        A pool is provisioning until its stream exists and it holds an active address. Only an
+        active pool takes new mail; a draining pool delivers its backlog and can then be deleted.
+    weight: { $ref: "#/IPPoolWeight" }
+    warmup_steps: { $ref: "#/WarmupSteps" }
+    dedicated:
+      type: boolean
+      readOnly: true
+      description: Whether a workspace leases the pool. A pool is dedicated exactly when it has a lease.
+
+IPPoolStreamType:
+  type: string
+  enum: [transactional, marketing, system, relay]
+  description: >-
+    The mail the pool sends. A relay pool sends to workspace smarthosts and has no warmup steps.
+
+IPPoolWeight:
+  type: integer
+  format: int32
+  minimum: 1
+  maximum: 10000
+  description: >-
+    The pool's share of its stream type's recipients when its addresses are warm. While they warm,
+    the pool's share is scaled by their average progress through the warmup steps, never below 5%.
+
+WarmupSteps:
+  type: array
+  nullable: true
+  minItems: 1
+  maxItems: 100
+  items: { $ref: "#/WarmupStep" }
+  description: >-
+    The pool's warmup ramp. Each address in the pool sends at most daily_cap messages a day from day
+    `day` of its warmup until the next step, paced across the day; past the last step, the last cap
+    holds, so it is the most an address in the pool ever sends a day. The first step is day 1, days
+    increase, and caps never fall. Null means the pool's addresses send without a cap.
+
+WarmupStep:
+  type: object
+  additionalProperties: false
+  required: [day, daily_cap]
+  properties:
+    day: { type: integer, format: int32, minimum: 1, maximum: 365 }
+    daily_cap: { type: integer, format: int64, minimum: 1, maximum: 1000000000 }
 
 CreateIPPoolRequest:
   type: object
   additionalProperties: false
-  required: [name, pool_type, stream_type]
+  required: [name, stream_type]
   properties:
     name: { type: string, minLength: 1, maxLength: 100 }
-    pool_type: { type: string, enum: [shared, dedicated] }
-    stream_type: { type: string, enum: [transactional, marketing, system] }
+    stream_type: { $ref: "#/IPPoolStreamType" }
+    weight:
+      allOf: [{ $ref: "#/IPPoolWeight" }]
+      description: Defaults to 100.
+    warmup_steps: { $ref: "#/WarmupSteps" }
 
 ReconcileIPPoolRequest:
   type: object
   additionalProperties: false
-  required: [name, pool_type, stream_type, status]
+  required: [name, stream_type, status, weight]
   properties:
     name: { type: string, minLength: 1, maxLength: 100 }
-    pool_type: { type: string, enum: [shared, dedicated] }
-    stream_type: { type: string, enum: [transactional, marketing, system] }
-    status: { type: string, enum: [provisioning, active, draining, retired] }
+    stream_type: { $ref: "#/IPPoolStreamType" }
+    status: { type: string, enum: [provisioning, active, paused, draining] }
+    weight: { $ref: "#/IPPoolWeight" }
+    warmup_steps: { $ref: "#/WarmupSteps" }
 
 IPAddress:
   type: object
   additionalProperties: false
-  required: [id, ip_address, pool_id, status, reputation_score, warmup_started_at, warmup_start_rate_per_day, warmup_max_rate_per_day, warmup_duration_seconds, max_concurrency]
+  required: [id, ip_address, pool_id, status, warmup_started_at, warmup_daily_cap]
   properties:
     id: { type: string, format: uuid }
     ip_address: { type: string, minLength: 7, maxLength: 45 }
@@ -43,16 +92,20 @@ IPAddress:
         An added address is provisioning until an administrator activates it, which needs an edge
         agent to have reported it with a passing forward-confirmed reverse DNS check. Only an
         active address sends.
-    reputation_score: { type: integer, format: int32 }
-    warmup_started_at: { type: string, format: date-time, nullable: true }
-    warmup_start_rate_per_day: { type: number, format: double, minimum: 0 }
-    warmup_max_rate_per_day: { type: number, format: double, minimum: 0 }
-    warmup_duration_seconds: { type: integer, format: int64, minimum: 0 }
-    max_concurrency:
+    warmup_started_at:
+      type: string
+      format: date-time
+      nullable: true
+      description: >-
+        Day 1 of the address's warmup: when it first became active in its pool, or the earlier date
+        it was added with. An address with no send for 30 days starts its pool's warmup again.
+    warmup_daily_cap:
       type: integer
-      format: int32
-      minimum: 0
-      description: Zero. Concurrency now comes from the pool's warmup schedule.
+      format: int64
+      nullable: true
+      readOnly: true
+      description: >-
+        Today's cap from the pool's warmup steps, or null when the address sends without a cap.
 
 CreateIPAddressRequest:
   type: object
@@ -60,23 +113,18 @@ CreateIPAddressRequest:
   required: [ip_address]
   properties:
     ip_address: { type: string, minLength: 7, maxLength: 45 }
-    warmup_started_at: { type: string, format: date-time }
-    warmup_start_rate_per_day: { type: number, format: double, minimum: 0.001 }
-    warmup_max_rate_per_day: { type: number, format: double, minimum: 0.001 }
-    warmup_duration_seconds: { type: integer, format: int64, minimum: 0 }
-    max_concurrency: { type: integer, format: int32, minimum: 1 }
+    warmup_started_at:
+      type: string
+      format: date-time
+      description: >-
+        An earlier day 1 for an address that is already warm. Omitted, the warmup starts when the
+        address first becomes active. It cannot be in the future.
 
 UpdateIPAddressStatusRequest:
   type: object
   additionalProperties: false
   required: [status]
   properties: { status: { type: string, enum: [active, paused] } }
-
-UpdateIPAddressReputationScoreRequest:
-  type: object
-  additionalProperties: false
-  required: [reputation_score]
-  properties: { reputation_score: { type: integer, format: int32 } }
 
 CreateDedicatedIPLeaseRequest:
   type: object

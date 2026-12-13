@@ -29,7 +29,7 @@ const (
 // follows fills them in. The contract has no operation to move an address between pools, so an
 // address in another pool is a conflict.
 func (s *Service) CreateAddress(ctx context.Context, poolID uuid.UUID, in AddressInput) (db.IpAddress, error) {
-	address, err := validateAddress(in)
+	address, err := validateAddress(in, time.Now())
 	if err != nil {
 		return db.IpAddress{}, err
 	}
@@ -257,15 +257,6 @@ func pauseReason(status string) *string {
 	}
 	reason := defaultPauseReason
 	return &reason
-}
-
-// SetAddressReputation is the contract's reputation-score operation. The design removed the stored
-// score: reputation is measured from delivery outcomes, so there is nothing to write.
-func (s *Service) SetAddressReputation(ctx context.Context, poolID, addressID uuid.UUID) error {
-	if _, err := s.GetAddress(ctx, poolID, addressID); err != nil {
-		return err
-	}
-	return ErrReputationNotStored
 }
 
 // checkAddressQuota charges one address to every workspace that leases the pool.

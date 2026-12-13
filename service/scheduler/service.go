@@ -232,7 +232,7 @@ func (s *Service) registerDrivers(opts Options, logger *slog.Logger) {
 		s.registerDriver(newHoldReconcileDriver(logger, opts.Queries, opts.Holds))
 	}
 	s.registerDriver(newRetentionDriver(logger, opts.Queries, opts.TxRunner))
-	s.registerDriver(newWarmupIdleDriver(logger, opts.Queries))
+	s.registerDriver(newWarmupRestartDriver(logger, opts.Queries))
 	if opts.SecretCleanup != nil {
 		s.registerDriver(newSecretCleanupDriver(logger, opts.Queries, opts.SecretCleanup))
 	}

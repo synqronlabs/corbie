@@ -190,7 +190,7 @@ func TestIntegrationIPPoolCreateAndList(t *testing.T) {
 	ctx := context.Background()
 
 	created, err := svc.CreatePool(ctx, ippool.PoolInput{
-		Name: "outbound-a", PoolType: "shared", StreamType: "transactional",
+		Name: "outbound-a", StreamType: "transactional",
 	})
 	require.NoError(t, err)
 

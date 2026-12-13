@@ -354,7 +354,7 @@ ensure_pool() {
   expect 200 "listing IP pools"
   id="$(jq -r --arg name "$name" '.[] | select(.name == $name) | .id' <<< "$API_BODY")"
   if [[ -z "$id" ]]; then
-    api POST /v1/platform/ip-pools "{\"name\":\"$name\",\"pool_type\":\"shared\",\"stream_type\":\"$stream_type\"}"
+    api POST /v1/platform/ip-pools "{\"name\":\"$name\",\"stream_type\":\"$stream_type\"}"
     expect 201 "creating the $name pool"
     id="$(jq -r '.id' <<< "$API_BODY")"
   fi

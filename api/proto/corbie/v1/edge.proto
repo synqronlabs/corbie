@@ -158,8 +158,8 @@ message AgentIP {
   // Empty until an operator places the IP in a pool.
   string pool_id = 2;
   AgentIPStatus status = 3;
-  // The IP's warmup schedule and the day it started; no schedule means the IP is
-  // warm.
+  // The warmup steps of the IP's pool and day 1 of the IP's warmup. No steps means
+  // the IP sends without a cap; no start means it is past the last step.
   WarmupSchedule warmup = 4;
   int64 warmup_started_at_unix_ms = 5;
   // The last sent count the control plane recorded for sent_today_date, which a
@@ -168,8 +168,8 @@ message AgentIP {
   string sent_today_date = 7;
 }
 
-// WarmupSchedule is a named list of daily caps (core/docs/design/delivery.md,
-// "Warmup and throttling").
+// WarmupSchedule is a pool's warmup steps, named after the pool
+// (core/docs/design/delivery.md, "Warmup and throttling").
 message WarmupSchedule {
   string name = 1;
   repeated WarmupStep steps = 2;

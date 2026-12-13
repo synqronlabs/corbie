@@ -89,8 +89,8 @@ accepted event, `outcomes` publishes delivery status, and the client tier fans t
    relay for a task to a workspace smarthost),
    spreading recipients across eligible pools by weighted hash. A pool's weight there is its
    effective weight: its stored weight times the average warmth of its active IPs, never below 5%
-   of the stored weight. An IP's warmth is its daily cap today over its schedule's final cap; an IP
-   with no schedule is warm. So a pool of young IPs takes a small share that grows as they warm,
+   of the stored weight. An IP's warmth is its daily cap today over its pool's final warmup cap; an
+   IP in a pool without warmup steps is warm. So a pool of young IPs takes a small share that grows as they warm,
    and an operator sets only the weight a fully warm pool should have. An eligible pool is `active` and
    holds at least one `active` IP. By default a workspace's mail never leaves its leased pools:
    when it leases pools for the stream type and none is eligible, the message is refused with a
@@ -221,8 +221,8 @@ binary. It depends on NATS only.
   reconnects. The callout is therefore the delivery fleet's authentication gate: an outage refuses
   new connections and reconnects while established agents keep delivering.
 - **Configuration** comes from two key-value buckets written by the control plane and watched by the
-  agent: one entry for the agent itself (its IPs, each IP's pool, status, warmup schedule and start
-  date, the last reported sent count for today, and a generation number that tells it to reconnect),
+  agent: one entry for the agent itself (its IPs, each IP's pool, status, its pool's warmup steps and
+  its warmup start, the last reported sent count for today, and a generation number that tells it to reconnect),
   and one key per held workspace (`holds.<tenant_id>`). A hold change is therefore one write, not one
   per agent, and the held set stays small. The agent caches both on disk and keeps working if compute
   is down.
@@ -315,18 +315,23 @@ and pool.
 
 All of it lives in the edge agent that holds the IP, which is the only process sending from that IP.
 
-- **Warmup** is a named schedule: a list of (day, daily cap) steps. Each IP has a start date and a
-  schedule, and the cap is spent as a rate across the day with a bounded burst, never as a lump. The
-  agent counts sends per IP per day in memory and writes the counts to a local file every few
-  seconds. A new or rebuilt agent seeds today's counts from the per-IP count the control plane last
-  recorded.
-- **Idle IPs.** An IP that has not sent for 14 full days steps back one warmup step, never below the
-  first, and resumes its ramp from there; it is not treated as fully warm. The control plane derives
-  each IP's last send date from the agent's reports. The scheduler's `warmup-idle` scan does it
-  hourly: for every 14 full days since the later of the IP's last send, its placement, and the idle
-  time already counted, it takes one step back from the step the IP had reached when it went idle,
-  and moves `warmup_started_at` forward so the IP is on that step's first day. The agent picks the
-  new start up with its next configuration. A new placement clears the counted idle time.
+Decided with the operator on 2026-12-13: warmup belongs to the pool, and an IP has only a start date.
+
+- **Warmup steps** are the pool's: a list of (day, daily cap) steps, day 1 first, days increasing,
+  caps never falling. Each of the pool's IPs sends at most a step's cap a day from that day of its
+  warmup until the next step, and the cap is spent as a rate across the day with a bounded burst,
+  never as a lump. Past the last step the last cap holds, so it is the most an IP in the pool ever
+  sends a day. A pool without steps sends without a cap, and a relay pool has none. Changing a
+  pool's steps reaches its agents with the next configuration sweep, within a minute.
+- **The warmup start** is day 1 of an IP's warmup: the first time it becomes active in its pool, so
+  days spent waiting for its PTR check do not count. An operator adding an IP that is already warm
+  gives an earlier start. Leaving the pool clears it, so a new pool starts a new ramp.
+- **Idle IPs.** An IP in a pool with steps that has neither started its warmup nor sent for 30 days
+  starts the ramp again from day 1. The scheduler's hourly `warmup-restart` scan sets its start to
+  now; the control plane derives each IP's last send from the agent's reports.
+- **Counting.** The agent counts sends per IP per day in memory and writes the counts to a local
+  file every few seconds. A new or rebuilt agent seeds today's counts from the per-IP count the
+  control plane last recorded.
 - **Per-destination throttling** by domain, MX host, and IP plus domain, as in mxRaven, plus an
   automatic pause of one IP for one destination when its 421 and 4.7.x replies cross a threshold.
 - **Warmup is backpressure.** An agent whose IPs are young fetches fewer tasks; other agents on the
@@ -338,7 +343,7 @@ All of it lives in the edge agent that holds the IP, which is the only process s
 | Fact | Owner |
 | --- | --- |
 | Which IPs exist, on which agent, bind and public address, PTR, FCrDNS result, sent counts | Reported by the agent |
-| Pool membership, `active` or `paused`, warmup schedule and start date, dedicated leases | Operator, through the API |
+| Pool membership and weight, `active` or `paused`, the pool's warmup steps, an already warm IP's warmup start, dedicated leases | Operator, through the API |
 | VMs, IPs, and PTR records at providers | OpenTofu, or the provider console for retained machines; edge hosts are converged by Ansible |
 
 Schema (core):
@@ -346,10 +351,9 @@ Schema (core):
 | Table | Columns |
 | --- | --- |
 | `edge_agents` | id, name, status (`enrolling`, `active`, `revoked`), enrollment token hash and expiry, credential reference, version, configuration generation, last seen |
-| `ip_addresses` | public IP, bind IP, agent, PTR hostname, FCrDNS checked at, pool, status (`provisioning`, `active`, `paused`), pause reason, warmup schedule, warmup started at, idle time counted through, last sent at, today's sent count and its date (both reported) |
-| `ip_pools` | name, stream type, status (`provisioning`, `active`, `paused`, `draining`), weight |
+| `ip_addresses` | public IP, bind IP, agent, PTR hostname, FCrDNS checked at, pool, status (`provisioning`, `active`, `paused`), pause reason, warmup started at, last sent at, today's sent count and its date (both reported) |
+| `ip_pools` | name, stream type, status (`provisioning`, `active`, `paused`, `draining`), weight, warmup steps (day, daily cap) |
 | `dedicated_ip_leases` | workspace, pool |
-| `warmup_schedules` | name, steps (day, daily cap) |
 
 Rules:
 
@@ -391,8 +395,7 @@ a `relay` service in compute that could not send from a dedicated pool's IPs.
   has verified the lease. Any other relay goes to a pool of the `relay` stream type, chosen by the same
   weighted hash. Relay traffic is exempt from warmup, because smarthosts judge the relay's
   credentials and not the sending IP's reputation (decided with the operator on 2026-12-12, #104).
-  The control plane gives the agent no warmup for a relay pool's IPs, whatever schedule they have,
-  so they send without a cap. A relay task on a dedicated pool waits for an IP like the pool's other
+  A relay pool has no warmup steps, so its IPs send without a cap. A relay task on a dedicated pool waits for an IP like the pool's other
   tasks, so the pool's pacing still spaces its fetches, but its send is refunded when the delivery
   ends: it does not count against the IP's daily cap.
 - **The grant.** At acceptance, accept puts a grant in each relay task: the workspace, the relay
@@ -424,13 +427,13 @@ swap. DKIM keys live in OpenBao and do not move with the IPs.
 1. Buy a VM and IPs and set their PTR records.
 2. On the VM: `corbie edge enroll <token>`. The agent reports the sending addresses its
    configuration declares (`edge.binds`) and checks their FCrDNS.
-3. In the dashboard or CLI: create a pool or pick one, add the discovered IPs, choose a warmup
-   schedule.
+3. In the dashboard or CLI: create a pool with warmup steps or pick one, add the discovered IPs,
+   and activate them. Each IP's warmup starts when it becomes active.
 
 The agent starts pulling that pool. Moving an IP to another pool is a change of its pool field.
 
 **Moving providers** is the same sequence at a second provider, run alongside the first: create a
-new pool for the stream type and add its fresh IPs with a warmup schedule. The pool's share grows on
+new pool for the stream type, with warmup steps, and add its fresh IPs. The pool's share grows on
 its own as its IPs warm, because its effective weight follows their warmth; lower the old pool's
 weight when the new one should take over. Warm sending traffic is not portable at all — a new provider means
 new IPs and a new ramp — so compute and sending-IP moves are separate operations. Compute can move on
@@ -458,7 +461,7 @@ its own, because no IP lives in compute.
   redelivered.
 - **Suppression is re-checked before every attempt** through a key-value projection instead of a
   database read per attempt.
-- **Warmup is a named schedule** with an intra-day rate, not per-IP rate parameters and burst settings.
+- **Warmup is the pool's steps** with an intra-day rate, not per-IP rate parameters and burst settings.
 - **The spool is a JetStream object store on the bus**, not a shared SeaweedFS filesystem, and
   one message is stored once instead of once per recipient.
 - **Pool choice is weighted**, so capacity can move between providers gradually.

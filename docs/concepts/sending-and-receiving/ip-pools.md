@@ -1,6 +1,6 @@
 ---
 title: IP Pools, Warmup & Outbound Delivery
-description: How Corbie isolates sending streams in IP pools, delivers from edge agents, warms up IPs on a schedule, and retries destination MX failures.
+description: How Corbie isolates sending streams in IP pools, delivers from edge agents, warms up new IPs, and retries destination MX failures.
 sidebar:
   order: 5
 ---
@@ -40,7 +40,7 @@ When a script ends without a terminal call, or a listener has no script, Corbie 
 
 When several shared pools serve one stream type, Corbie spreads recipients across them by weight. A newly added pool takes a small share and grows as its IPs warm up, so capacity can move between providers without a sudden change in where your mail comes from.
 
-You can list the dedicated pools leased to your workspace with `GET /v1/tenants/{slug}/dedicated-ip-pools` or on the dashboard. Pools, IPs, leases, and warmup schedules are managed by the operator of your Corbie installation.
+You can list the dedicated pools leased to your workspace with `GET /v1/tenants/{slug}/dedicated-ip-pools` or on the dashboard. Pools, IPs, leases, and warmup are managed by the operator of your Corbie installation.
 
 > [!NOTE]
 > **Dedicated pools are checked before acceptance**
@@ -51,11 +51,11 @@ You can list the dedicated pools leased to your workspace with `GET /v1/tenants/
 
 Mailbox providers (Gmail, Yahoo, Outlook) watch traffic from new IP addresses closely and throttle aggressive senders with `421` or `4.7.x` deferrals. Warmup and throttling run on the edge agent that holds each IP, because it is the only process sending from that IP:
 
-1. **Warmup schedules:** Each IP follows a named schedule of daily caps that rise day by day from its start date. The day's cap is spent as a steady rate across the day, with a bounded burst, never in one lump. An IP that has not sent for 14 full days steps back one stage of its schedule and resumes its ramp from there.
+1. **Warmup steps:** A pool can have warmup steps: daily caps that rise from day 1 of each IP's warmup, which is when the IP first starts sending in that pool. The day's cap is spent as a steady rate across the day, with a bounded burst, never in one lump, and after the last step the last cap holds. An IP that has not sent for 30 days starts the ramp again from day 1. A pool without steps sends without a daily cap.
 2. **Warmup as backpressure:** An agent whose IPs are young fetches fewer tasks, and other agents on the same pool take the rest. Your mail waits in the pool's queue rather than being pushed through a cold IP.
 3. **Destination throttling:** Agents track responses per destination domain, remote MX host, and sending IP. When a remote MX signals backpressure (`421`, `450–452`, or `4.7.x` enhanced codes), the agent slows down to that destination, and pauses one IP for one destination automatically when its deferrals cross a threshold.
 
-Smarthost relays judge credentials, not the sending IP's reputation, so relay traffic is exempt from warmup. A relay pool's IPs send without a daily cap. A relay task that uses one of your dedicated pools waits its turn behind that pool's paced fetches like any other task, but it does not count against the IP's daily cap.
+Smarthost relays judge credentials, not the sending IP's reputation, so relay traffic is exempt from warmup. A relay pool has no warmup steps, so its IPs send without a daily cap. A relay task that uses one of your dedicated pools waits its turn behind that pool's paced fetches like any other task, but it does not count against the IP's daily cap.
 
 ## Retries & terminal failures
 

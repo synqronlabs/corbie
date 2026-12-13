@@ -218,8 +218,6 @@ paths:
     $ref: "./paths/platform-resources.yaml#/ipAddress"
   /v1/platform/ip-pools/{pool_id}/ip-addresses/{ip_address_id}/status:
     $ref: "./paths/platform-resources.yaml#/ipAddressStatus"
-  /v1/platform/ip-pools/{pool_id}/ip-addresses/{ip_address_id}/reputation-score:
-    $ref: "./paths/platform-resources.yaml#/ipAddressReputationScore"
   /v1/platform/ip-pools/{pool_id}/ip-addresses/{ip_address_id}/pool:
     $ref: "./paths/platform-resources.yaml#/ipAddressPool"
   /v1/platform/edge-agents:

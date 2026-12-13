@@ -8,7 +8,6 @@ import (
 
 	"uuid"
 
-	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/nats-io/nats.go/jetstream"
 	"github.com/stretchr/testify/require"
@@ -333,18 +332,6 @@ func (s *fakeStreams) DeletePoolStream(_ context.Context, poolID uuid.UUID) erro
 
 func (s *fakeStreams) PoolStreamIDs(context.Context) ([]uuid.UUID, error) {
 	return s.existing, s.err
-}
-
-type fakeSchedules struct {
-	schedules map[uuid.UUID]db.WarmupSchedule
-}
-
-func (s *fakeSchedules) GetWarmupSchedule(_ context.Context, id uuid.UUID) (db.WarmupSchedule, error) {
-	schedule, ok := s.schedules[id]
-	if !ok {
-		return db.WarmupSchedule{}, pgx.ErrNoRows
-	}
-	return schedule, nil
 }
 
 func mustAddr(value string) netip.Addr { return netip.MustParseAddr(value) }

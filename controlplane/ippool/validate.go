@@ -1,7 +1,7 @@
 package ippool
 
 import (
-	"math"
+	"fmt"
 	"net/netip"
 	"strings"
 	"time"
@@ -11,16 +11,12 @@ import (
 	"corbie.sh/controlplane/api"
 )
 
-// Pool stream types and statuses. The contract exposes the three listener stream types; the schema
-// and core/docs/design/delivery.md also allow a relay pool, which the contract does not yet offer.
+// Pool stream types and statuses (core/docs/design/delivery.md, "Pools and queues").
 const (
 	streamTypeTransactional = "transactional"
 	streamTypeMarketing     = "marketing"
 	streamTypeSystem        = "system"
 	streamTypeRelay         = "relay"
-
-	poolTypeShared    = "shared"
-	poolTypeDedicated = "dedicated"
 
 	poolStatusProvisioning = "provisioning"
 	poolStatusActive       = "active"
@@ -36,36 +32,30 @@ const (
 	agentStatusRevoked   = "revoked"
 )
 
-// The bounds and defaults the old platform API enforced.
+// The pool bounds the contract states.
 const (
-	maxPoolName        = 100
-	defaultPoolWeight  = 100
-	minWarmupRate      = 0.001
-	maxWarmupRate      = 999999999.999
-	defaultWarmupStart = 100.0
-	defaultWarmupMax   = 10000.0
+	maxPoolName       = 100
+	defaultPoolWeight = 100
+	maxPoolWeight     = 10000
 )
 
-// PoolInput is a pool to create or reconcile. PoolType is accepted because the contract still
-// carries it, but a pool is dedicated when it has a lease, so it is not stored.
+// PoolInput is a pool to create or reconcile.
 type PoolInput struct {
 	Name       string
-	PoolType   string
 	StreamType string
 	// Status is required by reconcile and ignored by create, which always starts provisioning.
 	Status string
+	// Weight is required by reconcile; create defaults it.
+	Weight *int32
+	// WarmupSteps is the pool's ramp; none means its addresses send without a cap.
+	WarmupSteps []WarmupStep
 }
 
-// AddressInput is an address to place in a pool. The warmup rate fields are the removed per-IP
-// parameters the contract still carries: they are validated so callers get the old answers, but an
-// address's warmup now comes from its schedule.
+// AddressInput is an address to place in a pool. WarmupStartedAt dates an already warm address's
+// warmup earlier; without it, the warmup starts when the address first becomes active.
 type AddressInput struct {
-	Address            string
-	WarmupStartedAt    *time.Time
-	WarmupStartRateDay *float64
-	WarmupMaxRateDay   *float64
-	WarmupDurationSecs *int64
-	MaxConcurrency     *int32
+	Address         string
+	WarmupStartedAt *time.Time
 }
 
 // LeaseInput is a dedicated lease to create.
@@ -75,8 +65,8 @@ type LeaseInput struct {
 	Ref        string
 }
 
-// validatePool normalizes and checks a pool. requireStatus is set by reconcile.
-func validatePool(in PoolInput, requireStatus bool) (PoolInput, error) {
+// validatePool normalizes and checks a pool. reconcile requires the status and weight.
+func validatePool(in PoolInput, reconcile bool) (PoolInput, error) {
 	name := strings.TrimSpace(in.Name)
 	switch {
 	case name == "":
@@ -84,21 +74,37 @@ func validatePool(in PoolInput, requireStatus bool) (PoolInput, error) {
 	case len(name) > maxPoolName:
 		return PoolInput{}, invalidField("name", "name must be 100 characters or fewer")
 	}
-	poolType := strings.TrimSpace(in.PoolType)
-	if poolType != poolTypeShared && poolType != poolTypeDedicated {
-		return PoolInput{}, invalidField("pool_type", "pool_type must be 'shared' or 'dedicated'")
-	}
 	streamType := strings.TrimSpace(in.StreamType)
 	if !validStreamType(streamType) {
-		return PoolInput{}, invalidField("stream_type", "stream_type must be 'transactional', 'marketing', or 'system'")
+		return PoolInput{}, invalidField("stream_type", "stream_type must be 'transactional', 'marketing', 'system', or 'relay'")
 	}
 	status := strings.TrimSpace(in.Status)
-	if requireStatus || status != "" {
+	if reconcile || status != "" {
 		if !validPoolStatus(status) {
 			return PoolInput{}, invalidField("status", "status must be 'provisioning', 'active', 'paused', or 'draining'")
 		}
 	}
-	return PoolInput{Name: name, PoolType: poolType, StreamType: streamType, Status: status}, nil
+	weight, err := poolWeight(in.Weight, reconcile)
+	if err != nil {
+		return PoolInput{}, err
+	}
+	if err := validateWarmupSteps(streamType, in.WarmupSteps); err != nil {
+		return PoolInput{}, err
+	}
+	return PoolInput{Name: name, StreamType: streamType, Status: status, Weight: &weight, WarmupSteps: in.WarmupSteps}, nil
+}
+
+// poolWeight checks a pool's weight, defaulting it on create.
+func poolWeight(weight *int32, required bool) (int32, error) {
+	switch {
+	case weight == nil && required:
+		return 0, invalidField("weight", "weight is required")
+	case weight == nil:
+		return defaultPoolWeight, nil
+	case *weight < 1 || *weight > maxPoolWeight:
+		return 0, invalidField("weight", fmt.Sprintf("weight must be between 1 and %d", maxPoolWeight))
+	}
+	return *weight, nil
 }
 
 func validStreamType(value string) bool {
@@ -121,48 +127,16 @@ func validPoolStatus(value string) bool {
 	}
 }
 
-// validateAddress normalizes an address and checks the warmup parameters the contract still sends.
-func validateAddress(in AddressInput) (netip.Addr, error) {
+// validateAddress normalizes an address and checks its warmup start, which may not be in the future.
+func validateAddress(in AddressInput, now time.Time) (netip.Addr, error) {
 	address, err := netip.ParseAddr(strings.TrimSpace(in.Address))
 	if err != nil {
 		return netip.Addr{}, invalidField("ip_address", "ip_address must be a valid IP address")
 	}
-	if err := validateWarmupRates(in.WarmupStartRateDay, in.WarmupMaxRateDay); err != nil {
-		return netip.Addr{}, err
-	}
-	if in.WarmupDurationSecs != nil && *in.WarmupDurationSecs < 0 {
-		return netip.Addr{}, invalidField("warmup_duration_seconds", "warmup_duration_seconds must be non-negative")
-	}
-	if in.MaxConcurrency != nil && *in.MaxConcurrency <= 0 {
-		return netip.Addr{}, invalidField("max_concurrency", "max_concurrency must be positive")
+	if in.WarmupStartedAt != nil && in.WarmupStartedAt.After(now) {
+		return netip.Addr{}, invalidField("warmup_started_at", "warmup_started_at cannot be in the future")
 	}
 	return address, nil
-}
-
-// validateWarmupRates applies the old per-IP rate rules, including the defaults that bounded the
-// maximum against the start rate when only one was sent.
-func validateWarmupRates(start, ceiling *float64) error {
-	if start != nil && !validWarmupRate(*start) {
-		return invalidField("warmup_start_rate_per_day", "warmup_start_rate_per_day must be between 0.001 and 999999999.999")
-	}
-	if ceiling != nil && !validWarmupRate(*ceiling) {
-		return invalidField("warmup_max_rate_per_day", "warmup_max_rate_per_day must be between 0.001 and 999999999.999")
-	}
-	startRate, maxRate := defaultWarmupStart, defaultWarmupMax
-	if start != nil {
-		startRate = *start
-	}
-	if ceiling != nil {
-		maxRate = *ceiling
-	}
-	if maxRate < startRate {
-		return invalidField("warmup_max_rate_per_day", "warmup_max_rate_per_day must be greater than or equal to warmup_start_rate_per_day")
-	}
-	return nil
-}
-
-func validWarmupRate(value float64) bool {
-	return !math.IsNaN(value) && !math.IsInf(value, 0) && value >= minWarmupRate && value <= maxWarmupRate
 }
 
 // validateAddressStatus checks the two statuses an operator may set.

@@ -170,25 +170,6 @@ ipAddressPool:
       "409": {$ref: "../components/responses.yaml#/Conflict"}
       "500": {$ref: "../components/responses.yaml#/InternalServerError"}
 
-ipAddressReputationScore:
-  parameters: [{$ref: "../components/parameters.yaml#/PoolID"}, {$ref: "../components/parameters.yaml#/IPAddressID"}]
-  put:
-    tags: [Platform Resources]
-    operationId: updateIPAddressReputationScore
-    x-platform-only: true
-    x-required-scopes: [platform.admin]
-    requestBody: {required: true, content: {application/json: {schema: {$ref: "../components/schemas/platform-resources.yaml#/UpdateIPAddressReputationScoreRequest"}}}}
-    responses:
-      "200": {description: Updated IP address., headers: {X-Trace-ID: {$ref: "../components/headers.yaml#/TraceID"}}, content: {application/json: {schema: {$ref: "../components/schemas/platform-resources.yaml#/IPAddress"}}}}
-      "400": {$ref: "../components/responses.yaml#/BadRequest"}
-      "401": {$ref: "../components/responses.yaml#/Unauthorized"}
-      "403": {$ref: "../components/responses.yaml#/Forbidden"}
-      "404": {$ref: "../components/responses.yaml#/NotFound"}
-      "413": {$ref: "../components/responses.yaml#/ContentTooLarge"}
-      "415": {$ref: "../components/responses.yaml#/UnsupportedMediaType"}
-      "422": {$ref: "../components/responses.yaml#/UnprocessableContent"}
-      "500": {$ref: "../components/responses.yaml#/InternalServerError"}
-
 dedicatedIPLeases:
   get:
     tags: [Platform Resources]

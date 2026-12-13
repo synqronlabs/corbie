@@ -472,7 +472,7 @@ func (a *controlPlaneApp) openJournal(ctx context.Context) error {
 	queries := db.New(a.pool)
 	journal, err := ippool.NewJournal(ippool.JournalOptions{
 		Store: queries, Streams: a.bus, Configs: configs, Suppressions: suppressions,
-		Schedules: queries, Logger: a.logger,
+		Logger: a.logger,
 	})
 	if err != nil {
 		return fmt.Errorf("build IP journal: %w", err)

@@ -24,6 +24,14 @@ func TestCreateAddressRejectsAnInvalidAddress(t *testing.T) {
 	assert.ErrorAs(t, err, &invalid)
 }
 
+func TestCreateAddressRefusesAWarmupStartInTheFuture(t *testing.T) {
+	svc := newService(t, &fakeStore{})
+	tomorrow := time.Now().Add(24 * time.Hour)
+	_, err := svc.CreateAddress(context.Background(), uuid.New(), AddressInput{Address: "203.0.113.10", WarmupStartedAt: &tomorrow})
+	var invalid *api.ValidationError
+	assert.ErrorAs(t, err, &invalid)
+}
+
 func TestCreateAddressRequiresAPool(t *testing.T) {
 	svc := newService(t, &fakeStore{poolErr: pgx.ErrNoRows})
 	_, err := svc.CreateAddress(context.Background(), uuid.New(), AddressInput{Address: "203.0.113.10"})
@@ -167,15 +175,6 @@ func TestDeleteAddressNeedsAPausedAddress(t *testing.T) {
 
 	store.deleteAddrErr = pgx.ErrNoRows
 	require.ErrorIs(t, svc.DeleteAddress(context.Background(), poolID, addressID), ErrAddressDeleteConflict)
-}
-
-func TestSetAddressReputationIsNotStored(t *testing.T) {
-	poolID, addressID := uuid.New(), uuid.New()
-	svc := newService(t, &fakeStore{address: db.IpAddress{ID: addressID}})
-	require.ErrorIs(t, svc.SetAddressReputation(context.Background(), poolID, addressID), ErrReputationNotStored)
-
-	svc = newService(t, &fakeStore{addressByPoolErr: pgx.ErrNoRows})
-	require.ErrorIs(t, svc.SetAddressReputation(context.Background(), poolID, addressID), ErrAddressNotFound)
 }
 
 func TestListAddressesBindsTheCursorToThePool(t *testing.T) {

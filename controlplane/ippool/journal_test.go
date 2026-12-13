@@ -21,22 +21,25 @@ import (
 	db "corbie.sh/store/postgres/gen"
 )
 
-func newJournal(t *testing.T, store Store, streams Streams, configs, suppressions Bucket, schedules WarmupSchedules) *Journal {
+func newJournal(t *testing.T, store Store, streams Streams, configs, suppressions Bucket) *Journal {
 	t.Helper()
 	journal, err := NewJournal(JournalOptions{
 		Store: store, Streams: streams, Configs: configs, Suppressions: suppressions,
-		Schedules: schedules, Logger: slog.New(slog.DiscardHandler),
+		Logger: slog.New(slog.DiscardHandler),
 	})
 	require.NoError(t, err)
 	return journal
 }
 
 func TestConvergePoolsEnsuresEveryStreamAndActivatesReadyPools(t *testing.T) {
-	ready := db.IpPool{ID: uuid.New(), Name: "ready", StreamType: streamTypeTransactional, Status: poolStatusProvisioning, Weight: 42}
+	ready := db.IpPool{
+		ID: uuid.New(), Name: "ready", StreamType: streamTypeTransactional, Status: poolStatusProvisioning, Weight: 42,
+		WarmupSteps: []byte(`[{"day":1,"daily_cap":50}]`),
+	}
 	live := db.IpPool{ID: uuid.New(), Name: "live", StreamType: streamTypeMarketing, Status: poolStatusActive, Weight: 100}
 	store := &fakeStore{pools: []db.IpPool{ready, live}, pool: ready}
 	streams := &fakeStreams{}
-	journal := newJournal(t, store, streams, &fakeBucket{}, &fakeBucket{}, nil)
+	journal := newJournal(t, store, streams, &fakeBucket{}, &fakeBucket{})
 
 	summary, err := journal.ConvergePools(context.Background())
 	require.NoError(t, err)
@@ -47,6 +50,7 @@ func TestConvergePoolsEnsuresEveryStreamAndActivatesReadyPools(t *testing.T) {
 	require.NotNil(t, store.reconcile)
 	assert.Equal(t, poolStatusActive, store.reconcile.Status)
 	assert.Equal(t, int32(42), store.reconcile.Weight)
+	assert.JSONEq(t, `[{"day":1,"daily_cap":50}]`, string(store.reconcile.WarmupSteps), "activation keeps the pool's warmup")
 }
 
 func TestConvergePoolsPrunesStreamsWithNoPool(t *testing.T) {
@@ -54,7 +58,7 @@ func TestConvergePoolsPrunesStreamsWithNoPool(t *testing.T) {
 	orphan := uuid.New()
 	store := &fakeStore{pools: []db.IpPool{pool}}
 	streams := &fakeStreams{existing: []uuid.UUID{pool.ID, orphan}}
-	journal := newJournal(t, store, streams, &fakeBucket{}, &fakeBucket{}, nil)
+	journal := newJournal(t, store, streams, &fakeBucket{}, &fakeBucket{})
 
 	summary, err := journal.ConvergePools(context.Background())
 	require.NoError(t, err)
@@ -66,7 +70,7 @@ func TestConvergeAgentsPublishesActiveConfigurationsAndRemovesStaleOnes(t *testi
 	active := db.EdgeAgent{ID: uuid.New(), Name: "edge-a", Status: agentStatusActive, ConfigGeneration: 3}
 	stale := uuid.New()
 	configs := &fakeBucket{values: map[string][]byte{bus.AgentConfigKey(stale): []byte("stale")}}
-	journal := newJournal(t, &fakeStore{activeAgents: []db.EdgeAgent{active}}, &fakeStreams{}, configs, &fakeBucket{}, nil)
+	journal := newJournal(t, &fakeStore{activeAgents: []db.EdgeAgent{active}}, &fakeStreams{}, configs, &fakeBucket{})
 
 	count, err := journal.ConvergeAgents(context.Background())
 	require.NoError(t, err)
@@ -87,7 +91,7 @@ func TestConvergeSuppressionsWritesBothListsAndRemovesStaleEntries(t *testing.T)
 		},
 	}
 	suppressions := &fakeBucket{}
-	journal := newJournal(t, store, &fakeStreams{}, &fakeBucket{}, suppressions, nil)
+	journal := newJournal(t, store, &fakeStreams{}, &fakeBucket{}, suppressions)
 
 	count, err := journal.ConvergeSuppressions(context.Background())
 	require.NoError(t, err)
@@ -109,7 +113,7 @@ func TestConvergeSuppressionsWritesBothListsAndRemovesStaleEntries(t *testing.T)
 
 func TestConvergeSuppressionsRemovesAnEntryPostgresNoLongerHas(t *testing.T) {
 	suppressions := &fakeBucket{values: map[string][]byte{"suppress.g.stale": []byte("stale")}}
-	journal := newJournal(t, &fakeStore{}, &fakeStreams{}, &fakeBucket{}, suppressions, nil)
+	journal := newJournal(t, &fakeStore{}, &fakeStreams{}, &fakeBucket{}, suppressions)
 
 	_, err := journal.ConvergeSuppressions(context.Background())
 	require.NoError(t, err)
@@ -119,7 +123,7 @@ func TestConvergeSuppressionsRemovesAnEntryPostgresNoLongerHas(t *testing.T) {
 func TestConvergePoolsLeavesAnEmptyPoolWaiting(t *testing.T) {
 	pool := db.IpPool{ID: uuid.New(), Name: "empty", StreamType: streamTypeTransactional, Status: poolStatusProvisioning}
 	store := &fakeStore{pools: []db.IpPool{pool}, reconcileErr: pgx.ErrNoRows}
-	journal := newJournal(t, store, &fakeStreams{}, &fakeBucket{}, &fakeBucket{}, nil)
+	journal := newJournal(t, store, &fakeStreams{}, &fakeBucket{}, &fakeBucket{})
 
 	summary, err := journal.ConvergePools(context.Background())
 	require.NoError(t, err)
@@ -134,7 +138,7 @@ func TestConvergePoolsReportsAFailedPoolAndContinues(t *testing.T) {
 		{ID: uuid.New(), Status: poolStatusActive},
 	}}
 	streams := &fakeStreams{err: errors.New("no share left")}
-	journal := newJournal(t, store, streams, &fakeBucket{}, &fakeBucket{}, nil)
+	journal := newJournal(t, store, streams, &fakeBucket{}, &fakeBucket{})
 
 	summary, err := journal.ConvergePools(context.Background())
 	require.ErrorContains(t, err, "converge pool")
@@ -144,24 +148,22 @@ func TestConvergePoolsReportsAFailedPoolAndContinues(t *testing.T) {
 }
 
 func TestConvergePoolReportsAnUnknownPool(t *testing.T) {
-	journal := newJournal(t, &fakeStore{poolErr: pgx.ErrNoRows}, &fakeStreams{}, &fakeBucket{}, &fakeBucket{}, nil)
+	journal := newJournal(t, &fakeStore{poolErr: pgx.ErrNoRows}, &fakeStreams{}, &fakeBucket{}, &fakeBucket{})
 	require.ErrorIs(t, journal.ConvergePool(context.Background(), uuid.New()), ErrPoolNotFound)
 }
 
 func TestPublishAgentConfigWritesAddressesWarmupAndGeneration(t *testing.T) {
-	agentID, poolID, scheduleID := uuid.New(), uuid.New(), uuid.New()
+	agentID, poolID := uuid.New(), uuid.New()
 	startedAt := time.Date(2026, time.January, 2, 3, 4, 5, 0, time.UTC)
 	address := db.IpAddress{
 		ID: uuid.New(), IpAddress: netip.MustParseAddr("203.0.113.30"), Status: addressStatusActive,
-		PoolID: &poolID, WarmupScheduleID: &scheduleID,
+		PoolID:          &poolID,
 		WarmupStartedAt: pgtype.Timestamptz{Time: startedAt, Valid: true},
 		SentToday:       12, SentTodayDate: pgtype.Date{Time: startedAt, Valid: true},
 	}
+	pool := db.IpPool{ID: poolID, Name: "standard", WarmupSteps: []byte(`[{"day":1,"daily_cap":50},{"day":2,"daily_cap":100}]`)}
 	configs := &fakeBucket{}
-	schedules := &fakeSchedules{schedules: map[uuid.UUID]db.WarmupSchedule{
-		scheduleID: {ID: scheduleID, Name: "standard", Steps: []byte(`[{"day":1,"daily_cap":50},{"day":2,"daily_cap":100}]`)},
-	}}
-	journal := newJournal(t, &fakeStore{agentAddresses: []db.IpAddress{address}}, &fakeStreams{}, configs, &fakeBucket{}, schedules)
+	journal := newJournal(t, &fakeStore{agentAddresses: []db.IpAddress{address}, pool: pool}, &fakeStreams{}, configs, &fakeBucket{})
 
 	require.NoError(t, journal.PublishAgentConfig(context.Background(), agentID, 7))
 	payload, ok := configs.values[bus.AgentConfigKey(agentID)]
@@ -179,51 +181,51 @@ func TestPublishAgentConfigWritesAddressesWarmupAndGeneration(t *testing.T) {
 	assert.Equal(t, startedAt.UnixMilli(), ip.GetWarmupStartedAtUnixMs())
 	assert.Equal(t, uint64(12), ip.GetSentToday())
 	assert.Equal(t, "2026-01-02", ip.GetSentTodayDate())
-	require.NotNil(t, ip.GetWarmup())
+	require.NotNil(t, ip.GetWarmup(), "the address warms up on its pool's steps")
 	assert.Equal(t, "standard", ip.GetWarmup().GetName())
 	require.Len(t, ip.GetWarmup().GetSteps(), 2)
 	assert.Equal(t, uint64(100), ip.GetWarmup().GetSteps()[1].GetDailyCap())
 }
 
-func TestPublishAgentConfigGivesARelayPoolsAddressesNoWarmup(t *testing.T) {
-	agentID, poolID, scheduleID := uuid.New(), uuid.New(), uuid.New()
-	address := db.IpAddress{
-		ID: uuid.New(), IpAddress: netip.MustParseAddr("203.0.113.32"), Status: addressStatusActive,
-		PoolID: &poolID, WarmupScheduleID: &scheduleID,
-		WarmupStartedAt: pgtype.Timestamptz{Time: time.Date(2026, time.January, 2, 0, 0, 0, 0, time.UTC), Valid: true},
-	}
+func TestPublishAgentConfigGivesNoWarmupWithoutPoolSteps(t *testing.T) {
+	agentID, poolID := uuid.New(), uuid.New()
+	inPool := db.IpAddress{ID: uuid.New(), IpAddress: netip.MustParseAddr("203.0.113.32"), Status: addressStatusActive, PoolID: &poolID}
+	unplaced := db.IpAddress{ID: uuid.New(), IpAddress: netip.MustParseAddr("203.0.113.33"), Status: addressStatusProvisioning}
 	configs := &fakeBucket{}
-	store := &fakeStore{agentAddresses: []db.IpAddress{address}, pool: db.IpPool{ID: poolID, StreamType: streamTypeRelay}}
-	journal := newJournal(t, store, &fakeStreams{}, configs, &fakeBucket{}, nil)
+	store := &fakeStore{agentAddresses: []db.IpAddress{inPool, unplaced}, pool: db.IpPool{ID: poolID, Name: "warm"}}
+	journal := newJournal(t, store, &fakeStreams{}, configs, &fakeBucket{})
 
-	require.NoError(t, journal.PublishAgentConfig(context.Background(), agentID, 1), "the schedule is not even read")
+	require.NoError(t, journal.PublishAgentConfig(context.Background(), agentID, 1))
 	var config events.EdgeAgentConfig
 	require.NoError(t, proto.Unmarshal(configs.values[bus.AgentConfigKey(agentID)], &config))
-	require.Len(t, config.GetIps(), 1)
-	assert.Nil(t, config.GetIps()[0].GetWarmup(), "the agent treats the address as warm")
+	require.Len(t, config.GetIps(), 2)
+	assert.Nil(t, config.GetIps()[0].GetWarmup(), "a pool without steps sends without a cap")
+	assert.Nil(t, config.GetIps()[1].GetWarmup(), "an address in no pool has no warmup")
+	assert.Empty(t, config.GetIps()[1].GetPoolId())
 }
 
-func TestPublishAgentConfigRefusesToTreatAWarmingAddressAsWarm(t *testing.T) {
-	address := db.IpAddress{
-		ID: uuid.New(), IpAddress: netip.MustParseAddr("203.0.113.31"), Status: addressStatusProvisioning,
-		WarmupScheduleID: ptr(uuid.New()),
-	}
-	journal := newJournal(t, &fakeStore{agentAddresses: []db.IpAddress{address}}, &fakeStreams{}, &fakeBucket{}, &fakeBucket{}, nil)
+func TestPublishAgentConfigFailsOnUnreadableSteps(t *testing.T) {
+	poolID := uuid.New()
+	address := db.IpAddress{ID: uuid.New(), IpAddress: netip.MustParseAddr("203.0.113.34"), Status: addressStatusActive, PoolID: &poolID}
+	store := &fakeStore{agentAddresses: []db.IpAddress{address}, pool: db.IpPool{ID: poolID, WarmupSteps: []byte(`{"day":1}`)}}
+	journal := newJournal(t, store, &fakeStreams{}, &fakeBucket{}, &fakeBucket{})
+
 	err := journal.PublishAgentConfig(context.Background(), uuid.New(), 1)
-	require.ErrorIs(t, err, ErrWarmupScheduleUnavailable)
+
+	require.Error(t, err, "a warming address is never published as warm")
 }
 
 func TestRemoveAgentConfigDeletesTheEntry(t *testing.T) {
 	agentID := uuid.New()
 	configs := &fakeBucket{}
-	journal := newJournal(t, &fakeStore{}, &fakeStreams{}, configs, &fakeBucket{}, nil)
+	journal := newJournal(t, &fakeStore{}, &fakeStreams{}, configs, &fakeBucket{})
 	require.NoError(t, journal.RemoveAgentConfig(context.Background(), agentID))
 	assert.Equal(t, []string{bus.AgentConfigKey(agentID)}, configs.deleted)
 }
 
 func TestSuppressionProjectionUsesTheGlobalAndWorkspaceKeys(t *testing.T) {
 	global, tenant := &fakeBucket{}, &fakeBucket{}
-	journal := newJournal(t, &fakeStore{}, &fakeStreams{}, &fakeBucket{}, global, nil)
+	journal := newJournal(t, &fakeStore{}, &fakeStreams{}, &fakeBucket{}, global)
 	at := time.Date(2026, time.March, 4, 5, 6, 7, 0, time.UTC)
 	recipient := "user@example.test"
 
@@ -237,7 +239,7 @@ func TestSuppressionProjectionUsesTheGlobalAndWorkspaceKeys(t *testing.T) {
 	assert.Equal(t, at.UnixMilli(), globalValue.GetSuppressedAtUnixMs())
 
 	tenantID := uuid.New()
-	journal = newJournal(t, &fakeStore{}, &fakeStreams{}, &fakeBucket{}, tenant, nil)
+	journal = newJournal(t, &fakeStore{}, &fakeStreams{}, &fakeBucket{}, tenant)
 	require.NoError(t, journal.PublishSuppression(context.Background(), &tenantID, recipient, "complaint", 1, at))
 	tenantKey := bus.TenantSuppressionKey(tenantID, bus.SuppressionRecipientHash(recipient))
 	require.Contains(t, tenant.values, tenantKey)
@@ -247,18 +249,4 @@ func TestSuppressionProjectionUsesTheGlobalAndWorkspaceKeys(t *testing.T) {
 
 	require.NoError(t, journal.RemoveSuppression(context.Background(), &tenantID, recipient))
 	assert.Equal(t, []string{tenantKey}, tenant.deleted)
-}
-
-func TestPublishAgentConfigRejectsUnorderedWarmupSteps(t *testing.T) {
-	scheduleID := uuid.New()
-	address := db.IpAddress{
-		ID: uuid.New(), IpAddress: netip.MustParseAddr("203.0.113.32"), Status: addressStatusActive,
-		WarmupScheduleID: &scheduleID,
-	}
-	schedules := &fakeSchedules{schedules: map[uuid.UUID]db.WarmupSchedule{
-		scheduleID: {ID: scheduleID, Name: "broken", Steps: []byte(`[{"day":2,"daily_cap":100},{"day":1,"daily_cap":50}]`)},
-	}}
-	journal := newJournal(t, &fakeStore{agentAddresses: []db.IpAddress{address}}, &fakeStreams{}, &fakeBucket{}, &fakeBucket{}, schedules)
-	err := journal.PublishAgentConfig(context.Background(), uuid.New(), 1)
-	assert.ErrorContains(t, err, "ascending")
 }

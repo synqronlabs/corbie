@@ -184,3 +184,36 @@ func newDatabase(t *testing.T) *sql.DB {
 	require.Eventually(t, func() bool { return db.PingContext(ctx) == nil }, 30*time.Second, 500*time.Millisecond)
 	return db
 }
+
+// 00012 dates the warmup of an IP that was already active from when it was recorded, so warmup steps
+// added to its pool later do not ramp it again.
+func TestIntegrationPoolWarmupDatesActiveIPsFromWhenTheyWereRecorded(t *testing.T) {
+	ctx := context.Background()
+	db := newDatabase(t)
+	provider, err := migrations.NewProvider(db)
+	require.NoError(t, err)
+	_, err = provider.UpTo(ctx, 11)
+	require.NoError(t, err)
+
+	recorded := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
+	var agentID, poolID string
+	require.NoError(t, db.QueryRowContext(ctx,
+		`INSERT INTO edge_agents (name, status, credential_ref) VALUES ('edge-1', 'active', 'U1') RETURNING id`).Scan(&agentID))
+	require.NoError(t, db.QueryRowContext(ctx,
+		`INSERT INTO ip_pools (name, stream_type) VALUES ('pool', 'marketing') RETURNING id`).Scan(&poolID))
+	_, err = db.ExecContext(ctx, `INSERT INTO ip_addresses
+		(ip_address, agent_id, ptr_hostname, fcrdns_checked_at, pool_id, status, created_at)
+		VALUES ('203.0.113.1', $1, 'mta.example.test', now(), $2, 'active', $3),
+		       ('203.0.113.2', $1, 'mta.example.test', now(), $2, 'provisioning', $3)`, agentID, poolID, recorded)
+	require.NoError(t, err)
+
+	require.NoError(t, migrations.Up(ctx, db))
+
+	var active, provisioning sql.NullTime
+	require.NoError(t, db.QueryRowContext(ctx,
+		`SELECT warmup_started_at FROM ip_addresses WHERE ip_address = '203.0.113.1'`).Scan(&active))
+	require.NoError(t, db.QueryRowContext(ctx,
+		`SELECT warmup_started_at FROM ip_addresses WHERE ip_address = '203.0.113.2'`).Scan(&provisioning))
+	assert.True(t, recorded.Equal(active.Time))
+	assert.False(t, provisioning.Valid, "an IP that never sent starts its warmup when it becomes active")
+}

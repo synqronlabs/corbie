@@ -2,6 +2,9 @@ package ippool
 
 import (
 	"context"
+	"time"
+
+	"uuid"
 
 	"corbie.sh/controlplane/api"
 	"corbie.sh/controlplane/api/gen"
@@ -158,9 +161,11 @@ func (h *Handler) ListIPPools(ctx context.Context, params gen.ListIPPoolsParams)
 
 // CreateIPPool adds a pool in provisioning.
 func (h *Handler) CreateIPPool(ctx context.Context, req *gen.CreateIPPoolRequest) (gen.CreateIPPoolRes, error) {
-	pool, err := h.svc.CreatePool(ctx, PoolInput{
-		Name: req.Name, PoolType: string(req.PoolType), StreamType: string(req.StreamType),
-	})
+	in := PoolInput{Name: req.Name, StreamType: string(req.StreamType), WarmupSteps: warmupStepsInput(req.WarmupSteps)}
+	if weight, ok := req.Weight.Get(); ok {
+		in.Weight = new(int32(weight))
+	}
+	pool, err := h.svc.CreatePool(ctx, in)
 	if err != nil {
 		return api.Fail[gen.CreateIPPoolRes](ctx, h.errs, err), nil
 	}
@@ -191,7 +196,8 @@ func (h *Handler) GetIPPool(ctx context.Context, params gen.GetIPPoolParams) (ge
 // ReconcileIPPool moves a pool to the declared lifecycle state.
 func (h *Handler) ReconcileIPPool(ctx context.Context, req *gen.ReconcileIPPoolRequest, params gen.ReconcileIPPoolParams) (gen.ReconcileIPPoolRes, error) {
 	pool, err := h.svc.ReconcilePool(ctx, params.PoolID, PoolInput{
-		Name: req.Name, PoolType: string(req.PoolType), StreamType: string(req.StreamType), Status: string(req.Status),
+		Name: req.Name, StreamType: string(req.StreamType), Status: string(req.Status),
+		Weight: new(int32(req.Weight)), WarmupSteps: warmupStepsInput(req.WarmupSteps),
 	})
 	if err != nil {
 		return api.Fail[gen.ReconcileIPPoolRes](ctx, h.errs, err), nil
@@ -226,9 +232,14 @@ func (h *Handler) ListIPAddresses(ctx context.Context, params gen.ListIPAddresse
 	if err != nil {
 		return api.Fail[gen.ListIPAddressesRes](ctx, h.errs, err), nil
 	}
+	steps, err := h.poolSteps(ctx, poolID)
+	if err != nil {
+		return api.Fail[gen.ListIPAddressesRes](ctx, h.errs, err), nil
+	}
+	now := time.Now()
 	out := make([]gen.IPAddress, len(rows))
 	for i, row := range rows {
-		out[i] = toAPIAddress(row)
+		out[i] = toAPIAddress(row, steps, now)
 	}
 	res := &gen.ListIPAddressesOKHeaders{XTraceID: api.TraceID(ctx), Response: out}
 	if tokens.Next != "" {
@@ -243,10 +254,14 @@ func (h *Handler) CreateIPAddress(ctx context.Context, req *gen.CreateIPAddressR
 	if err != nil {
 		return api.Fail[gen.CreateIPAddressRes](ctx, h.errs, err), nil
 	}
+	steps, err := h.poolSteps(ctx, params.PoolID)
+	if err != nil {
+		return api.Fail[gen.CreateIPAddressRes](ctx, h.errs, err), nil
+	}
 	return &gen.IPAddressHeaders{
 		Location: gen.NewOptString("/v1/platform/ip-pools/" + params.PoolID.String() + "/ip-addresses/" + address.ID.String()),
 		XTraceID: api.TraceID(ctx),
-		Response: toAPIAddress(address),
+		Response: toAPIAddress(address, steps, time.Now()),
 	}, nil
 }
 
@@ -256,7 +271,11 @@ func (h *Handler) GetIPAddress(ctx context.Context, params gen.GetIPAddressParam
 	if err != nil {
 		return api.Fail[gen.GetIPAddressRes](ctx, h.errs, err), nil
 	}
-	return &gen.GetIPAddressOKHeaders{XTraceID: api.TraceID(ctx), Response: toAPIAddress(address)}, nil
+	steps, err := h.poolSteps(ctx, params.PoolID)
+	if err != nil {
+		return api.Fail[gen.GetIPAddressRes](ctx, h.errs, err), nil
+	}
+	return &gen.GetIPAddressOKHeaders{XTraceID: api.TraceID(ctx), Response: toAPIAddress(address, steps, time.Now())}, nil
 }
 
 // DeleteIPAddress removes an address that is not sending.
@@ -273,14 +292,11 @@ func (h *Handler) UpdateIPAddressStatus(ctx context.Context, req *gen.UpdateIPAd
 	if err != nil {
 		return api.Fail[gen.UpdateIPAddressStatusRes](ctx, h.errs, err), nil
 	}
-	return &gen.GetIPAddressOKHeaders{XTraceID: api.TraceID(ctx), Response: toAPIAddress(address)}, nil
-}
-
-// UpdateIPAddressReputationScore answers the contract's removed reputation-score operation: an IP's
-// reputation is measured from delivery outcomes, so there is no stored score to set.
-func (h *Handler) UpdateIPAddressReputationScore(ctx context.Context, _ *gen.UpdateIPAddressReputationScoreRequest, params gen.UpdateIPAddressReputationScoreParams) (gen.UpdateIPAddressReputationScoreRes, error) {
-	err := h.svc.SetAddressReputation(ctx, params.PoolID, params.IPAddressID)
-	return api.Fail[gen.UpdateIPAddressReputationScoreRes](ctx, h.errs, err), nil
+	steps, err := h.poolSteps(ctx, params.PoolID)
+	if err != nil {
+		return api.Fail[gen.UpdateIPAddressStatusRes](ctx, h.errs, err), nil
+	}
+	return &gen.GetIPAddressOKHeaders{XTraceID: api.TraceID(ctx), Response: toAPIAddress(address, steps, time.Now())}, nil
 }
 
 // ListDedicatedIPLeases returns one page of leases in workspace-slug order.
@@ -348,43 +364,56 @@ func addressInput(req *gen.CreateIPAddressRequest) AddressInput {
 	if value, ok := req.WarmupStartedAt.Get(); ok {
 		in.WarmupStartedAt = &value
 	}
-	in.WarmupStartRateDay = optFloat(req.WarmupStartRatePerDay)
-	in.WarmupMaxRateDay = optFloat(req.WarmupMaxRatePerDay)
-	if value, ok := req.WarmupDurationSeconds.Get(); ok {
-		in.WarmupDurationSecs = &value
-	}
-	if value, ok := req.MaxConcurrency.Get(); ok {
-		in.MaxConcurrency = &value
-	}
 	return in
 }
 
-func optFloat(value gen.OptFloat64) *float64 {
-	if v, ok := value.Get(); ok {
-		return &v
+// warmupStepsInput is a request's steps as the service takes them; absent or null is none.
+func warmupStepsInput(value gen.OptNilWarmupSteps) []WarmupStep {
+	if !value.Set || value.Null {
+		return nil
 	}
-	return nil
+	steps := make([]WarmupStep, len(value.Value))
+	for i, step := range value.Value {
+		steps[i] = WarmupStep{Day: step.Day, DailyCap: step.DailyCap}
+	}
+	return steps
 }
 
-// toAPIPool is a pool as the API shows it. A pool is dedicated exactly when it has a lease.
+// poolSteps reads the warmup steps of the pool an address operation names.
+func (h *Handler) poolSteps(ctx context.Context, poolID uuid.UUID) ([]WarmupStep, error) {
+	pool, err := h.svc.GetPool(ctx, poolID)
+	if err != nil {
+		return nil, err
+	}
+	return decodeWarmupSteps(pool.WarmupSteps)
+}
+
+// toAPIPool is a pool as the API shows it.
 func (h *Handler) toAPIPool(ctx context.Context, pool db.IpPool) (gen.IPPool, error) {
-	poolType, err := h.svc.PoolType(ctx, pool.ID)
+	dedicated, err := h.svc.Dedicated(ctx, pool.ID)
 	if err != nil {
 		return gen.IPPool{}, err
 	}
-	return gen.IPPool{
+	steps, err := decodeWarmupSteps(pool.WarmupSteps)
+	if err != nil {
+		return gen.IPPool{}, err
+	}
+	out := gen.IPPool{
 		ID:         pool.ID,
 		Name:       pool.Name,
-		PoolType:   gen.IPPoolPoolType(poolType),
 		StreamType: gen.IPPoolStreamType(pool.StreamType),
 		Status:     gen.IPPoolStatus(pool.Status),
-	}, nil
+		Weight:     gen.IPPoolWeight(pool.Weight),
+		Dedicated:  dedicated,
+	}
+	for _, step := range steps {
+		out.WarmupSteps = append(out.WarmupSteps, gen.WarmupStep{Day: step.Day, DailyCap: step.DailyCap})
+	}
+	return out, nil
 }
 
-// toAPIAddress is an address as the API shows it. The stored per-address reputation and the old
-// per-IP warmup parameters are gone: reputation is measured, and warmup comes from the schedule, so
-// the fields the contract still requires carry zero.
-func toAPIAddress(address db.IpAddress) gen.IPAddress {
+// toAPIAddress is an address as the API shows it, with its cap on the day of now.
+func toAPIAddress(address db.IpAddress, steps []WarmupStep, now time.Time) gen.IPAddress {
 	out := gen.IPAddress{
 		ID:        address.ID,
 		IPAddress: address.IpAddress.String(),
@@ -397,6 +426,11 @@ func toAPIAddress(address db.IpAddress) gen.IPAddress {
 		out.WarmupStartedAt.SetTo(address.WarmupStartedAt.Time.UTC())
 	} else {
 		out.WarmupStartedAt.SetToNull()
+	}
+	if dailyCap, capped := warmupDailyCap(steps, address.WarmupStartedAt, now); capped {
+		out.WarmupDailyCap.SetTo(dailyCap)
+	} else {
+		out.WarmupDailyCap.SetToNull()
 	}
 	return out
 }

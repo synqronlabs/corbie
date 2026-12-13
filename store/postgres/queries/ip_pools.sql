@@ -1,8 +1,8 @@
 -- name: CreateIPPool :one
 -- A pool starts provisioning: the scheduler activates it once its stream and consumer exist
 -- (core/docs/design/delivery.md, "Pools and queues").
-INSERT INTO ip_pools (name, stream_type, weight)
-VALUES ($1, $2, $3)
+INSERT INTO ip_pools (name, stream_type, weight, warmup_steps)
+VALUES (sqlc.arg('name'), sqlc.arg('stream_type'), sqlc.arg('weight'), sqlc.narg('warmup_steps'))
 RETURNING *;
 
 -- name: ReconcileIPPool :one
@@ -16,13 +16,14 @@ WITH existing AS MATERIALIZED (
     WHERE pools.id = sqlc.arg('id')
     FOR UPDATE
 )
-INSERT INTO ip_pools (id, name, stream_type, status, weight)
+INSERT INTO ip_pools (id, name, stream_type, status, weight, warmup_steps)
 SELECT
     sqlc.arg('id'),
     sqlc.arg('name')::varchar,
     sqlc.arg('stream_type')::varchar,
     sqlc.arg('status')::varchar,
-    sqlc.arg('weight')::integer
+    sqlc.arg('weight')::integer,
+    sqlc.narg('warmup_steps')::jsonb
 WHERE (
     NOT EXISTS (SELECT 1 FROM existing)
     AND sqlc.arg('status')::varchar = 'provisioning'
@@ -57,7 +58,8 @@ ON CONFLICT (id) DO UPDATE
 SET name = EXCLUDED.name,
     stream_type = EXCLUDED.stream_type,
     status = EXCLUDED.status,
-    weight = EXCLUDED.weight
+    weight = EXCLUDED.weight,
+    warmup_steps = EXCLUDED.warmup_steps
 WHERE EXISTS (SELECT 1 FROM existing)
 RETURNING *;
 

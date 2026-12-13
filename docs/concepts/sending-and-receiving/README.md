@@ -118,4 +118,4 @@ curl -sS -X POST "@@CONTROL_PLANE_BASE_URL@@/v1/tenants/acme-prod/listeners" \
 - [Outbound Submission](outbound-submission.md): Connect over STARTTLS, authenticate with listener credentials, and understand message validation and Bcc handling.
 - [High-Performance SMTP Extensions](smtp-extensions.md): Use CHUNKING (BDAT), BINARYMIME, DELIVERBY deadlines, REQUIRETLS, DSN, and PIPELINING.
 - [Inbound Mail (MTA Listeners)](inbound-mta.md): Receive mail from the Internet with per-recipient routing contexts, SPF/DKIM/DMARC verification, and Rspamd scanning.
-- [IP Pools & Outbound Delivery](ip-pools.md): Understand shared transactional/marketing pools, dedicated IP leases, delivery from edge agents, warmup schedules, and retry backoff.
+- [IP Pools & Outbound Delivery](ip-pools.md): Understand shared transactional/marketing pools, dedicated IP leases, delivery from edge agents, IP warmup, and retry backoff.
