@@ -82,7 +82,12 @@ func (s *session) resolveRoutingDecision(ctx context.Context, headers mail.Heade
 		ListenerDisplayName: s.listener.DisplayName, TenantID: s.tenantID, TenantSlug: slug,
 		MessageRef: messageRef, HeaderBytes: headerBytes, BodyType: string(s.bodyType),
 		MailFrom: s.from, RcptTo: append([]string(nil), s.to...), Headers: headers,
-		Session:    mailfacts.Session{RemoteAddr: remoteAddr(s.conn), TLSActive: s.conn != nil && s.conn.TLS() != nil, TLSVersion: tlsVersion(s.conn)},
+		Session: mailfacts.Session{
+			RemoteAddr: remoteAddr(s.conn),
+			TLSActive:  s.conn != nil && s.conn.TLS() != nil,
+			TLSVersion: tlsVersion(s.conn),
+			EHLOName:   ehloName(s.conn),
+		},
 		ReceivedAt: time.Now().UTC(),
 	}
 	var sets recipientsets.Source

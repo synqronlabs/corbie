@@ -1571,6 +1571,14 @@ func localAddr(conn *ravenserver.Conn) string {
 	return conn.LocalAddr().String()
 }
 
+// ehloName is the name the client gave in HELO or EHLO.
+func ehloName(conn *ravenserver.Conn) string {
+	if conn == nil {
+		return ""
+	}
+	return strings.TrimSpace(conn.Hostname)
+}
+
 func tlsVersion(conn *ravenserver.Conn) string {
 	if conn == nil || conn.TLS() == nil {
 		return ""

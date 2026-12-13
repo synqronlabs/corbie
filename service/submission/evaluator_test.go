@@ -122,3 +122,20 @@ func TestRoutingInfrastructureFaultIsAnError(t *testing.T) {
 	_, err = scriptSession(nil).resolveRoutingDecision(context.Background(), nil, "ref", 10)
 	require.ErrorIs(t, err, errScriptRouterUnavailable)
 }
+
+func TestScriptSeesTheClientEHLOName(t *testing.T) {
+	conn, cleanup := newAuthenticatedSubmissionTestConn(t)
+	defer cleanup()
+	conn.Hostname = " client.example.test "
+	session := scriptSession(routingtest.Script(t, listenerType, `function handle(mail, corbie)
+  return corbie.reject{ text = "ehlo=" .. mail.session.ehlo_name }
+end`, nil))
+	session.conn = conn
+
+	decision, err := session.resolveRoutingDecision(context.Background(), nil, "ref", 10)
+	require.NoError(t, err)
+	result, err := resolveTerminalAction(decision)
+	require.NoError(t, err)
+	require.NotNil(t, result.smtpError)
+	assert.Equal(t, "ehlo=client.example.test", result.smtpError.Message)
+}
