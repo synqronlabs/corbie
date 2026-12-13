@@ -56,7 +56,7 @@ Because the decision is ordinary code, ordering is control flow: an `if` that re
 - **Declared resources only.** Every relay, archive, template, forward destination, pool, endpoint, or recipient set a script names is declared once in `local deps = { … }`. Corbie checks ownership and readiness when you save and again when you publish, and refuses an undeclared name at run time.
 - **Platform rules still hold.** Forwarding requires an aligned DKIM pass, inbound header edits never touch DKIM-signed headers, auto-replies keep their anti-loop safeguards, and reject or defer codes stay in range. A script cannot opt out of any of them.
 - **Faults fail safe.** A runtime error, the 1 s time budget, or the 8 MiB memory limit discards the staged intents. An MTA listener then answers `451` so the sender retries and no mail is lost; a submission listener delivers through the shared pool. A failure on Corbie's side also answers `451`.
-- **Revisions, not edits.** Saving creates a draft; only publishing changes what is live, and every publish is audited with a source diff. Roll back to any earlier live revision in one step.
+- **Revisions, not edits.** Saving creates a draft; only publishing changes what is live, and every publish that changes the live revision is audited with a source diff. Roll back to any earlier live revision in one step.
 
 ## Explore routing scripts
 

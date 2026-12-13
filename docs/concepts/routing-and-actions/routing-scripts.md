@@ -85,7 +85,7 @@ Header values, reject and defer text, and object keys are re-checked after the s
 corbie.log("score " .. mail.verdicts.score .. " from " .. mail.sender.domain)
 ```
 
-Each call adds one line (up to 8 lines of 256 bytes per call, line breaks escaped) to the message's `accepted` event on the listener's [Client Notification Stream](../webhooks-and-events/client-notification-stream.md), under `routing_decision.log`. Lines are kept even when the script faults, which is how you find out why a message took the default. Simulation shows them too. An MTA fault defers the message, so it has no `accepted` event; its log lines arrive in a `fault` event instead.
+Each call adds one line (at most 8 lines of 256 bytes, line breaks escaped; after the eighth, Corbie adds one final `log limit reached` line and ignores later calls) to the message's `accepted` event on the listener's [Client Notification Stream](../webhooks-and-events/client-notification-stream.md), under `routing_decision.log`. Lines are kept even when the script faults, which is how you find out why a message took the default. Simulation shows them too. An MTA fault defers the message, so it has no `accepted` event; its log lines arrive in a `fault` event instead.
 
 ## Calling your service with `corbie.http`
 
@@ -116,7 +116,7 @@ The URL is always the endpoint's own; the script chooses the method, query, body
 
 | What happened | Outcome |
 | --- | --- |
-| Runtime error, 1 s time limit, 8 MiB memory limit, an undeclared name, an invalid argument, a second terminal | The staged effects are discarded. An MTA listener answers `451` and the sender retries, so mail is delayed rather than lost, and publishes a `fault` event with the fault, its line, and the script's log lines (at most one per revision per minute). A submission listener delivers through the shared pool, and the `accepted` event reports the fault and its line. |
+| Runtime error, 1 s time limit, 8 MiB memory limit, an undeclared name, an invalid argument, a second terminal | The staged effects are discarded. An MTA listener answers `451` and the sender retries, so mail is delayed rather than lost, and publishes a `fault` event with the fault, its line, and the script's log lines (at most one per revision per minute from each MTA replica). A submission listener delivers through the shared pool, and the `accepted` event reports the fault and its line. |
 | A non-terminal effect fails its check (a forward without an aligned DKIM pass, an edit to a signed header, a destination that stopped being usable) | That effect is skipped and reported; the terminal still runs. |
 | A failure on Corbie's side | `451`; the sender retries. |
 
@@ -130,13 +130,13 @@ Scripts are kept as numbered revisions. On the dashboard, open a listener's **Ro
 
 | Step | API | Scope |
 | --- | --- | --- |
-| Save a draft (compiled and checked; kept even with errors, which are reported with line and column) | `POST …/script/revisions` | `rules.write` |
+| Save a draft (compiled and checked; kept even with errors, which are reported with their line, and their column when known) | `POST …/script/revisions` | `rules.write` |
 | Simulate a saved revision against a message you describe, with stubbed HTTP responses | `POST …/script/revisions/{rev}/simulate` | `rules.read` |
 | Publish a draft without errors | `POST …/script/revisions/{rev}/publish` | `rules.publish` |
 | Roll back to a revision that was live before | `POST …/script/rollback` | `rules.publish` |
 | Remove the live script, keeping its revisions | `DELETE …/script` | `rules.publish` |
 
-Publishing takes effect within 30 seconds and is recorded in the audit log with a diff. Removing the script returns the listener to its default: a submission listener delivers through the shared pool, and an **MTA listener drops every message it accepts**, so publish a replacement first if mail should keep flowing. The removed revision stays in the history, and rolling back to it restores it. Simulation never sends mail or calls your endpoints.
+Publishing takes effect within 30 seconds, and every publish or rollback that changes the live revision is recorded in the audit log with a diff. Publishing the revision that is already live changes nothing and records nothing. Removing the script returns the listener to its default: a submission listener delivers through the shared pool, and an **MTA listener drops every message it accepts**, so publish a replacement first if mail should keep flowing. The removed revision stays in the history, and rolling back to it restores it. Simulation never sends mail or calls your endpoints.
 
 The same loop from code saves the `corbie.http` script above, simulates it with the risk service stubbed to answer `block`, and publishes only when the draft is clean:
 

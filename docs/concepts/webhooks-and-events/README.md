@@ -8,8 +8,8 @@ sidebar:
 
 Corbie connects to your application in two directions:
 
-1. **[Client Notification Stream](client-notification-stream.md) (Corbie to you, durable):** a pull-based event stream per listener, read over `wss://` with the listener's credential. Every accepted message publishes an `accepted` event, inbound ones with a signed link to the raw `.eml`, and every delivery attempt publishes an `attempt` event.
-2. **[Webhook endpoints and `corbie.http`](webhooks.md) (a routing script asks you, synchronous):** a routing script calls one of your registered HTTPS endpoints while a message is being received, and uses the answer to decide what happens to it. Requests are HMAC-SHA256 signed.
+1. **[Client Notification Stream](client-notification-stream.md) (Corbie to you, durable):** a pull-based event stream per listener, read over `wss://` with the listener's credential. When notifications are enabled on the listener, an accepted message publishes an `accepted` event (inbound ones with a signed link to the raw `.eml`; on Submission listeners, none for a recipient suppressed at acceptance), and each delivery attempt publishes `attempt` events.
+2. **[Webhook endpoints and `corbie.http`](webhooks.md) (a routing script asks you, synchronous):** a routing script calls one of your registered HTTPS endpoints while a message is being received, and uses the answer to decide what happens to it. Requests are HMAC-SHA256 signed, except to an endpoint with a stored third-party credential, which receives that credential instead.
 
 ## Choosing between them
 
@@ -19,7 +19,7 @@ Corbie connects to your application in two directions:
 | **Direction** | Your workers pull and `Ack` events | Corbie calls your HTTPS URL during `DATA` |
 | **Needs a public URL?** | **No**: works behind NAT, in private networks, and on laptops | **Yes** |
 | **Durability** | Kept 24 hours, redelivered until acknowledged | One attempt per call, bounded by an 800 ms ceiling |
-| **Authentication** | The listener's credential | `X-Corbie-Signature` HMAC-SHA256 |
+| **Authentication** | The listener's credential | `X-Corbie-Signature` HMAC-SHA256, or the endpoint's stored credential |
 | **Scaling** | Connections sharing a credential share the work queue | Your ingress |
 
 To receive inbound mail in your application, use the stream. To let your service accept, reject, defer, or tag a message as it arrives, use `corbie.http`.

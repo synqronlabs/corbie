@@ -11,7 +11,7 @@ A routing script on an **MTA Listener** (`listener_type: "mta"`) runs once for *
 
 | Effect | Terminal? | Purpose |
 | --- | --- | --- |
-| `corbie.archive:s3{ ref = "…", key = "….eml" }` | No | Write the raw `.eml` to one of your S3-compatible storage integrations. |
+| `corbie.archive:s3{ ref = "…", key = "….eml" }` | No | Write the message as Corbie emits it, as an `.eml`, to one of your S3-compatible storage integrations: the received message with Corbie's `Authentication-Results` header prepended and the script's header edits applied. |
 | `corbie.forward:smtp{ ref = "…" }` | No | Forward a copy to a verified address, preserving DKIM and adding ARC and SRS. |
 | `corbie.header:set/append/remove` | No | Tag the message for whatever receives it next, without breaking DKIM. |
 | `corbie.relay:smtp{ ref = "…", pool = "…" }` | **Yes** | Relay to one of your SMTP servers (for example Google Workspace or Microsoft 365). |

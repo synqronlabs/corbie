@@ -121,7 +121,7 @@ At most 8 non-terminal effects and 16 header operations per call.
 | Time per call | 1 s |
 | Time per inbound message, across recipients | 2 s |
 | Memory per call | 8 MiB |
-| `corbie.log` lines per call | 8, each at most 256 bytes |
+| `corbie.log` lines per call | 8, each at most 256 bytes, then one `log limit reached` line |
 | `corbie.http` calls per call | 2 |
 | `corbie.http` timeout | 100 ms by default, at most 800 ms |
 | `corbie.http` request body / response body | 32 KiB / 64 KiB |

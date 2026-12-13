@@ -20,11 +20,11 @@ Every endpoint URL must:
 - Never resolve to loopback (`127.0.0.0/8`, `::1`), private RFC 1918/4193 ranges, link-local, or cloud metadata ranges (checked at configuration time and again at connection time, after resolving).
 - Answer directly: HTTP `3xx` redirects are never followed.
 
-A script chooses the method, query parameters, body (up to 32 KiB), and a small set of request headers (`accept`, `accept-language`, `content-type`, `idempotency-key`, and `x-*` names other than `x-corbie-*`). It can never change the URL, and it never sees the signing secret.
+A script chooses the method, query parameters, body (up to 32 KiB), and a small set of request headers (`accept`, `accept-language`, `content-type`, `idempotency-key`, and `x-*` names other than `x-corbie-*`). It cannot change the endpoint's scheme, host, or path: query parameters from the script are added to the endpoint URL's query string, which Corbie re-encodes with the parameters sorted by name, and that target is what is requested and signed. The script never sees the signing secret.
 
 ## What a call looks like
 
-Each `corbie.http` call is one signed request, made while the SMTP client waits:
+Each `corbie.http` call is one request, made while the SMTP client waits. Unless the endpoint has a [stored credential](#calling-a-third-party-api), the request is signed and carries these headers:
 
 | Header | Example | Meaning |
 | --- | --- | --- |

@@ -5,11 +5,13 @@ sidebar:
   order: 4
 ---
 
-`accepted` events on the [Client Notification Stream](client-notification-stream.md) use the v1 JSON payload below for both listener types; only MTA listeners carry the `raw_email` block.
+`accepted` events on the [Client Notification Stream](client-notification-stream.md) use the v1 JSON payload below for both listener types. MTA events carry a populated `raw_email` block; Submission events carry an empty one, so test its fields rather than its presence.
 
 Rather than stuffing multi-megabyte attachments into JSON bodies, Corbie delivers structured metadata, decoded headers, and a **`raw_email` access block** containing a signed, single-message `Bearer` JWT so your workers can stream the original `.eml` bytes on demand.
 
 ## Example `accepted` payload
+
+An event from an MTA listener. The identifiers, digest, and token are illustrative.
 
 ```json
 {
@@ -18,8 +20,8 @@ Rather than stuffing multi-megabyte attachments into JSON bodies, Corbie deliver
   "listener_id": "01958f12-4b00-7e00-8a00-556677889900",
   "message_ref": "01958f45-11f0-7a10-9c00-abcdef654321",
   "attempt": 1,
-  "accepted_at_utc": 1760544100,
-  "occurred_at_utc": 1760544101,
+  "accepted_at_utc": 1792080100,
+  "occurred_at_utc": 1792080101,
   "routing_decision": {
     "terminal_action": "TERMINAL_ACTION_TYPE_RELAY",
     "used_listener_default": false,
@@ -47,13 +49,14 @@ Rather than stuffing multi-megabyte attachments into JSON bodies, Corbie deliver
     "from": ["Pat Taylor <customer@sender.org>"],
     "to": ["Acme Support <support@acme.com>"],
     "message_id": "<9f8a7b6c@sender.org>",
-    "date": "Thu, 16 Oct 2026 16:01:40 +0000"
+    "date": "Thu, 15 Oct 2026 16:01:40 +0000"
   },
   "headers": [
+    { "name": "Authentication-Results", "value": "@@SMTP_MTA_HOST@@; spf=pass smtp.mailfrom=sender.org; dkim=pass header.d=sender.org; dmarc=pass header.from=sender.org" },
     { "name": "Content-Type", "value": "multipart/mixed; boundary=\"bcaec5\"" },
-    { "name": "Date", "value": "Thu, 16 Oct 2026 16:01:40 +0000" },
+    { "name": "Date", "value": "Thu, 15 Oct 2026 16:01:40 +0000" },
     { "name": "From", "value": "Pat Taylor <customer@sender.org>" },
-    { "name": "Message-ID", "value": "<9f8a7b6c@sender.org>" },
+    { "name": "Message-Id", "value": "<9f8a7b6c@sender.org>" },
     { "name": "Subject", "value": "Question about invoice #2049" },
     { "name": "To", "value": "Acme Support <support@acme.com>" }
   ],
@@ -61,9 +64,9 @@ Rather than stuffing multi-megabyte attachments into JSON bodies, Corbie deliver
     "url": "@@RAW_EMAIL_BASE_URL@@/messages/01958f45-1200-7a10-9c00-abcdef123456.eml",
     "token_type": "Bearer",
     "access_token": "<single-message JWT>",
-    "expires_at_utc": 1760634101,
+    "expires_at_utc": 1792170101,
     "size_bytes": 48290,
-    "sha256_hex": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "sha256_hex": "303676b0417dfa12ed5435f5b881277a45e887a6ab8b5ad38296fafc53a080f2",
     "content_type": "multipart/mixed"
   }
 }
@@ -71,12 +74,12 @@ Rather than stuffing multi-megabyte attachments into JSON bodies, Corbie deliver
 
 ## Downloading and verifying the raw `.eml` message
 
-On MTA listeners, both `headers[]` and the downloadable `.eml` include an `Authentication-Results` header prepended by the receiving MTA. Its authserv-id is the listener's `smtp_mta.domain` (for example `@@SMTP_SUBMISSION_HOST@@`), and it reports exactly the SPF, DKIM, DMARC, and ARC verdicts the routing script saw in `mail.auth`. Only that authserv-id is authoritative; any `Authentication-Results` header already present in the message came from an earlier hop.
+On MTA listeners, both `headers[]` and the downloadable `.eml` include an `Authentication-Results` header prepended by the receiving MTA. Its authserv-id is the installation's `smtp_mta.domain` (for example `@@SMTP_MTA_HOST@@`), and it reports exactly the SPF, DKIM, DMARC, and ARC verdicts the routing script saw in `mail.auth`. Only that authserv-id is authoritative; any `Authentication-Results` header already present in the message came from an earlier hop.
 
 The `raw_email` block is populated on **MTA listener** `accepted` events:
 
 - **Scoped to a single message:** The `access_token` is an HS256 JWT bound strictly to `(tenant_id, listener_id, task_id, sha256_hex)`. It cannot be used to read any other message.
-- **25-hour lifetime:** By default the token lives 25 hours (the operator of your installation can change it), deliberately longer than the 24-hour notification stream retention, so a worker catching up on a backlog can still download the raw message.
+- **25-hour lifetime:** By default the token lives 25 hours, which is also the minimum: the operator of your installation can raise it but not shorten it. It is deliberately longer than the 24-hour notification stream retention, so a worker catching up on a backlog can still download the raw message.
 - **Integrity check:** Always verify that the downloaded byte stream matches `raw_email.sha256_hex`. The first-party mail SDKs download, verify the declared size and SHA-256 digest, and parse the message in one call.
 
 ```ts title="TypeScript (@corbie-js/mail/mime)"

@@ -36,9 +36,9 @@ When enabled, a listener publishes three event kinds under its subject namespace
 
 | Subject suffix | Event kind | When it is published | Includes `raw_email` JWT? |
 | --- | --- | --- | --- |
-| `tenant.<tenant_id>.listener.<listener_id>.events.accepted` | **`accepted`** | Immediately when a Submission or MTA listener accepts a message and its routing script resolves (even if the terminal action is `DROP`). | **Yes** on MTA listeners (~25h TTL); empty on Submission listeners |
-| `tenant.<tenant_id>.listener.<listener_id>.events.attempt` | **`attempt`** | Whenever any delivery channel completes a delivery attempt (`delivered`, `deferred`, `failed`, `expired`, `suppressed`). | Never |
-| `tenant.<tenant_id>.listener.<listener_id>.events.fault` | **`fault`** | When an MTA listener's routing script faults. The message is deferred with `451` and the sender retries, so there is no `accepted` event; this one explains why. At most one per script revision per minute, with a count of the faults it stands for. | Never |
+| `tenant.<tenant_id>.listener.<listener_id>.events.accepted` | **`accepted`** | Immediately when a Submission or MTA listener accepts a message and its routing script resolves (even if the terminal action is `DROP`). On Submission listeners there is one per recipient, and none for a recipient suppressed when the message is accepted. | **Yes** on MTA listeners (~25h TTL); empty on Submission listeners |
+| `tenant.<tenant_id>.listener.<listener_id>.events.attempt` | **`attempt`** | When a delivery channel starts an attempt (`attempted`) and again when it finishes (`delivered`, `deferred`, `failed`, or `expired`; SMTP also reports `suppressed`). | Never |
+| `tenant.<tenant_id>.listener.<listener_id>.events.fault` | **`fault`** | When an MTA listener's routing script faults. The message is deferred with `451` and the sender retries, so there is no `accepted` event; this one explains why. At most one per script revision per minute from each MTA replica, with `suppressed_faults` counting the same-revision faults that replica did not report since its previous event. | Never |
 
 MTA `accepted` payloads include the listener's `Authentication-Results` header in `headers[]` and in the raw `.eml` downloaded through `raw_email`; `raw_email.sha256_hex` covers that exact copy.
 
@@ -94,7 +94,7 @@ When an inbound message's routing script triggers several effects (for example, 
    ```json title="Response"
    {
      "enabled": true,
-     "subject": "tenant.01958f00-1111-7000-8000-abcdef012345.listener.01958f10-3a00-7d12-9b11-001122334455.events.*",
+     "subject": "tenant.01958f00-1111-7000-8000-abcdef012345.listener.01958f10-3a00-7d12-9b11-001122334455.events.>",
      "consumer": "notify-01958f10-3a00-7d12-9b11-001122334455"
    }
    ```
