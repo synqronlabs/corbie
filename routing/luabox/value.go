@@ -55,35 +55,10 @@ func appendValue(out []byte, v any, depth int) ([]byte, error) {
 	if depth > maxDecodeDepth {
 		return nil, fmt.Errorf("encode sandbox value: nested deeper than %d", maxDecodeDepth)
 	}
+	if encoded, ok := appendScalar(out, v); ok {
+		return encoded, nil
+	}
 	switch value := v.(type) {
-	case nil:
-		return append(out, tagNil), nil
-	case bool:
-		if value {
-			return append(out, tagTrue), nil
-		}
-		return append(out, tagFalse), nil
-	case int:
-		return appendInt(out, int64(value)), nil
-	case int32:
-		return appendInt(out, int64(value)), nil
-	case int64:
-		return appendInt(out, value), nil
-	case uint32:
-		return appendInt(out, int64(value)), nil
-	case uint64:
-		if value > math.MaxInt64 {
-			return appendFloat(out, float64(value)), nil
-		}
-		return appendInt(out, int64(value)), nil
-	case float32:
-		return appendFloat(out, float64(value)), nil
-	case float64:
-		return appendFloat(out, value), nil
-	case string:
-		return appendString(append(out, tagString), value), nil
-	case []byte:
-		return appendString(append(out, tagString), string(value)), nil
 	case []string:
 		out = binary.LittleEndian.AppendUint32(append(out, tagArray), uint32(len(value))) // #nosec G115 -- bounded length
 		for _, item := range value {
@@ -104,25 +79,65 @@ func appendValue(out []byte, v any, depth int) ([]byte, error) {
 		for key, item := range value {
 			converted[key] = item
 		}
-		return appendValue(out, converted, depth)
+		return appendMap(out, converted, depth)
 	case map[string]any:
-		keys := make([]string, 0, len(value))
-		for key := range value {
-			keys = append(keys, key)
-		}
-		sort.Strings(keys)
-		out = binary.LittleEndian.AppendUint32(append(out, tagMap), uint32(len(keys))) // #nosec G115 -- bounded length
-		var err error
-		for _, key := range keys {
-			out = appendString(append(out, tagString), key)
-			if out, err = appendValue(out, value[key], depth+1); err != nil {
-				return nil, err
-			}
-		}
-		return out, nil
+		return appendMap(out, value, depth)
 	default:
 		return nil, fmt.Errorf("encode sandbox value: unsupported type %T", v)
 	}
+}
+
+// appendScalar encodes v if it is a nil, boolean, number, or string, and reports whether it was.
+func appendScalar(out []byte, v any) ([]byte, bool) {
+	switch value := v.(type) {
+	case nil:
+		return append(out, tagNil), true
+	case bool:
+		if value {
+			return append(out, tagTrue), true
+		}
+		return append(out, tagFalse), true
+	case int:
+		return appendInt(out, int64(value)), true
+	case int32:
+		return appendInt(out, int64(value)), true
+	case int64:
+		return appendInt(out, value), true
+	case uint32:
+		return appendInt(out, int64(value)), true
+	case uint64:
+		if value > math.MaxInt64 {
+			return appendFloat(out, float64(value)), true
+		}
+		return appendInt(out, int64(value)), true
+	case float32:
+		return appendFloat(out, float64(value)), true
+	case float64:
+		return appendFloat(out, value), true
+	case string:
+		return appendString(append(out, tagString), value), true
+	case []byte:
+		return appendString(append(out, tagString), string(value)), true
+	}
+	return out, false
+}
+
+// appendMap encodes a map with its keys in sorted order, so equal maps encode alike.
+func appendMap(out []byte, value map[string]any, depth int) ([]byte, error) {
+	keys := make([]string, 0, len(value))
+	for key := range value {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	out = binary.LittleEndian.AppendUint32(append(out, tagMap), uint32(len(keys))) // #nosec G115 -- bounded length
+	var err error
+	for _, key := range keys {
+		out = appendString(append(out, tagString), key)
+		if out, err = appendValue(out, value[key], depth+1); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
 }
 
 func appendInt(out []byte, v int64) []byte {
@@ -182,43 +197,51 @@ func decodeValue(data []byte, depth int) (any, []byte, error) {
 		}
 		return s, rest, nil
 	case tagArray:
-		n, rest, err := decodeCount(data)
-		if err != nil {
-			return nil, nil, err
-		}
-		items := make([]any, 0, min(n, len(rest)))
-		for range n {
-			var item any
-			if item, rest, err = decodeValue(rest, depth+1); err != nil {
-				return nil, nil, err
-			}
-			items = append(items, item)
-		}
-		return items, rest, nil
+		return decodeArray(data, depth)
 	case tagMap:
-		n, rest, err := decodeCount(data)
-		if err != nil {
-			return nil, nil, err
-		}
-		entries := make(map[string]any, min(n, len(rest)))
-		for range n {
-			var key, item any
-			if key, rest, err = decodeValue(rest, depth+1); err != nil {
-				return nil, nil, err
-			}
-			name, ok := key.(string)
-			if !ok {
-				return nil, nil, fmt.Errorf("%w: map key is %T", errMalformedValue, key)
-			}
-			if item, rest, err = decodeValue(rest, depth+1); err != nil {
-				return nil, nil, err
-			}
-			entries[name] = item
-		}
-		return entries, rest, nil
+		return decodeMap(data, depth)
 	default:
 		return nil, nil, fmt.Errorf("%w: unknown tag %q", errMalformedValue, tag)
 	}
+}
+
+func decodeArray(data []byte, depth int) (any, []byte, error) {
+	n, rest, err := decodeCount(data)
+	if err != nil {
+		return nil, nil, err
+	}
+	items := make([]any, 0, min(n, len(rest)))
+	for range n {
+		var item any
+		if item, rest, err = decodeValue(rest, depth+1); err != nil {
+			return nil, nil, err
+		}
+		items = append(items, item)
+	}
+	return items, rest, nil
+}
+
+func decodeMap(data []byte, depth int) (any, []byte, error) {
+	n, rest, err := decodeCount(data)
+	if err != nil {
+		return nil, nil, err
+	}
+	entries := make(map[string]any, min(n, len(rest)))
+	for range n {
+		var key, item any
+		if key, rest, err = decodeValue(rest, depth+1); err != nil {
+			return nil, nil, err
+		}
+		name, ok := key.(string)
+		if !ok {
+			return nil, nil, fmt.Errorf("%w: map key is %T", errMalformedValue, key)
+		}
+		if item, rest, err = decodeValue(rest, depth+1); err != nil {
+			return nil, nil, err
+		}
+		entries[name] = item
+	}
+	return entries, rest, nil
 }
 
 func decodeCount(data []byte) (int, []byte, error) {

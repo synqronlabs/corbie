@@ -579,6 +579,10 @@ func hostGet(ctx context.Context, module api.Module, pathPtr, pathLen, out, capa
 	return inv.deliver(module.Memory(), data, out, capacity)
 }
 
+// hostCall is the corbie.call import. The guest declares it with exactly these parameters
+// (guest/shim.c), so they cannot be grouped.
+//
+//nolint:revive,nolintlint // argument-limit, run only by the limits check: the WebAssembly import fixes the parameters.
 func hostCall(ctx context.Context, module api.Module, opPtr, opLen, argsPtr, argsLen, out, capacity uint32) int32 {
 	inv := invocationFrom(ctx)
 	mem := module.Memory()

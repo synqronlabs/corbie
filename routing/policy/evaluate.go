@@ -201,30 +201,7 @@ func (e *Evaluator) Evaluate(ctx context.Context, revision Revision, input Input
 		return outcome, h.infraErr
 	}
 	if err != nil {
-		var fault *luabox.FaultError
-		if !errors.As(err, &fault) {
-			return outcome, fmt.Errorf("run script revision %s: %w", revision.ID, err)
-		}
-		if ctx.Err() != nil {
-			return outcome, fmt.Errorf("run script revision %s: %w", revision.ID, ctx.Err())
-		}
-		reason := FaultReasonRuntime
-		switch fault.Kind {
-		case luabox.FaultDeadline:
-			reason = FaultReasonDeadline
-			if !input.Deadline.IsZero() && !input.Deadline.After(e.now()) {
-				reason = FaultReasonBudgetExhausted
-			}
-		case luabox.FaultMemory:
-			reason = FaultReasonMemory
-		case luabox.FaultRuntime, luabox.FaultSyntax:
-			reason = FaultReasonRuntime
-		}
-		e.applyFault(outcome, listenerType, &Fault{Reason: reason, Message: fault.Message, Line: fault.Line}, true)
-		if reason != FaultReasonBudgetExhausted {
-			e.recordFault(key)
-		}
-		return outcome, nil
+		return outcome, e.runFailed(ctx, outcome, revision, input, err)
 	}
 
 	if err := e.resolve(outcome, revision, input.Facts, result.Output); err != nil {
@@ -236,6 +213,40 @@ func (e *Evaluator) Evaluate(ctx context.Context, revision Revision, input Input
 		return outcome, nil
 	}
 	return outcome, nil
+}
+
+// runFailed turns a failed run into the outcome's fault, or returns the error when the script is
+// not at fault: the sandbox failed, or the caller's context ended.
+func (e *Evaluator) runFailed(ctx context.Context, outcome *Outcome, revision Revision, input Input, err error) error {
+	var fault *luabox.FaultError
+	if !errors.As(err, &fault) {
+		return fmt.Errorf("run script revision %s: %w", revision.ID, err)
+	}
+	if ctx.Err() != nil {
+		return fmt.Errorf("run script revision %s: %w", revision.ID, ctx.Err())
+	}
+	reason := e.faultReason(fault.Kind, input.Deadline)
+	e.applyFault(outcome, input.Facts.ListenerType, &Fault{Reason: reason, Message: fault.Message, Line: fault.Line}, true)
+	if reason != FaultReasonBudgetExhausted {
+		e.recordFault(faultKey{listenerID: revision.ListenerID, revisionID: revision.ID})
+	}
+	return nil
+}
+
+// faultReason names a sandbox fault. A deadline the transaction's budget set is not the
+// revision's fault.
+func (e *Evaluator) faultReason(kind luabox.FaultKind, budget time.Time) string {
+	switch kind {
+	case luabox.FaultDeadline:
+		if !budget.IsZero() && !budget.After(e.now()) {
+			return FaultReasonBudgetExhausted
+		}
+		return FaultReasonDeadline
+	case luabox.FaultMemory:
+		return FaultReasonMemory
+	default:
+		return FaultReasonRuntime
+	}
 }
 
 // resolve validates the staged intents and fills the outcome.

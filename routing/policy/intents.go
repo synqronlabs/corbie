@@ -186,48 +186,61 @@ func (v validator) check(intent Intent) (Intent, string, error) {
 		intent.Address = address
 		return intent, "", nil
 	case KindArchiveS3:
-		if err := v.declared(DepStorage, intent.Ref, "corbie.archive:s3"); err != nil {
-			return intent, "", err
-		}
-		if err := objectkey.Validate(intent.Key); err != nil {
-			return intent, "", invalid("corbie.archive:s3 key: %v", err)
-		}
-		return intent, "", nil
+		return v.checkArchive(intent)
 	case KindForwardSMTP:
-		if err := v.declared(DepForward, intent.Ref, "corbie.forward:smtp"); err != nil {
-			return intent, "", err
-		}
-		if v.facts == nil || v.facts.Auth == nil || !v.facts.Auth.DKIM.AnyAlignedPass {
-			return intent, "forward requires an aligned DKIM pass", nil
-		}
-		return intent, "", nil
+		return v.checkForward(intent)
 	case KindDeliverShared, KindDrop:
 		var err error
 		intent.Reason, err = checkReason(intent.Reason)
 		return intent, "", err
-	case KindDeliverDedicated:
-		return v.checkPool(intent, "corbie.deliver:dedicated", true)
-	case KindDeliverSmarthost:
-		if err := v.declared(DepRelay, intent.Ref, "corbie.deliver:smarthost"); err != nil {
-			return intent, "", err
-		}
-		return v.checkPool(intent, "corbie.deliver:smarthost", false)
-	case KindRelaySMTP:
-		if err := v.declared(DepRelay, intent.Ref, "corbie.relay:smtp"); err != nil {
-			return intent, "", err
-		}
-		return v.checkPool(intent, "corbie.relay:smtp", false)
+	case KindDeliverDedicated, KindDeliverSmarthost, KindRelaySMTP:
+		return v.checkRoute(intent)
 	case KindReply:
-		if err := v.declared(DepTemplate, intent.Template, "corbie.reply"); err != nil {
-			return intent, "", err
-		}
-		return intent, "", nil
+		return intent, "", v.declared(DepTemplate, intent.Template, "corbie.reply")
 	case KindReject:
 		return checkResponse(intent, 5, DefaultRejectCode, DefaultRejectEnhanced, DefaultRejectText)
 	case KindDefer:
 		return checkResponse(intent, 4, DefaultDeferCode, DefaultDeferEnhanced, DefaultDeferText)
 	}
 	return intent, "", invalid("unknown effect %q", intent.Kind)
+}
+
+func (v validator) checkArchive(intent Intent) (Intent, string, error) {
+	if err := v.declared(DepStorage, intent.Ref, "corbie.archive:s3"); err != nil {
+		return intent, "", err
+	}
+	if err := objectkey.Validate(intent.Key); err != nil {
+		return intent, "", invalid("corbie.archive:s3 key: %v", err)
+	}
+	return intent, "", nil
+}
+
+// checkForward skips a forward unless the message has an aligned DKIM pass, which is what lets
+// it survive forwarding.
+func (v validator) checkForward(intent Intent) (Intent, string, error) {
+	if err := v.declared(DepForward, intent.Ref, "corbie.forward:smtp"); err != nil {
+		return intent, "", err
+	}
+	if v.facts == nil || v.facts.Auth == nil || !v.facts.Auth.DKIM.AnyAlignedPass {
+		return intent, "forward requires an aligned DKIM pass", nil
+	}
+	return intent, "", nil
+}
+
+// checkRoute checks a delivery through a dedicated pool, a smarthost, or a relay. The last two
+// name a declared relay and may name a pool; a dedicated delivery must name a pool.
+func (v validator) checkRoute(intent Intent) (Intent, string, error) {
+	if intent.Kind == KindDeliverDedicated {
+		return v.checkPool(intent, "corbie.deliver:dedicated", true)
+	}
+	effect := "corbie.relay:smtp"
+	if intent.Kind == KindDeliverSmarthost {
+		effect = "corbie.deliver:smarthost"
+	}
+	if err := v.declared(DepRelay, intent.Ref, effect); err != nil {
+		return intent, "", err
+	}
+	return v.checkPool(intent, effect, false)
 }
 
 func (v validator) declared(kind DepKind, name, effect string) error {
@@ -259,35 +272,21 @@ func (v validator) checkPool(intent Intent, effect string, required bool) (Inten
 }
 
 func (v validator) checkHeader(intent Intent) (Intent, string, error) {
-	name := strings.TrimSpace(intent.Header)
-	if name == "" || len(name) > maxHeaderNameBytes {
-		return intent, "", invalid("header name must be 1 to %d bytes", maxHeaderNameBytes)
+	canonical, err := checkHeaderName(intent.Header)
+	if err != nil {
+		return intent, "", err
 	}
-	for _, r := range name {
-		if r <= 32 || r >= 127 || r == ':' {
-			return intent, "", invalid("header name %q is invalid", name)
-		}
-	}
-	canonical := textproto.CanonicalMIMEHeaderKey(name)
 	lower := strings.ToLower(canonical)
-	if actionvalidation.IsProtectedModifyHeader(lower) {
-		return intent, "", invalid("header %q is protected and cannot be modified", canonical)
-	}
 	intent.Header = canonical
 	if intent.Kind == KindHeaderAppend {
 		if _, singleton := singletonHeaders[lower]; singleton {
 			return intent, "", invalid("header %q may appear only once; use corbie.header:set", canonical)
 		}
 	}
-	if intent.Kind != KindHeaderRemove {
-		if intent.Value == "" || len(intent.Value) > maxHeaderValueBytes {
-			return intent, "", invalid("header %q value must be 1 to %d bytes", canonical, maxHeaderValueBytes)
-		}
-		if err := actionvalidation.ValidateAutoReplyHeaderValue(canonical, intent.Value); err != nil {
-			return intent, "", invalid("%v", err)
-		}
-	} else {
+	if intent.Kind == KindHeaderRemove {
 		intent.Value = ""
+	} else if err := checkHeaderValue(canonical, intent.Value); err != nil {
+		return intent, "", err
 	}
 	// Inbound header edits must not invalidate a passing signature: a header
 	// any passing signature names (oversigning included) is untouchable.
@@ -295,6 +294,34 @@ func (v validator) checkHeader(intent Intent) (Intent, string, error) {
 		return intent, "header is covered by a passing DKIM signature", nil
 	}
 	return intent, "", nil
+}
+
+// checkHeaderName returns the canonical form of a header name a script may modify.
+func checkHeaderName(header string) (string, error) {
+	name := strings.TrimSpace(header)
+	if name == "" || len(name) > maxHeaderNameBytes {
+		return "", invalid("header name must be 1 to %d bytes", maxHeaderNameBytes)
+	}
+	for _, r := range name {
+		if r <= 32 || r >= 127 || r == ':' {
+			return "", invalid("header name %q is invalid", name)
+		}
+	}
+	canonical := textproto.CanonicalMIMEHeaderKey(name)
+	if actionvalidation.IsProtectedModifyHeader(strings.ToLower(canonical)) {
+		return "", invalid("header %q is protected and cannot be modified", canonical)
+	}
+	return canonical, nil
+}
+
+func checkHeaderValue(canonical, value string) error {
+	if value == "" || len(value) > maxHeaderValueBytes {
+		return invalid("header %q value must be 1 to %d bytes", canonical, maxHeaderValueBytes)
+	}
+	if err := actionvalidation.ValidateAutoReplyHeaderValue(canonical, value); err != nil {
+		return invalid("%v", err)
+	}
+	return nil
 }
 
 func checkReason(reason string) (string, error) {
@@ -322,32 +349,48 @@ func checkResponse(intent Intent, class int, defaultCode int, defaultEnhanced, d
 	if strings.TrimSpace(intent.Enhanced) == "" {
 		intent.Enhanced = defaultEnhanced
 	}
-	parts := strings.Split(strings.TrimSpace(intent.Enhanced), ".")
-	if len(parts) != 3 || parts[0] != strconv.Itoa(class) {
-		return intent, "", invalid("%s enhanced code must be %d.x.y, got %q", effect, class, intent.Enhanced)
-	}
-	for _, part := range parts[1:] {
-		if n, err := strconv.Atoi(part); err != nil || n < 0 || n > 999 {
-			return intent, "", invalid("%s enhanced code %q is invalid", effect, intent.Enhanced)
-		}
+	if err := checkEnhancedCode(effect, class, intent.Enhanced); err != nil {
+		return intent, "", err
 	}
 	intent.Enhanced = strings.TrimSpace(intent.Enhanced)
 	text := strings.TrimSpace(intent.Text)
 	if text == "" {
 		text = defaultText
 	}
-	if len(text) > maxResponseTextBytes {
-		return intent, "", invalid("%s text exceeds %d bytes", effect, maxResponseTextBytes)
-	}
-	for i := range len(text) {
-		if text[i] < 32 || text[i] > 126 {
-			return intent, "", invalid("%s text must be printable ASCII without line breaks", effect)
-		}
+	if err := checkResponseText(effect, text); err != nil {
+		return intent, "", err
 	}
 	intent.Text = text
 	var err error
 	intent.Reason, err = checkReason(intent.Reason)
 	return intent, "", err
+}
+
+// checkEnhancedCode checks an RFC 3463 enhanced status code of the given class.
+func checkEnhancedCode(effect string, class int, enhanced string) error {
+	parts := strings.Split(strings.TrimSpace(enhanced), ".")
+	if len(parts) != 3 || parts[0] != strconv.Itoa(class) {
+		return invalid("%s enhanced code must be %d.x.y, got %q", effect, class, enhanced)
+	}
+	for _, part := range parts[1:] {
+		if n, err := strconv.Atoi(part); err != nil || n < 0 || n > 999 {
+			return invalid("%s enhanced code %q is invalid", effect, enhanced)
+		}
+	}
+	return nil
+}
+
+// checkResponseText checks a reply line: printable ASCII, no line breaks, and bounded.
+func checkResponseText(effect, text string) error {
+	if len(text) > maxResponseTextBytes {
+		return invalid("%s text exceeds %d bytes", effect, maxResponseTextBytes)
+	}
+	for i := range len(text) {
+		if text[i] < 32 || text[i] > 126 {
+			return invalid("%s text must be printable ASCII without line breaks", effect)
+		}
+	}
+	return nil
 }
 
 // ParseEnhanced splits a validated enhanced status code.

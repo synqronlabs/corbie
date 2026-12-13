@@ -132,24 +132,8 @@ func (h *host) Call(ctx context.Context, op string, args []any) (any, error) {
 		return h.setsContains(args, true)
 	case "cidr.contains":
 		return cidrContains(stringArg(args, 0), stringArg(args, 1))
-	case "addr.domain":
-		mailbox, err := mailaddr.ParseEnvelope(stringArg(args, 0))
-		if err != nil {
-			return nil, nil
-		}
-		return strings.ToLower(mailbox.Domain), nil
-	case "addr.local":
-		mailbox, err := mailaddr.ParseEnvelope(stringArg(args, 0))
-		if err != nil {
-			return nil, nil
-		}
-		return mailbox.LocalPart, nil
-	case "addr.normalize":
-		normalized, err := mailaddr.NormalizeMailbox(stringArg(args, 0))
-		if err != nil {
-			return nil, nil
-		}
-		return normalized, nil
+	case "addr.domain", "addr.local", "addr.normalize":
+		return addressCall(op, stringArg(args, 0)), nil
 	case "text.slugify":
 		return Slugify(stringArg(args, 0)), nil
 	case "text.matches":
@@ -158,14 +142,7 @@ func (h *host) Call(ctx context.Context, op string, args []any) (any, error) {
 		sum := sha256.Sum256([]byte(stringArg(args, 0)))
 		return hex.EncodeToString(sum[:]), nil
 	case "json.encode":
-		if len(args) == 0 {
-			return "null", nil
-		}
-		encoded, err := json.Marshal(args[0])
-		if err != nil {
-			return nil, fmt.Errorf("corbie.json:encode: %w", err)
-		}
-		return string(encoded), nil
+		return jsonEncode(args)
 	case "json.decode":
 		value, err := decodeJSON([]byte(stringArg(args, 0)))
 		if err != nil {
@@ -176,6 +153,36 @@ func (h *host) Call(ctx context.Context, op string, args []any) (any, error) {
 		return h.callHTTP(ctx, args)
 	}
 	return nil, fmt.Errorf("unknown host call %q", op)
+}
+
+// addressCall answers corbie.addr's calls; an address that does not parse gives nil.
+func addressCall(op, address string) any {
+	if op == "addr.normalize" {
+		normalized, err := mailaddr.NormalizeMailbox(address)
+		if err != nil {
+			return nil
+		}
+		return normalized
+	}
+	mailbox, err := mailaddr.ParseEnvelope(address)
+	if err != nil {
+		return nil
+	}
+	if op == "addr.domain" {
+		return strings.ToLower(mailbox.Domain)
+	}
+	return mailbox.LocalPart
+}
+
+func jsonEncode(args []any) (any, error) {
+	if len(args) == 0 {
+		return "null", nil
+	}
+	encoded, err := json.Marshal(args[0])
+	if err != nil {
+		return nil, fmt.Errorf("corbie.json:encode: %w", err)
+	}
+	return string(encoded), nil
 }
 
 // matches reports whether text matches an RE2 regular expression. RE2 runs
@@ -279,13 +286,42 @@ func Slugify(text string) string {
 }
 
 func (h *host) callHTTP(ctx context.Context, args []any) (any, error) {
+	request, err := h.httpRequest(args)
+	if err != nil {
+		return nil, err
+	}
+	response, cached := h.httpResponse(ctx, request)
+	if len(response.Body) > MaxHTTPResponseBodyBytes {
+		response.Body = response.Body[:MaxHTTPResponseBodyBytes]
+	}
+	record := HTTPCallRecord{
+		Endpoint:      request.Endpoint,
+		RequestBytes:  len(request.Body),
+		Cached:        cached,
+		Status:        response.Status,
+		ResponseBytes: len(response.Body),
+		Error:         response.Err,
+	}
+	if !cached {
+		record.DurationMS = response.Duration.Milliseconds()
+	}
+	h.httpCalls = append(h.httpCalls, record)
+	if h.trace {
+		h.traceEntries = append(h.traceEntries, TraceEntry{Op: "http.response", Detail: fmt.Sprintf("%s status=%d error=%q", request.Endpoint, response.Status, response.Err)})
+	}
+	return httpResult(response), nil
+}
+
+// httpRequest checks a corbie.http call against the revision's dependencies and the
+// invocation's limits, counts its body against them, and builds the request.
+func (h *host) httpRequest(args []any) (HTTPRequest, error) {
 	options, _ := firstMap(args)
 	endpoint, _ := options["ref"].(string)
 	if !h.deps.Declares(DepEndpoint, endpoint) {
-		return nil, fmt.Errorf("endpoint %q is not declared under deps.endpoint", endpoint)
+		return HTTPRequest{}, fmt.Errorf("endpoint %q is not declared under deps.endpoint", endpoint)
 	}
 	if len(h.httpCalls) >= MaxHTTPCalls {
-		return nil, fmt.Errorf("corbie.http allows %d calls per invocation", MaxHTTPCalls)
+		return HTTPRequest{}, fmt.Errorf("corbie.http allows %d calls per invocation", MaxHTTPCalls)
 	}
 	method, _ := options["method"].(string)
 	if method == "" {
@@ -293,14 +329,39 @@ func (h *host) callHTTP(ctx context.Context, args []any) (any, error) {
 	}
 	body, _ := options["body"].(string)
 	if h.requestBytes+len(body) > MaxHTTPRequestBodyBytes {
-		return nil, fmt.Errorf("corbie.http request bodies exceed %d bytes for this invocation", MaxHTTPRequestBodyBytes)
+		return HTTPRequest{}, fmt.Errorf("corbie.http request bodies exceed %d bytes for this invocation", MaxHTTPRequestBodyBytes)
 	}
 	h.requestBytes += len(body)
 
+	timeout, err := h.httpTimeout(options["timeout_ms"])
+	if err != nil {
+		return HTTPRequest{}, err
+	}
+	headers, err := stringMap(options["headers"], "headers")
+	if err != nil {
+		return HTTPRequest{}, err
+	}
+	query, err := stringMap(options["query"], "query")
+	if err != nil {
+		return HTTPRequest{}, err
+	}
+	return HTTPRequest{
+		Endpoint: endpoint,
+		Method:   strings.ToUpper(method),
+		Headers:  headers,
+		Query:    query,
+		Body:     []byte(body),
+		Timeout:  timeout,
+	}, nil
+}
+
+// httpTimeout is the script's timeout, or the default, within the maximum and the invocation's
+// remaining budget.
+func (h *host) httpTimeout(option any) (time.Duration, error) {
 	timeout := DefaultHTTPTimeout
-	if requested, ok := options["timeout_ms"].(int64); ok {
+	if requested, ok := option.(int64); ok {
 		if requested <= 0 {
-			return nil, errors.New("corbie.http timeout_ms must be positive")
+			return 0, errors.New("corbie.http timeout_ms must be positive")
 		}
 		timeout = time.Duration(requested) * time.Millisecond
 	}
@@ -308,58 +369,37 @@ func (h *host) callHTTP(ctx context.Context, args []any) (any, error) {
 	if !h.budget.IsZero() {
 		timeout = min(timeout, time.Until(h.budget))
 	}
+	return timeout, nil
+}
 
-	headers, err := stringMap(options["headers"], "headers")
-	if err != nil {
-		return nil, err
-	}
-	query, err := stringMap(options["query"], "query")
-	if err != nil {
-		return nil, err
-	}
-
-	record := HTTPCallRecord{Endpoint: endpoint, RequestBytes: len(body)}
-	request := HTTPRequest{
-		Endpoint: endpoint,
-		Method:   strings.ToUpper(method),
-		Headers:  headers,
-		Query:    query,
-		Body:     []byte(body),
-		Timeout:  timeout,
-	}
+// httpResponse answers request from the transaction's cache, or makes it if the budget allows,
+// and reports whether the answer was cached.
+func (h *host) httpResponse(ctx context.Context, request HTTPRequest) (HTTPResponse, bool) {
 	// Only a transaction with a cache pays for the request digest.
 	var cacheKey httpCacheKey
 	if h.httpCache != nil {
 		cacheKey = httpRequestKey(h.revisionID, request)
 	}
-	response := HTTPResponse{Err: "http is unavailable"}
 	if cached, ok := h.httpCache.get(cacheKey); ok {
-		response = cached
-		record.Cached = true
-	} else if timeout <= 0 {
-		response = HTTPResponse{Err: "invocation budget exhausted"}
-	} else if h.http != nil {
-		response = h.http.Call(ctx, request)
-		h.httpCache.put(cacheKey, response)
+		return cached, true
 	}
-	if len(response.Body) > MaxHTTPResponseBodyBytes {
-		response.Body = response.Body[:MaxHTTPResponseBodyBytes]
+	if request.Timeout <= 0 {
+		return HTTPResponse{Err: "invocation budget exhausted"}, false
 	}
-	record.Status = response.Status
-	if !record.Cached {
-		record.DurationMS = response.Duration.Milliseconds()
+	if h.http == nil {
+		return HTTPResponse{Err: "http is unavailable"}, false
 	}
-	record.ResponseBytes = len(response.Body)
-	record.Error = response.Err
-	h.httpCalls = append(h.httpCalls, record)
-	if h.trace {
-		h.traceEntries = append(h.traceEntries, TraceEntry{Op: "http.response", Detail: fmt.Sprintf("%s status=%d error=%q", endpoint, response.Status, response.Err)})
-	}
+	response := h.http.Call(ctx, request)
+	h.httpCache.put(cacheKey, response)
+	return response, false
+}
 
+// httpResult is what corbie.http returns to the script.
+func httpResult(response HTTPResponse) map[string]any {
 	result := map[string]any{"duration_ms": response.Duration.Milliseconds()}
 	if response.Err != "" {
 		result["error"] = response.Err
-		return result, nil
+		return result
 	}
 	result["status"] = response.Status
 	responseHeaders := make(map[string]any, len(response.Headers))
@@ -371,7 +411,7 @@ func (h *host) callHTTP(ctx context.Context, args []any) (any, error) {
 	if parsed, err := decodeJSON(response.Body); err == nil {
 		result["json"] = parsed
 	}
-	return result, nil
+	return result
 }
 
 func firstMap(args []any) (map[string]any, bool) {

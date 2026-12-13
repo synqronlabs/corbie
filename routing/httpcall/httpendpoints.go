@@ -256,32 +256,12 @@ func ValidateCredentialHeader(name, value string) error {
 }
 
 func (c *Client) call(ctx context.Context, caller *caller, request policy.HTTPRequest) policy.HTTPResponse {
-	if !methods[request.Method] {
-		return policy.HTTPResponse{Err: fmt.Sprintf("method %q is not allowed", request.Method)}
+	if refusal := checkRequest(request); refusal != "" {
+		return policy.HTTPResponse{Err: refusal}
 	}
-	if len(request.Headers) > MaxRequestHeaders {
-		return policy.HTTPResponse{Err: fmt.Sprintf("at most %d request headers are allowed", MaxRequestHeaders)}
-	}
-	for name, value := range request.Headers {
-		if err := ValidateRequestHeader(name, value); err != nil {
-			return policy.HTTPResponse{Err: err.Error()}
-		}
-	}
-
 	key := endpointKey{tenantID: caller.tenantID, ref: request.Endpoint}
-	endpoint, err := c.endpoint(ctx, key)
-	if err != nil {
-		// The script only ever sees "unavailable". This is the boundary that
-		// can tell a tenant's inactive endpoint from a Vault or database
-		// failure, so the latter is logged here for operators.
-		if errors.Is(err, ErrEndpointUnavailable) {
-			c.logger.DebugContext(ctx, "routing script endpoint unavailable",
-				"tenant_id", caller.tenantID.String(), "endpoint", request.Endpoint, "err", err)
-		} else {
-			c.logger.WarnContext(ctx, "routing script endpoint could not be resolved",
-				"tenant_id", caller.tenantID.String(), "listener_id", caller.listenerID.String(),
-				"endpoint", request.Endpoint, "err", err, "will_retry", false)
-		}
+	endpoint, ok := c.resolve(ctx, caller, key)
+	if !ok {
 		return policy.HTTPResponse{Err: "endpoint is unavailable"}
 	}
 	release, refusal := c.admit(key)
@@ -294,18 +274,7 @@ func (c *Client) call(ctx context.Context, caller *caller, request policy.HTTPRe
 	if err != nil || target.Scheme != "https" {
 		return policy.HTTPResponse{Err: "endpoint URL is invalid"}
 	}
-	if len(request.Query) > 0 {
-		query := target.Query()
-		names := make([]string, 0, len(request.Query))
-		for name := range request.Query {
-			names = append(names, name)
-		}
-		sort.Strings(names)
-		for _, name := range names {
-			query.Add(name, request.Query[name])
-		}
-		target.RawQuery = query.Encode()
-	}
+	addQuery(target, request.Query)
 
 	callCtx, cancel := context.WithTimeout(ctx, request.Timeout)
 	defer cancel()
@@ -316,21 +285,87 @@ func (c *Client) call(ctx context.Context, caller *caller, request policy.HTTPRe
 	for name, value := range request.Headers {
 		httpRequest.Header.Set(name, value)
 	}
+	if refusal := c.authenticate(httpRequest, request.Body, endpoint, caller); refusal != "" {
+		return policy.HTTPResponse{Err: refusal}
+	}
+	return c.send(callCtx, key, httpRequest)
+}
+
+// checkRequest refuses a method or headers a script may not send.
+func checkRequest(request policy.HTTPRequest) string {
+	if !methods[request.Method] {
+		return fmt.Sprintf("method %q is not allowed", request.Method)
+	}
+	if len(request.Headers) > MaxRequestHeaders {
+		return fmt.Sprintf("at most %d request headers are allowed", MaxRequestHeaders)
+	}
+	for name, value := range request.Headers {
+		if err := ValidateRequestHeader(name, value); err != nil {
+			return err.Error()
+		}
+	}
+	return ""
+}
+
+// resolve finds the caller's tenant's endpoint. The script only ever sees "unavailable". This is
+// the boundary that can tell a tenant's inactive endpoint from a Vault or database failure, so the
+// latter is logged here for operators.
+func (c *Client) resolve(ctx context.Context, caller *caller, key endpointKey) (Endpoint, bool) {
+	endpoint, err := c.endpoint(ctx, key)
+	if err == nil {
+		return endpoint, true
+	}
+	if errors.Is(err, ErrEndpointUnavailable) {
+		c.logger.DebugContext(ctx, "routing script endpoint unavailable",
+			"tenant_id", caller.tenantID.String(), "endpoint", key.ref, "err", err)
+	} else {
+		c.logger.WarnContext(ctx, "routing script endpoint could not be resolved",
+			"tenant_id", caller.tenantID.String(), "listener_id", caller.listenerID.String(),
+			"endpoint", key.ref, "err", err, "will_retry", false)
+	}
+	return Endpoint{}, false
+}
+
+// addQuery adds the script's query parameters to target in name order, after any the endpoint URL
+// has.
+func addQuery(target *url.URL, params map[string]string) {
+	if len(params) == 0 {
+		return
+	}
+	query := target.Query()
+	names := make([]string, 0, len(params))
+	for name := range params {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		query.Add(name, params[name])
+	}
+	target.RawQuery = query.Encode()
+}
+
+// authenticate sets the endpoint's credential, or Corbie's identifiers and signature.
+func (c *Client) authenticate(httpRequest *http.Request, body []byte, endpoint Endpoint, caller *caller) string {
 	if endpoint.CredentialHeader != "" {
 		// A third-party API: the credential is set last so a script header of
 		// the same name cannot replace it, and no Corbie identifiers leave.
 		if err := ValidateCredentialHeader(endpoint.CredentialHeader, endpoint.CredentialValue); err != nil {
-			return policy.HTTPResponse{Err: "endpoint credential is invalid"}
+			return "endpoint credential is invalid"
 		}
 		httpRequest.Header.Set(endpoint.CredentialHeader, endpoint.CredentialValue)
-	} else {
-		httpRequest.Header.Set(ListenerHeader, caller.listenerID.String())
-		httpRequest.Header.Set(RevisionHeader, caller.revisionID.String())
-		if err := Sign(httpRequest, request.Body, uuid.New().String(), endpoint.SigningKID, endpoint.Secret, c.now()); err != nil {
-			return policy.HTTPResponse{Err: "request could not be signed"}
-		}
+		return ""
 	}
+	httpRequest.Header.Set(ListenerHeader, caller.listenerID.String())
+	httpRequest.Header.Set(RevisionHeader, caller.revisionID.String())
+	if err := Sign(httpRequest, body, uuid.New().String(), endpoint.SigningKID, endpoint.Secret, c.now()); err != nil {
+		return "request could not be signed"
+	}
+	return ""
+}
 
+// send makes the request and reads at most the response size a script may see; a transport
+// failure or a 5xx counts against the endpoint.
+func (c *Client) send(callCtx context.Context, key endpointKey, httpRequest *http.Request) policy.HTTPResponse {
 	httpResponse, err := c.http.Do(httpRequest)
 	if err != nil {
 		c.recordResult(key, false)

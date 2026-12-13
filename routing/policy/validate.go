@@ -254,34 +254,46 @@ func (p *manifestParser) parse(deps *Dependencies) {
 		if !p.expect("=") || !p.expect("{") {
 			return
 		}
-		names := []string{}
-		for {
-			item := p.peek()
-			if item.kind == tokSymbol && item.text == "}" {
-				p.pos++
-				break
-			}
-			if item.kind != tokString {
-				p.fail(item, fmt.Sprintf("deps.%s entries must be string literals, found %q", kind, item.text))
-				return
-			}
-			switch {
-			case !depNamePattern.MatchString(item.text):
-				p.report.add(SeverityError, item.line, item.column, fmt.Sprintf("deps.%s name %q is not a valid resource reference", kind, item.text), "references use letters, digits, '.', '_', and '-'")
-			case slices.Contains(names, item.text):
-				p.report.add(SeverityWarning, item.line, item.column, fmt.Sprintf("deps.%s lists %q twice", kind, item.text), "")
-			default:
-				names = append(names, item.text)
-			}
-			p.pos++
-			if sep := p.peek(); sep.kind == tokSymbol && (sep.text == "," || sep.text == ";") {
-				p.pos++
-			}
+		names, ok := p.parseNames(kind)
+		if !ok {
+			return
 		}
 		deps.Names[kind] = names
-		if sep := p.peek(); sep.kind == tokSymbol && (sep.text == "," || sep.text == ";") {
+		p.skipSeparator()
+	}
+}
+
+// parseNames reads a kind's list of names after its opening brace, through the closing brace.
+// It reports false when the list is malformed.
+func (p *manifestParser) parseNames(kind DepKind) ([]string, bool) {
+	names := []string{}
+	for {
+		item := p.peek()
+		if item.kind == tokSymbol && item.text == "}" {
 			p.pos++
+			return names, true
 		}
+		if item.kind != tokString {
+			p.fail(item, fmt.Sprintf("deps.%s entries must be string literals, found %q", kind, item.text))
+			return nil, false
+		}
+		switch {
+		case !depNamePattern.MatchString(item.text):
+			p.report.add(SeverityError, item.line, item.column, fmt.Sprintf("deps.%s name %q is not a valid resource reference", kind, item.text), "references use letters, digits, '.', '_', and '-'")
+		case slices.Contains(names, item.text):
+			p.report.add(SeverityWarning, item.line, item.column, fmt.Sprintf("deps.%s lists %q twice", kind, item.text), "")
+		default:
+			names = append(names, item.text)
+		}
+		p.pos++
+		p.skipSeparator()
+	}
+}
+
+// skipSeparator steps over a table field separator, if one is next.
+func (p *manifestParser) skipSeparator() {
+	if sep := p.peek(); sep.kind == tokSymbol && (sep.text == "," || sep.text == ";") {
+		p.pos++
 	}
 }
 
@@ -289,84 +301,112 @@ func (p *manifestParser) parse(deps *Dependencies) {
 // effects on the wrong listener type, literal names missing from deps, and
 // literal protected or singleton header names.
 func checkEffects(tokens []token, listenerType string, deps Dependencies, report *Report) {
-	at := func(i int) token {
-		if i < len(tokens) {
-			return tokens[i]
-		}
-		return token{}
-	}
 	for i := 0; i+2 < len(tokens); i++ {
-		if tokens[i].kind != tokName || tokens[i].text != "corbie" || at(i+1).text != "." || at(i+2).kind != tokName {
+		memberTok, effect, argStart, ok := corbieCall(tokens, i, report)
+		if !ok {
 			continue
-		}
-		if i > 0 && (at(i-1).text == "." || at(i-1).text == ":") {
-			continue
-		}
-		memberTok := at(i + 2)
-		member := memberTok.text
-		methods, known := corbieMembers[member]
-		if !known {
-			report.add(SeverityError, memberTok.line, memberTok.column, fmt.Sprintf("corbie has no member %q", member), "see docs/concepts/routing-scripts.md for the corbie API")
-			continue
-		}
-		effect := member
-		argStart := i + 3
-		if methods != nil {
-			sep, methodTok := at(i+3), at(i+4)
-			if sep.text != ":" && sep.text != "." {
-				continue // a value reference such as local h = corbie.header
-			}
-			if methodTok.kind != tokName || !slices.Contains(methods, methodTok.text) {
-				report.add(SeverityError, methodTok.line, methodTok.column, fmt.Sprintf("corbie.%s has no method %q", member, methodTok.text), "methods: "+strings.Join(methods, ", "))
-				continue
-			}
-			if sep.text == "." {
-				report.add(SeverityError, sep.line, sep.column, fmt.Sprintf("corbie.%s.%s must be called with a colon", member, methodTok.text), fmt.Sprintf("write corbie.%s:%s(...)", member, methodTok.text))
-			}
-			effect = member + "." + methodTok.text
-			argStart = i + 5
 		}
 		if kind, isEffect := effectKinds[effect]; isEffect && !availableOn(kind, listenerType) {
 			report.add(SeverityError, memberTok.line, memberTok.column, fmt.Sprintf("corbie.%s is not available on %s listeners", strings.Replace(effect, ".", ":", 1), listenerType), "")
 			continue
 		}
 		args := callArguments(tokens, argStart)
-		for option, depKind := range refKinds[effect] {
-			optional := option == "pool" && effect != "deliver.dedicated"
-			if optional && !hasOption(args, option) {
-				continue
-			}
-			if _, declared := deps.Names[depKind]; !declared {
-				report.add(SeverityError, memberTok.line, memberTok.column,
-					fmt.Sprintf("corbie.%s needs deps.%s, which the script does not declare", strings.Replace(effect, ".", ":", 1), depKind),
-					fmt.Sprintf(`add %s = { "<name>" } to local deps`, depKind))
-				continue
-			}
-			for j := 0; j+2 < len(args); j++ {
-				if args[j].kind == tokName && args[j].text == option && args[j+1].text == "=" && args[j+2].kind == tokString {
-					name := args[j+2]
-					if !deps.Declares(depKind, name.text) {
-						report.add(SeverityError, name.line, name.column, fmt.Sprintf("%s %q is not declared under deps.%s", depKind, name.text, depKind), "")
-					}
-				}
-			}
-		}
+		checkRefArguments(effect, memberTok, args, deps, report)
 		if effect == "sets.contains" || effect == "sets.any" {
-			if _, declared := deps.Names[DepSets]; !declared {
-				report.add(SeverityError, memberTok.line, memberTok.column, "corbie.sets needs deps.sets, which the script does not declare", `add sets = { "<name>" } to local deps`)
-			} else if len(args) > 0 && args[0].kind == tokString && !deps.Declares(DepSets, args[0].text) {
-				report.add(SeverityError, args[0].line, args[0].column, fmt.Sprintf("recipient set %q is not declared under deps.sets", args[0].text), "")
+			checkSetsArgument(memberTok, args, deps, report)
+		}
+		if strings.HasPrefix(effect, "header.") {
+			checkHeaderArgument(effect, args, report)
+		}
+	}
+}
+
+func tokenAt(tokens []token, i int) token {
+	if i < len(tokens) {
+		return tokens[i]
+	}
+	return token{}
+}
+
+// corbieCall recognizes a use of the corbie API at tokens[i]: corbie.member, or
+// corbie.member:method for a member with methods. It returns the member's token, the effect
+// (member or member.method), and where the call's arguments start. An unknown member or method is
+// reported, and like a value reference such as local h = corbie.header, is not a call.
+func corbieCall(tokens []token, i int, report *Report) (token, string, int, bool) {
+	if tokens[i].kind != tokName || tokens[i].text != "corbie" || tokenAt(tokens, i+1).text != "." || tokenAt(tokens, i+2).kind != tokName {
+		return token{}, "", 0, false
+	}
+	if i > 0 && (tokenAt(tokens, i-1).text == "." || tokenAt(tokens, i-1).text == ":") {
+		return token{}, "", 0, false
+	}
+	memberTok := tokenAt(tokens, i+2)
+	member := memberTok.text
+	methods, known := corbieMembers[member]
+	if !known {
+		report.add(SeverityError, memberTok.line, memberTok.column, fmt.Sprintf("corbie has no member %q", member), "see docs/concepts/routing-scripts.md for the corbie API")
+		return token{}, "", 0, false
+	}
+	if methods == nil {
+		return memberTok, member, i + 3, true
+	}
+	sep, methodTok := tokenAt(tokens, i+3), tokenAt(tokens, i+4)
+	if sep.text != ":" && sep.text != "." {
+		return token{}, "", 0, false
+	}
+	if methodTok.kind != tokName || !slices.Contains(methods, methodTok.text) {
+		report.add(SeverityError, methodTok.line, methodTok.column, fmt.Sprintf("corbie.%s has no method %q", member, methodTok.text), "methods: "+strings.Join(methods, ", "))
+		return token{}, "", 0, false
+	}
+	if sep.text == "." {
+		report.add(SeverityError, sep.line, sep.column, fmt.Sprintf("corbie.%s.%s must be called with a colon", member, methodTok.text), fmt.Sprintf("write corbie.%s:%s(...)", member, methodTok.text))
+	}
+	return memberTok, member + "." + methodTok.text, i + 5, true
+}
+
+// checkRefArguments checks that an effect's resource options name dependencies the script
+// declares. A pool is optional except for a dedicated delivery.
+func checkRefArguments(effect string, memberTok token, args []token, deps Dependencies, report *Report) {
+	for option, depKind := range refKinds[effect] {
+		optional := option == "pool" && effect != "deliver.dedicated"
+		if optional && !hasOption(args, option) {
+			continue
+		}
+		if _, declared := deps.Names[depKind]; !declared {
+			report.add(SeverityError, memberTok.line, memberTok.column,
+				fmt.Sprintf("corbie.%s needs deps.%s, which the script does not declare", strings.Replace(effect, ".", ":", 1), depKind),
+				fmt.Sprintf(`add %s = { "<name>" } to local deps`, depKind))
+			continue
+		}
+		for j := 0; j+2 < len(args); j++ {
+			if args[j].kind != tokName || args[j].text != option || args[j+1].text != "=" || args[j+2].kind != tokString {
+				continue
+			}
+			if name := args[j+2]; !deps.Declares(depKind, name.text) {
+				report.add(SeverityError, name.line, name.column, fmt.Sprintf("%s %q is not declared under deps.%s", depKind, name.text, depKind), "")
 			}
 		}
-		if strings.HasPrefix(effect, "header.") && len(args) > 0 && args[0].kind == tokString {
-			name := args[0]
-			lower := strings.ToLower(strings.TrimSpace(name.text))
-			if actionvalidation.IsProtectedModifyHeader(lower) {
-				report.add(SeverityError, name.line, name.column, fmt.Sprintf("header %q is protected and cannot be modified", textproto.CanonicalMIMEHeaderKey(name.text)), "")
-			} else if _, singleton := singletonHeaders[lower]; singleton && effect == "header.append" {
-				report.add(SeverityError, name.line, name.column, fmt.Sprintf("header %q may appear only once", textproto.CanonicalMIMEHeaderKey(name.text)), "use corbie.header:set instead of append")
-			}
-		}
+	}
+}
+
+func checkSetsArgument(memberTok token, args []token, deps Dependencies, report *Report) {
+	if _, declared := deps.Names[DepSets]; !declared {
+		report.add(SeverityError, memberTok.line, memberTok.column, "corbie.sets needs deps.sets, which the script does not declare", `add sets = { "<name>" } to local deps`)
+	} else if len(args) > 0 && args[0].kind == tokString && !deps.Declares(DepSets, args[0].text) {
+		report.add(SeverityError, args[0].line, args[0].column, fmt.Sprintf("recipient set %q is not declared under deps.sets", args[0].text), "")
+	}
+}
+
+// checkHeaderArgument checks a literal header name a header effect names.
+func checkHeaderArgument(effect string, args []token, report *Report) {
+	if len(args) == 0 || args[0].kind != tokString {
+		return
+	}
+	name := args[0]
+	lower := strings.ToLower(strings.TrimSpace(name.text))
+	if actionvalidation.IsProtectedModifyHeader(lower) {
+		report.add(SeverityError, name.line, name.column, fmt.Sprintf("header %q is protected and cannot be modified", textproto.CanonicalMIMEHeaderKey(name.text)), "")
+	} else if _, singleton := singletonHeaders[lower]; singleton && effect == "header.append" {
+		report.add(SeverityError, name.line, name.column, fmt.Sprintf("header %q may appear only once", textproto.CanonicalMIMEHeaderKey(name.text)), "use corbie.header:set instead of append")
 	}
 }
 
@@ -464,14 +504,7 @@ func bodyExits(tokens []token, pos int, closer string) bool {
 // resolveManifest resolves every declared name through the resolver and
 // records resolved pool leases.
 func resolveManifest(ctx context.Context, resolver Resolver, tokens []token, report *Report) error {
-	positions := make(map[string]token)
-	for _, tok := range tokens {
-		if tok.kind == tokString {
-			if _, seen := positions[tok.text]; !seen {
-				positions[tok.text] = tok
-			}
-		}
-	}
+	positions := firstStringPositions(tokens)
 	for _, kind := range DepKinds {
 		for _, name := range report.Dependencies.Names[kind] {
 			id, err := resolver.Resolve(ctx, kind, name)
@@ -484,12 +517,31 @@ func resolveManifest(ctx context.Context, resolver Resolver, tokens []token, rep
 				continue
 			}
 			if kind == DepPool {
-				if report.Dependencies.PoolIDs == nil {
-					report.Dependencies.PoolIDs = map[string]string{}
-				}
-				report.Dependencies.PoolIDs[name] = id
+				setPoolID(&report.Dependencies, name, id)
 			}
 		}
 	}
 	return nil
+}
+
+func setPoolID(deps *Dependencies, name, id string) {
+	if deps.PoolIDs == nil {
+		deps.PoolIDs = map[string]string{}
+	}
+	deps.PoolIDs[name] = id
+}
+
+// firstStringPositions maps each string literal to its first token, where a report about the
+// name points.
+func firstStringPositions(tokens []token) map[string]token {
+	positions := make(map[string]token)
+	for _, tok := range tokens {
+		if tok.kind != tokString {
+			continue
+		}
+		if _, seen := positions[tok.text]; !seen {
+			positions[tok.text] = tok
+		}
+	}
+	return positions
 }
