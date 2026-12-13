@@ -1,0 +1,29 @@
+# gitleaks configuration for the Corbie core repository.
+#
+# The default rules are kept. Inline `gitleaks:allow` remains the preferred tool for a one-off;
+# this file is for categories that are not secrets by construction.
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Build output, examples, tests, and DKIM field names"
+paths = [
+  '''(^|/)\.cache/''',
+  '''(^|/)\.git/''',
+  '''(^|/)bin/''',
+  '''\.example$''',
+  '''\.example\.(ya?ml|json|toml)$''',
+  # Tests carry dummy credentials and keys by design; CONTRIBUTING.md forbids real ones anywhere.
+  '''_test\.go$''',
+]
+
+regexes = [
+  # Vault field names for a domain's DKIM private keys (secrets/), not key material. The names
+  # are wire-visible and stay; mxr1_ and mxr2_ are what they were called before they were renamed,
+  # and remain in the history.
+  '''s1_private_key''',
+  '''s2_private_key''',
+  '''mxr1_private_key''',
+  '''mxr2_private_key''',
+]
