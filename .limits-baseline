@@ -21,10 +21,3 @@ service/submission/service.go | session.verifyCredentials | nestif
 service/submission/terminal_actions.go | resolveTerminalAction | funlen
 service/submission/terminal_actions.go | resolveTerminalAction | gocognit
 service/submission/terminal_actions.go | resolveTerminalAction | gocyclo
-service/archive/service.go | Service.emitStatus | revive:argument-limit
-service/archive/service.go | Service.handleMessage | funlen
-service/archive/service.go | Service.handleMessage | gocognit
-service/archive/service.go | Service.handleMessage | gocyclo
-service/archive/service.go | Service.handleMessage | nestif
-service/archive/service.go | Service.publishLedgerStatus | revive:argument-limit
-service/archive/service.go | ValidateTask | gocyclo

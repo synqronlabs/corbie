@@ -30,6 +30,7 @@ import (
 	messaging "corbie.sh/bus"
 	"corbie.sh/config"
 	"corbie.sh/delivery"
+	mailnotify "corbie.sh/notify"
 	"corbie.sh/secrets"
 	"corbie.sh/store/objectkey"
 	db "corbie.sh/store/postgres/gen"
@@ -203,6 +204,84 @@ func TestHandleMessageAcksSuspendedTenantWithoutUpload(t *testing.T) {
 	assert.Equal(t, 0, writer.calls)
 }
 
+func TestHandleMessageAcksAnInvalidTaskAsFailed(t *testing.T) {
+	stored := &spooltest.Spool{}
+	task := newTestTask(t, stored, time.Now().UTC())
+	task.Destination.StorageRef = ""
+	writer := &fakeObjectWriter{result: WriteResult{Status: WriteStatusDelivered}}
+	service := newTestService(t, stored, true, writer, nil)
+	transport := captureStatus(t, service)
+	msg := newFakeMsg(t, task, 1)
+
+	service.handleMessage(context.Background(), msg)
+
+	assert.True(t, msg.acked)
+	assert.False(t, msg.nacked)
+	assert.Zero(t, writer.calls)
+	event := lastStatus(t, transport)
+	assert.Equal(t, StatusOutcomeFailed, event.Status)
+	assert.Contains(t, event.Message, "storage_ref is empty")
+	assert.Zero(t, event.NextRetryAtUTC)
+}
+
+func TestHandleMessageAcksAnExpiredTaskAsExpired(t *testing.T) {
+	stored := &spooltest.Spool{}
+	task := newTestTask(t, stored, time.Now().UTC().Add(-maxTaskAge-time.Hour))
+	writer := &fakeObjectWriter{result: WriteResult{Status: WriteStatusDelivered}}
+	service := newTestService(t, stored, true, writer, nil)
+	transport := captureStatus(t, service)
+	msg := newFakeMsg(t, task, 3)
+
+	service.handleMessage(context.Background(), msg)
+
+	assert.True(t, msg.acked)
+	assert.False(t, msg.nacked)
+	assert.Zero(t, writer.calls)
+	event := lastStatus(t, transport)
+	assert.Equal(t, StatusOutcomeExpired, event.Status)
+	assert.Equal(t, uint64(3), event.Attempt)
+}
+
+func TestHandleMessageDefersWhenTheTenantCannotBeChecked(t *testing.T) {
+	stored := &spooltest.Spool{}
+	task := newTestTask(t, stored, time.Now().UTC())
+	writer := &fakeObjectWriter{result: WriteResult{Status: WriteStatusDelivered}}
+	service := newTestService(t, stored, true, writer, nil)
+	transport := captureStatus(t, service)
+	service.queries = fakeStorageQueries{active: true, holdsErr: errors.New("database unavailable")}
+	msg := newFakeMsg(t, task, 1)
+
+	service.handleMessage(context.Background(), msg)
+
+	assert.False(t, msg.acked)
+	assert.True(t, msg.nacked)
+	assert.GreaterOrEqual(t, msg.nakDelay, time.Minute)
+	assert.Zero(t, writer.calls)
+	event := lastStatus(t, transport)
+	assert.Equal(t, StatusOutcomeDeferred, event.Status)
+	assert.Equal(t, "tenant suspension check failed", event.Message)
+	assert.NotZero(t, event.NextRetryAtUTC)
+}
+
+// captureStatus makes service publish its status events to the returned transport.
+func captureStatus(t *testing.T, service *Service) *captureS3NotificationPublisher {
+	t.Helper()
+	transport := &captureS3NotificationPublisher{}
+	notifications, err := mailnotify.NewPublisher(transport, func(context.Context, string, string) (bool, error) {
+		return true, nil
+	})
+	require.NoError(t, err)
+	service.notifications = notifications
+	return transport
+}
+
+func lastStatus(t *testing.T, transport *captureS3NotificationPublisher) StatusEvent {
+	t.Helper()
+	var event StatusEvent
+	require.NoError(t, json.Unmarshal(transport.body, &event))
+	return event
+}
+
 func TestClassifyS3WriteErrorTreatsPreconditionAsDelivered(t *testing.T) {
 	result := classifyS3WriteError(&smithy.GenericAPIError{Code: "PreconditionFailed", Message: "exists"})
 
@@ -302,6 +381,7 @@ func newTestTask(t *testing.T, stored *spooltest.Spool, acceptedAt time.Time) *e
 type fakeStorageQueries struct {
 	active    bool
 	suspended bool
+	holdsErr  error
 }
 
 func (q fakeStorageQueries) GetStorageIntegrationByRef(_ context.Context, arg db.GetStorageIntegrationByRefParams) (db.StorageIntegration, error) {
@@ -315,7 +395,7 @@ func (q fakeStorageQueries) GetStorageIntegrationByRef(_ context.Context, arg db
 }
 
 func (q fakeStorageQueries) GetTenantHolds(context.Context, uuid.UUID) (db.GetTenantHoldsRow, error) {
-	return db.GetTenantHoldsRow{Access: q.suspended}, nil
+	return db.GetTenantHoldsRow{Access: q.suspended}, q.holdsErr
 }
 
 type fakeStorageSecrets struct{}

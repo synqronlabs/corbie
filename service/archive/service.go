@@ -229,13 +229,32 @@ func (s *Service) handleMessage(ctx context.Context, msg jetstream.Msg) {
 		ctx, span = s.tracer.Start(ctx, "s3.egress.handle_message")
 		defer span.End()
 	}
+	d, ok := s.receive(ctx, msg)
+	if !ok {
+		return
+	}
+	processingOutcome = s.process(ctx, d)
+}
+
+// received is one delivery of an S3 egress task: the message, its decoded task, which delivery of
+// it this is, and when handling began.
+type received struct {
+	msg     jetstream.Msg
+	task    *events.S3EgressTask
+	attempt uint64
+	logger  *slog.Logger
+	now     time.Time
+}
+
+// receive decodes msg; a message that does not decode is terminated.
+func (s *Service) receive(ctx context.Context, msg jetstream.Msg) (received, bool) {
 	logger := telemetry.LoggerWithTrace(s.logger, ctx)
 	var task events.S3EgressTask
 	if err := proto.Unmarshal(msg.Data(), &task); err != nil {
 		logger.ErrorContext(ctx, "s3 egress decode failed", "err", err)
 		s.metrics.recordOutcome(ctx, "invalid", 0)
 		_ = messaging.Term(ctx, logger, msg)
-		return
+		return received{}, false
 	}
 	s.metrics.recordQueueAge(ctx, time.Unix(task.GetMetadata().GetAcceptedAtUtc(), 0))
 
@@ -245,146 +264,157 @@ func (s *Service) handleMessage(ctx context.Context, msg jetstream.Msg) {
 	} else if err != nil {
 		logger.WarnContext(ctx, "s3 egress message metadata unavailable", "task_id", task.GetMetadata().GetTaskId(), "err", err)
 	}
+	return received{msg: msg, task: &task, attempt: attempt, logger: logger, now: time.Now().UTC()}, true
+}
 
-	now := time.Now().UTC()
-	if err := ValidateTask(&task, now, s.cfg.MaxPayloadBytes); err != nil {
-		if errors.Is(err, errTaskExpired) {
-			if !s.ensureTaskCreatedLedger(ctx, logger, msg, &task) {
-				return
-			}
-			processingOutcome = "expired"
-			logger.WarnContext(ctx, "s3 egress task expired", "task_id", task.GetMetadata().GetTaskId())
-			s.emitStatus(ctx, &task, StorageDestination{}, StatusOutcomeExpired, attempt, WriteResult{Message: err.Error()}, time.Time{})
-			if !s.publishLedgerStatus(ctx, logger, msg, &task, StatusOutcomeExpired, attempt, 0, now) {
-				return
-			}
-			s.metrics.recordOutcome(ctx, "expired", 0)
-		} else {
-			processingOutcome = "invalid"
-			logger.ErrorContext(ctx, "s3 egress task invalid", "task_id", task.GetMetadata().GetTaskId(), "err", err)
-			s.emitStatus(ctx, &task, StorageDestination{}, StatusOutcomeFailed, attempt, WriteResult{Message: err.Error()}, time.Time{})
-			if !s.publishLedgerStatus(ctx, logger, msg, &task, StatusOutcomeFailed, attempt, 0, now) {
-				return
-			}
-			s.metrics.recordOutcome(ctx, "invalid", 0)
-		}
-		_ = messaging.Ack(ctx, logger, msg)
-		return
+// process takes a delivery to its outcome and returns the outcome's name for the processing
+// metric.
+func (s *Service) process(ctx context.Context, d received) string {
+	if err := ValidateTask(d.task, d.now, s.cfg.MaxPayloadBytes); err != nil {
+		return s.reject(ctx, d, err)
 	}
-	if !s.ensureTaskCreatedLedger(ctx, logger, msg, &task) {
-		return
+	if !s.ensureTaskCreatedLedger(ctx, d.logger, d.msg, d.task) {
+		return "invalid"
 	}
-	suspended, err := s.isTenantAccessHeld(ctx, &task)
-	if err != nil {
-		processingOutcome = "tenant_state_check_failed"
-		logger.WarnContext(ctx, "s3 egress tenant suspension check failed", "task_id", task.GetMetadata().GetTaskId(), "err", err)
-		delay := s.delayWithinDeadline(&task, attempt, time.Minute, now)
-		result := WriteResult{Status: WriteStatusDeferred, Message: "tenant suspension check failed", RetryAfter: delay}
-		s.emitStatus(ctx, &task, StorageDestination{}, StatusOutcomeDeferred, attempt, result, now.Add(delay))
-		if !s.publishLedgerStatus(ctx, logger, msg, &task, StatusOutcomeDeferred, attempt, 0, now) {
-			return
-		}
-		s.metrics.recordOutcome(ctx, "tenant_state_check_failed", 0)
-		s.metrics.recordRetryDelay(ctx, delay)
-		_ = messaging.NakWithDelay(ctx, logger, msg, delay)
-		return
-	} else if suspended {
-		processingOutcome = "tenant_suspended"
-		logger.WarnContext(ctx, "s3 egress suppressed because tenant is suspended", "task_id", task.GetMetadata().GetTaskId(), "tenant_id", task.GetMetadata().GetTenantId())
-		result := WriteResult{Status: WriteStatusFailed, Message: "tenant suspended"}
-		s.emitStatus(ctx, &task, StorageDestination{}, StatusOutcomeFailed, attempt, result, time.Time{})
-		if !s.publishLedgerStatus(ctx, logger, msg, &task, StatusOutcomeFailed, attempt, 0, now) {
-			return
-		}
-		s.metrics.recordOutcome(ctx, "tenant_suspended", 0)
-		_ = messaging.Ack(ctx, logger, msg)
-		return
+	if outcome, held := s.holdForTenant(ctx, d); held {
+		return outcome
 	}
-	body, outcome := s.readStored(ctx, logger, msg, &task, attempt, now)
+	body, outcome := s.readStored(ctx, d)
 	if body == nil {
-		processingOutcome = outcome
-		return
+		return outcome
 	}
 	defer discardScratch(body)
 
-	destination, err := s.resolveDestination(ctx, &task)
+	destination, err := s.resolveDestination(ctx, d.task)
 	if err != nil {
-		processingOutcome = "failed"
-		logger.ErrorContext(ctx, "s3 egress destination resolution failed", "task_id", task.GetMetadata().GetTaskId(), "storage_ref", task.GetDestination().GetStorageRef(), "err", err)
-		s.emitStatus(ctx, &task, StorageDestination{StorageRef: task.GetDestination().GetStorageRef()}, StatusOutcomeFailed, attempt, WriteResult{Message: err.Error()}, time.Time{})
-		if !s.publishLedgerStatus(ctx, logger, msg, &task, StatusOutcomeFailed, attempt, 0, now) {
-			return
-		}
-		s.metrics.recordOutcome(ctx, "failed", 0)
-		_ = messaging.Ack(ctx, logger, msg)
-		return
+		d.logger.ErrorContext(ctx, "s3 egress destination resolution failed", "task_id", d.task.GetMetadata().GetTaskId(), "storage_ref", d.task.GetDestination().GetStorageRef(), "err", err)
+		s.settle(ctx, d, settlement{
+			status:      StatusOutcomeFailed,
+			destination: StorageDestination{StorageRef: d.task.GetDestination().GetStorageRef()},
+			result:      WriteResult{Message: err.Error()},
+			ledgerAt:    d.now,
+			metric:      "failed",
+		})
+		return "failed"
 	}
 
 	release, retryAfter, err := s.reserveDestination(ctx, destination)
 	if err != nil {
-		processingOutcome = "deferred"
-		delay := s.delayWithinDeadline(&task, attempt, retryAfter, now)
+		delay := s.delayWithinDeadline(d.task, d.attempt, retryAfter, d.now)
 		result := WriteResult{
 			Status:     WriteStatusDeferred,
 			Message:    err.Error(),
 			RetryAfter: retryAfter,
 			BucketName: destination.BucketName,
-			ObjectKey:  task.GetDestination().GetObjectKey(),
+			ObjectKey:  d.task.GetDestination().GetObjectKey(),
 		}
-		logger.InfoContext(ctx, "s3 egress delayed for destination capacity", "task_id", task.GetMetadata().GetTaskId(), "delay", delay, "bucket_hash", telemetry.HashLogValue(destination.BucketName), "message_hash", telemetry.HashLogValue(err.Error()))
-		s.emitStatus(ctx, &task, destination, StatusOutcomeDeferred, attempt, result, now.Add(delay))
-		if !s.publishLedgerStatus(ctx, logger, msg, &task, StatusOutcomeDeferred, attempt, result.StatusCode, now) {
-			return
-		}
-		s.metrics.recordOutcome(ctx, "deferred", 0)
-		s.metrics.recordRetryDelay(ctx, delay)
-		_ = messaging.NakWithDelay(ctx, logger, msg, delay)
-		return
+		d.logger.InfoContext(ctx, "s3 egress delayed for destination capacity", "task_id", d.task.GetMetadata().GetTaskId(), "delay", delay, "bucket_hash", telemetry.HashLogValue(destination.BucketName), "message_hash", telemetry.HashLogValue(err.Error()))
+		s.settle(ctx, d, settlement{status: StatusOutcomeDeferred, destination: destination, result: result, ledgerAt: d.now, metric: "deferred", retry: true, delay: delay})
+		return "deferred"
 	}
 	defer release()
+	return s.write(ctx, d, destination, body)
+}
 
-	s.emitStatus(ctx, &task, destination, StatusOutcomeAttempted, attempt, WriteResult{}, time.Time{})
-	if !s.publishLedgerStatus(ctx, logger, msg, &task, StatusOutcomeAttempted, attempt, 0, now) {
-		return
+// reject settles a task that failed validation: expired, or invalid.
+func (s *Service) reject(ctx context.Context, d received, err error) string {
+	result := WriteResult{Message: err.Error()}
+	if errors.Is(err, errTaskExpired) {
+		if !s.ensureTaskCreatedLedger(ctx, d.logger, d.msg, d.task) {
+			return "invalid"
+		}
+		d.logger.WarnContext(ctx, "s3 egress task expired", "task_id", d.task.GetMetadata().GetTaskId())
+		s.settle(ctx, d, settlement{status: StatusOutcomeExpired, result: result, ledgerAt: d.now, metric: "expired"})
+		return "expired"
+	}
+	d.logger.ErrorContext(ctx, "s3 egress task invalid", "task_id", d.task.GetMetadata().GetTaskId(), "err", err)
+	s.settle(ctx, d, settlement{status: StatusOutcomeFailed, result: result, ledgerAt: d.now, metric: "invalid"})
+	return "invalid"
+}
+
+// holdForTenant settles a delivery whose tenant is suspended, or defers it when that cannot be
+// checked. It reports false when the delivery may go on.
+func (s *Service) holdForTenant(ctx context.Context, d received) (string, bool) {
+	suspended, err := s.isTenantAccessHeld(ctx, d.task)
+	if err != nil {
+		d.logger.WarnContext(ctx, "s3 egress tenant suspension check failed", "task_id", d.task.GetMetadata().GetTaskId(), "err", err)
+		delay := s.delayWithinDeadline(d.task, d.attempt, time.Minute, d.now)
+		result := WriteResult{Status: WriteStatusDeferred, Message: "tenant suspension check failed", RetryAfter: delay}
+		s.settle(ctx, d, settlement{status: StatusOutcomeDeferred, result: result, ledgerAt: d.now, metric: "tenant_state_check_failed", retry: true, delay: delay})
+		return "tenant_state_check_failed", true
+	}
+	if !suspended {
+		return "", false
+	}
+	d.logger.WarnContext(ctx, "s3 egress suppressed because tenant is suspended", "task_id", d.task.GetMetadata().GetTaskId(), "tenant_id", d.task.GetMetadata().GetTenantId())
+	result := WriteResult{Status: WriteStatusFailed, Message: "tenant suspended"}
+	s.settle(ctx, d, settlement{status: StatusOutcomeFailed, result: result, ledgerAt: d.now, metric: "tenant_suspended"})
+	return "tenant_suspended", true
+}
+
+// write records the attempt, writes the object, and settles the delivery by the write's result.
+func (s *Service) write(ctx context.Context, d received, destination StorageDestination, body *os.File) string {
+	s.emitStatus(ctx, d, destination, StatusOutcomeAttempted, WriteResult{}, time.Time{})
+	if !s.publishLedgerStatus(ctx, d, StatusOutcomeAttempted, 0, d.now) {
+		return "invalid"
 	}
 	requestCtx, cancel := context.WithTimeout(ctx, time.Duration(s.cfg.RequestTimeoutSeconds)*time.Second)
 	defer cancel()
 	startedAt := time.Now()
-	result := s.writer.WriteObject(requestCtx, &task, destination, body)
+	result := s.writer.WriteObject(requestCtx, d.task, destination, body)
 	s.metrics.recordUploadDuration(ctx, time.Since(startedAt))
-	result = withDestinationDefaults(result, &task, destination)
+	result = withDestinationDefaults(result, d.task, destination)
 
+	taskID := d.task.GetMetadata().GetTaskId()
+	bucketHash := telemetry.HashLogValue(destination.BucketName)
+	objectKeyHash := telemetry.HashLogValue(d.task.GetDestination().GetObjectKey())
 	switch result.Status {
 	case WriteStatusDelivered:
-		processingOutcome = "delivered"
-		logger.InfoContext(ctx, "s3 egress delivered", "task_id", task.GetMetadata().GetTaskId(), "bucket_hash", telemetry.HashLogValue(destination.BucketName), "object_key_hash", telemetry.HashLogValue(task.GetDestination().GetObjectKey()), "status_code", result.StatusCode)
-		s.emitStatus(ctx, &task, destination, StatusOutcomeDelivered, attempt, result, time.Time{})
-		if !s.publishLedgerStatus(ctx, logger, msg, &task, StatusOutcomeDelivered, attempt, result.StatusCode, time.Now().UTC()) {
-			return
-		}
-		s.metrics.recordOutcome(ctx, "delivered", result.StatusCode)
-		_ = messaging.Ack(ctx, logger, msg)
+		d.logger.InfoContext(ctx, "s3 egress delivered", "task_id", taskID, "bucket_hash", bucketHash, "object_key_hash", objectKeyHash, "status_code", result.StatusCode)
+		s.settle(ctx, d, settlement{status: StatusOutcomeDelivered, destination: destination, result: result, ledgerAt: time.Now().UTC(), metric: "delivered"})
+		return "delivered"
 	case WriteStatusFailed:
-		processingOutcome = "failed"
-		logger.WarnContext(ctx, "s3 egress terminal failure", "task_id", task.GetMetadata().GetTaskId(), "bucket_hash", telemetry.HashLogValue(destination.BucketName), "object_key_hash", telemetry.HashLogValue(task.GetDestination().GetObjectKey()), "status_code", result.StatusCode, "error_code", result.ErrorCode, "message_hash", telemetry.HashLogValue(result.Message))
-		s.emitStatus(ctx, &task, destination, StatusOutcomeFailed, attempt, result, time.Time{})
-		if !s.publishLedgerStatus(ctx, logger, msg, &task, StatusOutcomeFailed, attempt, result.StatusCode, time.Now().UTC()) {
-			return
-		}
-		s.metrics.recordOutcome(ctx, "failed", result.StatusCode)
-		_ = messaging.Ack(ctx, logger, msg)
+		d.logger.WarnContext(ctx, "s3 egress terminal failure", "task_id", taskID, "bucket_hash", bucketHash, "object_key_hash", objectKeyHash, "status_code", result.StatusCode, "error_code", result.ErrorCode, "message_hash", telemetry.HashLogValue(result.Message))
+		s.settle(ctx, d, settlement{status: StatusOutcomeFailed, destination: destination, result: result, ledgerAt: time.Now().UTC(), metric: "failed"})
+		return "failed"
 	default:
-		processingOutcome = "deferred"
-		delay := s.delayWithinDeadline(&task, attempt, result.RetryAfter, now)
-		logger.InfoContext(ctx, "s3 egress deferred", "task_id", task.GetMetadata().GetTaskId(), "delay", delay, "bucket_hash", telemetry.HashLogValue(destination.BucketName), "object_key_hash", telemetry.HashLogValue(task.GetDestination().GetObjectKey()), "status_code", result.StatusCode, "error_code", result.ErrorCode, "message_hash", telemetry.HashLogValue(result.Message))
-		s.emitStatus(ctx, &task, destination, StatusOutcomeDeferred, attempt, result, now.Add(delay))
-		if !s.publishLedgerStatus(ctx, logger, msg, &task, StatusOutcomeDeferred, attempt, result.StatusCode, time.Now().UTC()) {
-			return
-		}
-		s.metrics.recordOutcome(ctx, "deferred", result.StatusCode)
-		s.metrics.recordRetryDelay(ctx, delay)
-		_ = messaging.NakWithDelay(ctx, logger, msg, delay)
+		delay := s.delayWithinDeadline(d.task, d.attempt, result.RetryAfter, d.now)
+		d.logger.InfoContext(ctx, "s3 egress deferred", "task_id", taskID, "delay", delay, "bucket_hash", bucketHash, "object_key_hash", objectKeyHash, "status_code", result.StatusCode, "error_code", result.ErrorCode, "message_hash", telemetry.HashLogValue(result.Message))
+		s.settle(ctx, d, settlement{status: StatusOutcomeDeferred, destination: destination, result: result, ledgerAt: time.Now().UTC(), metric: "deferred", retry: true, delay: delay})
+		return "deferred"
 	}
+}
+
+// settlement is how a delivery ends: the status the client and ledger see, the metric outcome,
+// and whether the message is redelivered after delay or acknowledged.
+type settlement struct {
+	status      StatusOutcome
+	destination StorageDestination
+	result      WriteResult
+	ledgerAt    time.Time
+	metric      string
+	retry       bool
+	delay       time.Duration
+}
+
+// settle notifies the client, records the ledger fact, and then, unless the ledger publish
+// stopped, counts the outcome and acknowledges the message or redelivers it after the delay.
+func (s *Service) settle(ctx context.Context, d received, o settlement) {
+	var nextRetryAt time.Time
+	if o.retry {
+		nextRetryAt = d.now.Add(o.delay)
+	}
+	s.emitStatus(ctx, d, o.destination, o.status, o.result, nextRetryAt)
+	if !s.publishLedgerStatus(ctx, d, o.status, o.result.StatusCode, o.ledgerAt) {
+		return
+	}
+	s.metrics.recordOutcome(ctx, o.metric, o.result.StatusCode)
+	if o.retry {
+		s.metrics.recordRetryDelay(ctx, o.delay)
+		_ = messaging.NakWithDelay(ctx, d.logger, d.msg, o.delay)
+		return
+	}
+	_ = messaging.Ack(ctx, d.logger, d.msg)
 }
 
 func (s *Service) ensureTaskCreatedLedger(ctx context.Context, logger *slog.Logger, msg jetstream.Msg, task *events.S3EgressTask) bool {
@@ -409,7 +439,8 @@ func (s *Service) ensureTaskCreatedLedger(ctx context.Context, logger *slog.Logg
 	return s.publishRequiredLedgerEvent(ctx, logger, msg, event, "task-created")
 }
 
-func (s *Service) publishLedgerStatus(ctx context.Context, logger *slog.Logger, msg jetstream.Msg, task *events.S3EgressTask, status StatusOutcome, attempt uint64, statusCode int, occurredAt time.Time) bool {
+func (s *Service) publishLedgerStatus(ctx context.Context, d received, status StatusOutcome, statusCode int, occurredAt time.Time) bool {
+	task, logger := d.task, d.logger
 	if s == nil || s.ledgerPublisher == nil || task == nil {
 		return true
 	}
@@ -418,7 +449,7 @@ func (s *Service) publishLedgerStatus(ctx context.Context, logger *slog.Logger, 
 		EventType:     mailledger.EventTypeForOutcome(string(status)),
 		SourceService: mailledger.SourceS3Egress,
 		Task:          task,
-		Attempt:       attempt,
+		Attempt:       d.attempt,
 		StatusCode:    uint32(statusCode), // #nosec G115 -- HTTP status codes are 100-599
 		OccurredAt:    occurredAt,
 	})
@@ -426,7 +457,7 @@ func (s *Service) publishLedgerStatus(ctx context.Context, logger *slog.Logger, 
 		logger.ErrorContext(ctx, "s3 egress cannot build mail ledger fact", "task_id", task.GetMetadata().GetTaskId(), "status", status, "err", err)
 		return true
 	}
-	return s.publishRequiredLedgerEvent(ctx, logger, msg, event, string(status))
+	return s.publishRequiredLedgerEvent(ctx, logger, d.msg, event, string(status))
 }
 
 func (s *Service) publishRequiredLedgerEvent(ctx context.Context, logger *slog.Logger, msg jetstream.Msg, event *events.MailEvent, status string) bool {
@@ -443,41 +474,14 @@ func ValidateTask(task *events.S3EgressTask, now time.Time, maxPayloadBytes int6
 	if task == nil {
 		return fmt.Errorf("s3 egress task is nil")
 	}
-	if task.GetMetadata() == nil {
-		return fmt.Errorf("s3 egress task metadata is nil")
+	if err := validateTaskMetadata(task.GetMetadata()); err != nil {
+		return err
 	}
-	if strings.TrimSpace(task.GetMetadata().GetTaskId()) == "" {
-		return fmt.Errorf("s3 egress task_id is empty")
+	if err := validateTaskPayload(task.GetPayload(), maxPayloadBytes); err != nil {
+		return err
 	}
-	if _, err := uuid.Parse(task.GetMetadata().GetTenantId()); err != nil {
-		return fmt.Errorf("s3 egress tenant_id is invalid: %w", err)
-	}
-	if _, err := uuid.Parse(task.GetMetadata().GetListenerId()); err != nil {
-		return fmt.Errorf("s3 egress listener_id is invalid: %w", err)
-	}
-	if task.GetPayload() == nil {
-		return fmt.Errorf("s3 egress payload is nil")
-	}
-	if task.GetPayload().GetEnvelope() == nil {
-		return fmt.Errorf("s3 egress payload envelope is nil")
-	}
-	if strings.TrimSpace(task.GetPayload().GetSpoolKey()) == "" {
-		return fmt.Errorf("s3 egress payload spool_key is empty")
-	}
-	if task.GetPayload().GetSizeBytes() <= 0 {
-		return fmt.Errorf("s3 egress payload size_bytes must be positive")
-	}
-	if maxPayloadBytes > 0 && task.GetPayload().GetSizeBytes() > maxPayloadBytes {
-		return fmt.Errorf("s3 egress payload size %d exceeds max_payload_bytes %d", task.GetPayload().GetSizeBytes(), maxPayloadBytes)
-	}
-	if task.GetDestination() == nil {
-		return fmt.Errorf("s3 egress destination is nil")
-	}
-	if strings.TrimSpace(task.GetDestination().GetStorageRef()) == "" {
-		return fmt.Errorf("s3 egress destination storage_ref is empty")
-	}
-	if err := objectkey.Validate(task.GetDestination().GetObjectKey()); err != nil {
-		return fmt.Errorf("s3 egress destination object_key: %w", err)
+	if err := validateTaskDestination(task.GetDestination()); err != nil {
+		return err
 	}
 	deadline, err := EffectiveDeadline(task)
 	if err != nil {
@@ -485,6 +489,54 @@ func ValidateTask(task *events.S3EgressTask, now time.Time, maxPayloadBytes int6
 	}
 	if !now.Before(deadline) {
 		return errTaskExpired
+	}
+	return nil
+}
+
+func validateTaskMetadata(metadata *events.EgressMetadata) error {
+	if metadata == nil {
+		return fmt.Errorf("s3 egress task metadata is nil")
+	}
+	if strings.TrimSpace(metadata.GetTaskId()) == "" {
+		return fmt.Errorf("s3 egress task_id is empty")
+	}
+	if _, err := uuid.Parse(metadata.GetTenantId()); err != nil {
+		return fmt.Errorf("s3 egress tenant_id is invalid: %w", err)
+	}
+	if _, err := uuid.Parse(metadata.GetListenerId()); err != nil {
+		return fmt.Errorf("s3 egress listener_id is invalid: %w", err)
+	}
+	return nil
+}
+
+func validateTaskPayload(payload *events.Payload, maxPayloadBytes int64) error {
+	if payload == nil {
+		return fmt.Errorf("s3 egress payload is nil")
+	}
+	if payload.GetEnvelope() == nil {
+		return fmt.Errorf("s3 egress payload envelope is nil")
+	}
+	if strings.TrimSpace(payload.GetSpoolKey()) == "" {
+		return fmt.Errorf("s3 egress payload spool_key is empty")
+	}
+	if payload.GetSizeBytes() <= 0 {
+		return fmt.Errorf("s3 egress payload size_bytes must be positive")
+	}
+	if maxPayloadBytes > 0 && payload.GetSizeBytes() > maxPayloadBytes {
+		return fmt.Errorf("s3 egress payload size %d exceeds max_payload_bytes %d", payload.GetSizeBytes(), maxPayloadBytes)
+	}
+	return nil
+}
+
+func validateTaskDestination(destination *events.S3Destination) error {
+	if destination == nil {
+		return fmt.Errorf("s3 egress destination is nil")
+	}
+	if strings.TrimSpace(destination.GetStorageRef()) == "" {
+		return fmt.Errorf("s3 egress destination storage_ref is empty")
+	}
+	if err := objectkey.Validate(destination.GetObjectKey()); err != nil {
+		return fmt.Errorf("s3 egress destination object_key: %w", err)
 	}
 	return nil
 }
@@ -523,31 +575,20 @@ func EffectiveDeadline(task *events.S3EgressTask) (time.Time, error) {
 // which must match the size and digest the task carries. A message that is gone or corrupt fails
 // the task, acknowledged; a spool that cannot be read now defers it. On failure it has settled the
 // message and returns no file, with the outcome to record.
-func (s *Service) readStored(ctx context.Context, logger *slog.Logger, msg jetstream.Msg, task *events.S3EgressTask, attempt uint64, now time.Time) (*os.File, string) {
-	file, err := s.copyStored(ctx, task)
+func (s *Service) readStored(ctx context.Context, d received) (*os.File, string) {
+	file, err := s.copyStored(ctx, d.task)
 	if err == nil {
 		return file, ""
 	}
 	if errors.Is(err, spool.ErrNotFound) || errors.Is(err, jetstream.ErrDigestMismatch) {
-		logger.ErrorContext(ctx, "s3 egress stored message unreadable", "task_id", task.GetMetadata().GetTaskId(), "err", err)
-		s.emitStatus(ctx, task, StorageDestination{}, StatusOutcomeFailed, attempt, WriteResult{Message: err.Error()}, time.Time{})
-		if !s.publishLedgerStatus(ctx, logger, msg, task, StatusOutcomeFailed, attempt, 0, now) {
-			return nil, "failed"
-		}
-		s.metrics.recordOutcome(ctx, "failed", 0)
-		_ = messaging.Ack(ctx, logger, msg)
+		d.logger.ErrorContext(ctx, "s3 egress stored message unreadable", "task_id", d.task.GetMetadata().GetTaskId(), "err", err)
+		s.settle(ctx, d, settlement{status: StatusOutcomeFailed, result: WriteResult{Message: err.Error()}, ledgerAt: d.now, metric: "failed"})
 		return nil, "failed"
 	}
-	logger.WarnContext(ctx, "s3 egress spool read failed", "task_id", task.GetMetadata().GetTaskId(), "err", err)
-	delay := s.delayWithinDeadline(task, attempt, time.Minute, now)
+	d.logger.WarnContext(ctx, "s3 egress spool read failed", "task_id", d.task.GetMetadata().GetTaskId(), "err", err)
+	delay := s.delayWithinDeadline(d.task, d.attempt, time.Minute, d.now)
 	result := WriteResult{Status: WriteStatusDeferred, Message: "spool read failed", RetryAfter: delay}
-	s.emitStatus(ctx, task, StorageDestination{}, StatusOutcomeDeferred, attempt, result, now.Add(delay))
-	if !s.publishLedgerStatus(ctx, logger, msg, task, StatusOutcomeDeferred, attempt, 0, now) {
-		return nil, "deferred"
-	}
-	s.metrics.recordOutcome(ctx, "deferred", 0)
-	s.metrics.recordRetryDelay(ctx, delay)
-	_ = messaging.NakWithDelay(ctx, logger, msg, delay)
+	s.settle(ctx, d, settlement{status: StatusOutcomeDeferred, result: result, ledgerAt: d.now, metric: "deferred", retry: true, delay: delay})
 	return nil, "deferred"
 }
 
@@ -958,7 +999,8 @@ type StatusEvent struct {
 	NextRetryAtUTC int64         `json:"next_retry_at_utc,omitempty"`
 }
 
-func (s *Service) emitStatus(ctx context.Context, task *events.S3EgressTask, destination StorageDestination, status StatusOutcome, attempt uint64, result WriteResult, nextRetryAt time.Time) {
+func (s *Service) emitStatus(ctx context.Context, d received, destination StorageDestination, status StatusOutcome, result WriteResult, nextRetryAt time.Time) {
+	task, attempt := d.task, d.attempt
 	if s == nil || task == nil || task.GetMetadata() == nil {
 		return
 	}

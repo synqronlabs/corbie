@@ -34,7 +34,7 @@ func TestEmitStatusPublishesAttemptEvent(t *testing.T) {
 
 	// The attempt event is the only delivery-status channel: NOTIFY_WEBHOOK
 	// callbacks were removed with routing scripts.
-	service.emitStatus(context.Background(), task, StorageDestination{StorageRef: "storage-1"}, StatusOutcomeDelivered, 2, WriteResult{StatusCode: 200, BucketName: "bucket", ObjectKey: "inbound/a.eml"}, time.Time{})
+	service.emitStatus(context.Background(), received{task: task, attempt: 2}, StorageDestination{StorageRef: "storage-1"}, StatusOutcomeDelivered, WriteResult{StatusCode: 200, BucketName: "bucket", ObjectKey: "inbound/a.eml"}, time.Time{})
 
 	require.Equal(t, mailnotify.EventSubject("tenant-1", "listener-1", mailnotify.KindAttempt), transport.subject)
 	var event StatusEvent
@@ -58,7 +58,7 @@ func TestEmitStatusSkipsAttemptWhenNotificationsDisabled(t *testing.T) {
 		TaskId: "task-1", TenantId: "tenant-1", ListenerId: "listener-1",
 	}}
 
-	service.emitStatus(context.Background(), task, StorageDestination{}, StatusOutcomeAttempted, 1, WriteResult{}, time.Time{})
+	service.emitStatus(context.Background(), received{task: task, attempt: 1}, StorageDestination{}, StatusOutcomeAttempted, WriteResult{}, time.Time{})
 
 	require.Empty(t, transport.subject)
 }
