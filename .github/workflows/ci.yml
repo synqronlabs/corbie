@@ -1,0 +1,89 @@
+# CI for the public Corbie repository, which T53 extracts from core/. Inside the monorepo GitHub
+# never runs it: workflows run only from the repository root's .github.
+#
+# It runs on GitHub-hosted runners, never self-hosted ones: a pull request from a fork runs
+# whatever code it carries. pull_request (not pull_request_target), read-only permissions, and no
+# persisted credentials keep that code away from secrets and write access.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: make check
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Add Go install bin to PATH
+        run: echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+
+      - name: Install lint tools
+        run: make lint-deps
+
+      # The install scripts verify each download by SHA-256, so the cache only saves downloads.
+      - name: Cache pinned tools
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .cache/tools
+          key: ${{ runner.os }}-${{ runner.arch }}-tools-${{ hashFiles('tools/install-zig.sh', 'tools/install-sqlc.sh') }}
+
+      - name: Generate source
+        run: make generate
+
+      - name: Verify sandbox guest digest
+        run: make luabox-wasm-check
+
+      - name: Format, lint, limits, headers, boundary, modules, deploy, and unit tests
+        run: make check
+
+  integration:
+    name: Integration tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Cache pinned tools
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .cache/tools
+          key: ${{ runner.os }}-${{ runner.arch }}-tools-${{ hashFiles('tools/install-zig.sh', 'tools/install-sqlc.sh') }}
+
+      - name: Generate source
+        run: make generate
+
+      # testcontainers starts Postgres, NATS, Valkey, and Silo on the runner's Docker.
+      - name: Run integration tests
+        run: make test-integration

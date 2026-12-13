@@ -32,6 +32,7 @@ lint-deps: ## Install the pinned Go-based tools core's checks use
 	$(GO) install sigs.k8s.io/kustomize/kustomize/v5@$(KUSTOMIZE_VERSION)
 	$(GO) install github.com/yannh/kubeconform/cmd/kubeconform@$(KUBECONFORM_VERSION)
 	$(GO) install helm.sh/helm/v4/cmd/helm@$(HELM_VERSION)
+	$(GO) install github.com/mikefarah/yq/v4@$(YQ_VERSION)
 
 .PHONY: generate
 generate: luabox-wasm sqlc proto openapi mocks ## Generate all code and build the routing-script sandbox guest

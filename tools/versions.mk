@@ -16,3 +16,5 @@ KUBECONFORM_VERSION ?= v0.8.0
 HELM_VERSION ?= v4.3.2
 # renovate: datasource=go depName=github.com/google/addlicense
 ADDLICENSE_VERSION ?= v1.2.0
+# renovate: datasource=go depName=github.com/mikefarah/yq/v4
+YQ_VERSION ?= v4.53.3
