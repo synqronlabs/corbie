@@ -123,6 +123,5 @@ the checked `go.mod` and `go.sum` to Renovate's pull request from a separate job
 Maintainers release with [release-please](https://github.com/googleapis/release-please). Each
 merge to `main` updates a release pull request from the conventional commit subjects; merging it
 tags `vX.Y.Z` (the Go module version), writes `CHANGELOG.md`, and tags the image built from that
-commit with the version. Versions start at `v0.3.0`: tags up to `v0.2.0` in the image's registry
-belong to earlier builds of Corbie Cloud. Remove `release-as` from `release-please-config.json` once
-`v0.3.0` is out.
+commit with the version. The first release was `v0.3.0`: tags up to `v0.2.0` in the image's registry
+belong to earlier builds of Corbie Cloud.
