@@ -50,17 +50,46 @@ identityLink:
     operationId: startIdentityLink
     summary: Start linking a sign-in method
     description: >-
-      Redirects the browser to the provider. The callback attaches the method to the signed-in user and
-      returns to return_to; it mints no one-time code and creates no session.
+      Redirects the browser to the provider. The callback attaches nothing: it returns to return_to
+      with a one-time link_code, valid once for 60 seconds, which the same signed-in user redeems
+      with POST /me/identities/link/finish and the verifier of code_challenge. A refused link
+      returns there with error.
     x-user-bound: true
     x-required-scopes: []
     parameters:
       - {name: return_to, in: query, required: true, schema: {type: string, format: uri, maxLength: 2048}}
+      - {name: code_challenge, in: query, required: true, description: "The S256 PKCE challenge (RFC 7636) of the verifier the dashboard redeems the link code with.", schema: {type: string, minLength: 43, maxLength: 43, pattern: "^[A-Za-z0-9_-]+$"}}
+      - {name: code_challenge_method, in: query, required: true, schema: {type: string, enum: [S256]}}
     responses:
       "302": {description: Redirect to the provider., headers: {X-Trace-ID: {$ref: "../components/headers.yaml#/TraceID"}, Location: {$ref: "../components/headers.yaml#/Location"}}}
       "400": {$ref: "../components/responses.yaml#/BadRequest"}
       "401": {$ref: "../components/responses.yaml#/Unauthorized"}
       "404": {$ref: "../components/responses.yaml#/NotFound"}
+      "429": {$ref: "../components/responses.yaml#/TooManyRequests"}
+      "500": {$ref: "../components/responses.yaml#/InternalServerError"}
+      "503": {$ref: "../components/responses.yaml#/ServiceUnavailable"}
+
+identityLinkFinish:
+  post:
+    tags: [Identity]
+    operationId: finishIdentityLink
+    summary: Finish linking a sign-in method
+    description: >-
+      Redeems the one-time link code the provider callback returned, once, with the PKCE verifier
+      of the challenge the link started with, and attaches the method to the signed-in user. A code
+      that is unknown, expired, used, started by another user, or redeemed with the wrong verifier
+      is 400. A method already attached to an account is 409.
+    x-user-bound: true
+    x-required-scopes: []
+    requestBody: {required: true, content: {application/json: {schema: {$ref: "../components/schemas/identity.yaml#/IdentityLinkFinishRequest"}}}}
+    responses:
+      "204": {description: The method is attached., headers: {X-Trace-ID: {$ref: "../components/headers.yaml#/TraceID"}}}
+      "400": {$ref: "../components/responses.yaml#/BadRequest"}
+      "401": {$ref: "../components/responses.yaml#/Unauthorized"}
+      "409": {$ref: "../components/responses.yaml#/Conflict"}
+      "413": {$ref: "../components/responses.yaml#/ContentTooLarge"}
+      "415": {$ref: "../components/responses.yaml#/UnsupportedMediaType"}
+      "422": {$ref: "../components/responses.yaml#/UnprocessableContent"}
       "429": {$ref: "../components/responses.yaml#/TooManyRequests"}
       "500": {$ref: "../components/responses.yaml#/InternalServerError"}
       "503": {$ref: "../components/responses.yaml#/ServiceUnavailable"}

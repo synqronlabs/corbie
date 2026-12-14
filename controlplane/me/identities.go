@@ -47,12 +47,23 @@ func (s *Service) ListSignInMethods(ctx context.Context, p identity.Principal) (
 // ErrNoLinker is a service built without sign-in linking, asked to start one.
 var ErrNoLinker = errors.New("me: sign-in linking is not configured")
 
-// StartLink returns the provider URL that attaches a new method to the signed-in user.
-func (s *Service) StartLink(ctx context.Context, p identity.Principal, providerID, returnTo string) (string, error) {
+// StartLink returns the provider URL that starts attaching a new method to the signed-in user.
+// challenge is the dashboard's S256 PKCE challenge, which FinishLink must answer.
+func (s *Service) StartLink(ctx context.Context, p identity.Principal, providerID, returnTo, challenge string) (string, error) {
 	if s.linker == nil {
 		return "", ErrNoLinker
 	}
-	return s.linker.StartLink(ctx, providerID, returnTo, p.UserID)
+	return s.linker.StartLink(ctx, providerID, returnTo, challenge, p.UserID)
+}
+
+// FinishLink attaches the method a link code names to the signed-in user, who must be the user
+// that started the link.
+func (s *Service) FinishLink(ctx context.Context, p identity.Principal, code, verifier string) error {
+	if s.linker == nil {
+		return ErrNoLinker
+	}
+	_, err := s.linker.FinishLink(ctx, p.UserID, code, verifier)
+	return err
 }
 
 // RemoveSignInMethod removes one of the signed-in user's methods. It refuses a removal that would

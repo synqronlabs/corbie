@@ -38,10 +38,11 @@ type Store interface {
 	DeleteUser(ctx context.Context, id uuid.UUID) (int64, error)
 }
 
-// Linker starts a provider sign-in that attaches the method to a signed-in user. *signin.Flow
-// implements it.
+// Linker starts a provider sign-in that attaches a method to a signed-in user, and attaches it when
+// that user redeems the link code. *signin.Flow implements it.
 type Linker interface {
-	StartLink(ctx context.Context, providerID, returnTo string, userID uuid.UUID) (string, error)
+	StartLink(ctx context.Context, providerID, returnTo, challenge string, userID uuid.UUID) (string, error)
+	FinishLink(ctx context.Context, userID uuid.UUID, code, verifier string) (uuid.UUID, error)
 }
 
 // MailSettings is what the welcome message needs from the platform mail

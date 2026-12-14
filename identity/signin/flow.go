@@ -6,7 +6,9 @@
 // answer, finds or creates the user by (issuer, subject), and hands the dashboard a one-time code.
 // The dashboard's server redeems the code with the PKCE verifier of the challenge it started with,
 // and only then is a session created, so no session token ever appears in a URL or rests in the
-// store.
+// store. Linking a method to a signed-in user works the same way: the callback mints a one-time
+// link code, and the method is attached only when the session that started the link redeems it
+// with its verifier.
 package signin
 
 import (
@@ -41,6 +43,7 @@ const (
 const (
 	stateKey = "state:"
 	codeKey  = "code:"
+	linkKey  = "link:"
 )
 
 // The sign-in errors.
@@ -108,7 +111,7 @@ type pending struct {
 	Challenge string `json:"challenge"`
 	ReturnTo  string `json:"return_to"`
 	// LinkUserID is set when the browser is linking a method to a signed-in user rather than
-	// signing in. The callback then attaches the identity and mints no code.
+	// signing in. The callback then mints a link code instead of a sign-in code.
 	LinkUserID *uuid.UUID `json:"link_user_id,omitempty"`
 }
 
@@ -119,16 +122,26 @@ type signedIn struct {
 	Challenge  string    `json:"challenge"`
 }
 
+// linking is what a one-time link code redeems: the user who started the link, the provider's
+// verified claims, and the dashboard's challenge.
+type linking struct {
+	UserID    uuid.UUID `json:"user_id"`
+	Claims    Claims    `json:"claims"`
+	Challenge string    `json:"challenge"`
+}
+
 // Start returns the provider URL to send the browser to. challenge is the dashboard's S256 PKCE
 // challenge, which its server must answer when it redeems the code.
 func (f *Flow) Start(ctx context.Context, providerID, returnTo, challenge string) (string, error) {
 	return f.start(ctx, providerID, returnTo, challenge, nil)
 }
 
-// StartLink returns the provider URL to send a signed-in user to, so the callback attaches the
-// method to userID instead of signing in. It mints no code and creates no session.
-func (f *Flow) StartLink(ctx context.Context, providerID, returnTo string, userID uuid.UUID) (string, error) {
-	return f.start(ctx, providerID, returnTo, "", &userID)
+// StartLink returns the provider URL to send a signed-in user to. The callback mints a one-time
+// link code instead of signing in; FinishLink attaches the method once userID redeems it with the
+// verifier of challenge. Nothing is attached at the callback, so a provider URL started by one user
+// and opened by another's browser cannot attach the other's method to the first user's account.
+func (f *Flow) StartLink(ctx context.Context, providerID, returnTo, challenge string, userID uuid.UUID) (string, error) {
+	return f.start(ctx, providerID, returnTo, challenge, &userID)
 }
 
 func (f *Flow) start(ctx context.Context, providerID, returnTo, challenge string, linkUserID *uuid.UUID) (string, error) {
@@ -202,11 +215,11 @@ func (f *Flow) Callback(ctx context.Context, providerID, state, code, providerEr
 		return withQuery(entry.ReturnTo, "error", "access_denied"), nil
 	}
 	if entry.LinkUserID != nil {
-		if _, err := f.users.Link(ctx, *entry.LinkUserID, claims); err != nil {
-			f.log(ctx).WarnContext(ctx, "linking a sign-in method failed", "provider", providerID, "err", err)
+		linkCode, err := f.mintLinkCode(ctx, linking{UserID: *entry.LinkUserID, Claims: claims, Challenge: entry.Challenge})
+		if err != nil {
 			return "", err
 		}
-		return withQuery(entry.ReturnTo, "linked", "true"), nil
+		return withQuery(entry.ReturnTo, "link_code", linkCode), nil
 	}
 	userID, identityID, err := f.users.SignIn(ctx, claims)
 	if errors.Is(err, identity.ErrUnauthenticated) {
@@ -241,6 +254,39 @@ func (f *Flow) Exchange(ctx context.Context, code, verifier string) (string, tim
 		return "", time.Time{}, ErrCode
 	}
 	return f.sessions.Create(ctx, entry.UserID, entry.IdentityID)
+}
+
+// FinishLink redeems a one-time link code, once, for userID with the PKCE verifier of the challenge
+// the link started with, and attaches the method. A code started by another user is ErrCode, the
+// same as an unknown one.
+func (f *Flow) FinishLink(ctx context.Context, userID uuid.UUID, code, verifier string) (uuid.UUID, error) {
+	var entry linking
+	if err := f.take(ctx, linkKey+code, &entry); err != nil {
+		if errors.Is(err, ErrState) {
+			return uuid.Nil(), ErrCode
+		}
+		return uuid.Nil(), err
+	}
+	if subtle.ConstantTimeCompare([]byte(s256(verifier)), []byte(entry.Challenge)) != 1 || entry.UserID != userID {
+		return uuid.Nil(), ErrCode
+	}
+	identityID, err := f.users.Link(ctx, userID, entry.Claims)
+	if err != nil {
+		f.log(ctx).WarnContext(ctx, "linking a sign-in method failed", "provider_kind", entry.Claims.Kind, "err", err)
+		return uuid.Nil(), err
+	}
+	return identityID, nil
+}
+
+func (f *Flow) mintLinkCode(ctx context.Context, entry linking) (string, error) {
+	oneTime, _, err := identity.NewToken(identity.PrefixSignIn)
+	if err != nil {
+		return "", err
+	}
+	if err := f.put(ctx, linkKey+oneTime, entry, CodeTTL); err != nil {
+		return "", err
+	}
+	return oneTime, nil
 }
 
 func (f *Flow) provider(id string) (Provider, error) {

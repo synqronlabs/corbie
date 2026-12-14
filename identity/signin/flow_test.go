@@ -224,31 +224,94 @@ func TestSignInEndsInASessionOnlyForTheDashboardThatStartedIt(t *testing.T) {
 	require.ErrorIs(t, err, signin.ErrCode, "a code is single-use")
 }
 
-func TestLinkingAttachesTheMethodWithoutSigningIn(t *testing.T) {
-	f := newFixture(t)
+// linkVerifier is the dashboard's PKCE verifier in the link tests.
+const linkVerifier = "link-verifier-0123456789012345678901234567890123456789"
+
+// startedLink runs a link for userID, with linkVerifier's challenge, through the provider and
+// returns the callback's landing URL.
+func startedLink(t *testing.T, f fixture, userID uuid.UUID) *url.URL {
+	t.Helper()
 	ctx := context.Background()
-	userID := uuid.New()
-	authURL, err := f.flow.StartLink(ctx, "dex", dashboard, userID)
+	authURL, err := f.flow.StartLink(ctx, "dex", dashboard, challenge(linkVerifier), userID)
 	require.NoError(t, err)
 	state, code := f.issuer.authorize(t, authURL)
 	landing, err := f.flow.Callback(ctx, "dex", state, code, "")
 	require.NoError(t, err)
-	assert.Equal(t, "true", mustQuery(t, landing).Get("linked"))
+	parsed, err := url.Parse(landing)
+	require.NoError(t, err)
+	return parsed
+}
+
+func TestLinkingAttachesTheMethodOnlyWhenTheStartingUserRedeemsTheCode(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	userID := uuid.New()
+	verifier := linkVerifier
+	landing := startedLink(t, f, userID)
+	linkCode := landing.Query().Get("link_code")
+	require.NotEmpty(t, linkCode)
+	assert.Empty(t, landing.Query().Get("code"), "linking mints no sign-in code")
+	assert.Empty(t, f.users.linked, "the callback attaches nothing")
+
+	_, err := f.flow.FinishLink(ctx, userID, linkCode, verifier)
+	require.NoError(t, err)
 	require.Len(t, f.users.linked, 1)
 	assert.Equal(t, userID, f.users.linkedFor)
 	assert.Equal(t, "user-42", f.users.linked[0].Subject)
 	assert.Empty(t, f.users.seen, "linking never creates or finds a user")
 	assert.Zero(t, f.sessions.created, "linking mints no session")
-	assert.Empty(t, mustQuery(t, landing).Get("code"), "linking mints no one-time code")
+
+	_, err = f.flow.FinishLink(ctx, userID, linkCode, verifier)
+	require.ErrorIs(t, err, signin.ErrCode, "a link code is single-use")
+	assert.Len(t, f.users.linked, 1)
+}
+
+// An attacker who starts a link and gets a victim's browser through the provider must not attach
+// the victim's method to the attacker's account, nor the reverse.
+func TestLinkingRefusesACodeRedeemedByAnotherUserOrVerifier(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	starter := uuid.New()
+	verifier := linkVerifier
+
+	linkCode := startedLink(t, f, starter).Query().Get("link_code")
+	_, err := f.flow.FinishLink(ctx, uuid.New(), linkCode, verifier)
+	require.ErrorIs(t, err, signin.ErrCode, "another user's session cannot redeem it")
+
+	linkCode = startedLink(t, f, starter).Query().Get("link_code")
+	_, err = f.flow.FinishLink(ctx, starter, linkCode, "another-verifier-0123456789012345678901234567890123")
+	require.ErrorIs(t, err, signin.ErrCode, "a browser without the verifier cannot redeem it")
+
+	_, err = f.flow.FinishLink(ctx, starter, linkCode, verifier)
+	require.ErrorIs(t, err, signin.ErrCode, "a refused attempt spends the code")
+	assert.Empty(t, f.users.linked)
+}
+
+func TestLinkCodesAndSignInCodesAreNotInterchangeable(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	userID := uuid.New()
+	verifier := linkVerifier
+
+	linkCode := startedLink(t, f, userID).Query().Get("link_code")
+	_, _, err := f.flow.Exchange(ctx, linkCode, verifier)
+	require.ErrorIs(t, err, signin.ErrCode)
+
+	signInCode, err := f.flow.MintCode(ctx, userID, uuid.New(), challenge(verifier))
+	require.NoError(t, err)
+	_, err = f.flow.FinishLink(ctx, userID, signInCode, verifier)
+	require.ErrorIs(t, err, signin.ErrCode)
+	assert.Empty(t, f.users.linked)
+	assert.Zero(t, f.sessions.created)
 }
 
 func TestLinkingRefusesAMethodAlreadyAttached(t *testing.T) {
 	f := newFixture(t)
 	f.users.linkErr = identity.ErrSignInMethodLinked
-	authURL, err := f.flow.StartLink(context.Background(), "dex", dashboard, uuid.New())
-	require.NoError(t, err)
-	state, code := f.issuer.authorize(t, authURL)
-	_, err = f.flow.Callback(context.Background(), "dex", state, code, "")
+	userID := uuid.New()
+	verifier := linkVerifier
+	linkCode := startedLink(t, f, userID).Query().Get("link_code")
+	_, err := f.flow.FinishLink(context.Background(), userID, linkCode, verifier)
 	require.ErrorIs(t, err, identity.ErrSignInMethodLinked)
 }
 

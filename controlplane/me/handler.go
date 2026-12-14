@@ -87,11 +87,23 @@ func (h *Handler) StartIdentityLink(ctx context.Context, params gen.StartIdentit
 	if err != nil {
 		return api.Fail[gen.StartIdentityLinkRes](ctx, h.errs, err), nil
 	}
-	location, err := h.svc.StartLink(ctx, p, string(params.ProviderID), params.ReturnTo.String())
+	location, err := h.svc.StartLink(ctx, p, string(params.ProviderID), params.ReturnTo.String(), params.CodeChallenge)
 	if err != nil {
 		return api.Fail[gen.StartIdentityLinkRes](ctx, h.errs, err), nil
 	}
 	return &gen.StartIdentityLinkFound{Location: gen.NewOptString(location), XTraceID: api.TraceID(ctx)}, nil
+}
+
+// FinishIdentityLink attaches the method a link code names to the signed-in user.
+func (h *Handler) FinishIdentityLink(ctx context.Context, req *gen.IdentityLinkFinishRequest) (gen.FinishIdentityLinkRes, error) {
+	p, err := person(ctx)
+	if err != nil {
+		return api.Fail[gen.FinishIdentityLinkRes](ctx, h.errs, err), nil
+	}
+	if err := h.svc.FinishLink(ctx, p, req.Code, req.CodeVerifier); err != nil {
+		return api.Fail[gen.FinishIdentityLinkRes](ctx, h.errs, err), nil
+	}
+	return &gen.FinishIdentityLinkNoContent{XTraceID: api.TraceID(ctx)}, nil
 }
 
 // RemoveSignInMethod removes one of the signed-in user's methods.

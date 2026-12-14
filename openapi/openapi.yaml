@@ -72,6 +72,8 @@ paths:
     $ref: "./paths/me.yaml#/identityLink"
   /v1/me/identities/{identity_id}:
     $ref: "./paths/me.yaml#/identity"
+  /v1/me/identities/link/finish:
+    $ref: "./paths/me.yaml#/identityLinkFinish"
   /v1/me/identities/webauthn/begin:
     $ref: "./paths/me.yaml#/passkeyRegistrationBegin"
   /v1/me/identities/webauthn/finish:

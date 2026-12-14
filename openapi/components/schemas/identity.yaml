@@ -38,6 +38,19 @@ SignInMethod:
     created_at: { type: string, format: date-time }
     last_used_at: { type: string, format: date-time }
 
+IdentityLinkFinishRequest:
+  type: object
+  additionalProperties: false
+  required: [code, code_verifier]
+  properties:
+    code: { type: string, minLength: 1, maxLength: 256 }
+    code_verifier:
+      type: string
+      description: The PKCE verifier (RFC 7636) whose S256 challenge started the link.
+      minLength: 43
+      maxLength: 128
+      pattern: "^[A-Za-z0-9._~-]+$"
+
 SignInExchangeRequest:
   type: object
   additionalProperties: false
