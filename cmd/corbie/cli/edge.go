@@ -329,7 +329,7 @@ func runEdgeAgent(ctx context.Context, logger *slog.Logger, cfg config.Edge, cli
 	if err != nil {
 		return err
 	}
-	policy, err := tlspolicy.New()
+	policy, err := tlspolicy.New(cfg.Delivery.AllowPrivateDestinations)
 	if err != nil {
 		return fmt.Errorf("open TLS policy resolver: %w", err)
 	}

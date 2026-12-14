@@ -25,6 +25,8 @@ import (
 	"time"
 
 	"github.com/miekg/dns"
+
+	"corbie.sh/httpguard"
 )
 
 // Mode is an MTA-STS policy's mode.
@@ -81,8 +83,12 @@ const maxPolicyBytes = 64 << 10
 type Options struct {
 	// Resolver is the DNS server address. Empty reads /etc/resolv.conf.
 	Resolver string
-	// HTTP fetches policies. Nil uses a client with a five-second timeout.
+	// HTTP fetches policies. Nil uses a client that dials only public addresses, ignores proxy
+	// settings, and follows no redirect (RFC 8461 section 3.3), with a five-second timeout.
 	HTTP *http.Client
+	// AllowPrivate lets the default HTTP client fetch from non-public addresses. Development and
+	// local only.
+	AllowPrivate bool
 	// Now is the clock; nil is time.Now.
 	Now func() time.Time
 }
@@ -111,13 +117,14 @@ type daneEntry struct {
 	expires time.Time
 }
 
-// New returns a Client that reads the system resolver configuration.
-func New() (*Client, error) {
+// New returns a Client that reads the system resolver configuration. allowPrivate lets it fetch
+// policies from non-public addresses, for development and local only.
+func New(allowPrivate bool) (*Client, error) {
 	resolver, err := systemResolver()
 	if err != nil {
 		return nil, err
 	}
-	return NewWith(Options{Resolver: resolver}), nil
+	return NewWith(Options{Resolver: resolver, AllowPrivate: allowPrivate}), nil
 }
 
 // NewWith returns a Client from the given options, filling in defaults.
@@ -126,7 +133,7 @@ func NewWith(opts Options) *Client {
 		opts.Now = time.Now
 	}
 	if opts.HTTP == nil {
-		opts.HTTP = &http.Client{Timeout: 5 * time.Second}
+		opts.HTTP = newPolicyHTTPClient(opts.AllowPrivate)
 	}
 	return &Client{
 		dns:       &dns.Client{Timeout: 5 * time.Second},
@@ -135,6 +142,36 @@ func NewWith(opts Options) *Client {
 		now:       opts.Now,
 		cache:     make(map[string]cacheEntry),
 		daneCache: make(map[string]daneEntry),
+	}
+}
+
+// fetchTimeout bounds one policy fetch, connection included.
+const fetchTimeout = 5 * time.Second
+
+// newPolicyHTTPClient returns the client that fetches policies. A policy host is named by whoever
+// controls the recipient domain, so the client dials only public addresses unless allowPrivate,
+// never uses a proxy from the environment, and treats a redirect as a failed fetch, as RFC 8461
+// section 3.3 requires.
+func newPolicyHTTPClient(allowPrivate bool) *http.Client {
+	dialer := httpguard.SafeDialer{
+		Context:      "mta-sts policy",
+		AllowPrivate: allowPrivate,
+		Resolver:     net.DefaultResolver,
+		Dialer:       net.Dialer{Timeout: fetchTimeout},
+	}
+	return &http.Client{
+		Timeout: fetchTimeout,
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+		Transport: &http.Transport{
+			Proxy:               nil,
+			DialContext:         dialer.DialContext,
+			ForceAttemptHTTP2:   true,
+			MaxIdleConns:        16,
+			IdleConnTimeout:     30 * time.Second,
+			TLSHandshakeTimeout: fetchTimeout,
+		},
 	}
 }
 
