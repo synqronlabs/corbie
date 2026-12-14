@@ -107,6 +107,12 @@ test to make a suite pass.
   behavior it prepares for.
 - Never commit secrets, `.env` files, or local credentials.
 
+## Dependencies
+
+[Renovate](https://docs.renovatebot.com/) opens one grouped pull request a week per ecosystem for
+minor and patch updates, after a three-day minimum release age (`renovate.json`). The pinned Go
+tools in `Makefile` and `tools/versions.mk` carry a `# renovate:` comment naming their module.
+
 ## Releases
 
 Maintainers release with [release-please](https://github.com/googleapis/release-please). Each

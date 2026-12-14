@@ -1,0 +1,52 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "config:recommended",
+    "helpers:pinGitHubActionDigestsToSemver",
+    ":semanticCommits"
+  ],
+  "timezone": "Etc/UTC",
+  "schedule": ["before 6am on monday"],
+  "minimumReleaseAge": "3 days",
+  "prConcurrentLimit": 10,
+  "postUpdateOptions": ["gomodTidy", "gomodUpdateImportPaths"],
+  "kubernetes": {
+    "managerFilePatterns": ["/^deploy/.+\\.ya?ml$/"]
+  },
+  "customManagers": [
+    {
+      "description": "The CoreDNS release the patched image builds: a `# renovate:` comment names it above the ARG.",
+      "customType": "regex",
+      "managerFilePatterns": ["/^build/coredns/Dockerfile$/"],
+      "matchStrings": [
+        "# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)\\nARG COREDNS_VERSION=(?<currentValue>\\S+)"
+      ]
+    },
+    {
+      "description": "Pinned Go tools: a `# renovate:` comment names the module above each *_VERSION.",
+      "customType": "regex",
+      "managerFilePatterns": ["/(^|/)Makefile$/", "/\\.mk$/"],
+      "matchStrings": [
+        "# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)\\n[A-Z_]+_VERSION \\?= (?<currentValue>\\S+)"
+      ]
+    }
+  ],
+  "packageRules": [
+    {
+      "description": "One weekly PR per ecosystem for minor and patch updates.",
+      "matchUpdateTypes": ["minor", "patch", "digest", "pin"],
+      "groupName": "{{manager}} non-major",
+      "groupSlug": "{{manager}}-non-major"
+    },
+    {
+      "description": "Go itself moves in go.mod, setup-go, and the Dockerfiles together.",
+      "matchDepNames": ["go", "golang"],
+      "groupName": "Go toolchain"
+    },
+    {
+      "description": "Corbie's own images are not dependencies to update.",
+      "matchPackageNames": ["ghcr.io/synqronlabs/**"],
+      "enabled": false
+    }
+  ]
+}
