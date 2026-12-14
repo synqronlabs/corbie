@@ -109,7 +109,8 @@ jobs:
           path: ${{ runner.temp }}/modfiles
 
       # Plain files of the expected shape only: a go.sum line is a module, a version, and an h1:
-      # hash, and go.mod must parse. GOTOOLCHAIN=local keeps go from fetching a toolchain go.mod names.
+      # hash, and go.mod must parse. GOTOOLCHAIN=local keeps go from fetching a toolchain that
+      # go.mod names.
       - name: Check the files
         env:
           GOTOOLCHAIN: local
