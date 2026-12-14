@@ -5,6 +5,8 @@ package natscallout
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -83,6 +85,9 @@ type Credential struct {
 	Secret string
 }
 
+// cacheDigestKeySize is the length of the HMAC key that derives cache keys from secrets.
+const cacheDigestKeySize = 32
+
 // Verifier resolves a presented listener credential to exactly one listener grant.
 type Verifier struct {
 	store    Store
@@ -90,6 +95,9 @@ type Verifier struct {
 	config   VerifierConfig
 	verify   func(secret, encodedHash string) (bool, error)
 	now      func() time.Time
+	// cacheDigestKey keys the secret digest in each cache key. It is random,
+	// drawn once by NewVerifier, held only in memory, and never logged.
+	cacheDigestKey []byte
 
 	mu    sync.Mutex
 	cache map[string]cacheEntry
@@ -113,13 +121,18 @@ func NewVerifier(store Store, lockouts Lockouts, config VerifierConfig) (*Verifi
 	if config.CacheEntries <= 0 {
 		return nil, fmt.Errorf("nats auth callout: cache entries must be positive")
 	}
+	digestKey := make([]byte, cacheDigestKeySize)
+	if _, err := rand.Read(digestKey); err != nil {
+		return nil, fmt.Errorf("nats auth callout: generate cache digest key: %w", err)
+	}
 	return &Verifier{
-		store:    store,
-		lockouts: lockouts,
-		config:   config,
-		verify:   credentials.Verify,
-		now:      time.Now,
-		cache:    make(map[string]cacheEntry),
+		store:          store,
+		lockouts:       lockouts,
+		config:         config,
+		verify:         credentials.Verify,
+		now:            time.Now,
+		cacheDigestKey: digestKey,
+		cache:          make(map[string]cacheEntry),
 	}, nil
 }
 
@@ -214,7 +227,7 @@ func (v *Verifier) refuse(ctx context.Context, username string, reason error) er
 
 // cached returns a live cached grant for the credential.
 func (v *Verifier) cached(prefix, secret string) (Grant, bool) {
-	key := cacheKey(prefix, secret)
+	key := v.cacheKey(prefix, secret)
 	now := v.now()
 
 	v.mu.Lock()
@@ -234,7 +247,7 @@ func (v *Verifier) cached(prefix, secret string) (Grant, bool) {
 // entry when the cache is full. Failures are never cached, so a revoked key
 // cannot be admitted from a stale entry beyond CacheTTL.
 func (v *Verifier) remember(prefix, secret string, grant Grant) {
-	key := cacheKey(prefix, secret)
+	key := v.cacheKey(prefix, secret)
 	expiresAt := v.now().Add(v.config.CacheTTL)
 
 	v.mu.Lock()
@@ -252,9 +265,16 @@ func (v *Verifier) remember(prefix, secret string, grant Grant) {
 	v.cache[key] = cacheEntry{grant: grant, expiresAt: expiresAt}
 }
 
-// cacheKey derives the cache key from the prefix and a digest of the secret, so
-// the secret itself is never held as a map key.
-func cacheKey(prefix, secret string) string {
-	digest := sha256.Sum256([]byte(secret))
-	return prefix + "\x00" + hex.EncodeToString(digest[:])
+// cacheKey derives the cache key from the prefix and an HMAC-SHA256 of the
+// secret under the verifier's digest key, so the secret itself is never held as
+// a map key and a key read out of process memory cannot be brute-forced offline
+// without the digest key. A verifier not built by NewVerifier has no digest key
+// and panics here rather than fall back to an unkeyed digest.
+func (v *Verifier) cacheKey(prefix, secret string) string {
+	if len(v.cacheDigestKey) == 0 {
+		panic("nats auth callout: verifier has no cache digest key; build it with NewVerifier")
+	}
+	mac := hmac.New(sha256.New, v.cacheDigestKey)
+	mac.Write([]byte(secret))
+	return prefix + "\x00" + hex.EncodeToString(mac.Sum(nil))
 }

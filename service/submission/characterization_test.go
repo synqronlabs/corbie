@@ -118,7 +118,7 @@ func runSubmissionCharacterization(t *testing.T, tc charCase) {
 		logger:          slog.New(slog.DiscardHandler),
 		listenerCfg:     config.SMTPSubmission{Domain: opts.Domain, Addr: opts.Addr},
 		tlsConfig:       tlsConfig,
-		auth:            newAuthVerifier(store),
+		auth:            testAuthVerifier(t, store),
 		scratch:         scratchSpace{dir: scratchDir},
 		rules:           store,
 		egressPublisher: newEgressTaskPublisher(recorder, store, charAcceptor(t, store, recorder, stored)),

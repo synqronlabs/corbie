@@ -5,6 +5,8 @@ package submission
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/rand"
 	"crypto/sha256"
 	"crypto/tls"
 	"errors"
@@ -151,6 +153,10 @@ func New(ctx context.Context, opts Options) (*Service, error) {
 	logger = logger.With("component", "smtp_submission")
 
 	cachedQueries := newCachedSubmissionStore(opts.Queries)
+	auth, err := newAuthVerifier(cachedQueries)
+	if err != nil {
+		return nil, fmt.Errorf("smtp submission: auth verifier: %w", err)
+	}
 	tracer := otel.Tracer(instrumentationName)
 	resolvedListenerCfg, err := config.ResolveSMTPSubmission(opts.Listener)
 	if err != nil {
@@ -176,7 +182,7 @@ func New(ctx context.Context, opts Options) (*Service, error) {
 		logger:             logger,
 		listenerCfg:        resolvedListenerCfg,
 		tlsConfig:          tlsReloader.TLSConfig(),
-		auth:               newAuthVerifier(cachedQueries),
+		auth:               auth,
 		scratch:            scratchSpace{dir: acceptCfg.Scratch.Dir, capacity: accept.NewCapacity(acceptCfg.MaxSessions, acceptCfg.Scratch.MaxBytes)},
 		rules:              cachedQueries,
 		egressPublisher:    newEgressTaskPublisher(opts.Messaging, cachedQueries, opts.Acceptance.Acceptor),
@@ -1081,21 +1087,60 @@ type authResult struct {
 	listener db.Listener
 }
 
+// databaseAuthVerifier checks submission credentials against the listener credentials in the
+// database. A nil cache, as in the zero value, verifies every attempt.
 type databaseAuthVerifier struct {
 	queries authStore
-	cache   *expirable.LRU[authCacheKey, authResult]
+	cache   *authResultCache
+}
+
+// authCacheDigestKeySize is the length of the HMAC key that derives password digests.
+const authCacheDigestKeySize = 32
+
+// authResultCache holds successful verifications for submissionAuthResultTTL, keyed by the
+// authentication ID and an HMAC-SHA256 of the password under a random key drawn when the cache is
+// built. The digest key lives only in memory and is never logged, so a digest read out of the
+// process cannot be brute-forced offline.
+type authResultCache struct {
+	digestKey []byte
+	entries   *expirable.LRU[authCacheKey, authResult]
 }
 
 type authCacheKey struct {
 	authID         string
-	passwordDigest [32]byte
+	passwordDigest [sha256.Size]byte
 }
 
-func newAuthVerifier(queries authStore) authVerifier {
-	return databaseAuthVerifier{
-		queries: queries,
-		cache:   expirable.NewLRU[authCacheKey, authResult](submissionAuthResultCacheSize, nil, submissionAuthResultTTL),
+func newAuthVerifier(queries authStore) (authVerifier, error) {
+	cache, err := newAuthResultCache()
+	if err != nil {
+		return nil, err
 	}
+	return databaseAuthVerifier{queries: queries, cache: cache}, nil
+}
+
+func newAuthResultCache() (*authResultCache, error) {
+	digestKey := make([]byte, authCacheDigestKeySize)
+	if _, err := rand.Read(digestKey); err != nil {
+		return nil, fmt.Errorf("generating auth cache digest key: %w", err)
+	}
+	return &authResultCache{
+		digestKey: digestKey,
+		entries:   expirable.NewLRU[authCacheKey, authResult](submissionAuthResultCacheSize, nil, submissionAuthResultTTL),
+	}, nil
+}
+
+// key derives the cache key for one credential. A cache without a digest key was not built by
+// newAuthResultCache, and panics here rather than fall back to an unkeyed digest.
+func (c *authResultCache) key(authID, password string) authCacheKey {
+	if len(c.digestKey) == 0 {
+		panic("smtp submission: auth result cache has no digest key")
+	}
+	mac := hmac.New(sha256.New, c.digestKey)
+	mac.Write([]byte(password))
+	key := authCacheKey{authID: authID}
+	mac.Sum(key.passwordDigest[:0])
+	return key
 }
 
 // Verify implements the Verify control-plane operation for the calling tenant.
@@ -1112,12 +1157,10 @@ func (a databaseAuthVerifier) Verify(ctx context.Context, creds *sasl.Credential
 		return result, errInvalidCredentials
 	}
 
-	cacheKey := authCacheKey{
-		authID:         creds.AuthenticationID,
-		passwordDigest: sha256.Sum256([]byte(creds.Password)),
-	}
+	var cacheKey authCacheKey
 	if a.cache != nil {
-		if cached, ok := a.cache.Get(cacheKey); ok {
+		cacheKey = a.cache.key(creds.AuthenticationID, creds.Password)
+		if cached, ok := a.cache.entries.Get(cacheKey); ok {
 			return cloneAuthResult(cached), nil
 		}
 	}
@@ -1140,7 +1183,7 @@ func (a databaseAuthVerifier) Verify(ctx context.Context, creds *sasl.Credential
 			return authResult{}, err
 		}
 		if a.cache != nil {
-			a.cache.Add(cacheKey, cloneAuthResult(result))
+			a.cache.entries.Add(cacheKey, cloneAuthResult(result))
 		}
 		return result, nil
 	default:
