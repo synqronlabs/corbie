@@ -1,0 +1,6 @@
+# yaml-language-server: $schema=https://www.coderabbit.ai/integrations/schema.v2.json
+reviews:
+  profile: chill
+  path_instructions:
+    - path: "**"
+      instructions: Check the change against ARCHITECTURE.md (where code lives, the dependency rules, and the extension points) and docs/style.md (conventions and function limits). Flag a broken dependency rule, a tenant (workspace) boundary that is not checked, or a secret, token, or message content that is logged. Ignore formatting and lint, which CI enforces.
