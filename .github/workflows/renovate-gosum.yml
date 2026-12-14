@@ -1,11 +1,13 @@
 # Completes Renovate's Go updates. Renovate's hosted service cannot run `make generate`, so its
-# `go mod tidy` cannot see the generated packages, fails, and leaves go.sum stale. This job runs on
-# Renovate's own pull requests only, generates the source, tidies, and pushes go.mod and go.sum
-# back as the corbie-release app, whose push starts CI again. renovate.json lists the app's
+# `go mod tidy` cannot see the generated packages, fails, and leaves go.sum stale. This workflow
+# runs on Renovate's own pull requests only, generates the source, tidies, and pushes go.mod and
+# go.sum back as the corbie-release app, whose push starts CI again. renovate.json lists the app's
 # commits in gitIgnoredAuthors, so Renovate keeps updating the branch.
 #
-# Generation runs Renovate's branch before any credential exists; the app token is created only
-# for the push, and the checkout keeps no credentials.
+# Two jobs, because generation runs Renovate's branch, including any generator version it bumped.
+# The tidy job holds no credential and hands over only go.mod and go.sum. The push job runs on a
+# fresh runner with a fresh checkout, never runs the branch's code, checks that the two files are
+# plain module files, commits them with hooks off, and only then mints the app token for the push.
 name: Renovate go.sum
 
 on:
@@ -29,6 +31,9 @@ jobs:
       startsWith(github.head_ref, 'renovate/')
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    outputs:
+      changed: ${{ steps.tidy.outputs.changed }}
+      head: ${{ steps.tidy.outputs.head }}
     steps:
       - name: Check out Renovate's branch
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -56,15 +61,77 @@ jobs:
         id: tidy
         run: |
           go mod tidy
+          echo "head=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           if git diff --quiet -- go.mod go.sum; then
             echo "changed=false" >> "$GITHUB_OUTPUT"
           else
             echo "changed=true" >> "$GITHUB_OUTPUT"
             git diff --stat -- go.mod go.sum
+            mkdir -p "$RUNNER_TEMP/modfiles"
+            cp go.mod go.sum "$RUNNER_TEMP/modfiles/"
           fi
 
-      - name: Create the app token
+      - name: Hand over go.mod and go.sum
         if: steps.tidy.outputs.changed == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: modfiles
+          path: ${{ runner.temp }}/modfiles/
+          retention-days: 1
+          if-no-files-found: error
+
+  push:
+    name: Push go.mod and go.sum
+    needs: tidy
+    if: needs.tidy.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # The commit the tidy job read, so a newer push to the branch fails the push instead of
+      # being overwritten.
+      - name: Check out Renovate's branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.tidy.outputs.head }}
+          persist-credentials: false
+
+      # Only to parse go.mod below. No cache: this job restores nothing another job wrote.
+      - name: Set up Go
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - name: Receive go.mod and go.sum
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: modfiles
+          path: ${{ runner.temp }}/modfiles
+
+      # Plain files of the expected shape only: a go.sum line is a module, a version, and an h1:
+      # hash, and go.mod must parse. GOTOOLCHAIN=local keeps go from fetching a toolchain go.mod names.
+      - name: Check the files
+        env:
+          GOTOOLCHAIN: local
+        run: |
+          dir="$RUNNER_TEMP/modfiles"
+          [[ "$(cd "$dir" && find . -mindepth 1 | sort | tr '\n' ' ')" == "./go.mod ./go.sum " ]]
+          for f in go.mod go.sum; do
+            [[ -f "$dir/$f" && ! -L "$dir/$f" ]]
+            (( $(stat -c %s "$dir/$f") < 1048576 ))
+          done
+          ! grep -Evq '^[^[:space:]]+ v[^[:space:]]+ h1:[A-Za-z0-9+/]+=*$' "$dir/go.sum"
+          go mod edit -json "$dir/go.mod" > /dev/null
+          cp "$dir/go.mod" "$dir/go.sum" .
+          git diff --stat -- go.mod go.sum
+
+      - name: Commit
+        run: |
+          git -c core.hooksPath=/dev/null -c user.name='corbie-release[bot]' \
+            -c user.email='364924003+corbie-release[bot]@users.noreply.github.com' \
+            commit -m 'chore(deps): tidy go.mod and go.sum' -- go.mod go.sum
+
+      - name: Mint the release app token
         id: app-token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
@@ -72,13 +139,11 @@ jobs:
           private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
           permission-contents: write
 
-      - name: Push go.mod and go.sum
-        if: steps.tidy.outputs.changed == 'true'
+      - name: Push
         env:
           TOKEN: ${{ steps.app-token.outputs.token }}
           BRANCH: ${{ github.head_ref }}
         run: |
-          git -c user.name='corbie-release[bot]' \
-            -c user.email='364924003+corbie-release[bot]@users.noreply.github.com' \
-            commit -m 'chore(deps): tidy go.mod and go.sum' -- go.mod go.sum
-          git push "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "HEAD:refs/heads/${BRANCH}"
+          git -c core.hooksPath=/dev/null push \
+            "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" \
+            "HEAD:refs/heads/${BRANCH}"
