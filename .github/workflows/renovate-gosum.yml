@@ -121,7 +121,10 @@ jobs:
             [[ -f "$dir/$f" && ! -L "$dir/$f" ]]
             (( $(stat -c %s "$dir/$f") < 1048576 ))
           done
-          ! grep -Evq '^[^[:space:]]+ v[^[:space:]]+ h1:[A-Za-z0-9+/]+=*$' "$dir/go.sum"
+          if grep -Evq '^[^[:space:]]+ v[^[:space:]]+ h1:[A-Za-z0-9+/]+=*$' "$dir/go.sum"; then
+            echo "::error::go.sum has a line that is not a module, a version, and an h1: hash"
+            exit 1
+          fi
           go mod edit -json "$dir/go.mod" > /dev/null
           cp "$dir/go.mod" "$dir/go.sum" .
           git diff --stat -- go.mod go.sum
