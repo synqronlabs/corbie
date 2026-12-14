@@ -66,17 +66,6 @@
   receive mail, scan it, route it in Lua, and deliver it from one control plane.
 </p>
 
-<table>
-  <tr>
-    <td width="50%"><strong>Works behind CGNAT and firewalls.</strong><br />Your workers connect out over WebSocket using the listener's credential to pull incoming mail and delivery events. No public webhook URL needed.</td>
-    <td width="50%"><strong>Four DNS records, no SPF sprawl.</strong><br />Verify a domain with three CNAMEs (<code>bounces</code>, <code>s1</code>, <code>s2</code>) and one <code>_dmarc</code> TXT record. You never touch your root <code>@</code> SPF record, and DKIM keys rotate without downtime.</td>
-  </tr>
-  <tr>
-    <td><strong>Separate streams and IP pools.</strong><br />Keep transactional mail and marketing campaigns on separate listeners. Deliver through shared or dedicated IP pools with automatic warmup and throttling.</td>
-    <td><strong>Isolated workspaces.</strong><br />Domains, listeners, credentials, routing scripts, suppressions, and sender reputation stay separated per workspace at both the API and database layers.</td>
-  </tr>
-</table>
-
 <p align="center">
   <a href="docs/concepts/start-here/why-corbie.md">Why Corbie</a> · <a href="docs/concepts/domains/outbound-dns.md">Domains &amp; DNS</a> · <a href="docs/concepts/sending-and-receiving/README.md">Listeners &amp; streams</a>
 </p>
@@ -96,7 +85,7 @@
 </p>
 
 <p align="center">
-  Every listener runs a small <strong>Lua 5.4</strong> script before SMTP acceptance finishes.<br />
+  Each listener can run a small <strong>Lua 5.4</strong> script before SMTP acceptance finishes.<br />
   Check auth verdicts, spam scores, headers, or your own HTTP service, then decide what happens next.
 </p>
 
@@ -107,11 +96,6 @@
     <img src=".github/readme/scripts-light.webp" width="100%" alt="A listener routing script inspects a message, calls an external endpoint via corbie.http, and branches to relay to a mail server and archive a copy to S3." />
   </picture>
 </p>
-
-- **Read what arrived:** Check session and TLS info, envelope addresses, decoded headers, SPF/DKIM/DMARC/ARC results (`mail.auth`), [Rspamd](https://rspamd.com/) spam and malware verdicts (`mail.verdicts`), and opt-in text, links, and attachment metadata.
-- **Ask your own service:** Call a registered HTTPS endpoint with `corbie.http` (HMAC-SHA256 signed, SSRF-guarded, circuit-broken) while the SMTP session is still open.
-- **Stage effects, pick one outcome:** Archive `.eml` copies to S3, forward with DKIM, ARC, and SRS intact, tag headers without breaking signatures, or add Bcc recipients. Finish with `deliver`, `relay`, `reply`, `drop`, `reject`, or `defer`.
-- **Sandboxed and reversible:** Scripts run in WebAssembly with a 1 s time limit and 8 MiB memory cap. Drafts validate before saving, publishes are versioned for one-step rollback, and MTA faults fail safe with `451`.
 
 <details>
 <summary><strong>Example: quarantine spam, check an HTTP endpoint, archive, and relay in Lua</strong></summary>
@@ -177,11 +161,6 @@ See [Writing Routing Scripts](docs/concepts/routing-and-actions/routing-scripts.
   </picture>
 </p>
 
-- **Same credential as SMTP:** Authenticate with the listener's `username` and `secret`.
-- **Durable work queue:** Events stay queued for 24 hours until your worker calls `Ack()`. Multiple workers with the same credential share the queue automatically.
-- **Raw `.eml` on demand:** Inbound `accepted` events carry a signed, single-message Bearer JWT (~25-hour TTL) and SHA-256 hash so your code can stream the full `.eml` and attachments when needed.
-- **Real SMTP telemetry:** Every `attempt` event (`smtp` or `s3`) includes `source_ip`, `remote_host`, `smtp_code`, `enhanced_status_code`, normalized `reason`, remote banner, and `next_retry_at_utc`.
-
 <details>
 <summary><strong>Example: consume events and stream raw .eml messages in TypeScript</strong></summary>
 
@@ -200,7 +179,7 @@ const client = await NotificationClient.connect({
 await client.consume(async (event) => {
   if (event.kind === "accepted" && event.accepted.rawEmail) {
     const email = await fetchAndParseRawEmail(event.accepted.rawEmail);
-    console.log(email.subject, email.attachments.length);
+    console.log(email.attachments.length);
   } else if (event.kind === "attempt") {
     console.log(event.attempt.channel, event.attempt.status, event.attempt.smtpCode);
   }
@@ -233,7 +212,7 @@ See [Client Notification Stream](docs/concepts/webhooks-and-events/client-notifi
 | Extension | RFC | What it gives your application |
 | --- | --- | --- |
 | **`CHUNKING` (`BDAT`) & `BINARYMIME`** | [RFC 3030](https://www.rfc-editor.org/rfc/rfc3030.html) | Stream payloads in sized byte chunks without dot-stuffing or `354` round-trip stalls. |
-| **`DELIVERBY`** | [RFC 2852](https://www.rfc-editor.org/rfc/rfc2852.html) | Set hard delivery deadlines (`BY=300;R`) so stale 2FA or OTP codes expire instead of arriving hours late. |
+| **`DELIVERBY`** | [RFC 2852](https://www.rfc-editor.org/rfc/rfc2852.html) | Set delivery deadlines (`BY=300;R`) so Corbie stops retrying stale 2FA or OTP codes instead of delivering them hours late. Remote servers that advertise `DELIVERBY` enforce the deadline too. |
 | **`REQUIRETLS`** | [RFC 8689](https://www.rfc-editor.org/rfc/rfc8689.html) | Require verified TLS on the outbound MX hop and fail rather than falling back to cleartext. |
 | **`PIPELINING`** | [RFC 2920](https://www.rfc-editor.org/rfc/rfc2920.html) | Batch `MAIL FROM`, multiple `RCPT TO`, and `BDAT` commands in a single network flight. |
 | **`DSN`** | [RFC 3461](https://www.rfc-editor.org/rfc/rfc3461.html) | Preserve Delivery Status Notification parameters (`RET`, `ENVID`, `NOTIFY`, `ORCPT`) across inbound relays and forwards. |
@@ -292,11 +271,6 @@ See [High-Performance SMTP Extensions](docs/concepts/sending-and-receiving/smtp-
     <img src=".github/readme/analytics-light.webp" width="100%" alt="Delivered and deferred weekly message counts broken down by day." />
   </picture>
 </p>
-
-- **Edge IP pools and warmup:** `corbie edge` runs on the hosts that hold your sending IPs, pacing new IPs through daily warmup steps and throttling per destination MX on `421` and `4.7.x` responses.
-- **Automatic suppressions:** Signed return paths (`b+<token>@bounces.<domain>`) match synchronous rejections, [RFC 3464](https://www.rfc-editor.org/rfc/rfc3464.html) bounces, [RFC 5965](https://www.rfc-editor.org/rfc/rfc5965.html) spam complaints, and [RFC 8058](https://www.rfc-editor.org/rfc/rfc8058.html) one-click unsubscribes back to your suppression list.
-- **Rspamd scanning and training:** Scan incoming mail for spam and malware, and feed `.eml` samples (`learnSpam` / `learnHam`) over HTTP to train per-listener Bayesian filters.
-- **Nine analytics endpoints:** Inspect delivery rates, time series, SMTP code breakdowns, period comparisons, 168-cell activity heatmaps, and per-domain retry lifecycles across 17 metrics and 20 dimensions.
 
 <p align="center">
   <a href="docs/concepts/sending-and-receiving/ip-pools.md">IP pools &amp; warmup</a> · <a href="docs/concepts/deliverability/bounces-and-complaints.md">Bounces &amp; suppressions</a> · <a href="docs/concepts/deliverability/analytics.md">Mail analytics API</a>
