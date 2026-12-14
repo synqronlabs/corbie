@@ -12,7 +12,7 @@
 # Kubernetes runs the image with a subcommand as its argument (ARCHITECTURE.md, "Services").
 # The build context carries no .git, so VERSION is linked into the binary instead.
 
-FROM --platform=$BUILDPLATFORM golang:1.27.3-alpine AS build
+FROM --platform=$BUILDPLATFORM golang:1.27.5-alpine AS build
 
 RUN apk add --no-cache ca-certificates && \
     echo "nobody:x:65534:65534:nobody:/:/sbin/nologin" > /tmp/passwd && \

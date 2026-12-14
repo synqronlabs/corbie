@@ -12,7 +12,7 @@
 #
 # The image matches upstream's: the binary at /coredns with cap_net_bind_service, run as 65532.
 
-FROM --platform=$BUILDPLATFORM golang:1.27.3-alpine AS build
+FROM --platform=$BUILDPLATFORM golang:1.27.5-alpine AS build
 
 RUN apk add --no-cache git libcap && \
     echo "nonroot:x:65532:65532:nonroot:/:/sbin/nologin" > /tmp/passwd && \
