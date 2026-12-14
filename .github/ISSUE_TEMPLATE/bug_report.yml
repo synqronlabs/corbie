@@ -1,0 +1,53 @@
+name: Bug report
+description: Something in Corbie does not behave as documented.
+type: Bug
+body:
+  - type: markdown
+    attributes:
+      value: |
+        A security vulnerability is not a bug report: report it privately (SECURITY.md).
+        Remove secrets, tokens, addresses, and message content from everything you paste.
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: The release tag, or the commit for a build from main (`corbie version` prints it).
+      placeholder: v0.3.0
+    validations:
+      required: true
+  - type: dropdown
+    id: deployment
+    attributes:
+      label: Deployment
+      options:
+        - Kubernetes (deploy/base)
+        - Local stack (make dev-up)
+        - Binary outside Kubernetes
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: component
+    attributes:
+      label: Component
+      description: The subcommand or package, if you know it.
+      placeholder: corbie submission, routing/luabox, the control-plane API
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened, and what you expected
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      description: The smallest sequence of steps, requests, or SMTP commands that shows it.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: The relevant log lines, with secrets and message content removed.
+      render: text

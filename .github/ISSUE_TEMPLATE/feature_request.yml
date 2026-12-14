@@ -1,0 +1,33 @@
+name: Feature request
+description: Propose a change to Corbie's behavior, API, or configuration.
+type: Feature
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Changes to public behavior, the API, the configuration schema, stored schema, security, or
+        workspace isolation are agreed here before a pull request (CONTRIBUTING.md).
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem
+      description: What you are trying to do, and why Corbie does not let you do it today.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: The change you propose
+      description: How it would behave, and what it changes in the API or configuration, if anything.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives you considered
+  - type: checkboxes
+    id: contribute
+    attributes:
+      label: Contributing
+      options:
+        - label: I would like to open the pull request for this myself.

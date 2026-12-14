@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security vulnerability
+    url: https://github.com/synqronlabs/corbie/security/advisories/new
+    about: Report it privately, never in a public issue (SECURITY.md).
+  - name: Documentation
+    url: https://corbie.sh/docs/
+    about: Concepts, guides, and the configuration and API references.

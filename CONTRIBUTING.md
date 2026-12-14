@@ -95,7 +95,9 @@ make check-deploy-local   # so does the local overlay
 make test                 # unit tests with the race detector
 ```
 
-Say in the pull request which checks you ran. Run `make test-integration` (it needs Docker) when the change touches the database, the bus, or a
+A pull request merges only when `make check`, `Integration tests`, `Image`, and the CLA check have
+passed, and only by squashing, so its title becomes the commit on `main`. Say in the pull request
+which checks you ran. Run `make test-integration` (it needs Docker) when the change touches the database, the bus, or a
 service's wiring, and `make check-deploy` when it touches `deploy/`. Do not skip, weaken, or delete a
 test to make a suite pass.
 
