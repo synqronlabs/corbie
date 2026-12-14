@@ -14,7 +14,7 @@
 </p>
 
 <p align="center">
-  <a href="docs/concepts/start-here/quickstart.md">
+  <a href="https://app.corbie.sh">
     <picture>
       <source media="(prefers-color-scheme: dark)" srcset=".github/readme/button-quickstart-dark.webp" />
       <source media="(prefers-color-scheme: light)" srcset=".github/readme/button-quickstart-light.webp" />
