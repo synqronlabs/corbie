@@ -106,3 +106,12 @@ test to make a suite pass.
 - Keep a pull request to one change. Refactoring goes in its own commit, separate from the
   behavior it prepares for.
 - Never commit secrets, `.env` files, or local credentials.
+
+## Releases
+
+Maintainers release with [release-please](https://github.com/googleapis/release-please). Each
+merge to `main` updates a release pull request from the conventional commit subjects; merging it
+tags `vX.Y.Z` (the Go module version), writes `CHANGELOG.md`, and tags the image built from that
+commit with the version. Versions start at `v0.3.0`: tags up to `v0.2.0` in the image's registry
+belong to earlier builds of Corbie Cloud. Remove `release-as` from `release-please-config.json` once
+`v0.3.0` is out.

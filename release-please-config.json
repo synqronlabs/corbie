@@ -1,0 +1,14 @@
+{
+  "$schema": "https://raw.githubusercontent.com/googleapis/release-please/main/schemas/config.json",
+  "release-type": "go",
+  "include-component-in-tag": false,
+  "bump-minor-pre-major": true,
+  "bump-patch-for-minor-pre-major": true,
+  "bootstrap-sha": "1e63b2e629820fc961377625007b701d1b0c8d0c",
+  "packages": {
+    ".": {
+      "changelog-path": "CHANGELOG.md",
+      "release-as": "0.3.0"
+    }
+  }
+}

@@ -1,9 +1,10 @@
 name: Image
 
 # Builds the corbie image for linux/amd64 and linux/arm64 on GitHub-hosted runners. Pull requests
-# build without pushing. A push to main publishes ghcr.io/synqronlabs/corbie:sha-<12 hex> and
-# :main; a v* tag publishes :<tag> and :latest. Every published image carries an SBOM and
-# provenance and is signed with cosign keyless signing, so
+# build without pushing. A push to main publishes ghcr.io/synqronlabs/corbie:sha-<12 hex> and :main,
+# then runs release-please. When that push is a release, the release job tags the image it just
+# built with the version and :latest, so a release is never rebuilt. Every published image carries
+# an SBOM and provenance and is signed with cosign keyless signing, so
 #
 #   cosign verify ghcr.io/synqronlabs/corbie:<tag> \
 #     --certificate-identity-regexp '^https://github.com/synqronlabs/corbie/\.github/workflows/image\.yml@' \
@@ -16,8 +17,6 @@ on:
   push:
     branches:
       - main
-    tags:
-      - "v*"
   workflow_dispatch:
 
 permissions:
@@ -39,6 +38,8 @@ jobs:
       contents: read
       packages: write
       id-token: write
+    outputs:
+      tag: ${{ steps.tag.outputs.version }}
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -60,29 +61,15 @@ jobs:
 
       - name: Name the tags
         id: tag
-        env:
-          REF_TYPE: ${{ github.ref_type }}
-          REF_NAME: ${{ github.ref_name }}
         run: |
-          if [ "$REF_TYPE" = tag ]; then
-            version="$REF_NAME"
-            {
-              echo "version=$version"
-              echo "tags<<TAGS_END"
-              echo "$IMAGE:$version"
-              echo "$IMAGE:latest"
-              echo TAGS_END
-            } >> "$GITHUB_OUTPUT"
-          else
-            version="sha-${GITHUB_SHA::12}"
-            {
-              echo "version=$version"
-              echo "tags<<TAGS_END"
-              echo "$IMAGE:$version"
-              echo "$IMAGE:main"
-              echo TAGS_END
-            } >> "$GITHUB_OUTPUT"
-          fi
+          version="sha-${GITHUB_SHA::12}"
+          {
+            echo "version=$version"
+            echo "tags<<TAGS_END"
+            echo "$IMAGE:$version"
+            echo "$IMAGE:main"
+            echo TAGS_END
+          } >> "$GITHUB_OUTPUT"
 
       # The Dockerfile cross-compiles from the build platform and ends in scratch, so one amd64 runner
       # builds both architectures without emulation.
@@ -135,3 +122,48 @@ jobs:
         env:
           REF: ${{ env.IMAGE }}@${{ steps.push.outputs.digest }}
         run: cosign sign --yes "$REF"
+
+  release:
+    name: Release
+    if: github.event_name == 'push'
+    needs: image
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      pull-requests: write
+      packages: write
+    steps:
+      # GITHUB_TOKEN opens the release pull request, so CI does not run on it; it changes only the
+      # changelog and the manifest. A tag it creates starts no workflow, which is why this job tags
+      # the image itself.
+      - name: Run release-please
+        id: release
+        uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+
+      - name: Log in to GHCR
+        if: steps.release.outputs.release_created == 'true'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Set up crane
+        if: steps.release.outputs.release_created == 'true'
+        uses: imjasonh/setup-crane@feee3b6bb0d4c68370f256a4502498c9227e5c6b # v0.7
+
+      # The release commit is the one the image job just built. Tagging copies no layers, and the
+      # signature and attestations stay valid because they name the digest.
+      - name: Tag the image with the version
+        if: steps.release.outputs.release_created == 'true'
+        env:
+          VERSION: ${{ steps.release.outputs.tag_name }}
+          SHA_TAG: ${{ needs.image.outputs.tag }}
+        run: |
+          crane tag "$IMAGE:$SHA_TAG" "$VERSION"
+          crane tag "$IMAGE:$SHA_TAG" latest

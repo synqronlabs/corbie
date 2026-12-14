@@ -44,9 +44,10 @@ it. `make help` lists every target.
 
 ## Container image
 
-Each commit to `main` and each release tag publishes `ghcr.io/synqronlabs/corbie` for linux/amd64
-and linux/arm64, with an SBOM and provenance, signed by
-[`.github/workflows/image.yml`](.github/workflows/image.yml). Verify an image before running it:
+Each commit to `main` publishes `ghcr.io/synqronlabs/corbie:main` for linux/amd64 and linux/arm64,
+and each release tags that image with its version (`v0.3.0`, …) and `latest`. Images carry an
+SBOM and provenance and are signed by [`.github/workflows/image.yml`](.github/workflows/image.yml).
+Verify an image before running it:
 
 ```sh
 cosign verify ghcr.io/synqronlabs/corbie:<tag> \
