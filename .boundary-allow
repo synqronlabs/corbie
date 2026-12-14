@@ -27,3 +27,4 @@ controlplane/server/server_test.go | zitadel | The test builds the connected-app
 natsauth/hub_integration_test.go | subscription | A NATS client subscription in the error handler; nothing is bought.
 .github/workflows/ci.yml | checkout | The actions/checkout step that clones the repository; not a purchase.
 .github/workflows/image.yml | checkout | The actions/checkout step that clones the repository; not a purchase.
+.github/workflows/codeql.yml | checkout | The actions/checkout step that clones the repository; not a purchase.
