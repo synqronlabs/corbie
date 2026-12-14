@@ -152,10 +152,12 @@ func TestSessionResetClearsTransactionState(t *testing.T) {
 func TestSessionMailTracksRequireTLS(t *testing.T) {
 	tenantID := uuid.New()
 	queries := &dbmocks.MockQuerier{}
+	grantTestSendingDomain(queries)
 	queries.EXPECT().GetDomainByName(mock.Anything, db.GetDomainByNameParams{
 		TenantID:   tenantID,
 		DomainName: "example.test",
 	}).Return(db.Domain{
+		ID:             testSendingDomainID,
 		TenantID:       tenantID,
 		DomainName:     "example.test",
 		Status:         new(verifiedSendingDomainStatus),
@@ -478,10 +480,12 @@ func TestSessionResolveVerifiedSendingDomainDefersPolicyLookupFailure(t *testing
 func TestSessionResolveVerifiedSendingDomainRejectsUnverifiedOwnedDomain(t *testing.T) {
 	tenantID := uuid.New()
 	queries := &dbmocks.MockQuerier{}
+	grantTestSendingDomain(queries)
 	queries.EXPECT().GetDomainByName(mock.Anything, db.GetDomainByNameParams{
 		TenantID:   tenantID,
 		DomainName: "example.test",
 	}).Return(db.Domain{
+		ID:             testSendingDomainID,
 		TenantID:       tenantID,
 		DomainName:     "example.test",
 		Status:         new("pending"),
@@ -502,9 +506,11 @@ func TestSessionResolveVerifiedSendingDomainRejectsUnverifiedOwnedDomain(t *test
 func TestSessionResolveVerifiedSendingDomainRejectsInboundOnlyDomain(t *testing.T) {
 	tenantID := uuid.New()
 	queries := &dbmocks.MockQuerier{}
+	grantTestSendingDomain(queries)
 	queries.EXPECT().GetDomainByName(mock.Anything, db.GetDomainByNameParams{
 		TenantID: tenantID, DomainName: "example.test",
 	}).Return(db.Domain{
+		ID:       testSendingDomainID,
 		TenantID: tenantID, DomainName: "example.test", Status: new(verifiedSendingDomainStatus),
 	}, nil).Once()
 
@@ -556,10 +562,12 @@ func TestSessionValidateFromHeaderDomainsRejectsUnknownTenantDomain(t *testing.T
 func TestSessionValidateFromHeaderDomainsResolvesMultipleMailboxes(t *testing.T) {
 	tenantID := uuid.New()
 	queries := &dbmocks.MockQuerier{}
+	grantTestSendingDomain(queries)
 	queries.EXPECT().GetDomainByName(mock.Anything, db.GetDomainByNameParams{
 		TenantID:   tenantID,
 		DomainName: "example.test",
 	}).Return(db.Domain{
+		ID:             testSendingDomainID,
 		TenantID:       tenantID,
 		DomainName:     "example.test",
 		Status:         new(verifiedSendingDomainStatus),
@@ -569,6 +577,7 @@ func TestSessionValidateFromHeaderDomainsResolvesMultipleMailboxes(t *testing.T)
 		TenantID:   tenantID,
 		DomainName: "other.test",
 	}).Return(db.Domain{
+		ID:             testSendingDomainID,
 		TenantID:       tenantID,
 		DomainName:     "other.test",
 		Status:         new(verifiedSendingDomainStatus),
@@ -578,6 +587,7 @@ func TestSessionValidateFromHeaderDomainsResolvesMultipleMailboxes(t *testing.T)
 	session := &session{
 		tenantID: tenantID,
 		rules:    queries,
+		listener: db.Listener{ID: uuid.New(), TenantID: tenantID},
 	}
 
 	verifiedDomains, err := session.validateFromHeaderDomains(

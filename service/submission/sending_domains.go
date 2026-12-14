@@ -83,11 +83,6 @@ func (s *session) resolveVerifiedSendingDomain(ctx context.Context, domain strin
 	if !isVerifiedSendingDomain(resolvedDomain) {
 		return db.Domain{}, fmt.Errorf("%w: tenant sending domain %q is not verified", errSendingDomainUnverified, normalizedDomain)
 	}
-	if resolvedDomain.ID == uuid.Nil() {
-		// In-memory legacy fixtures predate explicit domain grants. A
-		// persisted domain always has a non-zero primary key.
-		return resolvedDomain, nil
-	}
 	if err := s.authorizeSendingDomain(ctx, resolvedDomain); err != nil {
 		return db.Domain{}, err
 	}

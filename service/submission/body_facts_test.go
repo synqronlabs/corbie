@@ -41,10 +41,12 @@ end`
 // that runs source and spools into scratchDir.
 func bodyFactsSession(t *testing.T, source, scratchDir string, declared ravenserver.BodyType) *session {
 	t.Helper()
-	tenantID := uuid.New()
+	tenantID, listenerID, domainID := uuid.New(), uuid.New(), uuid.New()
 	queries := &dbmocks.MockQuerier{}
 	queries.EXPECT().GetDomainByName(mock.Anything, db.GetDomainByNameParams{TenantID: tenantID, DomainName: "example.test"}).
-		Return(db.Domain{TenantID: tenantID, DomainName: "example.test", Status: new(verifiedSendingDomainStatus), SendingEnabled: true}, nil).Once()
+		Return(db.Domain{ID: domainID, TenantID: tenantID, DomainName: "example.test", Status: new(verifiedSendingDomainStatus), SendingEnabled: true}, nil).Once()
+	queries.EXPECT().ListSubmissionListenerDomainGrants(mock.Anything, listenerID).
+		Return([]db.ListSubmissionListenerDomainGrantsRow{{TenantID: tenantID, ListenerID: listenerID, DomainID: domainID, DomainName: "example.test"}}, nil).Maybe()
 	t.Cleanup(func() { queries.AssertExpectations(t) })
 	conn, cleanupConn := newAuthenticatedSubmissionTestConn(t)
 	t.Cleanup(cleanupConn)
@@ -56,7 +58,7 @@ func bodyFactsSession(t *testing.T, source, scratchDir string, declared ravenser
 		sessionID: uuid.New().String(), domain: "submit.example.test", conn: conn,
 		scratchDir: scratchDir, rules: queries, evaluator: routingtest.Script(t, listenerType, source, nil),
 		tenantID: tenantID,
-		listener: db.Listener{ID: uuid.New(), TenantID: tenantID, ListenerType: listenerType, StreamType: "transactional"},
+		listener: db.Listener{ID: listenerID, TenantID: tenantID, ListenerType: listenerType, StreamType: "transactional"},
 		bodyType: declared, from: "sender@example.test", to: []string{"recipient@example.test"},
 	}
 }

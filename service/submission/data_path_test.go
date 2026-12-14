@@ -50,10 +50,12 @@ func TestSessionDataRejectsWhenEgressTaskBuildFails(t *testing.T) {
 	tenantID := uuid.New()
 	listenerID := uuid.New()
 	queries := &dbmocks.MockQuerier{}
+	grantTestSendingDomain(queries)
 	queries.EXPECT().GetDomainByName(mock.Anything, db.GetDomainByNameParams{
 		TenantID:   tenantID,
 		DomainName: "example.test",
 	}).Return(db.Domain{
+		ID:             testSendingDomainID,
 		TenantID:       tenantID,
 		DomainName:     "example.test",
 		Status:         new(verifiedSendingDomainStatus),
@@ -153,10 +155,12 @@ func TestSessionDataAddRecipientPublishesExpandedEnvelope(t *testing.T) {
 	listenerID := uuid.New()
 	poolID := uuid.New()
 	queries := &dbmocks.MockQuerier{}
+	grantTestSendingDomain(queries)
 	queries.EXPECT().GetDomainByName(mock.Anything, db.GetDomainByNameParams{
 		TenantID:   tenantID,
 		DomainName: "example.test",
 	}).Return(db.Domain{
+		ID:             testSendingDomainID,
 		TenantID:       tenantID,
 		DomainName:     "example.test",
 		Status:         new(verifiedSendingDomainStatus),
@@ -261,10 +265,12 @@ func TestSessionDataStoresTheCopyAndClearsScratch(t *testing.T) {
 	listenerID := uuid.New()
 	poolID := uuid.New()
 	queries := &dbmocks.MockQuerier{}
+	grantTestSendingDomain(queries)
 	queries.EXPECT().GetDomainByName(mock.Anything, db.GetDomainByNameParams{
 		TenantID:   tenantID,
 		DomainName: "example.test",
 	}).Return(db.Domain{
+		ID:             testSendingDomainID,
 		TenantID:       tenantID,
 		DomainName:     "example.test",
 		Status:         new(verifiedSendingDomainStatus),
@@ -347,10 +353,12 @@ func TestSessionDataDefersWhenPublishFails(t *testing.T) {
 	listenerID := uuid.New()
 	poolID := uuid.New()
 	queries := &dbmocks.MockQuerier{}
+	grantTestSendingDomain(queries)
 	queries.EXPECT().GetDomainByName(mock.Anything, db.GetDomainByNameParams{
 		TenantID:   tenantID,
 		DomainName: "example.test",
 	}).Return(db.Domain{
+		ID:             testSendingDomainID,
 		TenantID:       tenantID,
 		DomainName:     "example.test",
 		Status:         new(verifiedSendingDomainStatus),
@@ -429,10 +437,12 @@ func TestSessionDataRejectsWhenTaskMessageIDStampingCreatesInvalidHeaders(t *tes
 	tenantID := uuid.New()
 	listenerID := uuid.New()
 	queries := &dbmocks.MockQuerier{}
+	grantTestSendingDomain(queries)
 	queries.EXPECT().GetDomainByName(mock.Anything, db.GetDomainByNameParams{
 		TenantID:   tenantID,
 		DomainName: "example.test",
 	}).Return(db.Domain{
+		ID:             testSendingDomainID,
 		TenantID:       tenantID,
 		DomainName:     "example.test",
 		Status:         new(verifiedSendingDomainStatus),
@@ -519,10 +529,12 @@ func TestSessionDataClassifiesBodyReadFailures(t *testing.T) {
 			tenantID := uuid.New()
 			listenerID := uuid.New()
 			queries := &dbmocks.MockQuerier{}
+			grantTestSendingDomain(queries)
 			queries.EXPECT().GetDomainByName(mock.Anything, db.GetDomainByNameParams{
 				TenantID:   tenantID,
 				DomainName: "example.test",
 			}).Return(db.Domain{
+				ID:             testSendingDomainID,
 				TenantID:       tenantID,
 				DomainName:     "example.test",
 				Status:         new(verifiedSendingDomainStatus),
@@ -645,4 +657,16 @@ func setSubmissionTestConnField(t *testing.T, conn *ravenserver.Conn, fieldName 
 	field := reflect.ValueOf(conn).Elem().FieldByName(fieldName)
 	require.Truef(t, field.IsValid(), "field %s not found", fieldName)
 	reflect.NewAt(field.Type(), unsafe.Pointer(field.UnsafeAddr())).Elem().Set(reflect.ValueOf(value))
+}
+
+// testSendingDomainID is the ID of the verified sending domain the tests' stores return.
+var testSendingDomainID = uuid.MustParse("6d7f3a52-3f0e-4c1b-9a51-2c9f1e7d4b10")
+
+// grantTestSendingDomain grants the test sending domain to whichever listener asks, as a listener
+// set up to send from it would be.
+func grantTestSendingDomain(queries *dbmocks.MockQuerier) {
+	queries.EXPECT().ListSubmissionListenerDomainGrants(mock.Anything, mock.Anything).
+		RunAndReturn(func(_ context.Context, listenerID uuid.UUID) ([]db.ListSubmissionListenerDomainGrantsRow, error) {
+			return []db.ListSubmissionListenerDomainGrantsRow{{ListenerID: listenerID, DomainID: testSendingDomainID}}, nil
+		}).Maybe()
 }

@@ -45,7 +45,7 @@ You can list the dedicated pools leased to your workspace with `GET /v1/tenants/
 > [!NOTE]
 > **Dedicated pools are checked before acceptance**
 >
-> When a script names a dedicated pool, Corbie verifies that the pool is leased to your workspace before it accepts the message. A pool that is not yours is never queued for, so mail cannot be sent across workspace boundaries.
+> When a script names a dedicated pool, Corbie verifies that the pool is leased to your workspace and active before it accepts the message, for inbound relays as well as submitted mail. A pool that is not yours is never queued for, so mail cannot be sent across workspace boundaries; a pool that is not usable defers the message with a temporary failure.
 
 ## Warmup & destination throttling
 

@@ -716,6 +716,9 @@ func TestSessionDataPublishesSMTPRelayTaskWithDedicatedPool(t *testing.T) {
 		StreamType:   "transactional",
 	}, nil).Once()
 
+	queries.EXPECT().GetIPPoolDeliveryAuthorization(mock.Anything, db.GetIPPoolDeliveryAuthorizationParams{TenantID: tenantID, PoolID: poolID}).
+		Return(db.GetIPPoolDeliveryAuthorizationRow{IsDedicated: true, Status: "active", TenantOwnsPool: true}, nil).Once()
+
 	var publishedTask *events.SmtpEgressTask
 	publisher.EXPECT().Publish(mock.Anything, smtpEgressPoolSubjectPrefix+poolID.String(), mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, _ string, msg protoreflect.ProtoMessage, _ ...messaging.PublishOption) error {
 		task, ok := msg.(*events.SmtpEgressTask)
@@ -741,6 +744,44 @@ end`, map[string]string{"pool-a": poolID.String()})
 	require.NotNil(t, publishedTask.GetDeliveryTarget())
 	require.NotNil(t, publishedTask.GetDeliveryTarget().GetSmarthostRelay())
 	assert.Equal(t, "relay-primary", publishedTask.GetDeliveryTarget().GetSmarthostRelay().GetRelayRef())
+}
+
+// A relay script names a pool that was leased when it was published; delivery checks again, so a
+// pool that is no longer the workspace's or no longer active defers the message instead of
+// sending through it.
+func TestSessionDataDefersARelayThroughAPoolTheWorkspaceCannotUse(t *testing.T) {
+	cases := map[string]db.GetIPPoolDeliveryAuthorizationRow{
+		"leased to another workspace": {IsDedicated: true, Status: "active", TenantOwnsPool: false},
+		"not active":                  {IsDedicated: true, Status: "draining", TenantOwnsPool: true},
+	}
+	for name, authorization := range cases {
+		t.Run(name, func(t *testing.T) {
+			queries := dbmocks.NewMockQuerier(t)
+			publisher := newMTADataPathPublisher(t)
+			listenerID, tenantID, poolID := uuid.New(), uuid.New(), uuid.New()
+			queries.EXPECT().GetListener(mock.Anything, listenerID).Return(db.Listener{
+				ID: listenerID, ListenerType: "mta", StreamType: "transactional",
+			}, nil).Once()
+			queries.EXPECT().GetIPPoolDeliveryAuthorization(mock.Anything, db.GetIPPoolDeliveryAuthorizationParams{TenantID: tenantID, PoolID: poolID}).
+				Return(authorization, nil).Once()
+
+			sess := newDataTestSession(t, queries, acceptedRecipient{
+				address: "user@example.test",
+				route:   db.InboundRoute{TenantID: tenantID, MtaListenerID: listenerID, DomainName: "example.test"},
+			})
+			sess.evaluator = routingtest.Script(t, "mta", `local deps = { relay = { "relay-primary" }, pool = { "pool-a" } }
+function handle(mail, corbie)
+  return corbie.relay:smtp{ ref = "relay-primary", pool = "pool-a" }
+end`, map[string]string{"pool-a": poolID.String()})
+			sess.publisher = publisher
+
+			err := sess.Data([]byte("From: sender@example.net\r\nSubject: relay\r\n"), strings.NewReader("hello"))
+			var smtpErr *ravenserver.SMTPError
+			require.ErrorAs(t, err, &smtpErr)
+			assert.Equal(t, 451, smtpErr.Code)
+			assert.Zero(t, sess.acceptedMessages)
+		})
+	}
 }
 
 // The task names the stored object, and nothing is left in scratch once DATA has answered.

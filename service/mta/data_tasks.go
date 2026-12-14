@@ -11,6 +11,7 @@ import (
 
 	"uuid"
 
+	"github.com/jackc/pgx/v5"
 	ravenserver "github.com/synqronlabs/raven/server"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
@@ -18,6 +19,7 @@ import (
 	events "corbie.sh/api/proto/gen/corbie/v1"
 	mailledger "corbie.sh/ledger"
 	"corbie.sh/mail/smtputf8"
+	db "corbie.sh/store/postgres/gen"
 	"corbie.sh/telemetry"
 )
 
@@ -100,7 +102,54 @@ func (d *dataRun) prepareContext(ctx context.Context, recipientContext recipient
 		return d.addAutoReply(ctx, recipientContext, acceptedTaskID)
 	}
 	if outcome.smtpDelivery != nil {
+		if err := d.authorizeRelayPool(ctx, recipientContext, outcome.smtpDelivery); err != nil {
+			return err
+		}
 		return d.addRelay(recipientContext, effectiveRecipient, acceptedTaskID, outcome.smtpDelivery)
+	}
+	return nil
+}
+
+// authorizeRelayPool checks, when a relay names a dedicated pool, that the pool is active and leased
+// to the recipient's workspace, as submission does before it publishes. Publishing the script
+// checked the lease, but a pool can stop being active after that. A refusal defers the message.
+func (d *dataRun) authorizeRelayPool(ctx context.Context, recipientContext recipientContext, delivery *smtpDelivery) error {
+	if delivery.poolID == "" {
+		return nil
+	}
+	err := d.s.authorizeDedicatedPool(ctx, recipientContext.recipient.route.TenantID, delivery.poolID)
+	if err == nil {
+		return nil
+	}
+	d.commandReason = "dedicated_pool_unauthorized"
+	d.failureCause = err
+	d.failureFields = mtaRecipientFailureFields(recipientContext)
+	recordSpanError(d.span, err)
+	return &ravenserver.SMTPError{Code: 451, EnhancedCode: ravenserver.EnhancedCode{4, 3, 0}, Message: "unable to queue message tasks"}
+}
+
+// authorizeDedicatedPool returns an error unless the pool is active and the tenant leases it.
+func (s *session) authorizeDedicatedPool(ctx context.Context, tenantID uuid.UUID, rawPoolID string) error {
+	poolID, err := uuid.Parse(rawPoolID)
+	if err != nil {
+		return fmt.Errorf("parse dedicated pool id %q: %w", rawPoolID, err)
+	}
+	authorizer, ok := s.routes.(ipPoolAuthorizer)
+	if !ok {
+		return errors.New("smtp mta: the store cannot authorize pool delivery")
+	}
+	authorization, err := authorizer.GetIPPoolDeliveryAuthorization(ctx, db.GetIPPoolDeliveryAuthorizationParams{TenantID: tenantID, PoolID: poolID})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return fmt.Errorf("dedicated pool %s does not exist", poolID)
+	}
+	if err != nil {
+		return fmt.Errorf("authorize dedicated pool %s: %w", poolID, err)
+	}
+	if !authorization.TenantOwnsPool {
+		return fmt.Errorf("dedicated pool %s is not leased to tenant %s", poolID, tenantID)
+	}
+	if authorization.Status != "active" {
+		return fmt.Errorf("dedicated pool %s is %s, not active", poolID, authorization.Status)
 	}
 	return nil
 }

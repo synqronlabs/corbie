@@ -71,6 +71,12 @@ type tenantSuspensionStore interface {
 	EnqueueSystemMailJob(context.Context, db.EnqueueSystemMailJobParams) (db.SystemMailJob, error)
 }
 
+// ipPoolAuthorizer reads whether a workspace may deliver through a pool: the pool's status and
+// whether the workspace holds its lease. *db.Queries implements it.
+type ipPoolAuthorizer interface {
+	GetIPPoolDeliveryAuthorization(context.Context, db.GetIPPoolDeliveryAuthorizationParams) (db.GetIPPoolDeliveryAuthorizationRow, error)
+}
+
 type cachedInboundRouteResolver struct {
 	queries            inboundRouteResolver
 	listeners          *expirable.LRU[uuid.UUID, db.Listener]
@@ -84,6 +90,7 @@ type cachedInboundRouteResolver struct {
 	forwardDestinations *expirable.LRU[db.GetVerifiedSMTPForwardDestinationByRefParams, db.SmtpForwardDestination]
 	domains             *expirable.LRU[db.GetDomainByNameParams, db.Domain]
 	ipPools             *expirable.LRU[string, []db.ListIPPoolsByStreamTypeRow]
+	poolAuthorizations  *expirable.LRU[db.GetIPPoolDeliveryAuthorizationParams, db.GetIPPoolDeliveryAuthorizationRow]
 }
 
 type cachedInboundRoute struct {
@@ -110,6 +117,8 @@ func newCachedInboundRouteResolverWithAuthorizationTTL(queries inboundRouteResol
 			mtaAuthorizationCacheSize, nil, authorizationTTL),
 		domains: expirable.NewLRU[db.GetDomainByNameParams, db.Domain](mtaAuthorizationCacheSize, nil, authorizationTTL),
 		ipPools: expirable.NewLRU[string, []db.ListIPPoolsByStreamTypeRow](mtaIPPoolCacheSize, nil, mtaIPPoolTTL),
+		poolAuthorizations: expirable.NewLRU[db.GetIPPoolDeliveryAuthorizationParams, db.GetIPPoolDeliveryAuthorizationRow](
+			mtaAuthorizationCacheSize, nil, authorizationTTL),
 	}
 }
 
@@ -143,6 +152,24 @@ func (c *cachedInboundRouteResolver) GetTenantHolds(ctx context.Context, tenantI
 	}
 	c.holds.Add(tenantID, holds)
 	return holds, nil
+}
+
+// GetIPPoolDeliveryAuthorization returns the pool's status and whether the workspace leases it,
+// cached for the authorization TTL. A store that cannot answer refuses, so the check fails closed.
+func (c *cachedInboundRouteResolver) GetIPPoolDeliveryAuthorization(ctx context.Context, arg db.GetIPPoolDeliveryAuthorizationParams) (db.GetIPPoolDeliveryAuthorizationRow, error) {
+	if cached, ok := c.poolAuthorizations.Get(arg); ok {
+		return cached, nil
+	}
+	queries, ok := c.queries.(ipPoolAuthorizer)
+	if !ok {
+		return db.GetIPPoolDeliveryAuthorizationRow{}, errors.New("smtp mta: the store cannot authorize pool delivery")
+	}
+	authorization, err := queries.GetIPPoolDeliveryAuthorization(ctx, arg)
+	if err != nil {
+		return db.GetIPPoolDeliveryAuthorizationRow{}, err
+	}
+	c.poolAuthorizations.Add(arg, authorization)
+	return authorization, nil
 }
 
 // GetAutoReplyTemplateByRef returns the requested auto reply template by ref after verifying tenant ownership.
