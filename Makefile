@@ -69,7 +69,7 @@ sqlc: ## Generate the Postgres query code (installs the pinned sqlc)
 # packages they mock, so they follow sqlc and proto. They are never committed.
 .PHONY: mocks
 mocks: sqlc proto ## Generate the test mocks
-	@$(GO) run github.com/vektra/mockery/v2@$(MOCKERY_VERSION) --log-level warn
+	@$(GO) run github.com/vektra/mockery/v3@$(MOCKERY_VERSION) --log-level warn
 
 # The guest is Lua 5.4 compiled to wasm with a pinned zig (tools/install-zig.sh); it is a
 # gitignored build output embedded by routing/luabox, whose tests skip without it.

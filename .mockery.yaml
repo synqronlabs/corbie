@@ -1,20 +1,24 @@
-# mockery configuration for `make mocks`. The mocks are generated, never committed (AGENTS.md),
-# and are used only by tests. The Querier mock lives under the sqlc output it mocks.
-with-expecter: true
-# Settle the v2 deprecations the way v3 decides them, so moving to v3 keeps the output.
-resolve-type-alias: false
-disable-version-string: true
-issue-845-fix: true
+# mockery v3 configuration for `make mocks`. The mocks are generated, never committed
+# (CONTRIBUTING.md), and are used only by tests. The Querier mock lives under the sqlc output it
+# mocks.
+template: testify
+template-data:
+  unroll-variadic: true
+# Not v3's default of mocks_test.go: other packages' tests import these mocks.
+filename: "mock_{{.InterfaceName}}.go"
+structname: "Mock{{.InterfaceName}}"
+pkgname: mocks
 packages:
   corbie.sh/store/postgres/gen:
+    # The Querier interface is sqlc output, and v3 skips generated files by default.
+    config:
+      include-auto-generated: true
     interfaces:
       Querier:
         config:
           dir: store/postgres/gen/mocks
-          outpkg: mocks
   corbie.sh/bus:
     interfaces:
       Publisher:
         config:
           dir: bus/mocks
-          outpkg: mocks
