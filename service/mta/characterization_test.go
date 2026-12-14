@@ -43,7 +43,7 @@ import (
 // The characterization tests (T16) pin what mta does with real messages: the SMTP replies, every
 // published task and ledger event, and the spooled body. They run the real listener and routing
 // sandbox; only the database, the bus, and DNS are fakes. A change to a golden file is a change in
-// behavior, made only in a commit that says why (docs/porting/rules.md).
+// behavior, made only in a commit that says why (core/docs/style.md).
 
 var (
 	charTenantID   = uuid.MustParse("00000000-0000-4000-8000-00000000a001")

@@ -4,7 +4,7 @@
 -- +goose Up
 
 -- The core schema baseline. It replaces mxRaven's 96 migrations: the core tables as they stood at
--- mxraven@afc0cba1, with the changes listed in docs/porting/inventory.md ("Schema"), plus the
+-- mxraven@afc0cba1, with the changes the port made, plus the
 -- identity tables (docs/design/identity.md), tenant holds and feature settings
 -- (core/ARCHITECTURE.md, extension points), and the IP inventory (core/docs/design/delivery.md).
 -- Applied schema is never rewritten: a change is a new migration after this one.

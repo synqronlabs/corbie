@@ -1,5 +1,5 @@
 # Commercial terms that must not appear in core source, schema, templates, configuration, or
-# test fixtures. checkboundary reads this file; see docs/porting/rules.md, "Boundaries".
+# test fixtures. checkboundary reads this file; see core/ARCHITECTURE.md, "Boundary checks".
 # A term matches any word it prefixes, so plurals need no entry of their own.
 paddle
 billing

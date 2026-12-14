@@ -1,8 +1,7 @@
 -- Copyright 2026 Synqronlabs Private Limited
 -- SPDX-License-Identifier: AGPL-3.0-only
 
--- The read the mail path needs ahead of controlplane/tenant, which owns the rest of this file
--- (docs/porting/inventory.md).
+-- The read the mail path needs ahead of controlplane/tenant, which owns the rest of this file.
 
 -- name: GetTenant :one
 SELECT * FROM tenants

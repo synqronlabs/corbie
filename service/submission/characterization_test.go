@@ -37,7 +37,7 @@ import (
 // The characterization tests (T16) pin what submission does with real messages: the SMTP replies,
 // every published task and ledger event, and the spooled body. They run the real listener, the
 // routing sandbox, and the development store; only the bus is a fake. A change to a golden file is
-// a change in behavior, made only in a commit that says why (docs/porting/rules.md).
+// a change in behavior, made only in a commit that says why (core/docs/style.md).
 
 type charCase struct {
 	name      string

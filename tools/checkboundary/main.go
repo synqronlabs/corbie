@@ -3,7 +3,7 @@
 
 // Command checkboundary fails when a source, schema, template, configuration, or test-fixture file
 // under core contains a commercial term. The open core must not name the hosted product's
-// commercial concepts (docs/porting/rules.md, "Boundaries").
+// commercial concepts (core/ARCHITECTURE.md, "Boundary checks").
 //
 // Identifiers are split into words at underscores, punctuation, and case changes, so
 // billing_status, BillableMetric, and paddle-go-sdk all match. A term matches a word it prefixes,
@@ -34,7 +34,7 @@ func main() {
 		fmt.Println(p)
 	}
 	if len(problems) > 0 {
-		fmt.Fprintf(os.Stderr, "checkboundary: %d problem(s); see docs/porting/rules.md, \"Boundaries\"\n",
+		fmt.Fprintf(os.Stderr, "checkboundary: %d problem(s); see core/ARCHITECTURE.md, \"Boundary checks\"\n",
 			len(problems))
 		os.Exit(1)
 	}

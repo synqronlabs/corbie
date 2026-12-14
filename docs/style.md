@@ -22,11 +22,14 @@ the reviewer should expect the reason to be unusual, such as a generated protoco
 
 The limits apply to production code; test functions are exempt. They run from
 `.golangci-limits.yml` in each module, through `tools/checklimits`, against the module's
-`.limits-baseline`. The baseline exists only for the port: it lists functions copied from mxRaven
-that are over a limit, keyed by file, function, and linter. Only a copy commit adds an entry
-(`docs/porting/rules.md`); the refactor that brings the function within the limits removes it, and
-an entry that no longer fails breaks the check, so the baseline only shrinks. It is empty by
-launch.
+`.limits-baseline`. The baseline held functions copied over a limit while the code was ported, keyed
+by file, function, and linter; it is now empty and nothing adds to it. An entry that no longer fails
+breaks the check.
+
+Code on the mail path (`service/mta`, `service/submission`, `service/edge`, `routing/runtime`) is
+pinned by characterization tests that record SMTP replies, published bus messages, and ledger
+events for real message samples (`testutil/characterize`). A refactor keeps them green unchanged;
+they change only in a commit that explains the behavior change.
 
 ## Packages and files
 
@@ -124,8 +127,8 @@ makes code simpler or tests deterministic; do not rewrite working code only to u
   Generated API code uses its own encoder and is unaffected.
 - **Generic methods** are allowed when they remove duplication that exists in the code, as with any
   other generic.
-- **`go fix` modernizers** run on each package in its own commit after the package is ported (see
-  `docs/porting/rules.md`), and their diffs are reviewed like any other change.
+- **`go fix` modernizers** run in their own commit, and their diffs are reviewed like any other
+  change.
 - **UUIDs** use the Go 1.27 standard `uuid` package everywhere: ogen's API types, sqlc's rows and
   parameters, and hand-written code. Nullable UUID columns are `*uuid.UUID`; non-nullable columns
   are `uuid.UUID`. Name-based UUIDs, which the standard package does not provide, are

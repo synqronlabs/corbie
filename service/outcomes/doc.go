@@ -12,6 +12,6 @@
 //     one, accepted through the accept path on the system pool.
 //
 // It acts only on what the outcome carries and never reads the task, which is gone by then
-// (docs/porting/t13a-split.md). Every step is safe to repeat: ledger events and DSN tasks have
+// (core/docs/design/delivery.md). Every step is safe to repeat: ledger events and DSN tasks have
 // deterministic IDs, so an outcome redelivered after a failure writes each once.
 package outcomes

@@ -184,6 +184,21 @@ test files, because an external test package imports the package it tests.
    it inside the workspace too, and `make check-boundary` catches commercial names that no import
    reveals.
 
+### Boundary checks
+
+- `make check-boundary` fails when a Go, SQL, template, YAML, or test-fixture file under `core/`
+  contains a commercial term, matched at word boundaries and covering names as well as imports. The
+  terms are in `core/.boundary-terms`. Documentation under `core/docs/` and this file are exempt,
+  because they must describe the boundary. Exceptions are listed, with a reason, in
+  `core/.boundary-allow`.
+- No ZITADEL product code, SDK, schema, or configuration is used. The one exception is the OIDC
+  library `github.com/zitadel/oidc/v3`, which `identity` uses for sign-in and connected apps
+  (`docs/design/identity.md`). `depguard` allows that module and denies every other
+  `github.com/zitadel` module; a file that imports it has a `core/.boundary-allow` entry naming the
+  import.
+- A `service/*` package never imports `controlplane`; a type both need lives in the library that
+  owns it (usually `secrets`).
+
 ## Control plane
 
 The control plane is organized by feature. Each resource package owns its business rules and its

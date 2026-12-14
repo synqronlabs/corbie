@@ -3,7 +3,7 @@
 
 -- The durable workflow queue the scheduler drains. Copied from mxRaven's
 -- control_plane_identity.sql, the only file that held them, without the
--- identity-provider job types (docs/porting/inventory.md).
+-- identity-provider job types.
 
 -- name: EnqueueWorkflowJob :one
 INSERT INTO workflow_jobs (

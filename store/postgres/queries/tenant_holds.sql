@@ -1,8 +1,8 @@
 -- Copyright 2026 Synqronlabs Private Limited
 -- SPDX-License-Identifier: AGPL-3.0-only
 
--- The read the mail path needs ahead of controlplane/tenant, which owns writing holds
--- (docs/porting/inventory.md, boundary log 12). A scope is held while any owner holds it.
+-- The read the mail path needs ahead of controlplane/tenant, which owns writing holds. A scope is
+-- held while any owner holds it.
 
 -- name: GetTenantHolds :one
 SELECT

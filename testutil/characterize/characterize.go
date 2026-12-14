@@ -3,7 +3,7 @@
 
 // Package characterize records what a mail-path service does with a message, so the
 // characterization tests of mta, submission, and egress can pin it in golden files before the
-// services are refactored (docs/porting/rules.md, "A refactor commit").
+// services are refactored (core/docs/style.md, "Limits enforced in CI").
 //
 // A test runs the service's real SMTP listener over an in-memory listener, so nothing touches the
 // network. The services start cache goroutines that never stop, which a testing/synctest bubble
