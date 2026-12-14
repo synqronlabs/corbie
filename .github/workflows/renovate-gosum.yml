@@ -54,8 +54,16 @@ jobs:
           path: .cache/tools
           key: ${{ runner.os }}-${{ runner.arch }}-tools-${{ hashFiles('tools/install-zig.sh', 'tools/install-sqlc.sh') }}
 
-      - name: Generate source
-        run: make generate
+      # mockery loads packages, which needs go.sum entries for the versions Renovate bumped, so
+      # mocks come after a first, lenient tidy. The final tidy below is the strict one.
+      - name: Generate source except mocks
+        run: make luabox-wasm sqlc proto openapi
+
+      - name: Record the bumped modules' sums
+        run: go mod tidy -e
+
+      - name: Generate mocks
+        run: make mocks
 
       - name: Tidy
         id: tidy
