@@ -2,7 +2,7 @@
 # Copyright 2026 Synqronlabs Private Limited
 # SPDX-License-Identifier: AGPL-3.0-only
 
-# install-sqlc.sh downloads the pinned sqlc release, which generates core/store/postgres/gen, and
+# install-sqlc.sh downloads the pinned sqlc release, which generates store/postgres/gen, and
 # verifies it by SHA-256. `go run` cannot build sqlc at a version: its go.mod has replace
 # directives.
 #

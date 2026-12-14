@@ -11,7 +11,7 @@ import (
 )
 
 // Accept configures the accept path that mta, submission, and outcomes share
-// (core/docs/design/delivery.md, "Accepting a message"): the pod's scratch volume, its session cap,
+// (docs/design/delivery.md, "Accepting a message"): the pod's scratch volume, its session cap,
 // and the platform's own signing identity.
 type Accept struct {
 	Scratch AcceptScratch `koanf:"scratch"`
@@ -21,7 +21,7 @@ type Accept struct {
 	// generates, and the SRS reverse paths of forwarded mail and the SRS returns it validates.
 	PlatformSigning SMTPForwarding `koanf:"platform_signing"`
 	// RelayGrants signs the grant accept puts in each smarthost relay task, without which an edge
-	// agent cannot fetch the relay's credentials (core/docs/design/delivery.md, "Smarthost
+	// agent cannot fetch the relay's credentials (docs/design/delivery.md, "Smarthost
 	// relays"). The control plane verifies grants with the same ring.
 	RelayGrants HMACKeyRing `koanf:"relay_grants"`
 }

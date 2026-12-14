@@ -5,7 +5,7 @@ package tenant
 
 import "context"
 
-// Lifecycle is told about a workspace's lifecycle changes (core/ARCHITECTURE.md, extension point 2).
+// Lifecycle is told about a workspace's lifecycle changes (ARCHITECTURE.md, extension point 2).
 // Each call happens after the change has committed. An error is logged and never fails or undoes
 // the change, so an implementation that must not lose a call records its intent durably and
 // retries; every call may repeat, so each must be idempotent.

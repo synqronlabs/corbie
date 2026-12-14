@@ -32,7 +32,7 @@ type Store interface {
 
 // featureInboundSpamScan is the tenant feature that allows Rspamd scanning on a workspace's MTA
 // listeners. The quota contract reports and sets it as mta_rspamd_scanning_enabled; a hosted
-// product may also set it (core/docs/concepts/sending-and-receiving/inbound-mta.md).
+// product may also set it (docs/concepts/sending-and-receiving/inbound-mta.md).
 const featureInboundSpamScan = "inbound_spam_scan"
 
 // Options are what a Service is built from.

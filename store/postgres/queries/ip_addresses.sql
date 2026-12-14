@@ -2,7 +2,7 @@
 -- SPDX-License-Identifier: AGPL-3.0-only
 
 -- IPs are reported by the edge agent that holds them; an operator assigns each one to a pool and a
--- status (core/docs/design/delivery.md, "IP inventory"). Warmup follows the pool's steps from the
+-- status (docs/design/delivery.md, "IP inventory"). Warmup follows the pool's steps from the
 -- IP's warmup start.
 
 -- name: ReportIPAddress :one
@@ -141,7 +141,7 @@ RETURNING id;
 
 -- name: RestartIdleIPAddressWarmup :execrows
 -- An IP in a pool with warmup steps that has neither started its warmup nor sent since idle_before
--- starts its pool's ramp again from day 1 (core/docs/design/delivery.md, "Warmup and throttling").
+-- starts its pool's ramp again from day 1 (docs/design/delivery.md, "Warmup and throttling").
 UPDATE ip_addresses AS address
 SET warmup_started_at = CURRENT_TIMESTAMP
 FROM ip_pools AS pool

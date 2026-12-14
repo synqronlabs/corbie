@@ -4,7 +4,7 @@
 // Package api is the control plane's HTTP layer that every resource shares: RFC 9457 problem
 // responses and the one mapping from errors to them, request classification and the request-body
 // limit, pagination, list filters, request validation helpers, and the transaction runner. A
-// resource package imports it; it imports no resource package (core/ARCHITECTURE.md, "Control
+// resource package imports it; it imports no resource package (ARCHITECTURE.md, "Control
 // plane"). The generated server and models are in api/gen.
 package api
 

@@ -4,5 +4,5 @@ BearerAuth:
   bearerFormat: opaque access token
   description: |
     A bearer token the control plane issued: a session, an API token, or a connected
-    app's access token (docs/design/identity.md). Operation authorization and tenant
+    app's access token (docs/concepts/identity/api-tokens-and-scopes.md). Operation authorization and tenant
     ownership are enforced separately from generated validation.

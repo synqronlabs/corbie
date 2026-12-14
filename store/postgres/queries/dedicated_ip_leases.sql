@@ -97,7 +97,7 @@ WHERE leases.tenant_id = sqlc.arg('tenant_id')
 RETURNING leases.*;
 
 -- name: GetIPPoolDeliveryAuthorization :one
--- A pool is dedicated when it is leased (core/docs/design/delivery.md).
+-- A pool is dedicated when it is leased (docs/design/delivery.md).
 SELECT
     EXISTS (
         SELECT 1 FROM dedicated_ip_leases AS leases WHERE leases.pool_id = pools.id

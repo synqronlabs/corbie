@@ -309,7 +309,7 @@ func TestSessionMailDefersWhenAbusePauseCheckFails(t *testing.T) {
 }
 
 // An outbound hold defers with 451 4.7.1, so a client does not bounce its queue over a short hold
-// (core/docs/design/delivery.md).
+// (docs/design/delivery.md).
 func TestSessionMailDefersWhileOutboundHeld(t *testing.T) {
 	tenantID := uuid.New()
 	conn, cleanupConn := newAuthenticatedSubmissionTestConn(t)

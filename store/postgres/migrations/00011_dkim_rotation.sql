@@ -1,7 +1,7 @@
 -- Copyright 2026 Synqronlabs Private Limited
 -- SPDX-License-Identifier: AGPL-3.0-only
 
--- DKIM key rotation (core/docs/design/dkim-rotation.md; decided with the operator on 2026-12-12,
+-- DKIM key rotation (docs/design/dkim-rotation.md; decided with the operator on 2026-12-12,
 -- #80). A rotation writes a new key on the standby selector and publishes it, waits until the
 -- standby verifies, then makes it the active selector; the old key stays published as the standby.
 --

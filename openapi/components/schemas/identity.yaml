@@ -151,7 +151,7 @@ MemberRole:
   type: string
   description: >-
     owner manages members and closes the workspace; admin has every other permission and invites
-    and removes members who are not owners; operator configures mail (docs/design/identity.md).
+    and removes members who are not owners; operator configures mail (docs/concepts/identity/README.md).
   enum: [owner, admin, operator]
 
 User:

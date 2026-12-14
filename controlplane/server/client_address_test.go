@@ -39,7 +39,7 @@ func sign(key []byte, address string) string {
 	return base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
 }
 
-// The dashboard's test pins the same value (apps/dashboard/src/lib/server/client-address.test.ts).
+// The hosted dashboard's signing test pins the same value.
 func TestClientAddressSignatureMatchesTheDashboards(t *testing.T) {
 	assert.Equal(t, "Y4mUCDO1al_99bXFQMyU7676bn8eFpiKBv1C-3zTk6U", sign(testDashboardKey, "203.0.113.7"))
 }

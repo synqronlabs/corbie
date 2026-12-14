@@ -3,7 +3,7 @@
 
 // Command checklimits compares the function-limit findings of golangci-lint with the limits
 // baseline, so that code copied from mxRaven can keep its existing violations until its refactor
-// lands while any new violation fails (core/docs/style.md, "Limits enforced in CI").
+// lands while any new violation fails (docs/style.md, "Limits enforced in CI").
 //
 // It reads golangci-lint's JSON report on standard input. Each finding is keyed by file, enclosing
 // function, and linter rather than by line, so editing code above a baselined function does not
@@ -38,7 +38,7 @@ func main() {
 	}
 	if len(problems) > 0 {
 		fmt.Fprintf(os.Stderr, "checklimits: %d problem(s); split the function. Only a copy commit "+
-			"baselines one, for a function it copied (core/docs/style.md)\n", len(problems))
+			"baselines one, for a function it copied (docs/style.md)\n", len(problems))
 		os.Exit(1)
 	}
 }

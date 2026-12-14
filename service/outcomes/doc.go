@@ -1,7 +1,7 @@
 // Copyright 2026 Synqronlabs Private Limited
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// Package outcomes turns delivery outcomes into what follows from them (core/docs/design/delivery.md,
+// Package outcomes turns delivery outcomes into what follows from them (docs/design/delivery.md,
 // "Outcomes"). The senders, edge agents and relay, publish one DeliveryOutcome per attempt of a task
 // to OUTCOMES and know nothing about what happens next; this service consumes them and:
 //
@@ -12,6 +12,6 @@
 //     one, accepted through the accept path on the system pool.
 //
 // It acts only on what the outcome carries and never reads the task, which is gone by then
-// (core/docs/design/delivery.md). Every step is safe to repeat: ledger events and DSN tasks have
+// (docs/design/delivery.md). Every step is safe to repeat: ledger events and DSN tasks have
 // deterministic IDs, so an outcome redelivered after a failure writes each once.
 package outcomes

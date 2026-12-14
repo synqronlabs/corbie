@@ -409,7 +409,7 @@ func TestRenderAllowsExternalKindWithoutDashboard(t *testing.T) {
 
 // TestDocLinksResolve keeps the notices' documentation links honest. Every
 // /docs/ path a rendered message links to must be a published page of
-// core/docs, the source the site renders, so renaming a page cannot ship a dead
+// docs, the source the site renders, so renaming a page cannot ship a dead
 // link to a new customer.
 func TestDocLinksResolve(t *testing.T) {
 	links := 0
@@ -423,14 +423,14 @@ func TestDocLinksResolve(t *testing.T) {
 			}
 			links++
 			require.Contains(t, message.Text, href, "%s: the text part must carry the same link", kind)
-			require.True(t, publishedDocPage(path), "%s links to %q, which is not a published page in core/docs", kind, href)
+			require.True(t, publishedDocPage(path), "%s links to %q, which is not a published page in docs", kind, href)
 		}
 	}
 	require.Positive(t, links, "the notices must link to the documentation")
 }
 
 // publishedDocPage reports whether a site path under /docs/ names a page the
-// site publishes from core/docs: a file in one of the three served sections,
+// site publishes from docs: a file in one of the three served sections,
 // or a folder's README, and not an underscore draft.
 func publishedDocPage(sitePath string) bool {
 	sitePath = strings.TrimSuffix(sitePath, "/")

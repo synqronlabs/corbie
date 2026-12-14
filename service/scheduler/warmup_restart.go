@@ -16,7 +16,7 @@ import (
 )
 
 // An IP in a pool with warmup steps that has neither started its warmup nor sent for
-// warmupIdlePeriod starts its pool's ramp again from day 1 (core/docs/design/delivery.md, "Warmup
+// warmupIdlePeriod starts its pool's ramp again from day 1 (docs/design/delivery.md, "Warmup
 // and throttling").
 const (
 	warmupIdlePeriod      = 30 * 24 * time.Hour

@@ -1,9 +1,8 @@
 # Corbie Corporate Contributor License Agreement
 
-> [!IMPORTANT]
-> Draft pending legal review (T52). Adapted from the Apache Software Foundation's Software Grant
-> and Corporate Contributor License Agreement. Do not ask anyone to sign it until the review is
-> done.
+> [!NOTE]
+> Adapted from the Apache Software Foundation's Software Grant and Corporate Contributor License
+> Agreement.
 
 Thank you for your interest in Corbie, published by Synqronlabs Private Limited ("Synqronlabs").
 To clarify the intellectual property license granted with Contributions from any person or entity,

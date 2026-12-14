@@ -21,7 +21,7 @@ import (
 
 // scratchCopies are the copies of one transaction's message that its recipient contexts emit,
 // prepared in scratch before they are accepted. Contexts whose copies are byte-identical share one
-// (core/docs/design/delivery.md, "Accepting a message"): the copy is the source message with a
+// (docs/design/delivery.md, "Accepting a message"): the copy is the source message with a
 // prepended header block and a routing script's header edits, so the source, the prefix, and the
 // edits identify it, together with the workspace it is stored for.
 type scratchCopies struct {

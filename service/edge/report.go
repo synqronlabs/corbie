@@ -17,7 +17,7 @@ import (
 )
 
 // An agent reports every minute: its IPs (bind and public address), each IP's FCrDNS result and
-// sends today, its capacity, version, and configuration generation (core/docs/design/delivery.md,
+// sends today, its capacity, version, and configuration generation (docs/design/delivery.md,
 // "Edge agents"). The control plane records reports in the IP inventory, and an IP becomes active
 // only while its PTR resolves back to it.
 

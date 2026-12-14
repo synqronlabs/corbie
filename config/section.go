@@ -10,7 +10,7 @@ import (
 )
 
 // LoadSection reads one top-level section that core does not own, such as a cloud service's
-// settings, from the same defaults, file, and overlay that Load reads (core/ARCHITECTURE.md,
+// settings, from the same defaults, file, and overlay that Load reads (ARCHITECTURE.md,
 // extension point 8). defaults are keyed relative to the section. It neither validates the section
 // nor resolves its secrets: the section's owner does both.
 func LoadSection(localFile, key string, defaults map[string]any, target any) error {

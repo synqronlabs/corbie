@@ -4,7 +4,7 @@
 # so remove an entry when its reason goes away.
 tools/checkboundary/** | * | The scanner's own tests must contain the terms they detect.
 .golangci.yml | paddle | depguard must name the SDK it denies (ARCHITECTURE.md rule 7).
-.golangci.yml | zitadel | depguard must name the SDK it denies (core/ARCHITECTURE.md, "Boundary checks").
+.golangci.yml | zitadel | depguard must name the SDK it denies (ARCHITECTURE.md, "Boundary checks").
 mail/mailfacts/content_test.go | invoice | The text of a sample customer email that the parser tests read.
 mail/mailfacts/content_test.go | billing | A link host in the same sample email.
 bus/natskeys/keys.go | checkout | A comment about a git checkout of the repository.
@@ -18,11 +18,11 @@ service/scheduler/** | subscription | A NATS subscription: the drivers' JetStrea
 deploy/base/helm/clickhouse-values.yaml | upgrade | Copied verbatim from mxRaven; the ClickHouse operator's `upgradeChannel` value, a rolling upgrade, not a purchase.
 deploy/base/nats-client-ingress.yaml | upgrade | Copied verbatim from mxRaven; a WebSocket upgrade in a comment, not a purchase.
 deploy/base/networkpolicies.yaml | upgrade | Copied verbatim from mxRaven; a WebSocket upgrade in a network-policy comment, not a purchase.
-go.mod | zitadel | The OpenID Connect library github.com/zitadel/oidc/v3 and its schema dependency, allowed by depguard; not the ZITADEL product (docs/design/identity.md, "Library").
-identity/signin/provider.go | zitadel | Imports the OpenID Connect library's relying party; not the ZITADEL product (docs/design/identity.md, "Library").
-cmd/corbie/cli/controlplane_connected.go | zitadel | Imports the OpenID Connect library's device-flow server and token encryption; not the ZITADEL product (docs/design/identity.md, "Library").
-cmd/corbie/cli/controlplane_identity.go | zitadel | Imports the OpenID Connect library's encryption for app access tokens; not the ZITADEL product (docs/design/identity.md, "Library").
-controlplane/connectedapp/** | zitadel | The device-flow server, token encryption, and their tests use the OpenID Connect library; not the ZITADEL product (docs/design/identity.md, "Library").
-controlplane/server/server_test.go | zitadel | The test builds the connected-app resource with the OpenID Connect library's token encryption; not the ZITADEL product (docs/design/identity.md, "Library").
+go.mod | zitadel | The OpenID Connect library github.com/zitadel/oidc/v3 and its schema dependency, allowed by depguard; not the ZITADEL product (ARCHITECTURE.md, "Boundary checks").
+identity/signin/provider.go | zitadel | Imports the OpenID Connect library's relying party; not the ZITADEL product (ARCHITECTURE.md, "Boundary checks").
+cmd/corbie/cli/controlplane_connected.go | zitadel | Imports the OpenID Connect library's device-flow server and token encryption; not the ZITADEL product (ARCHITECTURE.md, "Boundary checks").
+cmd/corbie/cli/controlplane_identity.go | zitadel | Imports the OpenID Connect library's encryption for app access tokens; not the ZITADEL product (ARCHITECTURE.md, "Boundary checks").
+controlplane/connectedapp/** | zitadel | The device-flow server, token encryption, and their tests use the OpenID Connect library; not the ZITADEL product (ARCHITECTURE.md, "Boundary checks").
+controlplane/server/server_test.go | zitadel | The test builds the connected-app resource with the OpenID Connect library's token encryption; not the ZITADEL product (ARCHITECTURE.md, "Boundary checks").
 natsauth/hub_integration_test.go | subscription | A NATS client subscription in the error handler; nothing is bought.
 .github/workflows/ci.yml | checkout | The actions/checkout step that clones the repository; not a purchase.

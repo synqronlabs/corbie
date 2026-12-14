@@ -3,7 +3,7 @@
 
 // Package domain is the control plane's domain resource: onboarding a workspace's sending domains,
 // their DNS instructions and DKIM keys, and which submission listeners may send from them. It is
-// the reference resource every other one copies (core/ARCHITECTURE.md, "Control plane").
+// the reference resource every other one copies (ARCHITECTURE.md, "Control plane").
 package domain
 
 import (
@@ -264,7 +264,7 @@ const dkimRotationCooldown = config.MinDKIMRotationIntervalDays * 24 * time.Hour
 
 // RotateDKIMKey asks for a rotation of the domain's DKIM key. The scheduler writes a new key to
 // the standby selector and publishes it, and makes it the active selector once it verifies
-// (core/docs/design/dkim-rotation.md). The returned domain shows the rotation as requested.
+// (docs/design/dkim-rotation.md). The returned domain shows the rotation as requested.
 func (s *Service) RotateDKIMKey(ctx context.Context, t tenant.Tenant, id uuid.UUID) (db.Domain, error) {
 	domain, err := s.Get(ctx, t, id)
 	if err != nil {

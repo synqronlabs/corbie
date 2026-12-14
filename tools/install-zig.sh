@@ -3,11 +3,11 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 
 # install-zig.sh downloads the pinned zig toolchain that builds the routing
-# script sandbox guest (core/routing/luabox/guest) and verifies it by SHA-256.
+# script sandbox guest (routing/luabox/guest) and verifies it by SHA-256.
 #
 # The toolchain lands in .cache/tools/zig-<version>/ and is reused when present.
 # Bumping ZIG_VERSION changes the guest's cache key, so the guest digest in
-# core/routing/luabox/guest/digest.txt must be refreshed with it.
+# routing/luabox/guest/digest.txt must be refreshed with it.
 set -euo pipefail
 
 ZIG_VERSION="${ZIG_VERSION:-0.15.2}"

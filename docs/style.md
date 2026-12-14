@@ -132,7 +132,7 @@ makes code simpler or tests deterministic; do not rewrite working code only to u
 - **UUIDs** use the Go 1.27 standard `uuid` package everywhere: ogen's API types, sqlc's rows and
   parameters, and hand-written code. Nullable UUID columns are `*uuid.UUID`; non-nullable columns
   are `uuid.UUID`. Name-based UUIDs, which the standard package does not provide, are
-  `uuidutil.NewSHA1` from `core/uuidutil`. Do not add `github.com/google/uuid` to a new file.
+  `uuidutil.NewSHA1` from `uuidutil`. Do not add `github.com/google/uuid` to a new file.
 - **HTTP clients** no longer need to drain a response body before closing it; HTTP/1 `Body.Close`
   now does that, up to a limit.
 - **Not used:** `GOEXPERIMENT=simd` and other experiments.

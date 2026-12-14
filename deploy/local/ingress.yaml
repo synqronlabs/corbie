@@ -1,6 +1,6 @@
 # The local API, identity provider, and Mailpit UI share the cluster's Traefik ingress on
 # 8443. Certificates come from cert-manager and the local root CA (certificates.yaml in the
-# base); T22b installs that CA in the developer's trust store.
+# base); `make dev-trust` shows how to trust that CA.
 apiVersion: cert-manager.io/v1
 kind: Certificate
 metadata: {name: corbie-local-api, namespace: corbie}

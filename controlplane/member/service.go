@@ -3,7 +3,7 @@
 
 // Package member is the control plane's member resource: a workspace's members and their roles.
 // Every workspace keeps at least one owner: each change locks the workspace row, then counts owners,
-// in one transaction (docs/design/identity.md, "Membership").
+// in one transaction (docs/concepts/identity/README.md).
 package member
 
 import (

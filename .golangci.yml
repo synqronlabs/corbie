@@ -1,7 +1,6 @@
 version: "2"
 
-# Lint configuration for the core module. The linters and settings come from mxRaven. The
-# function limits in core/docs/style.md run separately, from .golangci-limits.yml, so that
+# Lint configuration for the core module. The function limits in docs/style.md run separately, from .golangci-limits.yml, so that
 # tools/checklimits can apply the limits baseline to them alone. Path-scoped exclusions return
 # with the packages they cover, each with its reason.
 
@@ -110,32 +109,32 @@ linters:
       # G704/G705: one-click unsubscribe forwarding validates the target with
       # httpguard.ValidateStatusCallbackURL and dials through the SSRF-safe httpguard client; the
       # response body is only drained and discarded. The handler writes application/json, never
-      # HTML. Carried from mxRaven.
+      # HTML.
       - path: '^service/feedback/service\.go$'
         linters:
           - gosec
         text: 'G70[45]'
       # G104: best-effort removal of a partially written spool file; the error is not actionable
-      # and the original error is already returned. Carried from mxRaven, until T11a and T12a.
+      # and the original error is already returned.
       - path: '^service/(mta|submission)/message_storage\.go$'
         linters:
           - gosec
         text: 'G104'
       # G101: config names default secret paths and token issuer and audience
       # values, not credentials. G304: it reads the operator-supplied config
-      # and local secrets files. Carried from mxRaven, scoped to the package
+      # and local secrets files. Scoped to the package
       # because config.go is split into one file per section.
       - path: '^config/[^/]+\.go$'
         linters:
           - gosec
         text: 'G101|G304'
-      # G304: CA bundles loaded from service configuration. Carried from mxRaven.
+      # G304: CA bundles loaded from service configuration.
       - path: '^(store/clickhouse/chconn\.go|ratelimit/tls\.go|bus/connection\.go)$'
         linters:
           - gosec
         text: 'G304'
   settings:
-    # The dependency rules in core/ARCHITECTURE.md, numbered as there. Rules that
+    # The dependency rules in ARCHITECTURE.md, numbered as there. Rules that
     # forbid importing a sibling package skip test files, because an external test
     # package imports the package it tests.
     depguard:
@@ -150,7 +149,7 @@ linters:
             - corbie.sh/mail/
             - corbie.sh/api/proto/gen/
             # Pure third-party libraries, reviewed one by one. Adding to this
-            # list changes rule 1 in core/ARCHITECTURE.md in the same commit.
+            # list changes rule 1 in ARCHITECTURE.md in the same commit.
             - github.com/synqronlabs/raven/mail
             - github.com/synqronlabs/raven/io
             - github.com/google/uuid
@@ -238,9 +237,9 @@ linters:
             - pkg: github.com/PaddleHQ
               desc: core never imports Paddle (ARCHITECTURE.md rule 7)
             - pkg: github.com/zitadel
-              desc: only the ZITADEL OIDC library is allowed (core/ARCHITECTURE.md, "Boundary checks")
+              desc: only the ZITADEL OIDC library is allowed (ARCHITECTURE.md, "Boundary checks")
           # The OIDC library is the one module of that organization core uses: the sign-in client
-          # and the connected-apps server (docs/design/identity.md). The longer match wins.
+          # and the connected-apps server. The longer match wins.
           allow:
             - github.com/zitadel/oidc/v3
     exhaustive:

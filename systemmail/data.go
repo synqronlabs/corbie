@@ -21,7 +21,7 @@
 //
 // A Catalog renders the kinds registered with it. NewCatalog registers the kinds
 // core owns; a module that owns more templates registers them with its own
-// fs.FS, so its kinds render inside the same layout (core/ARCHITECTURE.md,
+// fs.FS, so its kinds render inside the same layout (ARCHITECTURE.md,
 // extension point 6).
 package systemmail
 

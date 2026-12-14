@@ -26,7 +26,7 @@ type Pools interface {
 }
 
 // Choose returns the pool for one outbound task at acceptance, spreading recipients across the
-// eligible pools by effective weight (core/docs/design/delivery.md, "Accepting a message"). A workspace that
+// eligible pools by effective weight (docs/design/delivery.md, "Accepting a message"). A workspace that
 // leases pools for the stream type sends only from them; any other workspace sends from the shared
 // pools. Only an active pool with at least one active IP is eligible.
 func Choose(ctx context.Context, pools Pools, tenantID uuid.UUID, streamType, recipient string) (db.IpPool, error) {

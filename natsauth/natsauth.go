@@ -51,7 +51,7 @@ func ServiceNames() []string {
 }
 
 // ServiceUser is a hub user a binary built on core adds to core's table
-// (core/ARCHITECTURE.md, extension point 9). It may publish only Publish, built from the
+// (ARCHITECTURE.md, extension point 9). It may publish only Publish, built from the
 // grant helpers, and subscribe only to its own inbox.
 type ServiceUser struct {
 	Name    string

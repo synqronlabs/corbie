@@ -12,7 +12,7 @@ and tracing rules are in [`CONVENTIONS.md`](./CONVENTIONS.md).
 - Generated Go code is written to `controlplane/api/gen`. It is gitignored and regenerated; never
   edit it by hand.
 - Ogen types stay at the HTTP boundary. Resource services and the database must not depend on the
-  generated package (`core/ARCHITECTURE.md`).
+  generated package (`ARCHITECTURE.md`).
 - The hosted product's operations are a separate contract in `cloud/openapi`.
 
 ## Clients

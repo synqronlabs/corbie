@@ -14,7 +14,7 @@ import (
 	"corbie.sh/controlplane/api"
 )
 
-// Pool stream types and statuses (core/docs/design/delivery.md, "Pools and queues").
+// Pool stream types and statuses (docs/design/delivery.md, "Pools and queues").
 const (
 	streamTypeTransactional = "transactional"
 	streamTypeMarketing     = "marketing"
@@ -120,7 +120,7 @@ func validStreamType(value string) bool {
 }
 
 // validPoolStatus reports whether a pool can be stored in the status. There is no retired state:
-// deleting a drained pool removes it (core/docs/design/delivery.md, "Pools and queues").
+// deleting a drained pool removes it (docs/design/delivery.md, "Pools and queues").
 func validPoolStatus(value string) bool {
 	switch value {
 	case poolStatusProvisioning, poolStatusActive, poolStatusPaused, poolStatusDraining:

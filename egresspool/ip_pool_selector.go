@@ -53,7 +53,7 @@ type Candidate = db.ListIPPoolsByStreamTypeRow
 // the order the pools come in does not matter, and adding or removing a pool
 // moves only the recipients that pool gains or loses, so a new provider's pool
 // can take a small share and ramp up as its IPs warm
-// (core/docs/design/delivery.md, "Pools and queues").
+// (docs/design/delivery.md, "Pools and queues").
 func SelectIPPool(recipientAddress, streamType string, pools []Candidate) (db.IpPool, error) {
 	normalizedRecipient := normalizeRecipientAddress(recipientAddress)
 	if normalizedRecipient == "" {

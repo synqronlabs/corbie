@@ -9,7 +9,7 @@
 // AgentHandler answers the hub's callout. An agent signs the server's nonce
 // with its nkey; the one active agent whose credential_ref is that public key is
 // admitted to the bus account with the agent permission table of
-// core/docs/design/delivery.md, scoped to the pools its IPs are in. Revocation
+// docs/design/delivery.md, scoped to the pools its IPs are in. Revocation
 // is bounded by the agent JWT's lifetime, as below.
 //
 // # Role

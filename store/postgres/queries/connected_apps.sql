@@ -3,8 +3,7 @@
 
 -- Queries for connected apps: operator-registered clients, the device
 -- authorization handshake, installations approved by a workspace member, and
--- the token pairs issued to an installation (docs/design/identity.md,
--- "Connected apps").
+-- the token pairs issued to an installation (docs/concepts/identity/connected-applications.md).
 
 -- name: CreateAppClient :one
 INSERT INTO app_clients (client_id, display_name, homepage_url, scopes)

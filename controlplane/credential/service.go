@@ -4,7 +4,7 @@
 // Package credential is the control plane's listener credential resource: the usernames and secrets
 // that authenticate a client to one listener. A submission listener's credential authenticates SMTP
 // submission and an MTA listener's authenticates the client notification channel. A secret is
-// generated once, returned once, and kept only as a hash (core/ARCHITECTURE.md, "Control plane").
+// generated once, returned once, and kept only as a hash (ARCHITECTURE.md, "Control plane").
 package credential
 
 import (

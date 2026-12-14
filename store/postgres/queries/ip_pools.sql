@@ -3,7 +3,7 @@
 
 -- name: CreateIPPool :one
 -- A pool starts provisioning: the scheduler activates it once its stream and consumer exist
--- (core/docs/design/delivery.md, "Pools and queues").
+-- (docs/design/delivery.md, "Pools and queues").
 INSERT INTO ip_pools (name, stream_type, weight, warmup_steps)
 VALUES (sqlc.arg('name'), sqlc.arg('stream_type'), sqlc.arg('weight'), sqlc.narg('warmup_steps'))
 RETURNING *;

@@ -40,14 +40,14 @@ const (
 	natsFileMode   = 0o600
 
 	// defaultSpoolMaxAge is the SPOOL object-store retention. It must outlast the
-	// longest reader plus a day of margin (core/docs/design/delivery.md, "The spool"):
+	// longest reader plus a day of margin (docs/design/delivery.md, "The spool"):
 	// the 24 hour egress and archive task lifetime, the 25 hour raw-message download
 	// token, and a day.
 	defaultSpoolMaxAge = 96 * time.Hour
 )
 
 // natsCommand renders core's NATS users and the users a binary built on core adds
-// (core/ARCHITECTURE.md, extension point 9).
+// (ARCHITECTURE.md, extension point 9).
 func natsCommand(users []natsauth.ServiceUser) Command {
 	return Command{
 		Name:    natsService,
@@ -59,8 +59,7 @@ func natsCommand(users []natsauth.ServiceUser) Command {
 }
 
 // runNats renders the hub and client-tier authorization files and the service
-// credential file. It is the first half of T21a: the Kubernetes and OpenBao
-// writers consume the same values next.
+// credential file. The Kubernetes and OpenBao writers consume the same values.
 func runNats(ctx context.Context, env Env, args []string, users ...natsauth.ServiceUser) error {
 	fs := flag.NewFlagSet(natsService, flag.ContinueOnError)
 	fs.SetOutput(env.Stderr)

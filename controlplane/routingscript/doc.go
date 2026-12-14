@@ -3,7 +3,7 @@
 
 // Package routingscript is the control plane's routing-script resource: a listener's draft
 // revisions, their compilation and dependency manifest, publication, rollback, export,
-// simulation, and body-access switch (core/ARCHITECTURE.md, "Control plane").
+// simulation, and body-access switch (ARCHITECTURE.md, "Control plane").
 //
 // A revision is immutable once saved. Publishing moves the listener's active pointer, and the
 // runtime services pick the change up within their 30 s cache window. The dependency mirror the

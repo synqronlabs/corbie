@@ -1,7 +1,7 @@
 // Copyright 2026 Synqronlabs Private Limited
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// Package accept is the shared accept path (core/docs/design/delivery.md, "Accepting a message"):
+// Package accept is the shared accept path (docs/design/delivery.md, "Accepting a message"):
 // choose each outbound task's pool, sign each task, store the message once in the spool, publish
 // every task, and wait for all of the acknowledgements. mta, submission, outcomes, and systemmail
 // accept through it, so a message is accepted the same way whichever service received or made it.

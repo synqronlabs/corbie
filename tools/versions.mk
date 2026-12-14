@@ -1,5 +1,5 @@
-# Pinned versions of the Go-based tools. Included by core/Makefile and by the monorepo's root
-# Makefile, so both install and run the same versions. Renovate reads each `# renovate:` line.
+# Pinned versions of the Go-based tools. Included by this Makefile and by Corbie Cloud's root
+# Makefile, which mirrors this repository as core/, so both install and run the same versions. Renovate reads each `# renovate:` line.
 # renovate: datasource=go depName=github.com/golangci/golangci-lint/v2
 GOLANGCI_LINT_VERSION ?= v2.15.0
 # renovate: datasource=go depName=github.com/bufbuild/buf

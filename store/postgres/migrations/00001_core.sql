@@ -5,13 +5,13 @@
 
 -- The core schema baseline. It replaces mxRaven's 96 migrations: the core tables as they stood at
 -- mxraven@afc0cba1, with the changes the port made, plus the
--- identity tables (docs/design/identity.md), tenant holds and feature settings
--- (core/ARCHITECTURE.md, extension points), and the IP inventory (core/docs/design/delivery.md).
+-- identity tables (docs/concepts/identity/), tenant holds and feature settings
+-- (ARCHITECTURE.md, extension points), and the IP inventory (docs/design/delivery.md).
 -- Applied schema is never rewritten: a change is a new migration after this one.
 
 CREATE EXTENSION IF NOT EXISTS pg_trgm;
 
--- edge_agents: one row per machine that holds sending IPs (core/docs/design/delivery.md). An agent
+-- edge_agents: one row per machine that holds sending IPs (docs/design/delivery.md). An agent
 -- is enrolled with a single-use token, stored only as its SHA-256 hash; its NATS credentials are a
 -- secret reference. config_generation tells a connected agent to reconnect when its pools change.
 CREATE TABLE edge_agents (
@@ -1225,7 +1225,7 @@ CREATE INDEX ip_addresses_agent_id_idx ON ip_addresses USING btree (agent_id);
 -- tenant_holds: any number of actors can hold a workspace; each releases only its own hold, named by
 -- the opaque owner token it chose. The effective state is derived at read: a workspace is held for
 -- a scope while any row for that scope exists. Core never interprets the reason
--- (core/ARCHITECTURE.md, extension point 3; boundary log 12 and 13).
+-- (ARCHITECTURE.md, extension point 3; boundary log 12 and 13).
 CREATE TABLE tenant_holds (
     tenant_id uuid NOT NULL,
     scope character varying(16) NOT NULL,
@@ -1278,7 +1278,7 @@ ALTER TABLE ONLY tenant_features
 ALTER TABLE ONLY tenant_features
     ADD CONSTRAINT tenant_features_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE;
 
--- Identity (docs/design/identity.md). Corbie holds no credential: a user is keyed by provider
+-- Identity (docs/concepts/identity/). Corbie holds no credential: a user is keyed by provider
 -- identities, and every token is stored only as its SHA-256 hash.
 
 -- users: one row per person. is_platform_admin is set only by an audited operator command.
@@ -1320,7 +1320,7 @@ ALTER TABLE ONLY user_identities
 
 -- workspace_members: a user's role in one workspace. Every workspace keeps at least one owner; the
 -- code that removes a member or changes a role locks the tenants row and counts owners in the same
--- transaction. What each role may do is settled with the API (T20).
+-- transaction. What each role may do is settled by the API.
 CREATE TABLE workspace_members (
     tenant_id uuid NOT NULL,
     user_id uuid NOT NULL,

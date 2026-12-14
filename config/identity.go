@@ -14,8 +14,8 @@ import (
 	"golang.org/x/net/publicsuffix"
 )
 
-// ControlPlaneIdentity configures sign-in (docs/design/identity.md, decided with the operator on
-// 2026-11-30). Only the control plane reads it.
+// ControlPlaneIdentity configures sign-in (docs/concepts/identity/signing-in.md). Only the control
+// plane reads it.
 type ControlPlaneIdentity struct {
 	// PublicURL is the control plane's own base URL, which providers redirect back to.
 	PublicURL string `koanf:"public_url"`

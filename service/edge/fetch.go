@@ -21,7 +21,7 @@ import (
 )
 
 // A fetch loop takes only as many tasks as its pool's IPs may send now and the machine has room
-// for (core/docs/design/delivery.md, "Edge agents"). It reserves an IP for each task before it
+// for (docs/design/delivery.md, "Edge agents"). It reserves an IP for each task before it
 // fetches, so warmup is backpressure: a pool whose IPs are young fetches fewer tasks, and the
 // pool's other agents take the rest.
 

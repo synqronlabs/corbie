@@ -239,7 +239,7 @@ func expired() verdict {
 }
 
 // checkHolds acknowledges a held workspace's task as suppressed, with the hold as its cause. It is
-// not sent and not retried (core/docs/design/delivery.md, "Edge agents"). Holds that cannot be
+// not sent and not retried (docs/design/delivery.md, "Edge agents"). Holds that cannot be
 // read defer the task.
 func (d *Sender) checkHolds(ctx context.Context, r *run, now time.Time) (verdict, bool) {
 	holds, err := d.holds.Holds(ctx, r.task.GetMetadata().GetTenantId())

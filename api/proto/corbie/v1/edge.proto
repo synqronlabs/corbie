@@ -10,7 +10,7 @@ option go_package = "corbie.sh/api/proto/gen/corbie/v1;corbiev1";
 import "corbie/v1/egress.proto";
 
 // The messages between the control plane and the edge agents, which deliver from
-// the machines that hold sending IPs (core/docs/design/delivery.md, "Edge agents").
+// the machines that hold sending IPs (docs/design/delivery.md, "Edge agents").
 
 // DeliveryResult is what one delivery attempt of a task came to.
 enum DeliveryResult {
@@ -172,7 +172,7 @@ message AgentIP {
 }
 
 // WarmupSchedule is a pool's warmup steps, named after the pool
-// (core/docs/design/delivery.md, "Warmup and throttling").
+// (docs/design/delivery.md, "Warmup and throttling").
 message WarmupSchedule {
   string name = 1;
   repeated WarmupStep steps = 2;

@@ -13,7 +13,7 @@ import (
 )
 
 // ControlPlaneConnectedApps configures the device-flow server for connected
-// apps (docs/design/identity.md, "Connected apps").
+// apps (docs/concepts/identity/connected-applications.md).
 type ControlPlaneConnectedApps struct {
 	// CryptoKeyRef is the OpenBao secret holding the 32-byte AES-256-GCM key that
 	// encrypts app access tokens, base64 encoded. Rotating it ends every

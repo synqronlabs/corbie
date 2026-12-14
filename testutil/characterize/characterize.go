@@ -3,7 +3,7 @@
 
 // Package characterize records what a mail-path service does with a message, so the
 // characterization tests of mta, submission, and egress can pin it in golden files before the
-// services are refactored (core/docs/style.md, "Limits enforced in CI").
+// services are refactored (docs/style.md, "Limits enforced in CI").
 //
 // A test runs the service's real SMTP listener over an in-memory listener, so nothing touches the
 // network. The services start cache goroutines that never stop, which a testing/synctest bubble
@@ -297,7 +297,7 @@ func (r *Report) spool(tb testing.TB, ref string) {
 	}
 	name := fmt.Sprintf("message-%d", len(r.spooled)+1)
 	r.spooled[ref] = name
-	// The reference's spelling is the spool's business (a path now, an object key after T11a), so
+	// The reference's spelling is the spool's business (a path or an object key), so
 	// the report names the body instead.
 	r.refs = append(r.refs, ref, "<spool:"+name+">")
 	body, err := r.readFile(ref)

@@ -1,8 +1,8 @@
 # Kubernetes base
 
 `make check-deploy` renders this directory with Kustomize and Helm, validates every object with
-kubeconform, and checks the ClickHouse cluster with `core/tools/checkclickhouse`. The local k3d
-overlay is `deploy/local`; hosted staging and production are T48's overlays in `cloud/deploy`.
+kubeconform, and checks the ClickHouse cluster with `tools/checkclickhouse`. The local k3d
+overlay is `deploy/local`; a hosted deployment adds its own overlay on this base.
 
 ## Overlay contract
 
@@ -13,8 +13,7 @@ An overlay that does not satisfy it either fails to schedule or starts with the 
   bus, ClickHouse, and the control plane with that label, or patch every `nodeSelector` in the
   overlay. ClickHouse and NATS expect node-local storage there.
 - **Storage.** No manifest names a StorageClass, so every PersistentVolumeClaim uses the cluster's
-  default. Set a default class, or patch each claim; T48's provider-neutral storage class is the
-  intended one.
+  default. Set a default class, or patch each claim.
 - **Environment.** The base sets `APP_ENV=production`. A staging overlay must set `APP_ENV=staging`
   (or `local`) or the NATS client refuses the stream profile.
 - **Identity and connected apps.** `corbie controlplane` refuses to start without

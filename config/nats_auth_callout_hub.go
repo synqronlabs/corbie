@@ -10,7 +10,7 @@ import (
 )
 
 // NATSAuthCalloutHub configures the hub's authorization callout, which admits edge agents to the
-// bus account (core/docs/design/delivery.md, "Edge agents"). It runs in the same service as the
+// bus account (docs/design/delivery.md, "Edge agents"). It runs in the same service as the
 // client-tier callout but has its own connection, because the service's nats section points at the
 // client tier, and its own keys. It is off unless enabled.
 type NATSAuthCalloutHub struct {

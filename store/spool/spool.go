@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // Package spool stores accepted messages in the SPOOL bucket, a JetStream object store
-// (core/docs/design/delivery.md, "The spool").
+// (docs/design/delivery.md, "The spool").
 //
 // mta and submission write each accepted message once, streamed from the scratch file it was
 // received into; edge agents, archive, and rawmessage read it, streamed to a writer, so no message
@@ -39,7 +39,7 @@ var ErrNotFound = errors.New("spool: message not found")
 
 // BucketConfig sizes the bucket. Both budgets are required: the retention must outlast the
 // longest task lifetime and the download window, and the byte budget bounds how long a lost
-// replica takes to rebuild (core/docs/design/delivery.md, "The spool").
+// replica takes to rebuild (docs/design/delivery.md, "The spool").
 type BucketConfig struct {
 	MaxAge   time.Duration
 	MaxBytes int64
@@ -131,7 +131,7 @@ func (s *Spool) PutFile(ctx context.Context, key, path string) (Object, error) {
 // a read buffers at most about 1 MiB whatever the message's size. nats.go's ObjectStore.Get reads
 // through a push consumer, which buffers up to 64 MiB per read; an edge agent reads one message
 // per concurrent delivery, so Get pulls the chunks itself through an ordered consumer, the
-// object store's own read path (core/docs/design/delivery.md, "Agent permissions").
+// object store's own read path (docs/design/delivery.md, "Agent permissions").
 const readWindow = 8
 
 // Get streams the message stored under key to w and returns its description. The size and digest

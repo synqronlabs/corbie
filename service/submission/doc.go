@@ -90,7 +90,7 @@
 // several recipients gives each its own Message-ID, which travels in the
 // task's header block below the DKIM signature that covers it. The copy is
 // stored once, and the tasks are published only after it is
-// (core/docs/design/delivery.md). Dedicated-pool tasks publish to
+// (docs/design/delivery.md). Dedicated-pool tasks publish to
 // smtp.egress.pool.<pool_id>; for the shared deliver action, accept chooses
 // each recipient's pool among the workspace's leased pools, or the shared pools
 // when it leases none; a smarthost relay publishes to its pool-bound subject,

@@ -296,7 +296,7 @@ Two consequences to keep in mind rather than discover:
   keep configured identities, listed as the callout's `auth_users`; the callout sees only agents.
 - **The exact subjects are pinned by a test, not by this table.** The client library chooses some of
   them internally, including the consumer-create form and its filter, and that has changed between
-  versions. `T13a` connects as an agent and asserts every allowed operation succeeds and a named list
+  versions. An integration test connects as an agent and asserts every allowed operation succeeds and a named list
   of denied ones fails.
 
 ### The agent-to-pool relationship

@@ -29,7 +29,7 @@ type Requester interface {
 }
 
 // RelayCredentials resolves a relay task's smarthost by asking the control plane for it with the
-// task's grant, for one delivery (core/docs/design/delivery.md, "Smarthost relays"). It keeps
+// task's grant, for one delivery (docs/design/delivery.md, "Smarthost relays"). It keeps
 // nothing it is given.
 type RelayCredentials struct {
 	requester Requester

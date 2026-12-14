@@ -16,7 +16,7 @@ import (
 	"github.com/nats-io/nats.go/jetstream"
 )
 
-// What edge agents publish and read besides their pools' streams (core/docs/design/delivery.md,
+// What edge agents publish and read besides their pools' streams (docs/design/delivery.md,
 // "Edge agents"): outcome events and reports, published under the agent's own ID, and three
 // key-value buckets the control plane writes and agents watch. Key shapes follow the subject
 // filters of the agent permission table, which is why their parts are separated by dots.
@@ -44,7 +44,7 @@ const (
 func OutcomeSubject(agentID uuid.UUID) string { return outcomesSubjectPrefix + agentID.String() }
 
 // An agent requests a smarthost's credentials for one relay task on relay.credentials.<agent_id>,
-// a core request the control plane answers in one queue group (core/docs/design/delivery.md,
+// a core request the control plane answers in one queue group (docs/design/delivery.md,
 // "Smarthost relays"). No stream captures it. The agent may publish only on its own subject, so the
 // subject names the agent that asked.
 const (

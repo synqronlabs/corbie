@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // Package suppression is the control plane's suppression resource: a workspace's own suppression
-// list and the platform's global list (core/ARCHITECTURE.md, "Control plane").
+// list and the platform's global list (ARCHITECTURE.md, "Control plane").
 //
 // A tenant suppression blocks outbound mail to one address from one workspace; a global suppression
 // blocks it from every workspace. The two lists are independent: a tenant operation reads and writes

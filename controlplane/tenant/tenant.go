@@ -3,7 +3,7 @@
 
 // Package tenant is the control plane's workspace resource: a workspace's typed lifecycle state,
 // resolving the workspace an operation names, the lifecycle hook, the workspace operations, and the
-// hold API. A tenant is a workspace (core/ARCHITECTURE.md, "Terms"). Every other resource package may
+// hold API. A tenant is a workspace (ARCHITECTURE.md, "Terms"). Every other resource package may
 // import it for tenant resolution, and it imports none of them.
 package tenant
 

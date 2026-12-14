@@ -17,7 +17,7 @@ import (
 
 // A relay task names its smarthost by a workspace relay reference. Where its server and
 // credentials come from depends on who sends it: an edge agent fetches them from the control plane
-// for one delivery (core/docs/design/delivery.md, "Smarthost relays"), and the control plane reads
+// for one delivery (docs/design/delivery.md, "Smarthost relays"), and the control plane reads
 // them from Postgres and OpenBao.
 
 // ErrSmarthostUnavailable marks a smarthost that could not be resolved now but may be later, such

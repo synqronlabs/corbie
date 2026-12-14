@@ -1,7 +1,7 @@
 // Copyright 2026 Synqronlabs Private Limited
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// Package edge is the edge agent (core/docs/design/delivery.md, "Edge agents"): it runs on a
+// Package edge is the edge agent (docs/design/delivery.md, "Edge agents"): it runs on a
 // machine that holds sending IPs and delivers its pools' tasks from those IPs, depending on NATS
 // alone.
 //

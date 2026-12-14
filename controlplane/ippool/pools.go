@@ -25,7 +25,7 @@ const (
 )
 
 // CreatePool adds a pool in provisioning. The scheduler activates it once its stream and consumer
-// exist and it holds an active address (core/docs/design/delivery.md, "Pools and queues").
+// exist and it holds an active address (docs/design/delivery.md, "Pools and queues").
 func (s *Service) CreatePool(ctx context.Context, in PoolInput) (db.IpPool, error) {
 	normalized, err := validatePool(in, false)
 	if err != nil {

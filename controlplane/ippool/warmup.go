@@ -13,7 +13,7 @@ import (
 	events "corbie.sh/api/proto/gen/corbie/v1"
 )
 
-// Warmup belongs to the pool (core/docs/design/delivery.md, "Warmup and throttling"): each of the
+// Warmup belongs to the pool (docs/design/delivery.md, "Warmup and throttling"): each of the
 // pool's addresses sends at most a step's daily cap a day from the step's day of its warmup, counted
 // from the address's warmup start. A pool without steps sends without a cap.
 

@@ -1,7 +1,7 @@
 // Copyright 2026 Synqronlabs Private Limited
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// Package signin is how a person signs in (docs/design/identity.md, "Sign-in"): the dashboard sends
+// Package signin is how a person signs in (docs/concepts/identity/signing-in.md): the dashboard sends
 // the browser to a provider through the control plane, the control plane verifies the provider's
 // answer, finds or creates the user by (issuer, subject), and hands the dashboard a one-time code.
 // The dashboard's server redeems the code with the PKCE verifier of the challenge it started with,

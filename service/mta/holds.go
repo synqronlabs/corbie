@@ -23,7 +23,7 @@ import (
 )
 
 // The ledger's suppression reasons for a held workspace's tasks name the hold, not whoever set it
-// (core/docs/design/delivery.md, "Accepting a message").
+// (docs/design/delivery.md, "Accepting a message").
 const (
 	holdReasonAccess       = "access_hold"
 	holdReasonOutbound     = "outbound_hold"

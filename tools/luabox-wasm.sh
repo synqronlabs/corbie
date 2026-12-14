@@ -4,9 +4,9 @@
 
 # luabox-wasm.sh builds the routing script sandbox guest and checks its digest.
 #
-#   core/tools/luabox-wasm.sh build    build core/routing/luabox/guest/dist/luabox.guest.wasm
-#   core/tools/luabox-wasm.sh check    build, then require the digest to match guest/digest.txt
-#   core/tools/luabox-wasm.sh update   build, then write the digest to guest/digest.txt
+#   tools/luabox-wasm.sh build    build routing/luabox/guest/dist/luabox.guest.wasm
+#   tools/luabox-wasm.sh check    build, then require the digest to match guest/digest.txt
+#   tools/luabox-wasm.sh update   build, then write the digest to guest/digest.txt
 #
 # The build is reproducible: the same vendored tree and pinned zig version
 # produce the same bytes, so a digest mismatch is a failure, not a warning.
@@ -16,7 +16,7 @@ set -euo pipefail
 
 mode="${1:-build}"
 # Paths are relative to the core module, found from this script, so the script runs the same in
-# the monorepo, in the public core repository, and in a container build without .git.
+# this repository, in Corbie Cloud's mirror of it, and in a container build without .git.
 core_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 guest_dir="$core_root/routing/luabox/guest"
 dist_dir="$guest_dir/dist"

@@ -16,7 +16,7 @@ import (
 )
 
 // A pool is one stream, EGRESS_<pool_id>, with work-queue retention and one durable pull consumer
-// that every edge agent holding an IP in the pool shares (core/docs/design/delivery.md, "Pools and
+// that every edge agent holding an IP in the pool shares (docs/design/delivery.md, "Pools and
 // queues"). Pools are created at runtime, so their streams are not in the stream profile's list:
 // the profile reserves one byte budget for all of them, and each pool's stream gets an equal share.
 const (

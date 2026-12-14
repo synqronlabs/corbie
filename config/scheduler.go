@@ -15,7 +15,7 @@ type Scheduler struct {
 }
 
 // SchedulerDKIMRotation controls the scheduled DKIM key rotation of verified sending domains
-// (core/docs/design/dkim-rotation.md).
+// (docs/design/dkim-rotation.md).
 type SchedulerDKIMRotation struct {
 	// IntervalDays is how old a domain's active DKIM key gets before the scheduler rotates it.
 	// Unset takes DefaultDKIMRotationIntervalDays; it is never below MinDKIMRotationIntervalDays.

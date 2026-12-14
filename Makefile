@@ -1,6 +1,6 @@
 # Corbie core: generated code, the corbie binary and image, lint and tests, the Kubernetes base,
-# and the local k3d stack. Everything here works on core/ alone; the monorepo's root Makefile
-# delegates to it.
+# and the local k3d stack. Everything here works on this repository alone; Corbie
+# Cloud's repository, which mirrors it as core/, delegates to it.
 
 SHELL := bash
 .SHELLFLAGS := -euo pipefail -c

@@ -3,7 +3,7 @@
 
 // Package listener is the control plane's listener resource: the SMTP entry points a workspace
 // owns, their Rspamd scanning switch, and their client notification setting
-// (core/ARCHITECTURE.md, "Control plane").
+// (ARCHITECTURE.md, "Control plane").
 package listener
 
 import (

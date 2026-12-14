@@ -14,7 +14,7 @@ var ErrBusy = errors.New("accept: pod is at its session or scratch capacity")
 
 // Capacity is what a pod has room for: sessions, and bytes in its scratch volume. When either runs
 // out, a new session is refused, so a transfer never fails midway for lack of space
-// (core/docs/design/delivery.md, "Accepting a message"). A nil Capacity admits everything. It is
+// (docs/design/delivery.md, "Accepting a message"). A nil Capacity admits everything. It is
 // safe for concurrent use.
 type Capacity struct {
 	maxSessions     int64

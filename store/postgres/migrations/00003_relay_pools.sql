@@ -1,7 +1,7 @@
 -- Copyright 2026 Synqronlabs Private Limited
 -- SPDX-License-Identifier: AGPL-3.0-only
 
--- Smarthost relays are delivered by the edge agents from pools (core/docs/design/delivery.md,
+-- Smarthost relays are delivered by the edge agents from pools (docs/design/delivery.md,
 -- "Smarthost relays"): a relay bound to no dedicated pool goes to a pool of the relay stream type.
 -- Listeners keep their three stream types; only pools gain the fourth.
 

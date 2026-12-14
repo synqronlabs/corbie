@@ -15,7 +15,7 @@ import (
 
 // The agent counts each IP's sends per UTC day in memory and writes the counts to a local file
 // every few seconds, so a restarted agent resumes today's count instead of starting it again
-// (core/docs/design/delivery.md, "Warmup and throttling").
+// (docs/design/delivery.md, "Warmup and throttling").
 
 // countersFile is the counters' file name in the agent's data directory.
 const countersFile = "sent-today.json"

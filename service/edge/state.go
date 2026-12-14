@@ -21,7 +21,7 @@ import (
 	messaging "corbie.sh/bus"
 )
 
-// What the agent reads from the bus besides its pools' tasks (core/docs/design/delivery.md, "Edge
+// What the agent reads from the bus besides its pools' tasks (docs/design/delivery.md, "Edge
 // agents"): its own configuration and the held workspaces, which it watches, and the suppression
 // lists, which it looks up before a retry.
 

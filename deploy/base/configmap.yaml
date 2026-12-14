@@ -10,7 +10,7 @@
 # The base names Corbie's own platform zone (corbie.mx) and the hosts below it. An
 # overlay changes platform_zone and the hosts to its own domain; nothing here names a
 # cluster, a namespace, or an address, and the listener addresses are the defaults in
-# core/config/defaults.go.
+# config/defaults.go.
 apiVersion: v1
 kind: ConfigMap
 metadata:

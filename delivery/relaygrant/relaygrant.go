@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // Package relaygrant signs and verifies the grants that let an edge agent fetch one task's
-// smarthost credentials (core/docs/design/delivery.md, "Smarthost relays"). Accept signs a grant
+// smarthost credentials (docs/design/delivery.md, "Smarthost relays"). Accept signs a grant
 // into each relay task; the control plane hands out credentials only for a grant that verifies and
 // has not expired. A grant is HMAC-SHA256 over its encoded bytes, with a key from a ring so keys
 // rotate: the active key signs, and every key verifies.

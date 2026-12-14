@@ -16,7 +16,7 @@ const spoolDayLayout = "2006-01-02"
 
 // SpoolKey returns the spool key of an accepted message: <tenant_id>/<yyyy-mm-dd>/<message_id>,
 // with the day the message was accepted, in UTC. Both IDs are ones Corbie generates, so a key
-// never carries request input (core/docs/design/delivery.md, "The spool").
+// never carries request input (docs/design/delivery.md, "The spool").
 func SpoolKey(tenantID uuid.UUID, acceptedAt time.Time, messageID uuid.UUID) string {
 	return tenantID.String() + "/" + acceptedAt.UTC().Format(spoolDayLayout) + "/" + messageID.String()
 }

@@ -1016,7 +1016,7 @@ func (s *session) checkOutboundAbusePause(ctx context.Context) error {
 		return nil
 	}
 	// An outbound hold is retryable, so a short hold does not make the client bounce its queue
-	// (core/docs/design/delivery.md, "Changed from mxRaven").
+	// (docs/design/delivery.md, "Changed from mxRaven").
 	err = &ravenserver.SMTPError{
 		Code:         451,
 		EnhancedCode: ravenserver.EnhancedCode{4, 7, 1},

@@ -85,7 +85,7 @@ func TestNatsCommandRefusesAnInvalidServiceUser(t *testing.T) {
 }
 
 // The spool must outlast every reader plus a day of margin, or an object chunk can expire
-// while a task or a raw-message download still needs it (core/docs/design/delivery.md,
+// while a task or a raw-message download still needs it (docs/design/delivery.md,
 // "The spool"). The longest readers are the 24 hour egress and archive tasks and the
 // 25 hour raw-message download token.
 func TestDefaultSpoolMaxAgeOutlastsTheLongestReader(t *testing.T) {

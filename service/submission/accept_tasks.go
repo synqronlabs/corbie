@@ -28,7 +28,7 @@ type messageAcceptor interface {
 }
 
 // scratchCopy is a transaction's one copy of the message in scratch: the headers every recipient
-// shares, then the body (core/docs/design/delivery.md, "The spool"). A recipient's own headers, its
+// shares, then the body (docs/design/delivery.md, "The spool"). A recipient's own headers, its
 // Message-ID when the message has several recipients, travel in its task.
 type scratchCopy struct {
 	root      string
@@ -119,7 +119,7 @@ func (e *egressTaskPublisher) acceptTasks(ctx context.Context, tasks []*events.S
 	if err != nil {
 		return nil, err
 	}
-	// A relay no dedicated pool carries goes to a relay pool's agents (core/docs/design/delivery.md,
+	// A relay no dedicated pool carries goes to a relay pool's agents (docs/design/delivery.md,
 	// "Smarthost relays").
 	if delivery.terminalActionType == events.TerminalActionType_TERMINAL_ACTION_TYPE_SMARTHOST_RELAY {
 		streamType = egresspool.StreamTypeRelay

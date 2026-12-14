@@ -13,7 +13,7 @@ import (
 )
 
 // Edge configures an edge agent, `corbie edge`, which runs on a machine that holds sending IPs
-// (core/docs/design/delivery.md, "Edge agents"). It depends on NATS alone and holds no platform
+// (docs/design/delivery.md, "Edge agents"). It depends on NATS alone and holds no platform
 // credentials, so nothing here is resolved through OpenBao: its own credential is a seed file.
 type Edge struct {
 	AgentID string `koanf:"agent_id"`

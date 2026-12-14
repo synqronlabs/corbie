@@ -65,7 +65,7 @@ func WithDetail(err error, format string, args ...any) error {
 
 // A Mapping names the problem one error becomes. Each resource declares its domain errors in a
 // table of mappings, and the server joins every table into one Errors, so no handler chooses a
-// status (core/ARCHITECTURE.md, "Errors map to HTTP once").
+// status (ARCHITECTURE.md, "Errors map to HTTP once").
 type Mapping struct {
 	// Err is matched with errors.Is, so a wrapped error maps like the one it wraps.
 	Err    error

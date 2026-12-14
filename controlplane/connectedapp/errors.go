@@ -4,7 +4,7 @@
 // Package connectedapp serves connected apps: operators register an app, a
 // signed-in member approves it for one workspace, and the app receives access
 // and refresh tokens through the RFC 8628 device flow
-// (docs/design/identity.md, "Connected apps").
+// (docs/concepts/identity/connected-applications.md).
 //
 // The device authorization endpoint and the code generation are the pinned
 // OIDC library's (github.com/zitadel/oidc/v3/pkg/op); the token endpoint is

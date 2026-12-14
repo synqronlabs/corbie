@@ -1,4 +1,4 @@
-# core/deploy/local
+# deploy/local
 
 The k3d development stack. It runs the same images and the same OpenBao secret path as staging,
 with single-replica dependencies and a simulated outside world:
@@ -10,8 +10,7 @@ with single-replica dependencies and a simulated outside world:
 - the authoritative CoreDNS for `corbie.internal` and the validating resolver;
 - one edge agent holding `192.0.2.10` (`local-outbound`) and `192.0.2.11` (`local-system`).
 
-Run commands from `core/`; paths below are relative to it. In the monorepo, the same `make`
-targets also run from the repository root.
+Run commands from the repository root; paths below are relative to it.
 
 ## Prerequisites
 
@@ -162,7 +161,7 @@ websocket advertise are the SDK-facing path; this example is the local verificat
   reaches the API. The dashboard is built with the apps work.
 - The client-tier websocket `advertise` remains the base placeholder; in-cluster clients use the
   headless Service, and the notification example consumes the hub. The leafnode mirror is proven
-  by `TestClientTierMirrorFollowsTheHub` (`core/natsauth`, integration test); the
+  by `TestClientTierMirrorFollowsTheHub` (`natsauth`, integration test); the
   overlays set `advertise`.
 - Archiving a message creates a filtered consumer named after the pod. A rerun on the same cluster
   can leave the old consumer on `S3_EGRESS`; `dev-down && dev-up` starts clean.

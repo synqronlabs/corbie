@@ -20,7 +20,7 @@ import (
 	"corbie.sh/store/spool"
 )
 
-// The hub handler admits edge agents to the bus account (core/docs/design/delivery.md, "Edge
+// The hub handler admits edge agents to the bus account (docs/design/delivery.md, "Edge
 // agents"). An agent proves its identity by signing the server's nonce with its own nkey; the
 // public key is its edge_agents.credential_ref. Hub services keep their configured identities and
 // are listed as the callout's auth users, so this handler only ever sees agents.
@@ -84,7 +84,7 @@ func decodeNonceSignature(signature string) ([]byte, error) {
 // under its own prefix, so one agent cannot read another's.
 func AgentInboxPrefix(agentID uuid.UUID) string { return "_INBOX.corbie.edge." + agentID.String() }
 
-// agentPermissions is the agent permission table of core/docs/design/delivery.md, and the whole
+// agentPermissions is the agent permission table of docs/design/delivery.md, and the whole
 // grant: NATS refuses every subject not named here.
 func agentPermissions(grant AgentGrant) jwt.Permissions {
 	id := grant.AgentID.String()

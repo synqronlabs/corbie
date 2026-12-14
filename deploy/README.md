@@ -2,7 +2,7 @@
 
 The Kubernetes base: every in-cluster Corbie subcommand and the dependencies that run beside it,
 written as generic Kustomize manifests with no environment values. `deploy/local` (the k3d development
-overlay, documented in its README), `cloud/deploy/staging`, and `cloud/deploy/production` are overlays on this directory; they
+overlay, documented in its README) and each hosted environment's overlay build on this directory; they
 add a namespace, a tag, secrets, hostnames, and any patching they need.
 
 The base's Helm charts (both NATS tiers, the ClickHouse operator, and the ClickHouse cluster) are a
@@ -72,9 +72,9 @@ store, and scratch space is each pod's own `emptyDir`.
 
 ```sh
 make check-deploy                     # render and validate the base
-kustomize build core/deploy/base
-kustomize build --enable-helm core/deploy/base/helm
+kustomize build deploy/base
+kustomize build --enable-helm deploy/base/helm
 ```
 
-An overlay adds `core/deploy/base` (and `core/deploy/base/helm`, unless it installs the charts
+An overlay adds `deploy/base` (and `deploy/base/helm`, unless it installs the charts
 itself) as a resource, sets `namespace:` and `images:`, and patches what it changes.

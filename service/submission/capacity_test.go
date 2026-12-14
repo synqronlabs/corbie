@@ -15,7 +15,7 @@ import (
 	"corbie.sh/accept"
 )
 
-// A pod out of sessions or scratch answers a new session 421 (core/docs/design/delivery.md).
+// A pod out of sessions or scratch answers a new session 421 (docs/design/delivery.md).
 func TestNewSessionAnswers421WhenThePodIsFull(t *testing.T) {
 	metrics, err := newMetrics(otel.Meter("smtp-submission-test"))
 	require.NoError(t, err)

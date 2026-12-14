@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-// Warmup (core/docs/design/delivery.md, "Warmup and throttling"): each IP has its pool's (day, daily
+// Warmup (docs/design/delivery.md, "Warmup and throttling"): each IP has its pool's (day, daily
 // cap) steps and a start date. The day's cap is spent as a rate across the day with a
 // bounded burst, never as a lump, and the agent counts each IP's sends per UTC day.
 

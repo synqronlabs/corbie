@@ -132,7 +132,7 @@ func routeSMTPTask(out *accept.Task, task egressPublishTask, msg *events.SmtpEgr
 			out.Subject = messaging.SMTPEgressSubjectPrefix + parsed.String()
 			return nil
 		}
-		// Any other relay goes to a relay pool's agents (core/docs/design/delivery.md, "Smarthost
+		// Any other relay goes to a relay pool's agents (docs/design/delivery.md, "Smarthost
 		// relays").
 		out.Outbound = &accept.Outbound{StreamType: egresspool.StreamTypeRelay, Recipient: egressTaskRecipient(msg)}
 		return nil

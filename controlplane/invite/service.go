@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // Package invite is the control plane's invite resource: joining a workspace by explicit invite
-// only (docs/design/identity.md, "Membership"). An invite's token is minted by the system mail
+// only (docs/concepts/identity/README.md). An invite's token is minted by the system mail
 // sender when it sends the invite and is kept only as a hash on the mail job, so the invite row holds
 // none; accepting consumes it once.
 package invite

@@ -3,7 +3,7 @@
 
 // Package inboundroute is the control plane's inbound-route resource: the domains a workspace
 // receives mail for, the MTA listener each one arrives at, and the DNS verification state the
-// scheduler maintains for them (core/ARCHITECTURE.md, "Control plane").
+// scheduler maintains for them (ARCHITECTURE.md, "Control plane").
 package inboundroute
 
 import (

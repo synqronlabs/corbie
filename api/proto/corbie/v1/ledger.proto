@@ -92,7 +92,7 @@ message MailEvent {
   uint64 size_bytes = 20;
 
   // Usage this fact records, in neutral units: usage_metric names what is
-  // counted and usage_units how much (core/ARCHITECTURE.md, extension point 4).
+  // counted and usage_units how much (ARCHITECTURE.md, extension point 4).
   string usage_metric = 21;
   uint64 usage_units = 22;
 

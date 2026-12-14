@@ -1,7 +1,7 @@
 -- Copyright 2026 Synqronlabs Private Limited
 -- SPDX-License-Identifier: AGPL-3.0-only
 
--- Warmup follows idleness and weighs pool choice (core/docs/design/delivery.md, "Warmup and
+-- Warmup follows idleness and weighs pool choice (docs/design/delivery.md, "Warmup and
 -- throttling"; decided with the operator on 2026-12-12, #99 and #101).
 --
 -- warmup_idle_through is how far the scheduler has counted an IP's idle time: every 14 full idle

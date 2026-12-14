@@ -8,7 +8,7 @@ package corbie.v1;
 option go_package = "corbie.sh/api/proto/gen/corbie/v1;corbiev1";
 
 // Values of the key-value projections that edge agents read instead of Postgres
-// (core/docs/design/delivery.md, "Edge agents"). Postgres stays authoritative; a
+// (docs/design/delivery.md, "Edge agents"). Postgres stays authoritative; a
 // scheduler job reconciles drift.
 
 // TenantHolds is the value at holds.<tenant_id> in EDGE_HOLDS, present while the workspace has

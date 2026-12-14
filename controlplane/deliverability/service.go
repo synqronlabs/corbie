@@ -3,7 +3,7 @@
 
 // Package deliverability is the control plane's deliverability resource: a workspace's measured
 // sending reputation. Abuse findings and their policy are the hosted product's, and a hold is the
-// only thing core knows about them (core/ARCHITECTURE.md, "Services").
+// only thing core knows about them (ARCHITECTURE.md, "Services").
 package deliverability
 
 import (

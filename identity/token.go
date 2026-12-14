@@ -3,7 +3,7 @@
 
 // Package identity holds who a request is: the tokens the control plane issues, sessions, the roles
 // and their scopes, the principal a bearer token resolves to, and the security handler that
-// authorizes each operation (docs/design/identity.md). The control plane is the only token issuer,
+// authorizes each operation (docs/concepts/identity/api-tokens-and-scopes.md). The control plane is the only token issuer,
 // and it stores every token only as a SHA-256 hash.
 package identity
 

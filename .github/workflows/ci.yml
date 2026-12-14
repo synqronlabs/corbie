@@ -1,5 +1,5 @@
-# CI for the public Corbie repository, which T53 extracts from core/. Inside the monorepo GitHub
-# never runs it: workflows run only from the repository root's .github.
+# CI for the public Corbie repository. In Corbie Cloud's mirror of this repository, under core/,
+# GitHub never runs it: workflows run only from the repository root's .github.
 #
 # It runs on GitHub-hosted runners, never self-hosted ones: a pull request from a fork runs
 # whatever code it carries. pull_request (not pull_request_target), read-only permissions, and no

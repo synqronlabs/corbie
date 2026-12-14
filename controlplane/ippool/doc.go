@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // Package ippool is the control plane's IP inventory resource: pools, their addresses, and the
-// dedicated leases that make a pool a workspace's own (core/docs/design/delivery.md, "IP
+// dedicated leases that make a pool a workspace's own (docs/design/delivery.md, "IP
 // inventory").
 //
 // It also owns the journal the control plane runs: converging each pool's EGRESS_<pool> stream and

@@ -18,7 +18,7 @@ import (
 )
 
 // ControlPlaneExtension lets another binary add its own control-plane features without core naming
-// them (core/ARCHITECTURE.md, extension points 1 and 2). Core's binary passes nil: the command then
+// them (ARCHITECTURE.md, extension points 1 and 2). Core's binary passes nil: the command then
 // serves core's routes and workspace lifecycle alone.
 type ControlPlaneExtension interface {
 	// Contribute runs after the command has opened config, secrets, the logger, the Postgres pool,

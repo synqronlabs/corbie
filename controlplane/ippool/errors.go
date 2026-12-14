@@ -11,7 +11,7 @@ import (
 )
 
 // The IP inventory resource's domain errors. The problem codes are the ones the platform API
-// already answered with, except where core/docs/design/delivery.md removed the state a code
+// already answered with, except where docs/design/delivery.md removed the state a code
 // described.
 var (
 	// ErrPoolNotFound is a pool the platform does not have.

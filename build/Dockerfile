@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 
-# The corbie image. Build from core/:
+# The corbie image. Build from the repository root:
 #
 #   docker build -f build/Dockerfile .
 #

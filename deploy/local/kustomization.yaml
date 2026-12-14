@@ -219,7 +219,7 @@ patches:
         value: 1Gi
 
   # The client-tier ingress is a public SDK endpoint. Locally it uses the local CA and a
-  # `.localhost` host; the websocket advertise remains a placeholder until T22b.
+  # `.localhost` host; the websocket advertise is a placeholder.
   - target: {kind: Certificate, name: nats-client-public}
     patch: |-
       - op: replace

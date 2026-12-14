@@ -51,7 +51,7 @@ type Acceptance struct {
 
 // Accept accepts the invite the mailed token names, consuming the token. The person joins at once
 // when any of their identities reports a verified email equal to the invited one, whichever identity
-// created the session; otherwise a member must confirm (docs/design/identity.md, "Membership").
+// created the session; otherwise a member must confirm (docs/concepts/identity/README.md).
 func (s *Service) Accept(ctx context.Context, p identity.Principal, token string) (Acceptance, error) {
 	var out Acceptance
 	err := s.tx.RunInTx(ctx, func(q db.Querier) error {

@@ -3,7 +3,7 @@
 
 // Package server builds the control plane's HTTP handler: the generated API with every resource's
 // handler composed by embedding, behind the middleware every core operation shares, the probes,
-// and the routes cloud mounts with a chain of their own (core/ARCHITECTURE.md, "Control plane").
+// and the routes cloud mounts with a chain of their own (ARCHITECTURE.md, "Control plane").
 package server
 
 import (
@@ -52,7 +52,7 @@ type HoldReader interface {
 }
 
 // A Mount is a set of routes the core API does not serve, such as the hosted product's own API
-// (core/ARCHITECTURE.md, extension point 1), on a ServeMux pattern of its own. Its handler brings
+// (ARCHITECTURE.md, extension point 1), on a ServeMux pattern of its own. Its handler brings
 // its own chain: the hold middleware is not on it, so an access hold never blocks the hosted routes
 // a held workspace needs in order to lift its hold.
 type Mount struct {
@@ -120,7 +120,7 @@ type Options struct {
 	Passkeys      *passkey.Service
 	ConnectedApps *connectedapp.Service
 	// ErrorTables are the resources' error-to-problem tables, joined with the server's own into the
-	// one mapping (core/ARCHITECTURE.md, "Errors map to HTTP once").
+	// one mapping (ARCHITECTURE.md, "Errors map to HTTP once").
 	ErrorTables [][]api.Mapping
 	// Security authenticates and authorizes each operation's bearer token: api.Authorizer. Left
 	// nil, every authenticated operation is refused.

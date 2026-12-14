@@ -5,22 +5,20 @@ outbound delivery, configured through one control-plane API. This document is th
 It says where things live, which way dependencies point, and why. When the code and this document
 disagree, one of them is a bug.
 
-The repository is a private monorepo until launch. At launch `core/` is extracted into the public
-repository, and `cloud/` and `apps/` stay private. This file lives in `core/` so it leaves with the
-code; at extraction, "Repository layout" and the cloud rows of the service table are rewritten for
-the public repository.
+This repository is Corbie's open core. Corbie Cloud, the hosted product, is built on it in a
+separate private repository and extends it only through the extension points below; "cloud" in
+this document means that product.
 
 ## Repository layout
 
-```text
-core/      module corbie.sh                          AGPL-3.0; becomes the public repository
-cloud/     module github.com/synqronlabs/corbie-cloud  private; billing, plans, hosted operations
-apps/      dashboard and site                         private; not part of the open core
-```
+This repository is the Go module `corbie.sh`, licensed AGPL-3.0. Its packages are at the root (the
+service table and "Packages" below say what each holds); `docs/` is the user documentation,
+`openapi/` the control-plane contract, `deploy/` the Kubernetes base and local overlay, and
+`legal/` the contributor license agreements.
 
-`cloud/go.mod` requires `corbie.sh` with a `replace corbie.sh => ../core` directive until launch. At
-launch the directive is replaced by a published version and core changes land in the public
-repository first.
+Core changes land here first. Corbie Cloud's private repository mirrors this one as `core/`,
+updated only by a pull request that copies a commit of this repository, and builds `corbie-cloud`
+against that copy with a `replace corbie.sh => ../core` directive.
 
 The core module path is the product's own domain, as with `tailscale.com`, so imports never depend
 on where the repository is hosted. From launch on, `https://corbie.sh/?go-get=1` must serve a
@@ -35,7 +33,7 @@ The module boundary is the open-core boundary, and the compiler enforces it: `co
 
 Every service is a subcommand of one binary. Core builds `corbie`; cloud builds `corbie-cloud`,
 which contains every core subcommand plus the cloud ones. `build/Dockerfile` builds the `corbie`
-image from `core/` alone (the monorepo's root `build/Dockerfile` builds `corbie-cloud`), and Kubernetes runs one image with different arguments. `corbie version` prints the build version.
+image from this repository alone (Corbie Cloud's own `build/Dockerfile` builds `corbie-cloud`), and Kubernetes runs one image with different arguments. `corbie version` prints the build version.
 
 | Subcommand | Package | Does |
 | --- | --- | --- |
@@ -52,9 +50,8 @@ image from `core/` alone (the monorepo's root `build/Dockerfile` builds `corbie-
 | `corbie scheduler` | `service/scheduler` | Runs durable reconciliation jobs: domain DNS provisioning, deprovisioning, and verification, inbound-route DNS verification, the domain status notices, and sends the system mail queue. |
 | `corbie migrate` | `store/postgres/migrations`, `store/clickhouse/migrations` | Applies schema. |
 | `corbie nats` | `bus` | Bootstraps JetStream streams and prints callout keys. |
-| `corbie-cloud billing` | `cloud/billing/worker` | Usage snapshots and period settlement with Paddle. |
-| `corbie-cloud abuse` | `cloud/service/abuse` | Evaluates abuse signals, records findings, and sets an `outbound` hold. |
-| `corbie-cloud outboundscan` | `cloud/service/outboundscan` | Scans delivered mail with Rspamd and records findings. |
+
+`corbie-cloud` adds the hosted workers: billing, abuse control, and outbound scanning.
 
 Abuse control and outbound scanning are hosted features. Core keeps the two things they act
 through: the workspace's **holds** (`access`, `outbound`), which the accepting services check at
@@ -154,7 +151,7 @@ schema, and the bus messages. The Go API is not a stability promise.
 
 ## Dependency rules
 
-These are enforced by `depguard` in `core/.golangci.yml`. A change that needs to break one changes
+These are enforced by `depguard` in `.golangci.yml`. A change that needs to break one changes
 this section first. The rules that forbid importing a sibling package (3, 4, and 5) do not apply to
 test files, because an external test package imports the package it tests.
 
@@ -186,15 +183,15 @@ test files, because an external test package imports the package it tests.
 
 ### Boundary checks
 
-- `make check-boundary` fails when a Go, SQL, template, YAML, or test-fixture file under `core/`
+- `make check-boundary` fails when a Go, SQL, template, YAML, or test-fixture file in this repository
   contains a commercial term, matched at word boundaries and covering names as well as imports. The
-  terms are in `core/.boundary-terms`. Documentation under `core/docs/` and this file are exempt,
+  terms are in `.boundary-terms`. Documentation under `docs/` and this file are exempt,
   because they must describe the boundary. Exceptions are listed, with a reason, in
-  `core/.boundary-allow`.
+  `.boundary-allow`.
 - No ZITADEL product code, SDK, schema, or configuration is used. The one exception is the OIDC
   library `github.com/zitadel/oidc/v3`, which `identity` uses for sign-in and connected apps
-  (`docs/design/identity.md`). `depguard` allows that module and denies every other
-  `github.com/zitadel` module; a file that imports it has a `core/.boundary-allow` entry naming the
+  (`docs/concepts/identity/`). `depguard` allows that module and denies every other
+  `github.com/zitadel` module; a file that imports it has a `.boundary-allow` entry naming the
   import.
 - A `service/*` package never imports `controlplane`; a type both need lives in the library that
   owns it (usually `secrets`).
@@ -253,8 +250,7 @@ Rules every resource follows. `controlplane/domain` is the worked example:
 ## Identity and authorization
 
 Corbie relies on external identity providers and holds no secret credentials: a passkey is stored as
-a public key. The design record is `docs/design/identity.md` at the repository root, which stays
-private; its public form is `docs/concepts/identity/`. In short:
+a public key. `docs/concepts/identity/` describes it for users. In short:
 
 - A **user** is global, has one or more sign-in methods (a provider identity or a passkey), and is
   never keyed by email.
@@ -365,8 +361,8 @@ node-local NVMe.
 
 `make dev-up` creates the cluster, builds and loads the image, applies the overlay, runs migrations,
 and prints the URLs. `Makefile` holds every target core needs on its own: generation, build, the
-image, lint, tests, and the local stack. Staging and production overlays, edge agent machines, and infrastructure code
-live in `cloud/`.
+image, lint, tests, and the local stack. The hosted staging and production overlays, edge agent
+machines, and infrastructure code live in Corbie Cloud's repository.
 
 ## Terms
 

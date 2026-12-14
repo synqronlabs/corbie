@@ -15,7 +15,7 @@ import (
 	events "corbie.sh/api/proto/gen/corbie/v1"
 )
 
-// The contract between a sender and outcomes (core/docs/design/delivery.md): a sender publishes one
+// The contract between a sender and outcomes (docs/design/delivery.md): a sender publishes one
 // DeliveryOutcome per attempt of a task before it acknowledges the task, and outcomes acts only on
 // what the outcome carries.
 

@@ -6,7 +6,7 @@
 //
 // corbie migrate applies them before any service starts. A migration that has been applied is never
 // rewritten; a schema change is a new file after the latest one. Cloud has its own migration set
-// with its own version table, applied after core's (core/ARCHITECTURE.md, "Data").
+// with its own version table, applied after core's (ARCHITECTURE.md, "Data").
 package migrations
 
 import (

@@ -1,6 +1,6 @@
 version: "2"
 
-# The function limits in core/docs/style.md. `make lint-limits` runs this configuration and pipes
+# The function limits in docs/style.md. `make lint-limits` runs this configuration and pipes
 # the report through tools/checklimits, which fails on any finding not in .limits-baseline and on
 # any baseline entry that no longer fails.
 

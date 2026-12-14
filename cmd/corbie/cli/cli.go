@@ -7,7 +7,7 @@
 // know what a command does.
 //
 // Core's subcommands come from Core. The cloud binary runs the same dispatcher with Core's
-// commands plus its own (core/ARCHITECTURE.md, "Extension points").
+// commands plus its own (ARCHITECTURE.md, "Extension points").
 package cli
 
 import (

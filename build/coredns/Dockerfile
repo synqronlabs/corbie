@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 
-# CoreDNS, patched, for Corbie's authoritative platform zone. Build from core/build/coredns/:
+# CoreDNS, patched, for Corbie's authoritative platform zone. Build from build/coredns/:
 #
 #   docker build .
 #

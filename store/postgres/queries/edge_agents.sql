@@ -91,7 +91,7 @@ WHERE credential_ref = $1 AND status = 'active'
 LIMIT 2;
 
 -- name: ListEdgeAgentPoolIDs :many
--- The pools an agent pulls from are the pools its IPs are in (core/docs/design/delivery.md, "The
+-- The pools an agent pulls from are the pools its IPs are in (docs/design/delivery.md, "The
 -- agent-to-pool relationship"). A paused IP keeps its pool, so its agent keeps the grant.
 SELECT DISTINCT pool_id::uuid AS pool_id
 FROM ip_addresses
@@ -102,7 +102,7 @@ ORDER BY pool_id;
 -- May this agent fetch a workspace's relay credentials for a task it fetched from this pool? Only
 -- when the agent is active and holds an IP in the pool, and the pool is one the workspace's relay
 -- may leave from: a pool the workspace leases, or a relay pool no workspace leases
--- (core/docs/design/delivery.md, "Smarthost relays").
+-- (docs/design/delivery.md, "Smarthost relays").
 SELECT
     EXISTS (
         SELECT 1

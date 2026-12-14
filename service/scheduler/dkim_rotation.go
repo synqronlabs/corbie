@@ -21,7 +21,7 @@ import (
 	db "corbie.sh/store/postgres/gen"
 )
 
-// DKIM key rotation (core/docs/design/dkim-rotation.md). The scheduler asks for a rotation of every
+// DKIM key rotation (docs/design/dkim-rotation.md). The scheduler asks for a rotation of every
 // verified sending domain whose active key is older than the interval; a workspace may ask for one
 // through the API. This driver then writes a new key to the standby selector and publishes it, in a
 // leased job per domain so that two scheduler replicas never write a domain's keys at once. The DNS

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // Package relaycreds answers edge agents' requests for a smarthost's credentials
-// (core/docs/design/delivery.md, "Smarthost relays"). An agent asks on its own subject with the
+// (docs/design/delivery.md, "Smarthost relays"). An agent asks on its own subject with the
 // grant accept signed into a relay task and the pool it fetched the task from. The broker answers
 // only for a grant that verifies and has not expired, an agent that holds an IP in that pool, and a
 // pool the workspace's relay may leave from; it reads the relay and its credentials from Postgres

@@ -32,7 +32,7 @@ import (
 	"corbie.sh/store/spool"
 )
 
-// The agent permission table of core/docs/design/delivery.md, proven against a real server: an
+// The agent permission table of docs/design/delivery.md, proven against a real server: an
 // agent connects through the hub callout, every operation the table allows succeeds, and a named
 // list of operations it does not allow fails.
 func TestAgentPermissionTable(t *testing.T) {
