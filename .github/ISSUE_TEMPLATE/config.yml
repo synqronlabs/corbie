@@ -3,6 +3,9 @@ contact_links:
   - name: Report a security vulnerability
     url: https://github.com/synqronlabs/corbie/security/advisories/new
     about: Report it privately, never in a public issue (SECURITY.md).
+  - name: Report a Code of Conduct problem
+    url: https://github.com/synqronlabs/corbie/blob/main/CODE_OF_CONDUCT.md#reporting-an-issue
+    about: Email abuse@corbie.sh; never report conduct problems in a public issue.
   - name: Documentation
     url: https://corbie.sh/docs/
     about: Concepts, guides, and the configuration and API references.

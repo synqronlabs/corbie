@@ -5,6 +5,9 @@ before it can be merged.
 
 Security vulnerabilities are not reported here: follow [`SECURITY.md`](SECURITY.md).
 
+Everyone taking part in the project follows the [Code of Conduct](CODE_OF_CONDUCT.md). Report
+conduct problems to [abuse@corbie.sh](mailto:abuse@corbie.sh).
+
 ## Before you start
 
 Open an issue before starting anything larger than a small fix, and say what you intend to change
