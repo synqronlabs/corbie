@@ -42,7 +42,7 @@ store, and scratch space is each pod's own `emptyDir`.
   named after it and bound to its ServiceAccount in the overlay's namespace, with the audience
   `openbao`. Each pod logs in with a projected ServiceAccount token
   (`/var/run/secrets/openbao/token`); there is no Vault agent, init container, or Secret. OpenBao
-  needs `system:auth-delegator` to review the tokens. `docs/concepts/configuration.md` describes
+  needs `system:auth-delegator` to review the tokens. `docs/reference/configuration.md` describes
   the variables and the role's policy.
 - **`clickhouse-auth`** with the passwords `clickhouse-values.yaml` names: `default-password`,
   `corbie-password`, `ledger-writer-password`, `control-plane-analytics-password`,

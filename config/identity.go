@@ -37,7 +37,7 @@ type ControlPlaneIdentityWebAuthn struct {
 	RPName string `koanf:"rp_name"`
 }
 
-// The sign-up modes (docs/concepts/configuration.md; decided with the operator on 2026-12-13).
+// The sign-up modes (docs/reference/configuration.md; decided with the operator on 2026-12-13).
 const (
 	// SignUpOpen lets anyone the providers authenticate become a user.
 	SignUpOpen = "open"

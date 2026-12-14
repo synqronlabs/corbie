@@ -50,6 +50,10 @@ image from this repository alone (Corbie Cloud's own `build/Dockerfile` builds `
 | `corbie scheduler` | `service/scheduler` | Runs durable reconciliation jobs: domain DNS provisioning, deprovisioning, and verification, inbound-route DNS verification, the domain status notices, and sends the system mail queue. |
 | `corbie migrate` | `store/postgres/migrations`, `store/clickhouse/migrations` | Applies schema. |
 | `corbie nats` | `bus` | Bootstraps JetStream streams and prints callout keys. |
+| `corbie connected-apps` | `controlplane/connectedapp` | Registers, lists, and suspends connected apps (operators only). |
+| `corbie platform-admin` | `cmd/corbie/cli` | Grants or revokes a user's platform-administrator flag (operators only). |
+| `corbie dev-sink` | `cmd/corbie/cli` | A local SMTP and webhook sink for negative delivery tests (development only). |
+| `corbie version` | `cmd/corbie/cli` | Prints the build version. |
 
 `corbie-cloud` adds the hosted workers: billing, abuse control, and outbound scanning.
 
@@ -157,7 +161,7 @@ test files, because an external test package imports the package it tests.
 
 1. `mail/*` imports only the standard library, other `mail/*` packages, the generated bus messages
    under `api/proto/gen`, and a reviewed list of pure third-party libraries kept in the `rule1-mail`
-   depguard rule: raven's `mail` and `io` packages, `google/uuid`, `x/net/html`,
+   depguard rule: the `mail` and `io` packages of `github.com/synqronlabs/raven`, `google/uuid`, `x/net/html`,
    `x/net/publicsuffix`, `golang-jwt`, and `bluemonday` (and `testify` in tests). Adding a library
    changes this list in the same commit. Nothing in `mail/*` reaches the network or a storage
    service; `mail/mailfacts` reads a message body only through the opener its caller supplies, and
@@ -174,8 +178,9 @@ test files, because an external test package imports the package it tests.
    `jobs`, `secrets`, and libraries. It does not import another resource package, except
    `controlplane/tenant` for tenant resolution.
 5. Only `cmd/corbie` and `controlplane/server` construct services and wire dependencies.
-6. Generated code lives only under `store/postgres/gen`, `controlplane/api/gen`, and
-   `api/proto/gen`, and is never edited by hand.
+6. Generated code lives only under `store/postgres/gen` (its mocks included), `controlplane/api/gen`,
+   `api/proto/gen`, and `bus/mocks`, is never edited by hand, and is never committed: `make generate`
+   recreates it, and `.gitignore` keeps it out.
 7. Nothing in `core` imports Paddle, the cloud module, or a commercial concept. `make check` builds
    each module with `GOWORK=off`, so the compiler refuses a core import of cloud; depguard refuses
    it inside the workspace too, and `make check-boundary` catches commercial names that no import
@@ -341,7 +346,7 @@ cannot be built from these.
 
 Non-sensitive configuration is YAML, loaded in two phases: a bootstrap phase that connects to
 OpenBao, then a resolution phase that replaces secret references with values. Sensitive values are
-always secret references outside development. `docs/concepts/configuration.md` is the schema's
+always secret references outside development. `docs/reference/configuration.md` is the schema's
 authoritative description. Cloud's sections live in the same file (extension point 8).
 
 ## Deployment

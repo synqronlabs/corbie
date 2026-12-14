@@ -1,0 +1,32 @@
+# Build output
+bin/
+*.test
+*.out
+.cache/
+
+# Generated code is never committed (ARCHITECTURE.md, rule 6); `make generate` recreates it.
+store/postgres/gen/
+controlplane/api/gen/
+api/proto/gen/
+bus/mocks/
+
+# Routing script sandbox guest (rebuild with `make luabox-wasm`)
+routing/luabox/guest/dist/*
+!routing/luabox/guest/dist/.gitkeep
+
+# Helm charts kustomize downloads when it renders a kustomization (make check-deploy).
+/deploy/**/charts/
+
+# Local k3d state and generated credentials.
+deploy/local/.state/
+
+# Secrets and local settings
+.env
+.env.*
+*.secrets.yaml
+config.local.yaml
+
+# Editors and OS
+.idea/
+.vscode/
+.DS_Store
