@@ -7,7 +7,7 @@ BUF_VERSION ?= v1.68.3
 # renovate: datasource=go depName=github.com/ogen-go/ogen
 OGEN_VERSION ?= v1.26.0
 # renovate: datasource=go depName=github.com/vektra/mockery/v2
-MOCKERY_VERSION ?= v2.53.8
+MOCKERY_VERSION ?= v3.9.2
 # renovate: datasource=go depName=sigs.k8s.io/kustomize/kustomize/v5
 KUSTOMIZE_VERSION ?= v5.8.3
 # renovate: datasource=go depName=github.com/yannh/kubeconform
