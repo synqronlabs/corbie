@@ -1,0 +1,137 @@
+name: Image
+
+# Builds the corbie image for linux/amd64 and linux/arm64 on GitHub-hosted runners. Pull requests
+# build without pushing. A push to main publishes ghcr.io/synqronlabs/corbie:sha-<12 hex> and
+# :main; a v* tag publishes :<tag> and :latest. Every published image carries an SBOM and
+# provenance and is signed with cosign keyless signing, so
+#
+#   cosign verify ghcr.io/synqronlabs/corbie:<tag> \
+#     --certificate-identity-regexp '^https://github.com/synqronlabs/corbie/\.github/workflows/image\.yml@' \
+#     --certificate-oidc-issuer https://token.actions.githubusercontent.com
+#
+# proves an image came from this workflow.
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: image-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  IMAGE: ghcr.io/synqronlabs/corbie
+
+jobs:
+  image:
+    name: Image
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # No caches in this workflow: it publishes signed images, and a cache another workflow wrote
+      # could poison them. The pinned tools verify their downloads by SHA-256.
+      - name: Set up Go
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      # The binary embeds the sandbox guest and imports the generated bus messages, queries, and
+      # API server; none of it is committed.
+      - name: Generate source and verify the guest digest
+        run: make luabox-wasm-check sqlc proto openapi
+
+      - name: Name the tags
+        id: tag
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          if [ "$REF_TYPE" = tag ]; then
+            version="$REF_NAME"
+            {
+              echo "version=$version"
+              echo "tags<<TAGS_END"
+              echo "$IMAGE:$version"
+              echo "$IMAGE:latest"
+              echo TAGS_END
+            } >> "$GITHUB_OUTPUT"
+          else
+            version="sha-${GITHUB_SHA::12}"
+            {
+              echo "version=$version"
+              echo "tags<<TAGS_END"
+              echo "$IMAGE:$version"
+              echo "$IMAGE:main"
+              echo TAGS_END
+            } >> "$GITHUB_OUTPUT"
+          fi
+
+      # The Dockerfile cross-compiles from the build platform and ends in scratch, so one amd64 runner
+      # builds both architectures without emulation.
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Build the native image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: build/Dockerfile
+          build-args: VERSION=${{ steps.tag.outputs.version }}
+          platforms: linux/amd64
+          load: true
+          tags: corbie:ci
+
+      - name: Run its version command
+        run: docker run --rm corbie:ci version
+
+      - name: Log in to GHCR
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build both architectures and push
+        id: push
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: build/Dockerfile
+          build-args: VERSION=${{ steps.tag.outputs.version }}
+          platforms: linux/amd64,linux/arm64
+          push: ${{ github.event_name != 'pull_request' }}
+          sbom: true
+          provenance: mode=max
+          tags: ${{ steps.tag.outputs.tags }}
+          labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
+          annotations: index:org.opencontainers.image.source=https://github.com/${{ github.repository }}
+
+      - name: Install cosign
+        if: github.event_name != 'pull_request'
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+      # Keyless: the signature binds the image digest to this workflow's GitHub OIDC identity.
+      - name: Sign the image
+        if: github.event_name != 'pull_request'
+        env:
+          REF: ${{ env.IMAGE }}@${{ steps.push.outputs.digest }}
+        run: cosign sign --yes "$REF"
