@@ -133,6 +133,12 @@ data:
       controller_addr: http://rspamd:11334
 
     control_plane:
+      # Set to the CIDRs your ingress reaches the control plane from, or per-address rate limits
+      # key every request on the ingress's address. dashboard_key_ref lets the dashboard pass each
+      # browser's signed address (docs/concepts/configuration.md).
+      client_address:
+        trusted_proxies: []
+        # dashboard_key_ref: {path: "services/controlplane/client_address", field: dashboard_key}
       rate_limits:
         backend: valkey
         valkey: {addresses: ["valkey:6379"]}

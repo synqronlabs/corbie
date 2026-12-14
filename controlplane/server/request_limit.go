@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"net"
 	"net/http"
 	"strings"
 	"time"
@@ -114,25 +113,6 @@ func stateTTL(requestsPerMinute float64, burst int) time.Duration {
 		return 24 * time.Hour
 	}
 	return ttl
-}
-
-// clientAddress is the caller behind the ingress. The first forwarded address is the client; a
-// direct connection falls back to its remote address.
-func clientAddress(r *http.Request) string {
-	if r == nil {
-		return "unknown"
-	}
-	if forwarded := r.Header.Get("X-Forwarded-For"); forwarded != "" {
-		first, _, _ := strings.Cut(forwarded, ",")
-		if address := strings.TrimSpace(first); address != "" {
-			return address
-		}
-	}
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		return strings.TrimSpace(r.RemoteAddr)
-	}
-	return host
 }
 
 // LimitEndpoint wraps a handler mounted outside the generated API (the OAuth endpoints) with the

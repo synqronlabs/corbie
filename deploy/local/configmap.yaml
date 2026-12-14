@@ -129,6 +129,9 @@ data:
       controller_addr: http://rspamd:11334
 
     control_plane:
+      # k3d's Traefik reaches the control plane from the pod network (k3s's default cluster CIDR).
+      client_address:
+        trusted_proxies: ["10.42.0.0/16"]
       rate_limits:
         backend: valkey
         valkey: {addresses: ["valkey:6379"]}

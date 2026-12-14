@@ -21,6 +21,7 @@ type ControlPlane struct {
 	Identity      ControlPlaneIdentity      `koanf:"identity"`
 	PlatformMail  ControlPlanePlatformMail  `koanf:"platform_mail"`
 	ConnectedApps ControlPlaneConnectedApps `koanf:"connected_apps"`
+	ClientAddress ControlPlaneClientAddress `koanf:"client_address"`
 	// ForwardingVerification is the retired name of PlatformMail. It is read only
 	// so a configuration that still uses the old section fails with a rename
 	// instruction instead of silently dropping its settings.

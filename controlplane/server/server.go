@@ -99,6 +99,8 @@ type Options struct {
 	// RateLimiter enforces the control-plane operation limits. Left nil, requests are not
 	// throttled and overrides have no effect.
 	RateLimiter OperationLimiter
+	// ClientAddresses finds the address each request came from, for the per-address limits.
+	ClientAddresses ClientAddresses
 	// Quotas answers the workspace quota and limit-profile operations.
 	Quotas *quota.Service
 	// RoutingScripts answers the routing-script operations.
@@ -307,7 +309,7 @@ func New(opts Options) (http.Handler, error) {
 		}
 		mux.Handle(m.Pattern, instrument(opts.Logger, problems, func(*http.Request) string { return m.Pattern }, m.Handler))
 	}
-	return mux, nil
+	return opts.ClientAddresses.Handler(mux), nil
 }
 
 // routeName is a core request's route for logs, spans, and metrics: the contract's path pattern,

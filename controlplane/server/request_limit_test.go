@@ -62,13 +62,3 @@ func TestLimitEndpointByClientSharesOneBucketPerClient(t *testing.T) {
 	assert.Equal(t, http.StatusNoContent, request("client-b").Code, "another client has its own bucket")
 	assert.Equal(t, http.StatusNoContent, request("").Code, "a request without a client id is left to the address limit")
 }
-
-func TestClientAddressPrefersTheForwardedAddress(t *testing.T) {
-	request := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil)
-	request.RemoteAddr = "10.0.0.2:1234"
-	request.Header.Set("X-Forwarded-For", "203.0.113.7, 10.0.0.1")
-	assert.Equal(t, "203.0.113.7", clientAddress(request))
-
-	request.Header.Del("X-Forwarded-For")
-	assert.Equal(t, "10.0.0.2", clientAddress(request))
-}

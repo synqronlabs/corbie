@@ -230,6 +230,9 @@ func resolveControlPlaneSecrets(ctx context.Context, provider config.SecretProvi
 	if cfg.ControlPlane.ConnectedApps, err = config.ResolveControlPlaneConnectedApps(ctx, provider, controlPlaneService, cfg.ControlPlane.ConnectedApps); err != nil {
 		return fmt.Errorf("resolve connected-app settings: %w", err)
 	}
+	if cfg.ControlPlane.ClientAddress, err = config.ResolveControlPlaneClientAddress(ctx, provider, controlPlaneService, cfg.ControlPlane.ClientAddress); err != nil {
+		return fmt.Errorf("resolve client address settings: %w", err)
+	}
 	if cfg.Accept.RelayGrants, err = config.ResolveHMACKeyRingSecrets(ctx, provider, controlPlaneService, "accept.relay_grants", cfg.Accept.RelayGrants); err != nil {
 		return fmt.Errorf("resolve relay grant secrets: %w", err)
 	}
@@ -286,6 +289,9 @@ func (a *controlPlaneApp) openAPI(ctx context.Context, boot *config.Bootstrap, e
 		Quotas: resources.quotas, RoutingScripts: resources.routingScripts,
 		IPPools: resources.ippools, EdgeAgents: resources.edgeAgents, Analytics: resources.analytics,
 		RateLimiter: a.limiter, ErrorTables: a.contributions.ErrorTables, Mounts: a.contributions.Mounts,
+		ClientAddresses: server.ClientAddresses{
+			Proxies: controlPlane.ClientAddress.Proxies, DashboardKey: controlPlane.ClientAddress.DashboardKey,
+		},
 	}
 	crypto, err := a.openConnectedApps(controlPlane.ConnectedApps, controlPlane.Identity.PublicURL, env, &opts)
 	if err != nil {
