@@ -42,6 +42,18 @@ make test       # unit tests with the race detector
 and delivery. [`deploy/local/README.md`](deploy/local/README.md) lists what it needs and how to use
 it. `make help` lists every target.
 
+## Container image
+
+Each commit to `main` and each release tag publishes `ghcr.io/synqronlabs/corbie` for linux/amd64
+and linux/arm64, with an SBOM and provenance, signed by
+[`.github/workflows/image.yml`](.github/workflows/image.yml). Verify an image before running it:
+
+```sh
+cosign verify ghcr.io/synqronlabs/corbie:<tag> \
+  --certificate-identity-regexp '^https://github.com/synqronlabs/corbie/\.github/workflows/image\.yml@' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+```
+
 ## Documentation
 
 - [`docs/README.md`](docs/README.md): the user documentation, starting with the concepts,
