@@ -5,6 +5,8 @@ package natscallout
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"sync"
 	"testing"
@@ -127,6 +129,47 @@ func TestVerifierCachesSuccessButNeverCachesFailure(t *testing.T) {
 	_, err = verifier.Verify(context.Background(), Credential{Prefix: "crb_key", Secret: "wrong-secret"})
 	require.ErrorIs(t, err, ErrInvalidCredentials)
 	assert.Equal(t, 3, store.callCount())
+}
+
+func TestVerifierCacheHitsOnlyForTheSameSecret(t *testing.T) {
+	store := &fakeStore{candidates: []CredentialCandidate{
+		candidate(t, "correct-secret", "tenant-1", "listener-1", ListenerTypeSubmission, true),
+	}}
+	verifier := newTestVerifier(t, store, nil, time.Minute)
+
+	_, err := verifier.Verify(context.Background(), Credential{Prefix: "crb_key", Secret: "correct-secret"})
+	require.NoError(t, err)
+	grant, err := verifier.Verify(context.Background(), Credential{Prefix: "crb_key", Secret: "correct-secret"})
+	require.NoError(t, err)
+	assert.Equal(t, Grant{TenantID: "tenant-1", ListenerID: "listener-1"}, grant)
+	assert.Equal(t, 1, store.callCount(), "the same credential must hit the cache")
+
+	_, err = verifier.Verify(context.Background(), Credential{Prefix: "crb_key", Secret: "other-secret"})
+	require.ErrorIs(t, err, ErrInvalidCredentials)
+	assert.Equal(t, 2, store.callCount(), "a different secret under the same prefix must miss the cache")
+}
+
+// The cache key's secret digest is an HMAC under a key each verifier draws at
+// construction, so a digest read out of one process's memory cannot be matched
+// against guesses without that key.
+func TestVerifierCacheKeyIsKeyedPerVerifier(t *testing.T) {
+	first := newTestVerifier(t, &fakeStore{}, nil, time.Minute)
+	second := newTestVerifier(t, &fakeStore{}, nil, time.Minute)
+
+	key := first.cacheKey("crb_key", "correct-secret")
+	assert.Equal(t, key, first.cacheKey("crb_key", "correct-secret"), "one verifier must derive a stable key")
+	assert.NotEqual(t, key, second.cacheKey("crb_key", "correct-secret"), "two verifiers must not share a digest key")
+	assert.NotEqual(t, key, first.cacheKey("crb_key", "other-secret"))
+
+	unkeyed := sha256.Sum256([]byte("correct-secret"))
+	assert.NotContains(t, key, hex.EncodeToString(unkeyed[:]), "the key must not carry an unkeyed digest of the secret")
+}
+
+func TestVerifierNotBuiltByNewVerifierRefusesToDigestSecrets(t *testing.T) {
+	verifier := &Verifier{}
+
+	assert.Panics(t, func() { verifier.cacheKey("crb_key", "correct-secret") },
+		"a verifier without a digest key must not fall back to an unkeyed digest")
 }
 
 func TestVerifierCacheExpiryBoundsRevocationLatency(t *testing.T) {

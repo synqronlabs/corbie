@@ -5,6 +5,7 @@ package submission
 
 import (
 	"context"
+	"crypto/sha256"
 	"testing"
 	"time"
 
@@ -46,7 +47,8 @@ func TestAuthVerifierCachesSuccessfulCredentials(t *testing.T) {
 		},
 	}
 
-	verifier := newAuthVerifier(store)
+	verifier, err := newAuthVerifier(store)
+	require.NoError(t, err)
 	creds := &sasl.Credentials{
 		AuthenticationID: "crb_tx_demo",
 		Password:         "dev-secret",
@@ -61,6 +63,73 @@ func TestAuthVerifierCachesSuccessfulCredentials(t *testing.T) {
 	assert.Equal(t, tenantID, resolved.tenantID)
 	assert.Equal(t, 1, store.credentialLookups)
 	assert.Equal(t, 1, store.listenerLookups)
+}
+
+func TestAuthVerifierCacheMissesForADifferentPassword(t *testing.T) {
+	tenantID := uuid.New()
+	listenerID := uuid.New()
+	store := singleCredentialStore(t, tenantID, listenerID, "dev-secret")
+	verifier, err := newAuthVerifier(store)
+	require.NoError(t, err)
+
+	_, err = verifier.Verify(context.Background(), &sasl.Credentials{AuthenticationID: "crb_tx_demo", Password: "dev-secret"})
+	require.NoError(t, err)
+	_, err = verifier.Verify(context.Background(), &sasl.Credentials{AuthenticationID: "crb_tx_demo", Password: "other-secret"})
+	require.ErrorIs(t, err, errInvalidCredentials)
+	assert.Equal(t, 2, store.credentialLookups, "a different password must not be served from the cache")
+}
+
+// The password digest in the cache key is an HMAC under a key each verifier draws at construction,
+// so a digest read out of one process's memory cannot be matched against guesses without that key.
+func TestAuthResultCacheKeyIsKeyedPerVerifier(t *testing.T) {
+	first, err := newAuthResultCache()
+	require.NoError(t, err)
+	second, err := newAuthResultCache()
+	require.NoError(t, err)
+
+	key := first.key("crb_tx_demo", "dev-secret")
+	assert.Equal(t, key, first.key("crb_tx_demo", "dev-secret"), "one cache must derive a stable key")
+	assert.NotEqual(t, key.passwordDigest, second.key("crb_tx_demo", "dev-secret").passwordDigest, "two caches must not share a digest key")
+	assert.NotEqual(t, key, first.key("crb_tx_demo", "other-secret"))
+	assert.NotEqual(t, sha256.Sum256([]byte("dev-secret")), key.passwordDigest, "the key must not be an unkeyed digest of the password")
+}
+
+func TestAuthResultCacheWithoutADigestKeyRefusesToDigestPasswords(t *testing.T) {
+	cache := &authResultCache{}
+
+	assert.Panics(t, func() { cache.key("crb_tx_demo", "dev-secret") },
+		"a cache without a digest key must not fall back to an unkeyed digest")
+}
+
+// A verifier built as a zero value has no cache, so it never derives a password digest and checks
+// every attempt against the store.
+func TestAuthVerifierWithoutACacheVerifiesEveryAttempt(t *testing.T) {
+	tenantID := uuid.New()
+	listenerID := uuid.New()
+	store := singleCredentialStore(t, tenantID, listenerID, "dev-secret")
+	verifier := databaseAuthVerifier{queries: store}
+	creds := &sasl.Credentials{AuthenticationID: "crb_tx_demo", Password: "dev-secret"}
+
+	for range 2 {
+		resolved, err := verifier.Verify(context.Background(), creds)
+		require.NoError(t, err)
+		assert.Equal(t, tenantID, resolved.tenantID)
+	}
+	assert.Equal(t, 2, store.credentialLookups)
+}
+
+func singleCredentialStore(t *testing.T, tenantID, listenerID uuid.UUID, password string) *countingSubmissionStore {
+	t.Helper()
+	passwordHash, err := credentials.Hash(password)
+	require.NoError(t, err)
+	return &countingSubmissionStore{
+		credentialsByUsername: map[string][]db.ListenerCredential{
+			"crb_tx_demo": {{TenantID: tenantID, ListenerID: listenerID, Username: "crb_tx_demo", SecretHash: passwordHash}},
+		},
+		listeners: map[uuid.UUID]db.Listener{
+			listenerID: {ID: listenerID, TenantID: tenantID, ListenerType: listenerType, StreamType: "transactional"},
+		},
+	}
 }
 
 func TestCachedSubmissionStoreCachesPositiveLookups(t *testing.T) {
@@ -344,4 +413,12 @@ func TestCachedSubmissionStoreCachesTenantStateBriefly(t *testing.T) {
 	assert.Equal(t, 1, store.suspendedLookups)
 	assert.Equal(t, 1, store.pauseLookup)
 	assert.Equal(t, 5*time.Second, submissionTenantStateTTL, "a suspension must reach every replica within seconds")
+}
+
+// testAuthVerifier builds the database verifier, failing the test if its cache cannot be keyed.
+func testAuthVerifier(t *testing.T, queries authStore) authVerifier {
+	t.Helper()
+	verifier, err := newAuthVerifier(queries)
+	require.NoError(t, err)
+	return verifier
 }

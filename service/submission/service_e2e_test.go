@@ -447,7 +447,7 @@ func startDevelopmentSubmission(t *testing.T, opts DevelopmentOptions, sourceAbu
 		logger:          slog.New(slog.DiscardHandler).With("component", "smtp_submission"),
 		listenerCfg:     config.SMTPSubmission{Domain: resolved.Domain, Addr: resolved.Addr},
 		tlsConfig:       tlsConfig,
-		auth:            newAuthVerifier(queryStore),
+		auth:            testAuthVerifier(t, queryStore),
 		scratch:         scratchSpace{dir: filepath.Join(resolved.OutputDir, "scratch")},
 		rules:           queryStore,
 		egressPublisher: egressPublisher,

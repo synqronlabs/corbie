@@ -805,7 +805,7 @@ func TestAuthVerifierVerifyResolvesSubmissionListener(t *testing.T) {
 		StreamType:   "transactional",
 	}, nil).Once()
 
-	resolved, err := newAuthVerifier(queries).Verify(context.Background(), &sasl.Credentials{
+	resolved, err := testAuthVerifier(t, queries).Verify(context.Background(), &sasl.Credentials{
 		AuthenticationID: "crb_tx_demo",
 		Password:         "dev-secret",
 	})
@@ -837,7 +837,7 @@ func TestAuthVerifierRejectsAmbiguousCredentials(t *testing.T) {
 		},
 	}, nil).Once()
 
-	_, err = newAuthVerifier(queries).Verify(context.Background(), &sasl.Credentials{
+	_, err = testAuthVerifier(t, queries).Verify(context.Background(), &sasl.Credentials{
 		AuthenticationID: "crb_tx_demo",
 		Password:         "dev-secret",
 	})
@@ -849,7 +849,7 @@ func TestAuthVerifierRejectsAmbiguousCredentials(t *testing.T) {
 func TestAuthVerifierRejectsDelegatedIdentity(t *testing.T) {
 	queries := &dbmocks.MockQuerier{}
 
-	_, err := newAuthVerifier(queries).Verify(context.Background(), &sasl.Credentials{
+	_, err := testAuthVerifier(t, queries).Verify(context.Background(), &sasl.Credentials{
 		AuthorizationID:  "delegate@example.test",
 		AuthenticationID: "crb_tx_demo",
 		Password:         "dev-secret",
@@ -874,7 +874,7 @@ func TestAuthVerifierRefusesAListenerThatIsNotASubmissionListenerOfTheCredential
 				TenantID: tenantID, ListenerID: listener.ID, Username: "crb_tx_demo", SecretHash: passwordHash,
 			}}, nil).Once()
 			queries.EXPECT().GetListener(mock.Anything, listener.ID).Return(listener, nil).Once()
-			verifier := newAuthVerifier(queries)
+			verifier := testAuthVerifier(t, queries)
 
 			resolved, err := verifier.Verify(context.Background(), &sasl.Credentials{AuthenticationID: "crb_tx_demo", Password: "dev-secret"})
 
@@ -892,7 +892,7 @@ func TestAuthVerifierReturnsAHashErrorOnlyWhenNoCandidateMatched(t *testing.T) {
 		TenantID: uuid.New(), ListenerID: uuid.New(), Username: "crb_tx_demo", SecretHash: "not-a-hash",
 	}}, nil).Once()
 
-	_, err := newAuthVerifier(queries).Verify(context.Background(), &sasl.Credentials{AuthenticationID: "crb_tx_demo", Password: "dev-secret"})
+	_, err := testAuthVerifier(t, queries).Verify(context.Background(), &sasl.Credentials{AuthenticationID: "crb_tx_demo", Password: "dev-secret"})
 
 	require.Error(t, err)
 	require.NotErrorIs(t, err, errInvalidCredentials)
