@@ -27,7 +27,7 @@ import (
 
 	"github.com/knadh/koanf/parsers/yaml"
 	"github.com/knadh/koanf/providers/confmap"
-	"github.com/knadh/koanf/providers/env"
+	"github.com/knadh/koanf/providers/env/v2"
 	"github.com/knadh/koanf/providers/file"
 	"github.com/knadh/koanf/v2"
 )
@@ -123,8 +123,11 @@ func LoadBootstrap() (*Bootstrap, error) {
 	}
 
 	// APP_ENV → env, APP_SERVICE_NAME → service_name, APP_LOG_LEVEL → log_level
-	if err := k.Load(env.Provider("APP_", ".", func(s string) string {
-		return strings.ToLower(strings.TrimPrefix(s, "APP_"))
+	if err := k.Load(env.Provider(".", env.Opt{
+		Prefix: "APP_",
+		TransformFunc: func(key, value string) (string, any) {
+			return strings.ToLower(strings.TrimPrefix(key, "APP_")), value
+		},
 	}), nil); err != nil {
 		return nil, fmt.Errorf("config: APP_* env vars: %w", err)
 	}
