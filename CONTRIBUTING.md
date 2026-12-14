@@ -114,6 +114,9 @@ test to make a suite pass.
 [Renovate](https://docs.renovatebot.com/) opens one grouped pull request a week per ecosystem for
 minor and patch updates, after a three-day minimum release age (`renovate.json`). The pinned Go
 tools in `Makefile` and `tools/versions.mk` carry a `# renovate:` comment naming their module.
+Renovate cannot generate source, so its own `go mod tidy` fails; the Renovate go.sum workflow
+(`.github/workflows/renovate-gosum.yml`) generates, tidies, and pushes `go.mod` and `go.sum` to
+Renovate's pull request.
 
 ## Releases
 

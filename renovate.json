@@ -10,6 +10,7 @@
   "minimumReleaseAge": "3 days",
   "prConcurrentLimit": 10,
   "postUpdateOptions": ["gomodTidy", "gomodUpdateImportPaths"],
+  "gitIgnoredAuthors": ["364924003+corbie-release[bot]@users.noreply.github.com"],
   "kubernetes": {
     "managerFilePatterns": ["/^deploy/.+\\.ya?ml$/"]
   },
