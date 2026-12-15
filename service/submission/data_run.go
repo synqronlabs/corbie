@@ -395,6 +395,16 @@ func (r *submissionRun) spoolBody(ctx context.Context, body io.Reader) (runErr e
 				logMessage:  "rejected smtp submission message body containing 8-bit data in 7BIT mode",
 			})
 		}
+		if errors.Is(err, ravenserver.ErrMessageTooLarge) {
+			return r.reject(ctx, dataRejection{
+				smtpError:   &ravenserver.SMTPError{Code: 552, EnhancedCode: ravenserver.EnhancedCode{5, 3, 4}, Message: "message size exceeds limit"},
+				cause:       err,
+				headerBytes: r.headerBytes,
+				reason:      "message_too_large",
+				logLevel:    slog.LevelWarn,
+				logMessage:  "rejected smtp submission message body over the size limit",
+			})
+		}
 		return r.reject(ctx, dataRejection{
 			smtpError:   &ravenserver.SMTPError{Code: 451, EnhancedCode: ravenserver.EnhancedCode{4, 3, 0}, Message: "unable to spool message body"},
 			cause:       err,

@@ -516,6 +516,13 @@ func TestSessionDataClassifiesBodyReadFailures(t *testing.T) {
 			wantMessagePrefix: "message body is not 7-bit clean",
 		},
 		{
+			name:              "a body over the size limit is a permanent failure",
+			bodyErr:           ravenserver.ErrMessageTooLarge,
+			wantCode:          552,
+			wantEnhanced:      ravenserver.EnhancedCode{5, 3, 4},
+			wantMessagePrefix: "message size exceeds limit",
+		},
+		{
 			name:              "other body read failures stay temporary",
 			bodyErr:           errors.New("body read interrupted"),
 			wantCode:          451,

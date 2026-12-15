@@ -100,6 +100,8 @@ func submissionRejectionLogCause(reason string, cause error) string {
 		return "mime_validation_failed"
 	case "body_not_7bit_clean":
 		return "eight_bit_data_in_7bit_mode"
+	case "message_too_large":
+		return "message_size_exceeds_limit"
 	case "sending_domain_lookup_failed":
 		type multiUnwrapper interface {
 			Unwrap() []error

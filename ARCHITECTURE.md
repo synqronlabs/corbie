@@ -39,7 +39,7 @@ image from this repository alone (Corbie Cloud's own `build/Dockerfile` builds `
 | --- | --- | --- |
 | `corbie controlplane` | `controlplane/server` | The HTTP API and every authoritative configuration write. Sole token issuer. |
 | `corbie mta` | `service/mta` | Public inbound SMTP on port 25. Resolves each recipient to a workspace route, runs its routing script, and accepts the result through `accept`. |
-| `corbie submission` | `service/submission` | Authenticated SMTP submission on port 587. Authenticates the client to one workspace listener, runs its routing script, and accepts the result through `accept`. |
+| `corbie submission` | `service/submission` | Authenticated SMTP submission on port 587. Authenticates the client to one workspace listener, runs its routing script, and accepts the result through `accept`. Also takes a raw message over HTTPS on port 443 (`POST /v1/messages`), which it submits as an SMTP session over an in-memory connection. |
 | `corbie edge` | `service/edge` | Runs on machines that hold sending IPs, outside the cluster. Pulls its pools' tasks from NATS and delivers them from its own IPs, to remote MX hosts and to workspace smarthosts, within warmup and throttles. Holds no platform credentials, and fetches a smarthost's for one delivery from the control plane. |
 | `corbie outcomes` | `service/outcomes` | Turns delivery outcomes into ledger events, DSNs, and suppressions. |
 | `corbie archive` | `service/archive` | Copies accepted messages from the spool to workspace object storage. |

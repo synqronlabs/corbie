@@ -423,6 +423,8 @@ type e2eServer struct {
 	sink    *developmentSink
 	stored  *spooltest.Spool
 	address string
+	// https is the HTTPS submission endpoint of the same service, served in memory.
+	https   *pipeListener
 	cleanup func()
 }
 
@@ -459,11 +461,12 @@ func startDevelopmentSubmission(t *testing.T, opts DevelopmentOptions, sourceAbu
 
 	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	require.NoError(t, err)
+	httpsListener := newPipeListener()
 
 	ctx, cancel := context.WithCancel(context.Background())
 	errCh := make(chan error, 1)
 	go func() {
-		errCh <- service.Serve(ctx, listener)
+		errCh <- service.serveBoth(ctx, listener, httpsListener)
 	}()
 
 	cleanup := func() {
@@ -483,7 +486,10 @@ func startDevelopmentSubmission(t *testing.T, opts DevelopmentOptions, sourceAbu
 		}
 	}
 
-	return e2eServer{sink: sink, stored: stored, address: listener.Addr().String(), cleanup: cleanup}
+	return e2eServer{
+		sink: sink, stored: stored, cleanup: cleanup,
+		address: listener.Addr().String(), https: httpsListener,
+	}
 }
 
 func dialSubmissionConnection(t *testing.T, address string, expectedCode int) net.Conn {

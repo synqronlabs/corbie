@@ -127,6 +127,51 @@ try (SmtpClient client = SmtpClient.connect(config)) {
 }
 ```
 
+## Submitting over HTTPS
+
+Tools that can make HTTP requests but cannot speak SMTP, such as n8n, Zapier, or a serverless function, can submit the same raw message over HTTPS. Prefer an SDK or SMTP when you can: HTTPS submission is the compatibility path, and supports a subset of what SMTP does.
+
+```bash
+curl "https://@@SMTP_SUBMISSION_HOST@@/v1/messages?from=receipts@acme.com&to=alex@example.net" \
+  --user "$CORBIE_KEY_PREFIX:$CORBIE_KEY_SECRET" \
+  -H "Content-Type: message/rfc822" \
+  --data-binary @message.eml
+```
+
+- **The body is the whole RFC 5322 message**, headers and all, exactly what an SMTP client sends after `DATA`. Line endings may be CRLF or bare LF; Corbie stores CRLF. Encode binary attachments as base64, as every MIME library does by default: `BINARYMIME` is SMTP-only.
+- **The envelope is in the query string.** `from` is the `MAIL FROM` address and is required; leave it empty (`from=`) for a null sender. Repeat `to` once per envelope recipient. `Bcc:` headers in the message are merged into the envelope and stripped, as over SMTP.
+- **Authenticate with HTTP Basic** using the same listener credential as `AUTH PLAIN`: the credential's `username` and `secret`.
+- **The request becomes one SMTP session.** It is authenticated, rate-limited, routed, signed, and accepted exactly as on port 587, and every rule in [Validation & Canonicalization](#validation--canonicalization) applies, including the size and recipient limits. Corbie answers only once the message is accepted or refused, so a response can take as long as the upload. The upload must finish within ten minutes, the bound SMTP puts on `DATA`.
+
+A `202` means what a final `250` means: the message is durably queued.
+
+```json
+{ "message_ref": "0194f3a2-5c1d-7e00-8a11-2b3c4d5e6f70" }
+```
+
+Any other status is a refusal. A permanent refusal queued nothing. A temporary one (`429` or `503`) can follow a partial publication: a multi-recipient message can have some recipients' tasks queued before a later publication fails, as over SMTP. When Corbie's mail server made the decision, `smtp` carries its reply:
+
+```json
+{
+  "code": "not_permitted",
+  "detail": "From header must use a verified domain granted to this submission listener",
+  "smtp": { "code": 550, "enhanced_code": "5.7.1", "message": "From header must use a verified domain granted to this submission listener" }
+}
+```
+
+| Status | `code` | Retry? |
+| --- | --- | --- |
+| `400` | `invalid_envelope`, `incomplete_body` | No; fix the request. |
+| `401` | `authentication_required`, `authentication_failed` | No; fix the credential. |
+| `403` | `not_permitted` (a `5.7.x` refusal: sender authorization, a routing-script reject) | No. |
+| `413` | `message_too_large` | No. |
+| `415` | `unsupported_media_type` | No; send `Content-Type: message/rfc822`. |
+| `422` | `rejected` (any other permanent `5xx`) | No. |
+| `429` | `rate_limited` | Yes, after `Retry-After` seconds. |
+| `503` | `temporarily_refused`, `submission_unavailable` | Yes, after `Retry-After` seconds. |
+
+Retry a `429` or `503` with the same request. To make that retry safe, and to keep it from queuing a recipient twice after a partial publication, set a deterministic `Message-ID` header, exactly as described in [Idempotent retries](#idempotent-retries--best-effort-message-id-deduplication) below.
+
 ## Handling SMTP reply codes from Submission
 
 | Reply class | What it means | Recommended client behavior |
