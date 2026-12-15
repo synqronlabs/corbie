@@ -61,9 +61,10 @@ is what the client tier is.
   that no longer exists, and removes any `notify-*` consumer from the hub, where no client can reach
   it. The hub then holds only the consumers services read. A disabled listener keeps its consumer,
   and with it its acknowledgement floor, on the server where the consumer already is.
-- **Without a client tier**, the per-listener consumers stay on the hub's `CLIENT_NOTIFY`, which
-  clients read directly. The same convergence pass ensures and removes them there, and there is no
-  hub sweep.
+- **Without a client tier**, the per-listener consumers stay on the hub's `CLIENT_NOTIFY`. The same
+  convergence pass ensures and removes them there, and there is no hub sweep. The shipped hub has no
+  WebSocket listener and its callout admits only edge agents, so no listener client can read them:
+  a deployment that serves client notifications needs the tier.
 - **Adding a tier to a deployment** moves the consumers, not their floors. The pass creates a tier
   consumer only for an enabled listener, and that consumer starts at the beginning of the mirror's
   retention. A disabled listener whose consumer is only on the hub loses it to the hub sweep, so
