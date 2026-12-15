@@ -36,20 +36,22 @@ func (s *Service) Create(ctx context.Context, t tenant.Tenant, in CreateInput) (
 	if err != nil {
 		return db.SmtpRelay{}, err
 	}
-	displayName, secret, err := normalizeConnection(in.DisplayName, in.Host, in.Port, in.Username, in.Password)
+	conn, err := normalizeConnection(in.DisplayName, in.Host, in.Port, in.Username, in.Password)
 	if err != nil {
 		return db.SmtpRelay{}, err
 	}
 	relayID := uuid.New()
 	path := secretPath(t.ID, relayID, uuid.New())
 	params := db.CreateSMTPRelayParams{
-		ID: relayID, TenantID: t.ID, RelayRef: ref, DisplayName: displayName, VaultPath: path,
+		ID: relayID, TenantID: t.ID, RelayRef: ref, DisplayName: conn.displayName, VaultPath: path,
+		Host: conn.config.Host, Port: api.Int32(conn.config.Port), Username: conn.config.Username,
+		PasswordLength: api.Int32(conn.config.PasswordLength),
 	}
 	created, err := s.insert(ctx, t, params)
 	if err != nil {
 		return db.SmtpRelay{}, err
 	}
-	return s.storeSecret(ctx, t, created, secret)
+	return s.storeSecret(ctx, t, created, conn.secret)
 }
 
 // insert adds the relay row with its staged credentials path, holding the workspace so two creates

@@ -101,7 +101,17 @@ func (f *fakeStore) CreateStorageIntegration(_ context.Context, arg db.CreateSto
 	if f.createErr != nil {
 		return db.StorageIntegration{}, f.createErr
 	}
-	return db.StorageIntegration{ID: arg.ID, TenantID: arg.TenantID, StorageRef: arg.StorageRef, DisplayName: arg.DisplayName, VaultPath: arg.VaultPath}, nil
+	return storedWithConfig(db.StorageIntegration{ID: arg.ID, TenantID: arg.TenantID, StorageRef: arg.StorageRef, DisplayName: arg.DisplayName, VaultPath: arg.VaultPath}, arg), nil
+}
+
+// storedWithConfig is the row with the configuration a create stored in it, written with the row's
+// current credentials, as the queries record it.
+func storedWithConfig(row db.StorageIntegration, arg db.CreateStorageIntegrationParams) db.StorageIntegration {
+	row.BucketName, row.Region, row.EndpointUrl = &arg.BucketName, &arg.Region, &arg.EndpointUrl
+	row.ForcePathStyle, row.AccessKey, row.SecretKeyLength = &arg.ForcePathStyle, &arg.AccessKey, &arg.SecretKeyLength
+	path := row.VaultPath
+	row.ConfigVaultPath = &path
+	return row
 }
 
 func (f *fakeStore) MarkStorageIntegrationSecretReady(_ context.Context, arg db.MarkStorageIntegrationSecretReadyParams) (db.StorageIntegration, error) {
@@ -113,6 +123,7 @@ func (f *fakeStore) MarkStorageIntegrationSecretReady(_ context.Context, arg db.
 	row := db.StorageIntegration{ID: arg.ID, TenantID: arg.TenantID, VaultPath: arg.VaultPath, IsActive: &active, SecretPresent: present}
 	if f.created != nil {
 		row.StorageRef, row.DisplayName = f.created.StorageRef, f.created.DisplayName
+		row = storedWithConfig(row, *f.created)
 	}
 	return row, nil
 }
@@ -164,9 +175,12 @@ func (f fakeTx) RunInTx(_ context.Context, fn func(db.Querier) error) error { re
 
 // fakeSecrets stands in for the OpenBao store and remembers what was written and removed.
 type fakeSecrets struct {
-	put       map[string]secrets.StorageIntegrationSecret
-	putErr    error
-	getErr    error
+	put    map[string]secrets.StorageIntegrationSecret
+	putErr error
+	getErr error
+	// stored is what a read returns, and reads counts the reads.
+	stored    secrets.StorageIntegrationSecret
+	reads     int
 	deleteErr error
 	deleted   []string
 }
@@ -183,10 +197,11 @@ func (f *fakeSecrets) PutStorageIntegration(_ context.Context, _ uuid.UUID, ref 
 }
 
 func (f *fakeSecrets) GetStorageIntegration(_ context.Context, _ uuid.UUID, _ string) (secrets.StorageIntegrationSecret, error) {
+	f.reads++
 	if f.getErr != nil {
 		return secrets.StorageIntegrationSecret{}, f.getErr
 	}
-	return secrets.StorageIntegrationSecret{}, nil
+	return f.stored, nil
 }
 
 func (f *fakeSecrets) DeleteStorageIntegration(_ context.Context, _ uuid.UUID, ref string) error {

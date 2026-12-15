@@ -6,6 +6,7 @@ package secrets
 import (
 	"context"
 	"fmt"
+	"net/url"
 	"strconv"
 	"strings"
 
@@ -32,6 +33,21 @@ type StorageIntegrationSecret struct {
 	Region         string
 	EndpointURL    string
 	ForcePathStyle bool
+}
+
+// DisplayEndpointURL is the endpoint URL without any user information, for showing the
+// configuration back. An endpoint stored before user information was refused may carry a password
+// in the URL; it stays in OpenBao and is never shown. An endpoint that does not parse is not shown.
+func (s StorageIntegrationSecret) DisplayEndpointURL() string {
+	if s.EndpointURL == "" {
+		return ""
+	}
+	parsed, err := url.Parse(s.EndpointURL)
+	if err != nil {
+		return ""
+	}
+	parsed.User = nil
+	return parsed.String()
 }
 
 // WebhookEndpointSecret carries the webhook signing secret and key ID stored

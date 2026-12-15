@@ -6,6 +6,7 @@ package api
 import (
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 	"testing"
 	"time"
@@ -116,6 +117,10 @@ func TestPostgresValues(t *testing.T) {
 	assert.Nil(t, PgUUID(nil))
 	id := uuid.New()
 	assert.Equal(t, &id, PgUUID(&id))
+
+	assert.Equal(t, int32(587), Int32(587))
+	assert.Equal(t, int32(math.MaxInt32), Int32(math.MaxInt32+1))
+	assert.Equal(t, int32(math.MinInt32), Int32(math.MinInt32-1))
 
 	assert.False(t, PgTimestamp(nil).Valid)
 	assert.Equal(t, pgtype.Timestamptz{Time: local.UTC(), Valid: true}, PgTimestamp(&local))

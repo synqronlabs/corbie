@@ -47,6 +47,8 @@ type fakeSecrets struct {
 	removed []string
 	putErr  error
 	getErr  error
+	// stored is what a read returns.
+	stored secrets.SMTPRelaySecret
 }
 
 func (f *fakeSecrets) PutSMTPRelay(_ context.Context, _ uuid.UUID, ref string, secret secrets.SMTPRelaySecret) (string, error) {
@@ -60,7 +62,10 @@ func (f *fakeSecrets) PutSMTPRelay(_ context.Context, _ uuid.UUID, ref string, s
 
 func (f *fakeSecrets) GetSMTPRelay(_ context.Context, _ uuid.UUID, ref string) (secrets.SMTPRelaySecret, error) {
 	f.reads = append(f.reads, ref)
-	return secrets.SMTPRelaySecret{}, f.getErr
+	if f.getErr != nil {
+		return secrets.SMTPRelaySecret{}, f.getErr
+	}
+	return f.stored, nil
 }
 
 func (f *fakeSecrets) DeleteSMTPRelay(_ context.Context, _ uuid.UUID, ref string) error {
@@ -109,6 +114,8 @@ func expectCreate(t *testing.T, q *dbmocks.MockQuerier, tenantID uuid.UUID, in C
 		RunAndReturn(func(_ context.Context, arg db.CreateSMTPRelayParams) (db.SmtpRelay, error) {
 			assert.Equal(t, in.RelayRef, arg.RelayRef)
 			assert.Equal(t, in.DisplayName, arg.DisplayName)
+			assert.Equal(t, in.Host, arg.Host, "the host is stored as written")
+			assert.Equal(t, in.Username, arg.Username)
 			*created = relayRow(arg.TenantID, arg.ID, arg.VaultPath)
 			return *created, nil
 		}).Once()

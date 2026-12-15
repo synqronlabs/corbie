@@ -18,8 +18,9 @@ import (
 // script references an integration and the change would break it.
 const constraintReferenced = "tenant_resource_referenced"
 
-// Input is the configuration and credentials a create or a replace stores: the bucket settings go
-// to Postgres through OpenBao as one secret, and the credentials never leave OpenBao.
+// Input is the configuration and credentials a create or a replace stores. OpenBao holds them all
+// as one secret, normalized, for the archive worker; Postgres holds the configuration as written
+// and the secret key's length, for reads.
 type Input struct {
 	DisplayName    string
 	AccessKey      string
@@ -30,44 +31,57 @@ type Input struct {
 	ForcePathStyle bool
 }
 
-// validate normalizes the input and returns the row's display name with the secret to write. It
-// mirrors mxRaven's checks: a display name, both credential halves, a bucket, a region, and an
-// optional absolute HTTP(S) endpoint without query or fragment.
-func (in Input) validate() (string, secrets.StorageIntegrationSecret, error) {
+// checked is a validated input: the row's display name, the secret the archive worker connects
+// with, and the configuration as the client wrote it.
+type checked struct {
+	displayName string
+	secret      secrets.StorageIntegrationSecret
+	config      Config
+}
+
+// validate checks the input. It mirrors mxRaven's checks: a display name, both credential halves, a
+// bucket, a region, and an optional absolute HTTP(S) endpoint without query or fragment. The
+// secret's bucket, region, and endpoint are normalized; the configuration keeps every value as
+// given, so a read returns what the client wrote.
+func (in Input) validate() (checked, error) {
 	displayName, err := api.DisplayName(in.DisplayName)
 	if err != nil {
-		return "", secrets.StorageIntegrationSecret{}, err
+		return checked{}, err
 	}
 	if strings.TrimSpace(in.AccessKey) == "" {
-		return "", secrets.StorageIntegrationSecret{}, invalidField("access_key", "access_key is required")
+		return checked{}, invalidField("access_key", "access_key is required")
 	}
 	if strings.TrimSpace(in.SecretKey) == "" {
-		return "", secrets.StorageIntegrationSecret{}, invalidField("secret_key", "secret_key is required")
+		return checked{}, invalidField("secret_key", "secret_key is required")
 	}
 	bucketName := strings.TrimSpace(in.BucketName)
 	if bucketName == "" {
-		return "", secrets.StorageIntegrationSecret{}, invalidField("bucket_name", "bucket_name is required")
+		return checked{}, invalidField("bucket_name", "bucket_name is required")
 	}
 	region := strings.TrimSpace(in.Region)
 	if region == "" {
-		return "", secrets.StorageIntegrationSecret{}, invalidField("region", "region is required")
+		return checked{}, invalidField("region", "region is required")
 	}
 	endpointURL, err := normalizeEndpointURL(in.EndpointURL)
 	if err != nil {
-		return "", secrets.StorageIntegrationSecret{}, err
+		return checked{}, err
 	}
-	return displayName, secrets.StorageIntegrationSecret{
-		AccessKey:      in.AccessKey,
-		SecretKey:      in.SecretKey,
-		BucketName:     bucketName,
-		Region:         region,
-		EndpointURL:    endpointURL,
-		ForcePathStyle: in.ForcePathStyle,
+	return checked{
+		displayName: displayName,
+		secret: secrets.StorageIntegrationSecret{
+			AccessKey:      in.AccessKey,
+			SecretKey:      in.SecretKey,
+			BucketName:     bucketName,
+			Region:         region,
+			EndpointURL:    endpointURL,
+			ForcePathStyle: in.ForcePathStyle,
+		},
+		config: configOf(in.BucketName, in.Region, in.EndpointURL, in.ForcePathStyle, in.AccessKey, in.SecretKey),
 	}, nil
 }
 
 // normalizeEndpointURL drops trailing slashes from the endpoint and, when it is set, requires an
-// absolute HTTP(S) URL without a query or fragment. An empty endpoint uses the AWS endpoint for the
+// absolute HTTP(S) URL without user information, a query, or a fragment. An empty endpoint uses the AWS endpoint for the
 // bucket's region.
 func normalizeEndpointURL(value string) (string, error) {
 	trimmed := strings.TrimRight(strings.TrimSpace(value), "/")
@@ -83,6 +97,10 @@ func normalizeEndpointURL(value string) (string, error) {
 		return "", invalidField("endpoint_url", "endpoint_url must use http or https")
 	case parsed.Host == "":
 		return "", invalidField("endpoint_url", "endpoint_url must include a host")
+	case parsed.User != nil:
+		// Credentials belong in access_key and secret_key, which OpenBao keeps; a URL's would be
+		// stored and returned with the configuration.
+		return "", invalidField("endpoint_url", "endpoint_url must not include user information")
 	case parsed.RawQuery != "" || parsed.Fragment != "":
 		return "", invalidField("endpoint_url", "endpoint_url must not include query or fragment")
 	}

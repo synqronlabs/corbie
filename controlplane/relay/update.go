@@ -12,6 +12,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"corbie.sh/controlplane/api"
 	"corbie.sh/controlplane/tenant"
 	db "corbie.sh/store/postgres/gen"
 )
@@ -44,7 +45,7 @@ func (s *Service) Update(ctx context.Context, t tenant.Tenant, id uuid.UUID, in 
 	if err != nil {
 		return db.SmtpRelay{}, err
 	}
-	displayName, secret, err := normalizeConnection(in.DisplayName, in.Host, in.Port, in.Username, in.Password)
+	conn, err := normalizeConnection(in.DisplayName, in.Host, in.Port, in.Username, in.Password)
 	if err != nil {
 		return db.SmtpRelay{}, err
 	}
@@ -52,11 +53,11 @@ func (s *Service) Update(ctx context.Context, t tenant.Tenant, id uuid.UUID, in 
 	if err := stageCleanup(ctx, s.store, path, stagedCleanupDelay); err != nil {
 		return db.SmtpRelay{}, fmt.Errorf("relay: stage credentials for cleanup: %w", err)
 	}
-	ref, err := s.secrets.PutSMTPRelay(ctx, t.ID, path, secret)
+	ref, err := s.secrets.PutSMTPRelay(ctx, t.ID, path, conn.secret)
 	if err != nil {
 		return db.SmtpRelay{}, fmt.Errorf("relay: write credentials: %w", err)
 	}
-	updated, err := s.switchTo(ctx, t, id, displayName, credentialVersions{
+	updated, err := s.switchTo(ctx, t, id, conn, credentialVersions{
 		staging: path, next: ref, previous: current.VaultPath,
 	})
 	if err != nil {
@@ -66,9 +67,9 @@ func (s *Service) Update(ctx context.Context, t tenant.Tenant, id uuid.UUID, in 
 	return updated, nil
 }
 
-// switchTo moves the relay row to the new credentials version and schedules the old one for
-// removal, both in the transaction that holds the row.
-func (s *Service) switchTo(ctx context.Context, t tenant.Tenant, id uuid.UUID, displayName string, refs credentialVersions) (db.SmtpRelay, error) {
+// switchTo moves the relay row to the new credentials version and its configuration, and schedules
+// the old version for removal, all in the transaction that holds the row.
+func (s *Service) switchTo(ctx context.Context, t tenant.Tenant, id uuid.UUID, conn connection, refs credentialVersions) (db.SmtpRelay, error) {
 	var updated db.SmtpRelay
 	err := s.tx.RunInTx(ctx, func(q db.Querier) error {
 		if _, err := q.GetSMTPRelayByTenantForUpdate(ctx, db.GetSMTPRelayByTenantForUpdateParams{
@@ -78,7 +79,9 @@ func (s *Service) switchTo(ctx context.Context, t tenant.Tenant, id uuid.UUID, d
 		}
 		var err error
 		updated, err = q.UpdateSMTPRelayByTenant(ctx, db.UpdateSMTPRelayByTenantParams{
-			DisplayName: displayName, VaultPath: refs.next, ID: id, TenantID: t.ID,
+			DisplayName: conn.displayName, VaultPath: refs.next, ID: id, TenantID: t.ID,
+			Host: conn.config.Host, Port: api.Int32(conn.config.Port), Username: conn.config.Username,
+			PasswordLength: api.Int32(conn.config.PasswordLength),
 		})
 		if err != nil {
 			return err

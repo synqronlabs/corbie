@@ -20,26 +20,39 @@ const (
 	constraintReferenced = "tenant_resource_referenced"
 )
 
-// normalizeConnection checks a relay's endpoint and credentials, returning the relay's display
-// name and the secret to store. The credentials are kept exactly as given: a username or a
-// password may legitimately begin or end with a space.
-func normalizeConnection(displayName, host string, port int, username, password string) (string, secrets.SMTPRelaySecret, error) {
+// connection is a checked relay endpoint: the display name, the secret the edge agents connect
+// with, and the configuration as the client wrote it.
+type connection struct {
+	displayName string
+	secret      secrets.SMTPRelaySecret
+	config      Config
+}
+
+// normalizeConnection checks a relay's endpoint and credentials. The secret's host is trimmed; the
+// configuration keeps every value as given, so a read returns what the client wrote. The
+// credentials are kept exactly as given in both: a username or a password may legitimately begin
+// or end with a space.
+func normalizeConnection(displayName, host string, port int, username, password string) (connection, error) {
 	name, err := api.DisplayName(displayName)
 	if err != nil {
-		return "", secrets.SMTPRelaySecret{}, err
+		return connection{}, err
 	}
-	host = strings.TrimSpace(host)
+	trimmedHost := strings.TrimSpace(host)
 	switch {
-	case host == "":
-		return "", secrets.SMTPRelaySecret{}, invalidField("/host", "required", "host is required")
+	case trimmedHost == "":
+		return connection{}, invalidField("/host", "required", "host is required")
 	case port < 1 || port > 65535:
-		return "", secrets.SMTPRelaySecret{}, invalidField("/port", "invalid", "port must be between 1 and 65535")
+		return connection{}, invalidField("/port", "invalid", "port must be between 1 and 65535")
 	case strings.TrimSpace(username) == "":
-		return "", secrets.SMTPRelaySecret{}, invalidField("/username", "required", "username is required")
+		return connection{}, invalidField("/username", "required", "username is required")
 	case strings.TrimSpace(password) == "":
-		return "", secrets.SMTPRelaySecret{}, invalidField("/password", "required", "password is required")
+		return connection{}, invalidField("/password", "required", "password is required")
 	}
-	return name, secrets.SMTPRelaySecret{Host: host, Port: port, Username: username, Password: password}, nil
+	return connection{
+		displayName: name,
+		secret:      secrets.SMTPRelaySecret{Host: trimmedHost, Port: port, Username: username, Password: password},
+		config:      configOf(host, port, username, password),
+	}, nil
 }
 
 func invalidField(pointer, code, detail string) error {

@@ -85,17 +85,43 @@ func TestCreateSMTPRelayReportsAValidationFailure(t *testing.T) {
 	assert.Equal(t, gen.NewOptString("/password"), unprocessable.Response.Errors[0].Pointer)
 }
 
-// TestToAPINeverCarriesTheEndpointOrCredentials is the API surface's promise: a relay's host, port,
-// username, and password never leave the platform through the control plane.
-func TestToAPINeverCarriesTheEndpointOrCredentials(t *testing.T) {
+// TestToAPIMasksThePassword is the API surface's promise: a relay's configuration is shown as
+// written, and of its password only whether it is set and its length.
+func TestToAPIMasksThePassword(t *testing.T) {
 	active := true
-	shown := toAPI(db.SmtpRelay{
+	row := db.SmtpRelay{
 		ID: uuid.New(), TenantID: uuid.New(), RelayRef: "provider-primary", DisplayName: "Primary relay",
 		VaultPath: "tenants/t/resources/smtp-relays/r/versions/v", IsActive: &active, SecretPresent: true,
-	})
+	}
+	shown := toAPI(row)
+	withConfig(&shown, row, Config{Host: " smtp.provider.example", Port: 587, Username: "workspace-1", PasswordLength: 13})
 
 	assert.Equal(t, gen.SMTPRelay{
 		ID: shown.ID, TenantID: shown.TenantID, RelayRef: "provider-primary", DisplayName: "Primary relay",
 		IsActive: true, CredentialsPresent: true,
+		Host: gen.NewOptString(" smtp.provider.example"), Port: gen.NewOptInt(587), Username: gen.NewOptString("workspace-1"),
+		Password: gen.NewOptMaskedCredential(gen.MaskedCredential{Present: true, Length: 13}),
 	}, shown)
+}
+
+// TestGetSMTPRelayAnswersWithoutAnUnreadableConfiguration checks that a relay whose configuration
+// cannot be read now is still returned, without its configuration, rather than failing the read.
+func TestGetSMTPRelayAnswersWithoutAnUnreadableConfiguration(t *testing.T) {
+	workspace := tenant.Tenant{ID: uuid.New()}
+	row := relayRow(workspace.ID, uuid.New(), "relay#v=1")
+	q := newMockQuerier(t)
+	q.EXPECT().GetSMTPRelayByTenant(mock.Anything, db.GetSMTPRelayByTenantParams{ID: row.ID, TenantID: workspace.ID}).
+		Return(row, nil).Once()
+	errs, err := api.NewErrors(slog.New(slog.DiscardHandler), Errors)
+	require.NoError(t, err)
+	handler := NewHandler(newTestService(t, q, &fakeSecrets{getErr: assert.AnError}), errs)
+
+	res, err := handler.GetSMTPRelay(tenant.WithTenant(t.Context(), workspace), gen.GetSMTPRelayParams{Slug: "acme", RelayID: row.ID})
+
+	require.NoError(t, err)
+	found, ok := res.(*gen.GetSMTPRelayByRefOKHeaders)
+	require.True(t, ok, "the relay is returned: %T", res)
+	assert.Equal(t, row.ID, found.Response.ID)
+	assert.False(t, found.Response.Host.Set, "the unreadable configuration is omitted")
+	assert.False(t, found.Response.Password.Set)
 }

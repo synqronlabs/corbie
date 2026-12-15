@@ -237,6 +237,7 @@ func (a *schedulerApp) openService(boot *config.Bootstrap, controlPlane config.C
 		MessagingClient:      a.bus,
 		Holds:                a.holds,
 		SecretCleanup:        resourceSecrets,
+		IntegrationSecrets:   resourceSecrets,
 		PlatformMail:         settings,
 		DomainKeys:           domainKeys,
 		DomainDNSStore:       a.dns,
