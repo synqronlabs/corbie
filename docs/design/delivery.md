@@ -66,7 +66,7 @@ Each service does one thing.
 | Service | Its one job |
 | --- | --- |
 | `mta` | Accept inbound mail and turn it into a stored message plus tasks |
-| `submission` | The same, for authenticated clients |
+| `submission` | The same, for authenticated clients, over SMTP or HTTPS |
 | `edge` | Deliver its pools' tasks from its own IPs, to recipients' MX hosts and to workspace smarthosts, as fast as warmup and throttles allow |
 | `outcomes` | Turn delivery results into ledger entries, DSNs, suppressions, and reputation |
 | `archive` | Copy messages to workspace buckets |
@@ -75,6 +75,12 @@ Each service does one thing.
 
 Client notifications are a publisher library, not a service: `mta` and `submission` publish the
 accepted event, `outcomes` publishes delivery status, and the client tier fans them out.
+
+HTTPS submission (`POST /v1/messages` on port 443) is not a second accept path. Each request is
+relayed as one SMTP session to the same `submission` server over an in-memory connection that
+reports the HTTP client's address, so source admission, authentication, the routing script, and
+every step below apply unchanged; the request is answered `202` only after the final `250`. A body
+that ends early abandons the session inside `DATA`, so nothing partial is accepted.
 
 ## Accepting a message
 

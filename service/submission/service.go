@@ -72,10 +72,12 @@ var (
 	errAmbiguousCredentials = errors.New("ambiguous credentials")
 )
 
-// Service hosts the Raven-backed SMTP submission listener.
+// Service hosts the Raven-backed SMTP submission listener and the HTTPS endpoint that submits
+// through it.
 type Service struct {
 	logger             *slog.Logger
 	server             *ravenserver.Server
+	https              *httpsEndpoint
 	addr               string
 	domain             string
 	sourceAbuse        *sourceAbuseControls
@@ -322,6 +324,7 @@ func newService(p serviceParts) (*Service, error) {
 	return &Service{
 		logger:             logger,
 		server:             newServer(b, resolvedCfg, p.tlsConfig, logger),
+		https:              newHTTPSEndpoint(logger, resolvedCfg.Domain, p.tlsConfig),
 		addr:               resolvedCfg.Addr,
 		domain:             resolvedCfg.Domain,
 		sourceAbuse:        p.sourceAbuse,
@@ -431,18 +434,62 @@ func submissionHeaderFixups(cfg config.SMTPSubmissionHeaderFixups) ravenserver.H
 	return ravenserver.AllHeaderFixups()
 }
 
-// ListenAndServe blocks until the listener exits or ctx is cancelled.
+// ListenAndServe serves SMTP on the configured address and HTTPS on httpsAddr. It blocks until ctx
+// is cancelled or either listener fails, and then stops both.
 func (s *Service) ListenAndServe(ctx context.Context) error {
-	s.logger.Info("starting smtp submission listener", "addr", s.addr, "domain", s.domain)
-	listener, err := (&net.ListenConfig{}).Listen(ctx, "tcp", s.addr)
+	s.logger.Info("starting smtp submission listener", "addr", s.addr, "https_addr", httpsAddr, "domain", s.domain)
+	listenConfig := &net.ListenConfig{}
+	smtpListener, err := listenConfig.Listen(ctx, "tcp", s.addr)
 	if err != nil {
 		return fmt.Errorf("listen on %s: %w", s.addr, err)
 	}
-	defer func() { _ = listener.Close() }()
-	if err := s.Serve(ctx, listener); err != nil {
+	defer func() { _ = smtpListener.Close() }()
+	httpsListener, err := listenConfig.Listen(ctx, "tcp", httpsAddr)
+	if err != nil {
+		return fmt.Errorf("listen on %s: %w", httpsAddr, err)
+	}
+	defer func() { _ = httpsListener.Close() }()
+
+	if err := s.serveBoth(ctx, smtpListener, httpsListener); err != nil {
 		return fmt.Errorf("listen and serve: %w", err)
 	}
 	return nil
+}
+
+// serveBoth runs the SMTP and HTTPS listeners until the first one returns, then stops the other
+// and reports the first result.
+func (s *Service) serveBoth(ctx context.Context, smtpListener, httpsListener net.Listener) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	done := make(chan error, 2)
+	go func() { done <- s.Serve(ctx, smtpListener) }()
+	go func() { done <- s.ServeHTTPS(ctx, httpsListener) }()
+	first := <-done
+	cancel()
+	if second := <-done; first == nil {
+		return second
+	}
+	return first
+}
+
+// ServeHTTPS answers the HTTPS endpoint on listener until ctx is cancelled. Its submissions reach
+// the SMTP server through an in-memory listener with the same source admission as Serve.
+func (s *Service) ServeHTTPS(ctx context.Context, listener net.Listener) error {
+	admission := &sourceAdmissionListener{
+		Listener: s.https.pipe,
+		ctx:      ctx,
+		controls: s.sourceAbuse,
+		logger:   s.logger,
+	}
+	smtpDone := make(chan error, 1)
+	go func() { smtpDone <- s.server.Serve(ctx, admission) }()
+	err := s.https.serve(ctx, listener)
+	_ = s.https.pipe.Close()
+	// The in-memory listener ends by being closed; anything else is worth a line in the log.
+	if smtpErr := <-smtpDone; smtpErr != nil && !errors.Is(smtpErr, net.ErrClosed) && !errors.Is(smtpErr, ravenserver.ErrServerClosed) {
+		s.logger.Warn("https submission relay listener stopped", "err", smtpErr)
+	}
+	return err
 }
 
 // Serve applies connection admission before handing accepted connections to Raven.

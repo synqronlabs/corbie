@@ -40,6 +40,7 @@ if ! k3d cluster list 2> /dev/null | awk 'NR > 1 {print $1}' | grep -qx "$cluste
     --port "8443:443@loadbalancer" \
     --port "2525:25@loadbalancer" \
     --port "2587:587@loadbalancer" \
+    --port "2443:2443@loadbalancer" \
     --port "5353:53/tcp@loadbalancer" \
     --port "5354:53/udp@loadbalancer" \
     --k3s-arg "--node-label=corbie.sh/role=cluster@server:0" \
@@ -266,7 +267,7 @@ Corbie local stack is up.
   Mailpit    https://mailpit.corbie.localhost:8443
   Dev sink   https://sink.corbie.localhost:8443/control
   SMTP MTA   localhost:2525
-  submission localhost:2587
+  submission localhost:2587, and https://localhost:2443/v1/messages
   DNS        localhost:5353/tcp, localhost:5354/udp
 
 The local CA is $ca_file. Use make dev-trust, make dev-dns, and make dev-notify for the local

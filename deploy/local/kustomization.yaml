@@ -76,7 +76,8 @@ patches:
         path: /spec/backoffLimit
         value: 5
 
-  # The host ports 2525 and 2587 map to these LoadBalancer services.
+  # The host ports 2525, 2587, and 2443 map to these LoadBalancer services. Traefik holds 443 on
+  # the node, so submission's HTTPS port is published as 2443.
   - target: {kind: Service, name: mta}
     patch: |-
       - op: add
@@ -87,6 +88,9 @@ patches:
       - op: add
         path: /spec/type
         value: LoadBalancer
+      - op: replace
+        path: /spec/ports/1/port
+        value: 2443
 
   # The control plane calls the Dex issuer over TLS. The local CA must be in its trust store;
   # Go reads SSL_CERT_FILE. The Dex host alias is added by dev-up because the ingress

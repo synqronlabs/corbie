@@ -54,6 +54,7 @@ The generated credentials and local CA live in `deploy/local/.state` (gitignored
 | Dev sink webhooks | `https://sink.corbie.localhost:8443/webhooks` |
 | MTA | `localhost:2525` (host 25 is often occupied) |
 | Submission | `localhost:2587` |
+| Submission over HTTPS | `https://localhost:2443/v1/messages` |
 | Authoritative DNS | `localhost:5353/tcp`, `localhost:5354/udp` (mDNS owns 5353/udp) |
 
 The local CA is `deploy/local/.state/ca.crt`. `make dev-trust` prints the file and the per-runtime
@@ -86,6 +87,17 @@ swaks --server 127.0.0.1:2587 --tls \
   --auth LOGIN --auth-user "$SMTP_SUBMISSION_USERNAME" --auth-password "$SMTP_SUBMISSION_SECRET" \
   --from sender@demo.corbie.internal --to recipient@mailpit.corbie.internal \
   --header 'Subject: local golden path' --body 'hello'
+```
+
+The same submission over HTTPS. The submission certificate is self-signed in `.state`:
+
+```sh
+source deploy/local/.state/env
+printf 'Subject: local https path\nFrom: sender@demo.corbie.internal\nTo: recipient@mailpit.corbie.internal\n\nhello\n' |
+  curl --cacert deploy/local/.state/smtp-submission.crt \
+    --user "$SMTP_SUBMISSION_USERNAME:$SMTP_SUBMISSION_SECRET" \
+    -H 'Content-Type: message/rfc822' --data-binary @- \
+    'https://localhost:2443/v1/messages?from=sender@demo.corbie.internal&to=recipient@mailpit.corbie.internal'
 ```
 
 Inbound MTA with the routing script (the auto-reply goes to the envelope sender, which is set to a

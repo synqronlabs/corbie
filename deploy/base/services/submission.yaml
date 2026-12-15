@@ -1,4 +1,5 @@
-# `corbie submission`: authenticated SMTP submission on port 587.
+# `corbie submission`: authenticated SMTP submission on port 587, and the same submission over
+# HTTPS on port 443 for clients that cannot speak SMTP.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -38,6 +39,7 @@ spec:
             - {name: VAULT_KUBERNETES_TOKEN_FILE, value: /var/run/secrets/openbao/token}
           ports:
             - {name: smtp, containerPort: 587}
+            - {name: https, containerPort: 443}
             - {name: probes, containerPort: 8085}
           readinessProbe:
             httpGet: {path: /readyz, port: probes}
@@ -84,3 +86,4 @@ spec:
   selector: {app.kubernetes.io/name: submission}
   ports:
     - {name: smtp, port: 587, targetPort: smtp}
+    - {name: https, port: 443, targetPort: https}
