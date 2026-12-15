@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.4.0](https://github.com/synqronlabs/corbie/compare/v0.3.1...v0.4.0) (2026-12-15)
+
+
+### ⚠ BREAKING CHANGES
+
+* **api:** replaceDomain requires sending_enabled in the request body. Clients must send the domain's current value to keep today's behavior.
+
+### Features
+
+* **api:** make sending_enabled writable on replaceDomain ([#38](https://github.com/synqronlabs/corbie/issues/38)) ([a96e979](https://github.com/synqronlabs/corbie/commit/a96e9798cbaec522c3cf4a3068a908271eda1dfc))
+* **api:** return relay and storage integration configuration on read ([#37](https://github.com/synqronlabs/corbie/issues/37)) ([3d1f9a5](https://github.com/synqronlabs/corbie/commit/3d1f9a5c5202c4f9f22d160d7630ea78ad56f27d))
+* **submission:** accept raw messages over HTTPS ([#40](https://github.com/synqronlabs/corbie/issues/40)) ([6302e6a](https://github.com/synqronlabs/corbie/commit/6302e6a88e7abd1247afa346e3dbc4171f9b911d))
+* **webhooks:** deliver listener notifications to webhook subscriptions ([#43](https://github.com/synqronlabs/corbie/issues/43)) ([8ed636b](https://github.com/synqronlabs/corbie/commit/8ed636b731d79e6edb8069678ccd89ff651a5662))
+
+
+### Bug Fixes
+
+* **controlplane:** create listener notification consumers on the client tier ([#44](https://github.com/synqronlabs/corbie/issues/44)) ([8d4493c](https://github.com/synqronlabs/corbie/commit/8d4493c9ebc802e8293a7d7e91fe749ca372bd6f))
+
 ## [0.3.1](https://github.com/synqronlabs/corbie/compare/v0.3.0...v0.3.1) (2026-12-14)
 
 
