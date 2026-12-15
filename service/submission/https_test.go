@@ -6,16 +6,23 @@ package submission
 import (
 	"bufio"
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
 	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"math/big"
 	"net"
 	"net/http"
 	"net/textproto"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -254,4 +261,80 @@ func TestNewSMTPReplySplitsEnhancedCode(t *testing.T) {
 	plain := newSMTPReply(554, "development reject rule triggered")
 	assert.Empty(t, plain.enhanced)
 	assert.Equal(t, "development reject rule triggered", plain.message)
+}
+
+// selfSigned is a certificate for host, as a development or rotated submission certificate is.
+func selfSigned(t *testing.T, host string) tls.Certificate {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	require.NoError(t, err)
+	template := &x509.Certificate{
+		SerialNumber: big.NewInt(time.Now().UnixNano()), Subject: pkix.Name{CommonName: host},
+		DNSNames: []string{host}, NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour),
+		KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+	}
+	der, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
+	require.NoError(t, err)
+	leaf, err := x509.ParseCertificate(der)
+	require.NoError(t, err)
+	return tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key, Leaf: leaf}
+}
+
+// handshake runs a TLS handshake between server and client over loopback TCP. net.Pipe is
+// unbuffered, and a TLS 1.3 server writes after its client has finished reading, so a pipe would
+// block; the timeout keeps a failure from hanging the test.
+func handshake(t *testing.T, server, client *tls.Config) error {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	listener, err := (&net.ListenConfig{}).Listen(ctx, "tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	defer func() { _ = listener.Close() }()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		conn, err := listener.Accept()
+		if err != nil {
+			return
+		}
+		defer func() { _ = conn.Close() }()
+		_ = tls.Server(conn, server).HandshakeContext(ctx)
+	}()
+	conn, err := (&net.Dialer{}).DialContext(ctx, "tcp", listener.Addr().String())
+	require.NoError(t, err)
+	err = tls.Client(conn, client).HandshakeContext(ctx)
+	_ = conn.Close()
+	<-done
+	return err
+}
+
+func TestPipeClientTLSTrustsOnlyTheServersCurrentCertificate(t *testing.T) {
+	current := selfSigned(t, "smtp.example.test")
+	var presented atomic.Pointer[tls.Certificate]
+	presented.Store(&current)
+	server := &tls.Config{MinVersion: tls.VersionTLS12, GetCertificate: func(*tls.ClientHelloInfo) (*tls.Certificate, error) {
+		return presented.Load(), nil
+	}}
+
+	client, err := pipeClientTLS(server, "smtp.example.test")
+	require.NoError(t, err)
+	require.NoError(t, handshake(t, server, client), "the server's own certificate verifies")
+
+	other := selfSigned(t, "smtp.example.test")
+	impostor := &tls.Config{MinVersion: tls.VersionTLS12, Certificates: []tls.Certificate{other}}
+	require.Error(t, handshake(t, impostor, client), "any other certificate is refused, even for the same name")
+
+	presented.Store(&other)
+	rotated, err := pipeClientTLS(server, "smtp.example.test")
+	require.NoError(t, err)
+	require.NoError(t, handshake(t, server, rotated), "a rotated certificate is trusted from the next session")
+}
+
+func TestPipeClientTLSUsesANameTheCertificateCovers(t *testing.T) {
+	certificate := selfSigned(t, "smtp.example.test")
+	server := &tls.Config{MinVersion: tls.VersionTLS12, Certificates: []tls.Certificate{certificate}}
+	client, err := pipeClientTLS(server, "mail.other.test")
+	require.NoError(t, err)
+	assert.Equal(t, "smtp.example.test", client.ServerName)
+	require.NoError(t, handshake(t, server, client))
 }

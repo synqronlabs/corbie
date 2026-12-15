@@ -38,10 +38,12 @@ const (
 // is authenticated, admitted, routed, signed, and accepted exactly as on port 587, and is answered
 // only after the server's final reply: 202 means the message is durably accepted.
 type httpsEndpoint struct {
-	logger    *slog.Logger
-	domain    string
-	pipe      *pipeListener
-	clientTLS *tls.Config
+	logger *slog.Logger
+	domain string
+	pipe   *pipeListener
+	// smtpTLS is the SMTP server's own configuration, whose certificate the in-memory session
+	// verifies; serverTLS is the HTTPS listener's.
+	smtpTLS   *tls.Config
 	serverTLS *tls.Config
 }
 
@@ -52,7 +54,7 @@ func newHTTPSEndpoint(logger *slog.Logger, domain string, serverTLS *tls.Config)
 		logger:    logger.With("component", "https_submission"),
 		domain:    domain,
 		pipe:      newPipeListener(),
-		clientTLS: pipeClientTLS(domain),
+		smtpTLS:   serverTLS,
 		serverTLS: tlsConfig,
 	}
 }

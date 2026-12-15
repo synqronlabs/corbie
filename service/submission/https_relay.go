@@ -6,6 +6,7 @@ package submission
 import (
 	"context"
 	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"fmt"
 	"io"
@@ -79,7 +80,11 @@ func (h *httpsEndpoint) openSession(client *smtp.Client, req relayRequest) error
 	if err := client.Hello(addressLiteral(req.remote)); err != nil {
 		return err
 	}
-	if err := client.StartTLS(h.clientTLS); err != nil {
+	clientTLS, err := pipeClientTLS(h.smtpTLS, h.domain)
+	if err != nil {
+		return err
+	}
+	if err := client.StartTLS(clientTLS); err != nil {
 		return err
 	}
 	return client.Auth(smtp.PlainAuth("", req.username, req.password, h.domain))
@@ -171,13 +176,50 @@ func addressLiteral(remote *net.TCPAddr) string {
 }
 
 // pipeClientTLS is the TLS configuration of the HTTPS endpoint's side of the in-memory session.
-// The peer is this process's own SMTP server at the other end of a net.Pipe, never a network
-// host, so there is no certificate to verify: TLS is negotiated only because the submission
-// session refuses AUTH and MAIL without it.
-func pipeClientTLS(domain string) *tls.Config {
-	return &tls.Config{
-		ServerName:         domain,
-		MinVersion:         tls.VersionTLS12,
-		InsecureSkipVerify: true, //nolint:gosec // In-process peer over net.Pipe; see the doc comment.
+// The peer is this process's own SMTP server at the other end of a net.Pipe, so the session trusts
+// exactly the certificate that server presents now and nothing else, and verifies the handshake
+// against it as any client would. It is read on every session because the certificate rotates.
+func pipeClientTLS(server *tls.Config, domain string) (*tls.Config, error) {
+	leaf, err := currentLeaf(server, domain)
+	if err != nil {
+		return nil, err
 	}
+	roots := x509.NewCertPool()
+	roots.AddCert(leaf)
+	name := domain
+	if leaf.VerifyHostname(domain) != nil {
+		if len(leaf.DNSNames) == 0 {
+			return nil, errors.New("submission certificate names no host")
+		}
+		name = leaf.DNSNames[0]
+	}
+	return &tls.Config{RootCAs: roots, ServerName: name, MinVersion: tls.VersionTLS12}, nil
+}
+
+// currentLeaf returns the certificate the SMTP server presents for domain.
+func currentLeaf(server *tls.Config, domain string) (*x509.Certificate, error) {
+	var certificate *tls.Certificate
+	switch {
+	case server == nil:
+		return nil, errors.New("submission tls is not configured")
+	case server.GetCertificate != nil:
+		current, err := server.GetCertificate(&tls.ClientHelloInfo{ServerName: domain})
+		if err != nil {
+			return nil, fmt.Errorf("read the submission certificate: %w", err)
+		}
+		certificate = current
+	case len(server.Certificates) > 0:
+		certificate = &server.Certificates[0]
+	}
+	if certificate == nil || len(certificate.Certificate) == 0 {
+		return nil, errors.New("submission tls has no certificate")
+	}
+	if certificate.Leaf != nil {
+		return certificate.Leaf, nil
+	}
+	leaf, err := x509.ParseCertificate(certificate.Certificate[0])
+	if err != nil {
+		return nil, fmt.Errorf("parse the submission certificate: %w", err)
+	}
+	return leaf, nil
 }
