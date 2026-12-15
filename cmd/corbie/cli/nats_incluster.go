@@ -30,20 +30,24 @@ const (
 
 // existingCredentials reads the credential Secret so a reconcile or a second
 // run preserves passwords and seeds instead of rotating them.
-// An added service user missing from the Secret is left for natsauth.FillPasswords.
 func existingCredentials(ctx context.Context, client *kube.Client, users []natsauth.ServiceUser) (natsauth.Credentials, bool, error) {
 	secret, found, err := client.Get(ctx, natsCredentialsSecret)
 	if err != nil || !found {
 		return natsauth.Credentials{}, false, err
 	}
-	c := natsauth.Credentials{Services: make(map[string]string, len(natsauth.ServiceNames()))}
+	c, err := credentialsFromSecret(secret, users)
+	return c, err == nil, err
+}
+
+// credentialsFromSecret reads the stored credentials. A service password the Secret does not hold
+// is left empty for natsauth.FillPasswords, whether the service is core's or an added user: a
+// release that adds a core service must carry an existing deployment forward, not refuse it. The tier,
+// callout passwords, and callout seeds are required, because generating new ones would break the
+// running servers' configuration.
+func credentialsFromSecret(secret kube.Secret, users []natsauth.ServiceUser) (natsauth.Credentials, error) {
+	c := natsauth.Credentials{Services: make(map[string]string, len(natsauth.ServiceNames())+len(users))}
 	for _, name := range natsauth.ServiceNames() {
-		key := strings.ToUpper(name)
-		value := strings.TrimSpace(string(secret[key+"_PASSWORD"]))
-		if value == "" {
-			return natsauth.Credentials{}, false, fmt.Errorf("nats: %s is missing %s_PASSWORD", natsCredentialsSecret, key)
-		}
-		c.Services[name] = value
+		c.Services[name] = strings.TrimSpace(string(secret[strings.ToUpper(name)+"_PASSWORD"]))
 	}
 	for _, u := range users {
 		c.Services[u.Name] = strings.TrimSpace(string(secret[strings.ToUpper(u.Name)+"_PASSWORD"]))
@@ -64,10 +68,10 @@ func existingCredentials(ctx context.Context, client *kube.Client, users []natsa
 	} {
 		*field.target = strings.TrimSpace(string(secret[field.key]))
 		if *field.target == "" {
-			return natsauth.Credentials{}, false, fmt.Errorf("nats: %s is missing %s", natsCredentialsSecret, field.key)
+			return natsauth.Credentials{}, fmt.Errorf("nats: %s is missing %s", natsCredentialsSecret, field.key)
 		}
 	}
-	return c, true, nil
+	return c, nil
 }
 
 func writeKubeSecrets(ctx context.Context, client *kube.Client, hub, clientAuth []byte, c natsauth.Credentials, users []natsauth.ServiceUser) error {

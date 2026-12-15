@@ -33,6 +33,7 @@ func overLimit(effective db.GetEffectiveTenantQuotasRow, usage db.GetTenantQuota
 	setOverLimit(out, quotacheck.DedicatedIPAddresses, effective.MaxDedicatedIpAddresses, usage.DedicatedIpAddresses)
 	setOverLimit(out, quotacheck.ListenerCredentialsPerListener, effective.MaxListenerCredentialsPerListener, listenerScopedValue(usage.ListenerCredentialsPerListener))
 	setOverLimit(out, quotacheck.ScriptRevisionsPerListener, effective.MaxScriptRevisionsPerListener, listenerScopedValue(usage.ScriptRevisionsPerListener))
+	setOverLimit(out, quotacheck.WebhookSubscriptionsPerListener, effective.MaxWebhookSubscriptionsPerListener, listenerScopedValue(usage.WebhookSubscriptionsPerListener))
 	setOverLimit(out, quotacheck.RecipientSetMembersPerSet, effective.MaxRecipientSetMembersPerSet, setScopedValue(usage.RecipientSetMembersPerSet))
 	return out
 }

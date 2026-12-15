@@ -101,6 +101,7 @@ Every Control Plane endpoint checks that the authenticated principal holds the r
 | **Members & Invites** | `members.read` | `members.write` | — |
 | **API Tokens** | `api_tokens.read` | `api_tokens.write` | `api_tokens.delete` |
 | **Webhook Endpoints** | `webhook_endpoints.read` | `webhook_endpoints.write` | `webhook_endpoints.delete` |
+| **Webhook Subscriptions** | `webhook_subscriptions.read` | `webhook_subscriptions.write` | `webhook_subscriptions.delete` |
 | **Storage Integrations (S3)** | `storage_integrations.read` | `storage_integrations.write` | `storage_integrations.delete` |
 | **SMTP Relays** | `smtp_relays.read` | `smtp_relays.write` | `smtp_relays.delete` |
 | **SMTP Forward Destinations** | `smtp_forward_destinations.read` | `smtp_forward_destinations.write` | `smtp_forward_destinations.delete` |
@@ -117,7 +118,7 @@ A member's role grants a fixed set of scopes in that workspace. A workspace API 
 
 | Scopes | owner | admin | operator |
 | --- | --- | --- | --- |
-| `tenant.read`, `members.read`, and the read, write, and delete scopes for domains, listeners, listener credentials, auto-reply templates, SMTP forward destinations, SMTP relays, storage integrations, and webhook endpoints | Yes | Yes | Yes |
+| `tenant.read`, `members.read`, and the read, write, and delete scopes for domains, listeners, listener credentials, auto-reply templates, SMTP forward destinations, SMTP relays, storage integrations, webhook endpoints, and webhook subscriptions | Yes | Yes | Yes |
 | `rules.read`, `rules.write`, `rules.publish` | Yes | Yes | Yes |
 | `connected_apps.read` | Yes | Yes | Yes |
 | `tenant.write`, `credentials.write`, `audit.read` | Yes | Yes | — |

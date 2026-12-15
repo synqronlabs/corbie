@@ -180,6 +180,10 @@ func (f *fakeWrite) CountListenerCredentialsByListener(context.Context, uuid.UUI
 	return 0, nil
 }
 
+func (f *fakeWrite) CountWebhookSubscriptionsByListener(context.Context, uuid.UUID) (int64, error) {
+	return 0, nil
+}
+
 func (f *fakeWrite) CountIPAddressesByPool(context.Context, *uuid.UUID) (int64, error) {
 	return 0, nil
 }

@@ -308,6 +308,21 @@ ensure_webhook() {
   secret="$(jq -r '.signing_secret // empty' <<< "$API_BODY")"
   [[ -n "$secret" ]] || fail "the webhook response carried no signing secret"
   set_env WEBHOOK_SECRET "$secret"
+  WEBHOOK_ENDPOINT_ID="$(jq -r '.id // empty' <<< "$API_BODY")"
+  [[ -n "$WEBHOOK_ENDPOINT_ID" ]] || fail "the webhook response carried no endpoint id"
+}
+
+# ensure_webhook_subscription subscribes the sink's webhook to every event of the inbound
+# listener, so dev-sink's GET /webhooks shows each accepted message's event. A subscription a
+# previous run created answers 409 and is kept.
+ensure_webhook_subscription() {
+  local listener="$1"
+  api POST "/v1/tenants/$slug/listeners/$listener/webhook-subscriptions" \
+    "$(jq -nc --arg webhook "$WEBHOOK_ENDPOINT_ID" '{webhook_endpoint_id: $webhook, event_types: ["*"]}')"
+  case "$API_STATUS" in
+    201 | 409) ;;
+    *) fail "subscribe the sink webhook to the inbound listener answered $API_STATUS: $API_BODY" ;;
+  esac
 }
 
 verify_domain() {
@@ -551,13 +566,15 @@ case "${1:-}" in
     ensure_inbound_route "$mta_listener"
     set_env DEMO_INBOUND_ROUTE_ID "$DEMO_INBOUND_ROUTE_ID"
     ensure_webhook
+    ensure_webhook_subscription "$mta_listener"
     # The migration seeds a default limit profile; keep it and make every limit unlimited except
     # the per-listener and per-set caps that have finite defaults.
     PGPASSWORD="$PG_PASSWORD" kubectl -n "$namespace" exec -i deploy/postgres -- psql -v ON_ERROR_STOP=1 -U corbie -d corbie > /dev/null << SQL
 UPDATE limit_profile_limits
 SET max_submission_listeners = -1, max_mta_listeners = -1, max_domains = -1,
     max_inbound_routes = -1, max_listener_credentials = -1,
-    max_listener_credentials_per_listener = -1, max_smtp_relays = -1,
+    max_listener_credentials_per_listener = -1,
+    max_webhook_subscriptions_per_listener = -1, max_smtp_relays = -1,
     max_storage_integrations = -1, max_auto_reply_templates = -1,
     max_manual_tenant_suppressions = -1, max_recipient_sets = -1,
     max_recipient_set_members = -1, max_recipient_set_members_per_set = -1,

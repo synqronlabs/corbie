@@ -1,16 +1,16 @@
 ---
 title: Webhook Endpoints & Signatures
-description: Register HTTPS webhook endpoints that routing scripts call with corbie.http, verify HMAC-SHA256 request signatures, and rotate signing secrets.
+description: Register HTTPS webhook endpoints that routing scripts call with corbie.http or that receive a listener's notifications, verify HMAC-SHA256 request signatures, and rotate signing secrets.
 sidebar:
   order: 3
 ---
 
-A **Webhook Endpoint** (`webhook_ref`) is an HTTPS URL plus a signing secret, registered in your workspace. A [routing script](../routing-and-actions/routing-scripts.md) names it under `deps.endpoint` and calls it with `corbie.http` to ask your service for a decision while a message is being received, for example a risk score, a mailbox lookup, or a custom notification.
+A **Webhook Endpoint** (`webhook_ref`) is an HTTPS URL plus a signing secret, registered in your workspace. It is used in two ways:
 
-> [!NOTE]
-> **Delivering mail to your application**
->
-> Endpoints are not a delivery channel. To receive every accepted message (with a signed link to the raw `.eml`) and every delivery attempt, read the listener's durable [Client Notification Stream](client-notification-stream.md). The earlier `DELIVER_WEBHOOK` and `NOTIFY_WEBHOOK` routing actions were replaced by that stream.
+- A [routing script](../routing-and-actions/routing-scripts.md) names it under `deps.endpoint` and calls it with `corbie.http` to ask your service for a decision while a message is being received, for example a risk score, a mailbox lookup, or a custom notification.
+- A [webhook subscription](client-notification-stream.md#receiving-events-on-a-webhook) on a listener has the listener's accepted messages (with a signed link to the raw `.eml`), delivery attempts, and script faults POSTed to it, retried until it answers `2xx`.
+
+An endpoint a published script or a subscription uses cannot be deactivated or deleted.
 
 ## Destination safety requirements
 

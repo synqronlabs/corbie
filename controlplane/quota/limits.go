@@ -31,6 +31,7 @@ type limits struct {
 	MaxListenerCredentialsPerListener    int32
 	MaxScriptSourceBytes                 int32
 	MaxScriptRevisionsPerListener        int32
+	MaxWebhookSubscriptionsPerListener   int32
 	MaxSmtpRelays                        int32
 	MaxStorageIntegrations               int32
 	MaxHTTPEndpoints                     int32
@@ -72,6 +73,7 @@ type limitPatch struct {
 	MaxListenerCredentialsPerListener    *int32
 	MaxScriptSourceBytes                 *int32
 	MaxScriptRevisionsPerListener        *int32
+	MaxWebhookSubscriptionsPerListener   *int32
 	MaxSmtpRelays                        *int32
 	MaxStorageIntegrations               *int32
 	MaxHTTPEndpoints                     *int32
@@ -115,6 +117,7 @@ func defaultLimits() limits {
 		MaxListenerCredentialsPerListener:    unlimited,
 		MaxScriptSourceBytes:                 maxScriptSourceBytes,
 		MaxScriptRevisionsPerListener:        50,
+		MaxWebhookSubscriptionsPerListener:   10,
 		MaxSmtpRelays:                        unlimited,
 		MaxStorageIntegrations:               unlimited,
 		MaxHTTPEndpoints:                     unlimited,
@@ -156,6 +159,7 @@ func limitsFromProfileRow(row db.GetLimitProfileWithLimitsByRefRow) limits {
 		MaxListenerCredentialsPerListener:    row.MaxListenerCredentialsPerListener,
 		MaxScriptSourceBytes:                 row.MaxScriptSourceBytes,
 		MaxScriptRevisionsPerListener:        row.MaxScriptRevisionsPerListener,
+		MaxWebhookSubscriptionsPerListener:   row.MaxWebhookSubscriptionsPerListener,
 		MaxSmtpRelays:                        row.MaxSmtpRelays,
 		MaxStorageIntegrations:               row.MaxStorageIntegrations,
 		MaxHTTPEndpoints:                     row.MaxHTTPEndpoints,
@@ -197,6 +201,7 @@ func limitsFromListRow(row db.ListLimitProfilesRow) limits {
 		MaxListenerCredentialsPerListener:    row.MaxListenerCredentialsPerListener,
 		MaxScriptSourceBytes:                 row.MaxScriptSourceBytes,
 		MaxScriptRevisionsPerListener:        row.MaxScriptRevisionsPerListener,
+		MaxWebhookSubscriptionsPerListener:   row.MaxWebhookSubscriptionsPerListener,
 		MaxSmtpRelays:                        row.MaxSmtpRelays,
 		MaxStorageIntegrations:               row.MaxStorageIntegrations,
 		MaxHTTPEndpoints:                     row.MaxHTTPEndpoints,
@@ -238,6 +243,7 @@ func profileLimitParams(profileID uuid.UUID, v limits) db.UpsertLimitProfileLimi
 		MaxListenerCredentialsPerListener:    v.MaxListenerCredentialsPerListener,
 		MaxScriptSourceBytes:                 v.MaxScriptSourceBytes,
 		MaxScriptRevisionsPerListener:        v.MaxScriptRevisionsPerListener,
+		MaxWebhookSubscriptionsPerListener:   v.MaxWebhookSubscriptionsPerListener,
 		MaxSmtpRelays:                        v.MaxSmtpRelays,
 		MaxStorageIntegrations:               v.MaxStorageIntegrations,
 		MaxHTTPEndpoints:                     v.MaxHTTPEndpoints,
@@ -279,6 +285,7 @@ func overrideParams(tenantID uuid.UUID, p limitPatch) db.UpsertTenantLimitOverri
 		MaxListenerCredentialsPerListener:    p.MaxListenerCredentialsPerListener,
 		MaxScriptSourceBytes:                 p.MaxScriptSourceBytes,
 		MaxScriptRevisionsPerListener:        p.MaxScriptRevisionsPerListener,
+		MaxWebhookSubscriptionsPerListener:   p.MaxWebhookSubscriptionsPerListener,
 		MaxSmtpRelays:                        p.MaxSmtpRelays,
 		MaxStorageIntegrations:               p.MaxStorageIntegrations,
 		MaxHTTPEndpoints:                     p.MaxHTTPEndpoints,
@@ -320,6 +327,7 @@ func patchFromOverride(row db.TenantLimitOverride) limitPatch {
 		MaxListenerCredentialsPerListener:    row.MaxListenerCredentialsPerListener,
 		MaxScriptSourceBytes:                 row.MaxScriptSourceBytes,
 		MaxScriptRevisionsPerListener:        row.MaxScriptRevisionsPerListener,
+		MaxWebhookSubscriptionsPerListener:   row.MaxWebhookSubscriptionsPerListener,
 		MaxSmtpRelays:                        row.MaxSmtpRelays,
 		MaxStorageIntegrations:               row.MaxStorageIntegrations,
 		MaxHTTPEndpoints:                     row.MaxHTTPEndpoints,
@@ -371,6 +379,7 @@ func applyCountPatch(v *limits, p limitPatch) {
 	setInt32(&v.MaxListenerCredentialsPerListener, p.MaxListenerCredentialsPerListener)
 	setInt32(&v.MaxScriptSourceBytes, p.MaxScriptSourceBytes)
 	setInt32(&v.MaxScriptRevisionsPerListener, p.MaxScriptRevisionsPerListener)
+	setInt32(&v.MaxWebhookSubscriptionsPerListener, p.MaxWebhookSubscriptionsPerListener)
 	setInt32(&v.MaxSmtpRelays, p.MaxSmtpRelays)
 	setInt32(&v.MaxStorageIntegrations, p.MaxStorageIntegrations)
 	setInt32(&v.MaxHTTPEndpoints, p.MaxHTTPEndpoints)
@@ -452,6 +461,7 @@ func validateCounts(p limitPatch) error {
 		{"max_inbound_routes", p.MaxInboundRoutes},
 		{"max_listener_credentials", p.MaxListenerCredentials},
 		{"max_listener_credentials_per_listener", p.MaxListenerCredentialsPerListener},
+		{"max_webhook_subscriptions_per_listener", p.MaxWebhookSubscriptionsPerListener},
 		{"max_smtp_relays", p.MaxSmtpRelays},
 		{"max_storage_integrations", p.MaxStorageIntegrations},
 		{"max_http_endpoints", p.MaxHTTPEndpoints},

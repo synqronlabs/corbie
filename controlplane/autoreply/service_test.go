@@ -196,6 +196,10 @@ func (quotaStub) CountListenerCredentialsByListener(context.Context, uuid.UUID) 
 	return 0, nil
 }
 
+func (quotaStub) CountWebhookSubscriptionsByListener(context.Context, uuid.UUID) (int64, error) {
+	return 0, nil
+}
+
 func (quotaStub) CountRecipientSetMembers(context.Context, uuid.UUID) (int64, error) {
 	return 0, nil
 }

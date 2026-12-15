@@ -108,8 +108,9 @@ patches:
         value: {name: corbie-ca, secret: {secretName: corbie-root-ca, items: [{key: ca.crt, path: ca.crt}]}}
 
   # The SMTP services run routing scripts, whose corbie.http calls reach the sink over the local
-  # TLS ingress. They need the same CA trust as the control plane.
-  - target: {kind: Deployment, name: "mta|submission"}
+  # TLS ingress, and the webhooks service delivers notifications to it. They need the same CA
+  # trust as the control plane.
+  - target: {kind: Deployment, name: "mta|submission|webhooks"}
     patch: |-
       - op: add
         path: /spec/template/spec/containers/0/env/-

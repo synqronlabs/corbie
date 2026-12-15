@@ -104,6 +104,15 @@ ListenerCredentialID:
     type: string
     format: uuid
 
+WebhookSubscriptionID:
+  name: subscription_id
+  in: path
+  required: true
+  description: Webhook subscription identifier.
+  schema:
+    type: string
+    format: uuid
+
 RelayID:
   name: relay_id
   in: path

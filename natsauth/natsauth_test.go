@@ -129,6 +129,16 @@ func TestEverySpoolWriterAndReaderIsAccountedFor(t *testing.T) {
 	assert.Contains(t, serviceBlock("controlplane"), `"$JS.API.CONSUMER.CREATE.EDGE_REPORTS.controlplane-reports.edge.reports.>"`)
 	assert.Contains(t, serviceBlock("archive"), `"$JS.API.CONSUMER.CREATE.S3_EGRESS.>"`)
 	assert.Contains(t, serviceBlock("outcomes"), `"$JS.API.CONSUMER.CREATE.OUTCOMES.outcomes.outcomes.>"`)
+
+	// The webhooks service reads and acknowledges the notification consumers the control plane
+	// creates, and can neither create nor delete one nor read anything else.
+	webhooks := serviceBlock("webhooks")
+	assert.Contains(t, webhooks, `"$JS.API.CONSUMER.MSG.NEXT.CLIENT_NOTIFY.*"`)
+	assert.Contains(t, webhooks, `"$JS.ACK.CLIENT_NOTIFY.>"`)
+	assert.NotContains(t, webhooks, `CONSUMER.CREATE`)
+	assert.NotContains(t, webhooks, `CONSUMER.DELETE`)
+	assert.NotContains(t, webhooks, `$O.SPOOL`)
+	assert.NotContains(t, webhooks, `"tenant.`)
 }
 
 func testServiceUser() ServiceUser {

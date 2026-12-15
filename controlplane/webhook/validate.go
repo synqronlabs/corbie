@@ -20,6 +20,10 @@ import (
 // routing script still names.
 const constraintReferenced = "tenant_resource_referenced"
 
+// constraintSubscriptionEndpoint is the foreign key from a webhook subscription to the endpoint
+// its events are delivered to.
+const constraintSubscriptionEndpoint = "webhook_subscriptions_endpoint_fkey"
+
 // foreignKeyViolation is Postgres's SQLSTATE for a foreign key violation, which the reference
 // triggers raise.
 const foreignKeyViolation = "23503"
@@ -81,9 +85,10 @@ func invalidTarget(detail string) error {
 	return api.Invalid(detail, api.FieldError{Pointer: "/target_url", Code: "invalid", Detail: detail})
 }
 
-// isReferenced reports whether err is the trigger that refuses deactivating or deleting a resource
-// a published routing script still names.
+// isReferenced reports whether err is the refusal to deactivate or delete an endpoint that a
+// published routing script names or a webhook subscription delivers to.
 func isReferenced(err error) bool {
 	var pgErr *pgconn.PgError
-	return errors.As(err, &pgErr) && pgErr.Code == foreignKeyViolation && pgErr.ConstraintName == constraintReferenced
+	return errors.As(err, &pgErr) && pgErr.Code == foreignKeyViolation &&
+		(pgErr.ConstraintName == constraintReferenced || pgErr.ConstraintName == constraintSubscriptionEndpoint)
 }

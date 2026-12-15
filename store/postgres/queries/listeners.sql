@@ -21,11 +21,16 @@ SELECT * FROM listeners
 WHERE id = sqlc.arg('id')
   AND tenant_id = sqlc.arg('tenant_id');
 
--- name: GetListenerNotificationsEnabled :one
-SELECT notifications_enabled
-FROM listeners
-WHERE id = sqlc.arg('id')
-  AND tenant_id = sqlc.arg('tenant_id');
+-- name: GetListenerPublishesNotifications :one
+-- Whether the listener's events are published: while its client notifications are enabled, or it
+-- has at least one webhook subscription.
+SELECT COALESCE(l.notifications_enabled OR EXISTS (
+    SELECT 1 FROM webhook_subscriptions AS s
+    WHERE s.tenant_id = l.tenant_id AND s.listener_id = l.id
+), false)::boolean AS publishes
+FROM listeners AS l
+WHERE l.id = sqlc.arg('id')
+  AND l.tenant_id = sqlc.arg('tenant_id');
 
 -- name: ListNotificationListeners :many
 -- Every listener with client notifications enabled, across workspaces, in id order. Only the

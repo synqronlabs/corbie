@@ -55,7 +55,8 @@ func (f fixture) defaultProfile(t *testing.T) {
 		UPDATE limit_profile_limits
 		SET max_submission_listeners = 1, max_mta_listeners = 1, max_domains = -1,
 			max_inbound_routes = -1, max_listener_credentials = -1,
-			max_listener_credentials_per_listener = -1, max_smtp_relays = -1,
+			max_listener_credentials_per_listener = -1,
+			max_webhook_subscriptions_per_listener = -1, max_smtp_relays = -1,
 			max_storage_integrations = -1, max_auto_reply_templates = -1,
 			max_manual_tenant_suppressions = -1, max_recipient_sets = 10,
 			max_recipient_set_members = 1000, max_recipient_set_members_per_set = 100,

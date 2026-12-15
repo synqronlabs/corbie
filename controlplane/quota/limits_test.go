@@ -24,7 +24,7 @@ func TestValidatePatchAcceptsLimitBoundaries(t *testing.T) {
 		"unlimited counts": {
 			MaxSubmissionListeners: int32p(-1), MaxMtaListeners: int32p(-1),
 			MaxDomains: int32p(-1), MaxInboundRoutes: int32p(-1),
-			MaxListenerCredentials: int32p(-1), MaxListenerCredentialsPerListener: int32p(-1),
+			MaxListenerCredentials: int32p(-1), MaxListenerCredentialsPerListener: int32p(-1), MaxWebhookSubscriptionsPerListener: int32p(-1),
 			MaxSmtpRelays: int32p(-1), MaxStorageIntegrations: int32p(-1),
 			MaxHTTPEndpoints: int32p(-1), MaxAutoReplyTemplates: int32p(-1),
 			MaxManualTenantSuppressions: int32p(-1), MaxRecipientSets: int32p(-1),
@@ -70,25 +70,26 @@ func TestValidatePatchAcceptsLimitBoundaries(t *testing.T) {
 
 func TestValidatePatchRejectsOutOfBounds(t *testing.T) {
 	cases := map[string]limitPatch{
-		"count below unlimited":               {MaxDomains: int32p(-2)},
-		"script source zero":                  {MaxScriptSourceBytes: int32p(0)},
-		"script source unlimited":             {MaxScriptSourceBytes: int32p(-1)},
-		"script source over sandbox":          {MaxScriptSourceBytes: int32p(maxScriptSourceBytes + 1)},
-		"revision below two":                  {MaxScriptRevisionsPerListener: int32p(1)},
-		"submission burst zero":               {SubmissionBurst: int32p(0)},
-		"submission concurrency zero":         {SubmissionMaxConcurrency: int32p(0)},
-		"submission base rate zero":           {SubmissionBaseRecipientRatePerMinute: float64p(0)},
-		"submission multiplier below zero":    {SubmissionMinRateMultiplier: float64p(-0.1)},
-		"submission multiplier above one":     {SubmissionMinRateMultiplier: float64p(1.1)},
-		"mta message rate zero":               {MtaMessageRatePerMinute: float64p(0)},
-		"mta burst zero":                      {MtaBurst: int32p(0)},
-		"reputation target below zero":        {ReputationRecoveryTargetScore: int32p(-1)},
-		"reputation target above one hundred": {ReputationRecoveryTargetScore: int32p(101)},
-		"reputation weight negative":          {ReputationSpamComplaintWeight: int32p(-1)},
-		"unsubscribe window zero":             {ReputationUnsubscribeWindowSeconds: int64p(0)},
-		"unsubscribe threshold negative":      {ReputationUnsubscribeThreshold: int64p(-1)},
-		"quiet period negative":               {ReputationRecoveryQuietPeriodSeconds: int64p(-1)},
-		"successes per point zero":            {ReputationRecoverySuccessesPerPoint: int64p(0)},
+		"count below unlimited":                 {MaxDomains: int32p(-2)},
+		"script source zero":                    {MaxScriptSourceBytes: int32p(0)},
+		"script source unlimited":               {MaxScriptSourceBytes: int32p(-1)},
+		"script source over sandbox":            {MaxScriptSourceBytes: int32p(maxScriptSourceBytes + 1)},
+		"webhook subscriptions below unlimited": {MaxWebhookSubscriptionsPerListener: int32p(-2)},
+		"revision below two":                    {MaxScriptRevisionsPerListener: int32p(1)},
+		"submission burst zero":                 {SubmissionBurst: int32p(0)},
+		"submission concurrency zero":           {SubmissionMaxConcurrency: int32p(0)},
+		"submission base rate zero":             {SubmissionBaseRecipientRatePerMinute: float64p(0)},
+		"submission multiplier below zero":      {SubmissionMinRateMultiplier: float64p(-0.1)},
+		"submission multiplier above one":       {SubmissionMinRateMultiplier: float64p(1.1)},
+		"mta message rate zero":                 {MtaMessageRatePerMinute: float64p(0)},
+		"mta burst zero":                        {MtaBurst: int32p(0)},
+		"reputation target below zero":          {ReputationRecoveryTargetScore: int32p(-1)},
+		"reputation target above one hundred":   {ReputationRecoveryTargetScore: int32p(101)},
+		"reputation weight negative":            {ReputationSpamComplaintWeight: int32p(-1)},
+		"unsubscribe window zero":               {ReputationUnsubscribeWindowSeconds: int64p(0)},
+		"unsubscribe threshold negative":        {ReputationUnsubscribeThreshold: int64p(-1)},
+		"quiet period negative":                 {ReputationRecoveryQuietPeriodSeconds: int64p(-1)},
+		"successes per point zero":              {ReputationRecoverySuccessesPerPoint: int64p(0)},
 	}
 	for name, patch := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -103,6 +104,7 @@ func TestDefaultLimitsMirrorSchemaDefaults(t *testing.T) {
 	defaults := defaultLimits()
 	assert.EqualValues(t, maxScriptSourceBytes, defaults.MaxScriptSourceBytes)
 	assert.EqualValues(t, 50, defaults.MaxScriptRevisionsPerListener)
+	assert.EqualValues(t, 10, defaults.MaxWebhookSubscriptionsPerListener)
 	assert.EqualValues(t, 25, defaults.MaxRecipientSets)
 	assert.EqualValues(t, 10000, defaults.MaxRecipientSetMembers)
 	assert.EqualValues(t, 5000, defaults.MaxRecipientSetMembersPerSet)

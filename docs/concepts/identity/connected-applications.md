@@ -51,6 +51,7 @@ Each workspace lists its connections under **Connected applications** in the das
 | Routing scripts | `rules.read` (includes simulation) | `rules.write` (drafts); `rules.publish` to make a script live | — |
 | Listener credentials | `listener_credentials.read` | `listener_credentials.write` | `listener_credentials.delete` |
 | Webhook endpoints | `webhook_endpoints.read` | `webhook_endpoints.write` | `webhook_endpoints.delete` |
+| Webhook subscriptions | `webhook_subscriptions.read` | `webhook_subscriptions.write` | `webhook_subscriptions.delete` |
 | Object storage | `storage_integrations.read` | `storage_integrations.write` | `storage_integrations.delete` |
 | SMTP relays | `smtp_relays.read` | `smtp_relays.write` | `smtp_relays.delete` |
 | Forward destinations | `smtp_forward_destinations.read` | `smtp_forward_destinations.write` | `smtp_forward_destinations.delete` |

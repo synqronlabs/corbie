@@ -11,12 +11,16 @@ import (
 
 	"corbie.sh/bus"
 	"corbie.sh/config"
+	"corbie.sh/controlplane/api"
+	"corbie.sh/controlplane/webhooksub"
+	db "corbie.sh/store/postgres/gen"
 	"corbie.sh/telemetry/probes"
 )
 
 // notifyConvergeInterval is how often the control plane converges the listeners' notification
-// consumers. Enabling a listener creates its consumer at once; the pass repairs a consumer the
-// server lost and removes one a failed delete left behind, so a longer interval is enough.
+// consumers and the webhook subscriptions' consumers. Enabling a listener or creating a
+// subscription creates its consumer at once; the pass repairs a consumer the server lost and
+// removes one a failed delete left behind, so a longer interval is enough.
 const notifyConvergeInterval = time.Minute
 
 // openClientTier connects to the client NATS tier when one is configured. Clients read their
@@ -75,9 +79,10 @@ func (a *controlPlaneApp) runNotifyConvergence(ctx context.Context) error {
 	}
 }
 
-// convergeNotifyConsumers makes one pass: the consumers clients read first, then, with a client
-// tier, removing the per-listener consumers earlier versions left on the hub, where no client reads
-// them. The two steps are independent, so a failed hub sweep never holds back the first.
+// convergeNotifyConsumers makes one pass: the consumers clients read; the webhook subscriptions'
+// consumers on the hub, which the webhooks service reads; then, with a client tier, removing the
+// per-listener consumers earlier versions left on the hub, where no client reads them. The steps
+// are independent, so a failure in one never holds back the others.
 func (a *controlPlaneApp) convergeNotifyConsumers(ctx context.Context) {
 	summary, err := a.listeners.ConvergeNotificationConsumers(ctx)
 	if err != nil && ctx.Err() == nil {
@@ -85,7 +90,34 @@ func (a *controlPlaneApp) convergeNotifyConsumers(ctx context.Context) {
 	} else {
 		a.logger.DebugContext(ctx, "converged notification consumers", "summary", summary)
 	}
+	subs, err := a.subscriptions.ConvergeConsumers(ctx)
+	if err != nil && ctx.Err() == nil {
+		a.logger.WarnContext(ctx, "converge webhook subscription consumers failed; retrying on the next pass", "summary", subs, "err", err)
+	} else {
+		a.logger.DebugContext(ctx, "converged webhook subscription consumers", "summary", subs)
+	}
 	a.sweepHubNotifyConsumers(ctx)
+}
+
+// openWebhookSubscriptions builds the webhook subscription resource. Its consumers live on the
+// hub's CLIENT_NOTIFY, where the webhooks service reads them, whether or not there is a client
+// tier.
+func (a *controlPlaneApp) openWebhookSubscriptions() (*webhooksub.Service, error) {
+	hub, err := bus.NewNotificationConsumers(a.bus.JetStream())
+	if err != nil {
+		return nil, fmt.Errorf("open subscription consumers: %w", err)
+	}
+	tx, err := api.NewTxRunner(a.pool)
+	if err != nil {
+		return nil, err
+	}
+	svc, err := webhooksub.NewService(webhooksub.Options{
+		Store: db.New(a.pool), Tx: tx, Consumers: hub, Logger: a.logger,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("build webhook subscription resource: %w", err)
+	}
+	return svc, nil
 }
 
 // sweepHubNotifyConsumers removes the per-listener consumers from the hub when they belong on the

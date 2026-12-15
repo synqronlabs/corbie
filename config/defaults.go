@@ -163,6 +163,7 @@ const (
 	DefaultSchedulerWorkflowLease                   = 900
 	DefaultEdgeProbeAddr                            = ":8091"
 	DefaultOutcomesProbeAddr                        = ":8092"
+	DefaultWebhooksProbeAddr                        = ":8093"
 	DefaultSchedulerProbeAddr                       = ":8082"
 	// DefaultDKIMRotationIntervalDays is how old a domain's active DKIM key gets before the
 	// scheduler rotates it, decided with the operator on 2026-12-12 (#80).

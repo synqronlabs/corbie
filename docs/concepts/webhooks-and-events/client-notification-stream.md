@@ -1,11 +1,11 @@
 ---
 title: Client Notification Stream
-description: Pull durable, acknowledged acceptance and per-attempt delivery events over WebSocket (wss://) using your listener's existing credential.
+description: Pull durable, acknowledged acceptance and per-attempt delivery events over WebSocket (wss://) using your listener's existing credential, or have them POSTed to a webhook endpoint.
 sidebar:
   order: 2
 ---
 
-The Client Notification Stream is how your application receives mail and delivery outcomes from Corbie. Push delivery would need a public endpoint, TLS certificates, and ingress rules, and could not easily be consumed from a background worker inside a private network or a developer laptop.
+The Client Notification Stream is how your application receives mail and delivery outcomes from Corbie. Push delivery needs a public endpoint, TLS certificates, and ingress rules, and cannot easily be consumed from a background worker inside a private network or a developer laptop. For tools that can only receive HTTP, the same events can also be [POSTed to a webhook](#receiving-events-on-a-webhook).
 
 Corbie's **Client Notification Stream** solves this with a pull-based **event stream** over WebSocket (`wss://`):
 
@@ -188,6 +188,35 @@ When an inbound message's routing script triggers several effects (for example, 
        });
    }
    ```
+
+## Receiving events on a webhook
+
+A tool that only speaks HTTP, such as a workflow automation platform, can receive the same events as POST requests instead of pulling them. Subscribe one of your workspace's [webhook endpoints](webhooks.md) to the listener, and choose the event types it receives:
+
+```sh title="curl"
+curl -sS -X POST "@@CONTROL_PLANE_BASE_URL@@/v1/tenants/acme-prod/listeners/$LISTENER_ID/webhook-subscriptions" \
+  -H "Authorization: Bearer $CORBIE_API_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "webhook_endpoint_id": "01958f3a-77c0-7d12-9b11-001122334455",
+    "event_types": ["*"]
+  }'
+```
+
+`event_types` is required: one or more of `accepted`, `attempt`, and `fault`, or exactly `["*"]` for every type, including types added later. **Ignore event types your receiver does not recognise**, so a new type never breaks it. Change the selection with `PUT .../webhook-subscriptions/{subscription_id}`, and stop delivery with `DELETE`. Creating, changing, and deleting subscriptions needs the `webhook_subscriptions.write` and `webhook_subscriptions.delete` [scopes](../identity/api-tokens-and-scopes.md), so a token for an automation tool needs no listener scopes.
+
+A listener can have several subscriptions, one per endpoint (10 by default; see [quotas](../deliverability/quotas-and-guardrails.md)). Each is independent: a tool that registers a test webhook beside its production one, and removes it afterwards, leaves the production subscription untouched. The endpoint must be active, and it cannot be deactivated or deleted while a subscription delivers to it. Deleting the listener deletes its subscriptions.
+
+A subscription receives every event of its types published from the moment it is created. Events are published while the listener's notifications are enabled or it has at least one subscription, so a subscription works without enabling notifications. Each subscription has its own position in the stream, so it does not take events from your workers or from other subscriptions: each receives every event.
+
+Each event is one request:
+
+- `POST` to the endpoint URL, with the event JSON exactly as a worker would receive it as the body and `Content-Type: application/json`.
+- `X-Corbie-Event` names the type: `accepted`, `attempt`, or `fault` today. `X-Corbie-Listener` is the listener.
+- `X-Corbie-Webhook-ID` identifies the event and is the same on every retry, so use it to drop duplicates.
+- The request is [signed](webhooks.md#signature-verification) with the endpoint's secret, like a `corbie.http` call. An endpoint with a [stored credential](webhooks.md#calling-a-third-party-api) carries that header instead of a signature.
+
+Any `2xx` response acknowledges the event. Anything else, a redirect, no answer within 15 seconds, or a connection failure, is retried after 10 seconds, 30 seconds, 2 minutes, 10 minutes, 30 minutes, and then every hour, or after the delay a `Retry-After` header asks for (at most an hour). Retries stop when the event leaves the stream's 24-hour retention. After five failures in a row, Corbie also pauses sending that subscription new events for between 30 seconds and 5 minutes, until a delivery succeeds again. Events can arrive out of order, and more than once.
 
 ## Example `attempt` event (`smtp` channel)
 

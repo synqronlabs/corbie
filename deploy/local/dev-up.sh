@@ -100,6 +100,7 @@ echo "dev-up: building the corbie image"
   podman build -f build/Dockerfile --build-arg VERSION=local -t corbie:local .
   podman tag localhost/corbie:local docker.io/library/corbie:local
 )
+image_id="$(podman image inspect --format '{{.Id}}' localhost/corbie:local)"
 # A rootless Podman socket cannot be mounted into k3d's tools container, so import directly
 # into the k3s node instead of through the tools node.
 k3d image import --mode direct -c "$cluster" docker.io/library/corbie:local
@@ -225,8 +226,15 @@ if ! kubectl -n kube-system get svc traefik -o jsonpath='{.spec.ports[*].port}' 
   kubectl -n kube-system patch svc traefik --type=json -p='[{"op":"add","path":"/spec/ports/-","value":{"name":"dex-websecure","port":8443,"targetPort":"websecure","protocol":"TCP"}}]' > /dev/null
 fi
 kubectl -n "$namespace" patch deploy controlplane --type=strategic -p "{\"spec\":{\"template\":{\"spec\":{\"hostAliases\":[{\"ip\":\"$traefik_ip\",\"hostnames\":[\"dex.corbie.localhost\",\"sink.corbie.localhost\"]}]}}}}" > /dev/null
-for deployment in mta submission; do
+for deployment in mta submission webhooks; do
   kubectl -n "$namespace" patch "deploy/$deployment" --type=strategic -p "{\"spec\":{\"template\":{\"spec\":{\"hostAliases\":[{\"ip\":\"$traefik_ip\",\"hostnames\":[\"sink.corbie.localhost\"]}]}}}}" > /dev/null
+done
+# The image keeps its tag from one run to the next, so a rebuilt image changes no pod spec and a
+# running pod would keep the old one. Stamp the image ID on every Deployment: a run with a new image
+# rolls them onto it, and a run without one changes nothing.
+for deployment in $(kubectl -n "$namespace" get deploy -l app.kubernetes.io/part-of=corbie -o name); do
+  kubectl -n "$namespace" patch "$deployment" --type=strategic \
+    -p "{\"spec\":{\"template\":{\"metadata\":{\"annotations\":{\"corbie.sh/image-id\":\"$image_id\"}}}}}" > /dev/null
 done
 kubectl -n "$namespace" rollout status deployment/controlplane --timeout=180s > /dev/null
 
@@ -249,7 +257,7 @@ kubectl -n "$namespace" rollout restart statefulset/nats deployment/edge > /dev/
 kubectl -n "$namespace" rollout status statefulset/nats --timeout=300s > /dev/null
 
 echo "dev-up: waiting for the services"
-for deployment in controlplane mta submission natscallout outcomes archive feedback ledgerwriter rawmessage scheduler dev-sink; do
+for deployment in controlplane mta submission natscallout outcomes archive feedback ledgerwriter rawmessage scheduler webhooks dev-sink; do
   kubectl -n "$namespace" rollout status "deployment/$deployment" --timeout=300s || true
 done
 

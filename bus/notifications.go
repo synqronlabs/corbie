@@ -81,6 +81,12 @@ func (n *NotificationConsumers) DeleteListenerConsumer(ctx context.Context, list
 // subject is not compared: a listener never changes workspace, so it is fixed when the consumer is
 // created. Consumers with other names are left out. A stream that does not exist has none.
 func (n *NotificationConsumers) ListenerConsumers(ctx context.Context) (map[uuid.UUID]bool, error) {
+	return n.consumersByPrefix(ctx, clientNotifyDurablePrefix, listenerConsumerCurrent)
+}
+
+// consumersByPrefix lists the consumers on CLIENT_NOTIFY named prefix followed by an id, keyed by
+// that id, each with whether current reports its settings up to date.
+func (n *NotificationConsumers) consumersByPrefix(ctx context.Context, prefix string, current func(jetstream.ConsumerConfig, uuid.UUID) bool) (map[uuid.UUID]bool, error) {
 	stream, err := n.js.Stream(ctx, ClientNotifyStreamName)
 	if errors.Is(err, jetstream.ErrStreamNotFound) {
 		return map[uuid.UUID]bool{}, nil
@@ -91,7 +97,7 @@ func (n *NotificationConsumers) ListenerConsumers(ctx context.Context) (map[uuid
 	found := make(map[uuid.UUID]bool)
 	infos := stream.ListConsumers(ctx)
 	for info := range infos.Info() {
-		suffix, ok := strings.CutPrefix(info.Name, clientNotifyDurablePrefix)
+		suffix, ok := strings.CutPrefix(info.Name, prefix)
 		if !ok {
 			continue
 		}
@@ -99,7 +105,7 @@ func (n *NotificationConsumers) ListenerConsumers(ctx context.Context) (map[uuid
 		if err != nil {
 			continue
 		}
-		found[id] = listenerConsumerCurrent(info.Config, id)
+		found[id] = current(info.Config, id)
 	}
 	if err := infos.Err(); err != nil {
 		return nil, fmt.Errorf("bus: list %s consumers: %w", ClientNotifyStreamName, err)

@@ -54,6 +54,7 @@ SELECT
     limits.max_listener_credentials_per_listener,
     limits.max_script_source_bytes,
     limits.max_script_revisions_per_listener,
+    limits.max_webhook_subscriptions_per_listener,
     limits.max_smtp_relays,
     limits.max_storage_integrations,
     limits.max_http_endpoints,
@@ -101,6 +102,7 @@ INSERT INTO limit_profile_limits (
     max_listener_credentials_per_listener,
     max_script_source_bytes,
     max_script_revisions_per_listener,
+    max_webhook_subscriptions_per_listener,
     max_smtp_relays,
     max_storage_integrations,
     max_http_endpoints,
@@ -140,6 +142,7 @@ INSERT INTO limit_profile_limits (
     sqlc.arg('max_listener_credentials_per_listener'),
     sqlc.arg('max_script_source_bytes'),
     sqlc.arg('max_script_revisions_per_listener'),
+    sqlc.arg('max_webhook_subscriptions_per_listener'),
     sqlc.arg('max_smtp_relays'),
     sqlc.arg('max_storage_integrations'),
     sqlc.arg('max_http_endpoints'),
@@ -179,6 +182,7 @@ ON CONFLICT (profile_id) DO UPDATE SET
     max_listener_credentials_per_listener = EXCLUDED.max_listener_credentials_per_listener,
     max_script_source_bytes = EXCLUDED.max_script_source_bytes,
     max_script_revisions_per_listener = EXCLUDED.max_script_revisions_per_listener,
+    max_webhook_subscriptions_per_listener = EXCLUDED.max_webhook_subscriptions_per_listener,
     max_smtp_relays = EXCLUDED.max_smtp_relays,
     max_storage_integrations = EXCLUDED.max_storage_integrations,
     max_http_endpoints = EXCLUDED.max_http_endpoints,
@@ -234,6 +238,7 @@ SELECT
     q.max_listener_credentials_per_listener,
     q.max_script_source_bytes,
     q.max_script_revisions_per_listener,
+    q.max_webhook_subscriptions_per_listener,
     q.max_smtp_relays,
     q.max_storage_integrations,
     q.max_http_endpoints,
@@ -287,6 +292,7 @@ SELECT
     q.max_listener_credentials_per_listener,
     q.max_script_source_bytes,
     q.max_script_revisions_per_listener,
+    q.max_webhook_subscriptions_per_listener,
     q.max_smtp_relays,
     q.max_storage_integrations,
     q.max_http_endpoints,
@@ -361,6 +367,7 @@ INSERT INTO tenant_limit_overrides (
     max_listener_credentials_per_listener,
     max_script_source_bytes,
     max_script_revisions_per_listener,
+    max_webhook_subscriptions_per_listener,
     max_smtp_relays,
     max_storage_integrations,
     max_http_endpoints,
@@ -400,6 +407,7 @@ INSERT INTO tenant_limit_overrides (
     sqlc.narg('max_listener_credentials_per_listener'),
     sqlc.narg('max_script_source_bytes'),
     sqlc.narg('max_script_revisions_per_listener'),
+    sqlc.narg('max_webhook_subscriptions_per_listener'),
     sqlc.narg('max_smtp_relays'),
     sqlc.narg('max_storage_integrations'),
     sqlc.narg('max_http_endpoints'),
@@ -439,6 +447,7 @@ ON CONFLICT (tenant_id) DO UPDATE SET
     max_listener_credentials_per_listener = EXCLUDED.max_listener_credentials_per_listener,
     max_script_source_bytes = EXCLUDED.max_script_source_bytes,
     max_script_revisions_per_listener = EXCLUDED.max_script_revisions_per_listener,
+    max_webhook_subscriptions_per_listener = EXCLUDED.max_webhook_subscriptions_per_listener,
     max_smtp_relays = EXCLUDED.max_smtp_relays,
     max_storage_integrations = EXCLUDED.max_storage_integrations,
     max_http_endpoints = EXCLUDED.max_http_endpoints,
@@ -511,6 +520,7 @@ SELECT
     COALESCE(o.max_listener_credentials_per_listener, q.max_listener_credentials_per_listener)::int AS max_listener_credentials_per_listener,
     COALESCE(o.max_script_source_bytes, q.max_script_source_bytes)::int AS max_script_source_bytes,
     COALESCE(o.max_script_revisions_per_listener, q.max_script_revisions_per_listener)::int AS max_script_revisions_per_listener,
+    COALESCE(o.max_webhook_subscriptions_per_listener, q.max_webhook_subscriptions_per_listener)::int AS max_webhook_subscriptions_per_listener,
     COALESCE(o.max_smtp_relays, q.max_smtp_relays)::int AS max_smtp_relays,
     COALESCE(o.max_storage_integrations, q.max_storage_integrations)::int AS max_storage_integrations,
     COALESCE(o.max_http_endpoints, q.max_http_endpoints)::int AS max_http_endpoints,
@@ -607,6 +617,19 @@ SELECT
         ORDER BY COUNT(script.id) DESC, l.id ASC
         LIMIT 1
     ) AS script_revisions_per_listener,
+    (
+        SELECT jsonb_build_object(
+            'usage', COUNT(ws.id),
+            'listener_id', l.id,
+            'listener_display_name', l.display_name
+        )
+        FROM listeners l
+        LEFT JOIN webhook_subscriptions ws ON ws.listener_id = l.id
+        WHERE l.tenant_id = sqlc.arg('tenant_id')
+        GROUP BY l.id, l.display_name
+        ORDER BY COUNT(ws.id) DESC, l.id ASC
+        LIMIT 1
+    ) AS webhook_subscriptions_per_listener,
     (
         SELECT jsonb_build_object(
             'usage', COUNT(rsm.email_address),

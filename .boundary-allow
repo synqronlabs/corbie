@@ -29,3 +29,49 @@ natsauth/hub_integration_test.go | subscription | A NATS client subscription in 
 .github/workflows/image.yml | checkout | The actions/checkout step that clones the repository; not a purchase.
 .github/workflows/codeql.yml | checkout | The actions/checkout step that clones the repository; not a purchase.
 .github/workflows/renovate-gosum.yml | checkout | The actions/checkout step that clones the repository; not a purchase.
+bus/streams.go | subscription | A webhook subscription: which webhook endpoints receive a listener's client notification events, and of which types; nothing is bought.
+bus/subscriptions.go | subscription | A webhook subscription: which webhook endpoints receive a listener's client notification events, and of which types; nothing is bought.
+cmd/corbie/cli/controlplane.go | subscription | A webhook subscription: which webhook endpoints receive a listener's client notification events, and of which types; nothing is bought.
+cmd/corbie/cli/controlplane_notify.go | subscription | A webhook subscription: which webhook endpoints receive a listener's client notification events, and of which types; nothing is bought.
+cmd/corbie/cli/webhooks.go | subscription | A webhook subscription: which webhook endpoints receive a listener's client notification events, and of which types; nothing is bought.
+controlplane/api/gen/** | subscription | Generated from the webhook subscription schema and queries: which webhook endpoints receive a listener's client notification events; nothing is bought.
+controlplane/autoreply/service_test.go | subscription | A webhook subscription: which webhook endpoints receive a listener's client notification events, and of which types; nothing is bought.
+controlplane/inboundroute/service_test.go | subscription | A webhook subscription: which webhook endpoints receive a listener's client notification events, and of which types; nothing is bought.
+controlplane/integration_test.go | subscription | A webhook subscription: which webhook endpoints receive a listener's client notification events, and of which types; nothing is bought.
+controlplane/quota/effective.go | subscription | A webhook subscription: which webhook endpoints receive a listener's client notification events, and of which types; nothing is bought.
+controlplane/quota/limits.go | subscription | A webhook subscription: which webhook endpoints receive a listener's client notification events, and of which types; nothing is bought.
+controlplane/quota/limits_test.go | subscription | A webhook subscription: which webhook endpoints receive a listener's client notification events, and of which types; nothing is bought.
+controlplane/quota/mapping.go | subscription | A webhook subscription: which webhook endpoints receive a listener's client notification events, and of which types; nothing is bought.
+controlplane/quota/mapping_test.go | subscription | A webhook subscription: which webhook endpoints receive a listener's client notification events, and of which types; nothing is bought.
+controlplane/recipientset/service_test.go | subscription | A webhook subscription: which webhook endpoints receive a listener's client notification events, and of which types; nothing is bought.
+controlplane/routingscript/fakes_test.go | subscription | A webhook subscription: which webhook endpoints receive a listener's client notification events, and of which types; nothing is bought.
+controlplane/server/server.go | subscription | A webhook subscription: which webhook endpoints receive a listener's client notification events, and of which types; nothing is bought.
+controlplane/webhook/errors.go | subscription | A webhook subscription: which webhook endpoints receive a listener's client notification events, and of which types; nothing is bought.
+controlplane/webhook/validate.go | subscription | A webhook subscription: which webhook endpoints receive a listener's client notification events, and of which types; nothing is bought.
+controlplane/webhooksub/** | subscription | A webhook subscription: which webhook endpoints receive a listener's client notification events, and of which types; nothing is bought.
+controlplane/webhooksub_integration_test.go | subscription | A webhook subscription: which webhook endpoints receive a listener's client notification events, and of which types; nothing is bought.
+deploy/base/services/webhooks.yaml | subscription | A webhook subscription: which webhook endpoints receive a listener's client notification events, and of which types; nothing is bought.
+identity/app.go | subscription | A webhook subscription: which webhook endpoints receive a listener's client notification events, and of which types; nothing is bought.
+identity/roles.go | subscription | A webhook subscription: which webhook endpoints receive a listener's client notification events, and of which types; nothing is bought.
+notify/publisher.go | subscription | A webhook subscription: which webhook endpoints receive a listener's client notification events, and of which types; nothing is bought.
+notify/selection.go | subscription | A webhook subscription: which webhook endpoints receive a listener's client notification events, and of which types; nothing is bought.
+openapi/components/parameters.yaml | subscription | A webhook subscription: which webhook endpoints receive a listener's client notification events, and of which types; nothing is bought.
+openapi/components/schemas/quotas.yaml | subscription | A webhook subscription: which webhook endpoints receive a listener's client notification events, and of which types; nothing is bought.
+openapi/components/schemas/webhook-subscriptions.yaml | subscription | A webhook subscription: which webhook endpoints receive a listener's client notification events, and of which types; nothing is bought.
+openapi/openapi.yaml | subscription | A webhook subscription: which webhook endpoints receive a listener's client notification events, and of which types; nothing is bought.
+openapi/paths/webhook-subscriptions.yaml | subscription | A webhook subscription: which webhook endpoints receive a listener's client notification events, and of which types; nothing is bought.
+quota/quota.go | subscription | A webhook subscription: which webhook endpoints receive a listener's client notification events, and of which types; nothing is bought.
+quota/quota_test.go | subscription | A webhook subscription: which webhook endpoints receive a listener's client notification events, and of which types; nothing is bought.
+service/webhooks/doc.go | subscription | A webhook subscription: which webhook endpoints receive a listener's client notification events, and of which types; nothing is bought.
+service/webhooks/endpoint.go | subscription | A webhook subscription: which webhook endpoints receive a listener's client notification events, and of which types; nothing is bought.
+service/webhooks/integration_test.go | subscription | A webhook subscription: which webhook endpoints receive a listener's client notification events, and of which types; nothing is bought.
+service/webhooks/service.go | subscription | A webhook subscription: which webhook endpoints receive a listener's client notification events, and of which types; nothing is bought.
+service/webhooks/worker.go | subscription | A webhook subscription: which webhook endpoints receive a listener's client notification events, and of which types; nothing is bought.
+store/postgres/gen/** | subscription | Generated from the webhook subscription schema and queries: which webhook endpoints receive a listener's client notification events; nothing is bought.
+store/postgres/migrations/00017_webhook_subscriptions.sql | subscription | A webhook subscription: which webhook endpoints receive a listener's client notification events, and of which types; nothing is bought.
+store/postgres/queries/listeners.sql | subscription | A webhook subscription: which webhook endpoints receive a listener's client notification events, and of which types; nothing is bought.
+store/postgres/queries/tenant_quotas.sql | subscription | A webhook subscription: which webhook endpoints receive a listener's client notification events, and of which types; nothing is bought.
+store/postgres/queries/webhook_endpoints.sql | subscription | A webhook subscription: which webhook endpoints receive a listener's client notification events, and of which types; nothing is bought.
+store/postgres/queries/webhook_subscriptions.sql | subscription | A webhook subscription: which webhook endpoints receive a listener's client notification events, and of which types; nothing is bought.
+store/postgres/webhook_subscription_integration_test.go | subscription | A webhook subscription: which webhook endpoints receive a listener's client notification events, and of which types; nothing is bought.
+controlplane/server/server_test.go | subscription | A webhook subscription: which webhook endpoints receive a listener's client notification events, and of which types; nothing is bought.

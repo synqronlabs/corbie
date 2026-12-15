@@ -195,7 +195,7 @@ func newAcceptedNotifications(client *bus.Client, queries *db.Queries, cfg confi
 		if err != nil {
 			return false, err
 		}
-		return queries.GetListenerNotificationsEnabled(ctx, db.GetListenerNotificationsEnabledParams{TenantID: tenant, ID: listener})
+		return queries.GetListenerPublishesNotifications(ctx, db.GetListenerPublishesNotificationsParams{TenantID: tenant, ID: listener})
 	})
 	if err != nil {
 		return notify.ProducerOptions{}, fmt.Errorf("create mail notification publisher: %w", err)
