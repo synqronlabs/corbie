@@ -101,7 +101,8 @@ func (s *Service) ensureEnabled(ctx context.Context, existing map[uuid.UUID]bool
 
 // pruneConsumers removes the consumers, among those that existed when the pass began, whose
 // listener Postgres no longer has. Consumers of enabled listeners are skipped without a query; the
-// rest are checked, since a disabled listener keeps its consumer.
+// rest are checked, since a disabled listener keeps its consumer. A consumer that cannot be removed
+// does not hold back the others; every failure is returned with the count removed.
 func (s *Service) pruneConsumers(ctx context.Context, existing map[uuid.UUID]bool, enabled map[uuid.UUID]struct{}) (int, error) {
 	var candidates []uuid.UUID
 	for id := range existing {
@@ -121,14 +122,19 @@ func (s *Service) pruneConsumers(ctx context.Context, existing map[uuid.UUID]boo
 		kept[id] = struct{}{}
 	}
 	pruned := 0
+	var failures []error
 	for _, id := range candidates {
 		if _, ok := kept[id]; ok {
 			continue
 		}
+		if err := ctx.Err(); err != nil {
+			return pruned, errors.Join(append(failures, err)...)
+		}
 		if err := s.notifications.DeleteListenerConsumer(ctx, id); err != nil {
-			return pruned, fmt.Errorf("listener %s: remove consumer of deleted listener: %w", id, err)
+			failures = append(failures, fmt.Errorf("listener %s: remove consumer of deleted listener: %w", id, err))
+			continue
 		}
 		pruned++
 	}
-	return pruned, nil
+	return pruned, errors.Join(failures...)
 }

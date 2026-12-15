@@ -53,13 +53,21 @@ is what the client tier is.
   are the untrusted audience, so they get a separate server, separate accounts, and a mirror of
   `CLIENT_NOTIFY`; their pulls and acknowledgements never touch the bus. That is what bounds what a
   stolen credential can do, and it is why the tier is not simply another account.
-- **The per-listener consumers live on the tier, beside the mirror they read.** The control plane
-  creates `notify-<listener>` on the tier's `CLIENT_NOTIFY` mirror with its own tier identity when a
-  listener's notifications are enabled. Postgres decides which consumers exist: at start and every
-  minute after, a convergence pass ensures the consumer of every enabled listener on the tier,
-  removes the consumer of any listener that no longer exists, and removes any `notify-*` consumer
-  from the hub, where no client can reach it. A disabled listener keeps its consumer, and with it
-  its acknowledgement floor. The hub holds only the consumers services read.
+- **The per-listener consumers live on the tier, beside the mirror they read.** With
+  `nats_client_tier` configured, the control plane creates `notify-<listener>` on the tier's
+  `CLIENT_NOTIFY` mirror with its own tier identity when a listener's notifications are enabled.
+  Postgres decides which consumers exist: at start and every minute after, a convergence pass
+  ensures the consumer of every enabled listener on the tier, removes the consumer of any listener
+  that no longer exists, and removes any `notify-*` consumer from the hub, where no client can reach
+  it. The hub then holds only the consumers services read. A disabled listener keeps its consumer,
+  and with it its acknowledgement floor, on the server where the consumer already is.
+- **Without a client tier**, the per-listener consumers stay on the hub's `CLIENT_NOTIFY`, which
+  clients read directly. The same convergence pass ensures and removes them there, and there is no
+  hub sweep.
+- **Adding a tier to a deployment** moves the consumers, not their floors. The pass creates a tier
+  consumer only for an enabled listener, and that consumer starts at the beginning of the mirror's
+  retention. A disabled listener whose consumer is only on the hub loses it to the hub sweep, so
+  re-enabling it creates a new tier consumer with no floor carried over.
 - **Edge agents** run outside Kubernetes, on the machines that hold sending IPs.
 
 The hop to the bus is on the accept path: every spool write and every task publication crosses it,

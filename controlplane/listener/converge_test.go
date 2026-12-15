@@ -57,6 +57,7 @@ type fakeConsumers struct {
 	ensured  []uuid.UUID
 	removed  []uuid.UUID
 	fail     map[uuid.UUID]bool
+	failDel  map[uuid.UUID]bool
 	listErr  error
 }
 
@@ -69,6 +70,9 @@ func (f *fakeConsumers) EnsureListenerConsumer(_ context.Context, _, listenerID 
 }
 
 func (f *fakeConsumers) DeleteListenerConsumer(_ context.Context, listenerID uuid.UUID) error {
+	if f.failDel[listenerID] {
+		return errors.New("tier unavailable")
+	}
 	f.removed = append(f.removed, listenerID)
 	return nil
 }
@@ -140,6 +144,21 @@ func TestConvergeRemovesOnlyTheConsumersOfDeletedListeners(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, Convergence{Enabled: 1, Pruned: 1}, summary)
 	assert.Equal(t, []uuid.UUID{deleted}, consumers.removed, "a disabled listener keeps its consumer")
+}
+
+func TestConvergeRemovesTheOtherConsumersPastAFailedRemoval(t *testing.T) {
+	store := &convergeStore{}
+	stuck, gone := uuid.New(), uuid.New()
+	consumers := &fakeConsumers{
+		existing: map[uuid.UUID]bool{stuck: true, gone: true},
+		failDel:  map[uuid.UUID]bool{stuck: true},
+	}
+
+	summary, err := newConvergeService(t, store, consumers).ConvergeNotificationConsumers(t.Context())
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), stuck.String())
+	assert.Equal(t, 1, summary.Pruned)
+	assert.Equal(t, []uuid.UUID{gone}, consumers.removed, "one consumer's failure does not hold back the next")
 }
 
 func TestConvergeStopsWhenTheConsumersCannotBeListed(t *testing.T) {

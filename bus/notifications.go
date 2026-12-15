@@ -119,18 +119,24 @@ func listenerConsumerCurrent(have jetstream.ConsumerConfig, listenerID uuid.UUID
 // RemoveListenerConsumers deletes every per-listener durable on this server's CLIENT_NOTIFY and
 // reports how many it removed. The control plane calls it on the hub once consumers live on the
 // client tier, to clear the ones earlier versions created where no client reads them. Consumers
-// with other names are left alone. A stream that does not exist has nothing to remove.
+// with other names are left alone. A stream that does not exist has nothing to remove. A consumer
+// that cannot be removed does not hold back the others; every failure is returned.
 func (n *NotificationConsumers) RemoveListenerConsumers(ctx context.Context) (int, error) {
 	found, err := n.ListenerConsumers(ctx)
 	if err != nil {
 		return 0, err
 	}
 	removed := 0
+	var failures []error
 	for id := range found {
+		if err := ctx.Err(); err != nil {
+			return removed, errors.Join(append(failures, err)...)
+		}
 		if err := n.DeleteListenerConsumer(ctx, id); err != nil {
-			return removed, err
+			failures = append(failures, err)
+			continue
 		}
 		removed++
 	}
-	return removed, nil
+	return removed, errors.Join(failures...)
 }
