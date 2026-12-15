@@ -29,9 +29,9 @@ const integrationConfigBackfillBatch = 32
 
 // integrationConfigStore is what the backfill reads and writes. *db.Queries implements it.
 type integrationConfigStore interface {
-	ListSMTPRelaysMissingConfig(ctx context.Context, limit int32) ([]db.ListSMTPRelaysMissingConfigRow, error)
+	ListSMTPRelaysMissingConfig(ctx context.Context, arg db.ListSMTPRelaysMissingConfigParams) ([]db.ListSMTPRelaysMissingConfigRow, error)
 	BackfillSMTPRelayConfig(ctx context.Context, arg db.BackfillSMTPRelayConfigParams) (int64, error)
-	ListStorageIntegrationsMissingConfig(ctx context.Context, limit int32) ([]db.ListStorageIntegrationsMissingConfigRow, error)
+	ListStorageIntegrationsMissingConfig(ctx context.Context, arg db.ListStorageIntegrationsMissingConfigParams) ([]db.ListStorageIntegrationsMissingConfigRow, error)
 	BackfillStorageIntegrationConfig(ctx context.Context, arg db.BackfillStorageIntegrationConfigParams) (int64, error)
 }
 
@@ -43,13 +43,19 @@ type integrationSecretReader interface {
 }
 
 // integrationConfigBackfillDriver copies the configuration of relays and storage integrations
-// created before Postgres kept it from OpenBao into their rows. It writes only to a row that still
-// points at the version it read, so it never overwrites a concurrent update. The password and the
-// secret key are never copied: only their lengths.
+// created before Postgres kept it, or whose credentials an older image replaced, from OpenBao into
+// their rows. It writes only to a row that still points at the version it read, so it never
+// overwrites a concurrent update. The password and the secret key are never copied: only their
+// lengths. Each scan goes on from where the last one stopped, so rows whose secret cannot be read
+// are retried on the next pass without holding back the rows after them.
 type integrationConfigBackfillDriver struct {
 	logger  *slog.Logger
 	queries integrationConfigStore
 	secrets integrationSecretReader
+	// relaysAfter and storageAfter are where the next scan of each table starts; uuid.Nil starts
+	// a new pass. Only the driver's one scan loop reads and writes them.
+	relaysAfter  uuid.UUID
+	storageAfter uuid.UUID
 }
 
 func newIntegrationConfigBackfillDriver(logger *slog.Logger, queries integrationConfigStore, secrets integrationSecretReader) *integrationConfigBackfillDriver {
@@ -69,8 +75,12 @@ func (d *integrationConfigBackfillDriver) ProcessJob(context.Context, db.Workflo
 	return nil
 }
 
+// firstScanInBackground keeps the backfill's OpenBao reads off the scheduler's start: no other
+// driver depends on it, and the API reads OpenBao for rows it has not filled yet.
+func (d *integrationConfigBackfillDriver) firstScanInBackground() {}
+
 // Scan fills one batch of relays and one of storage integrations. A secret that cannot be read is
-// logged and left for the next scan; the API reads it from OpenBao meanwhile.
+// logged and left for the next pass; the API reads it from OpenBao meanwhile.
 func (d *integrationConfigBackfillDriver) Scan(ctx context.Context, _ func(context.Context, WorkflowEnqueueRequest) error) error {
 	if err := d.backfillRelays(ctx); err != nil {
 		return err
@@ -79,14 +89,17 @@ func (d *integrationConfigBackfillDriver) Scan(ctx context.Context, _ func(conte
 }
 
 func (d *integrationConfigBackfillDriver) backfillRelays(ctx context.Context) error {
-	rows, err := d.queries.ListSMTPRelaysMissingConfig(ctx, integrationConfigBackfillBatch)
+	rows, err := d.queries.ListSMTPRelaysMissingConfig(ctx, db.ListSMTPRelaysMissingConfigParams{
+		AfterID: d.relaysAfter, Limit: integrationConfigBackfillBatch,
+	})
 	if err != nil {
 		return err
 	}
+	d.relaysAfter = nextBackfillCursor(len(rows), func() uuid.UUID { return rows[len(rows)-1].ID })
 	for _, row := range rows {
 		secret, err := d.secrets.GetSMTPRelay(ctx, row.TenantID, row.VaultPath)
 		if err != nil {
-			d.log(ctx).WarnContext(ctx, "read relay configuration for backfill failed", "tenant_id", row.TenantID, "relay_id", row.ID, "err", err)
+			d.log(ctx).WarnContext(ctx, "read relay configuration for backfill failed; retrying on the next pass", "tenant_id", row.TenantID, "relay_id", row.ID, "err", err)
 			continue
 		}
 		if _, err := d.queries.BackfillSMTPRelayConfig(ctx, db.BackfillSMTPRelayConfigParams{
@@ -101,18 +114,22 @@ func (d *integrationConfigBackfillDriver) backfillRelays(ctx context.Context) er
 }
 
 func (d *integrationConfigBackfillDriver) backfillStorage(ctx context.Context) error {
-	rows, err := d.queries.ListStorageIntegrationsMissingConfig(ctx, integrationConfigBackfillBatch)
+	rows, err := d.queries.ListStorageIntegrationsMissingConfig(ctx, db.ListStorageIntegrationsMissingConfigParams{
+		AfterID: d.storageAfter, Limit: integrationConfigBackfillBatch,
+	})
 	if err != nil {
 		return err
 	}
+	d.storageAfter = nextBackfillCursor(len(rows), func() uuid.UUID { return rows[len(rows)-1].ID })
 	for _, row := range rows {
 		secret, err := d.secrets.GetStorageIntegration(ctx, row.TenantID, row.VaultPath)
 		if err != nil {
-			d.log(ctx).WarnContext(ctx, "read storage integration configuration for backfill failed", "tenant_id", row.TenantID, "integration_id", row.ID, "err", err)
+			d.log(ctx).WarnContext(ctx, "read storage integration configuration for backfill failed; retrying on the next pass", "tenant_id", row.TenantID, "integration_id", row.ID, "err", err)
 			continue
 		}
 		if _, err := d.queries.BackfillStorageIntegrationConfig(ctx, db.BackfillStorageIntegrationConfigParams{
-			BucketName: secret.BucketName, Region: secret.Region, EndpointUrl: secret.EndpointURL,
+			// An endpoint stored before user information was refused keeps it in OpenBao only.
+			BucketName: secret.BucketName, Region: secret.Region, EndpointUrl: secret.DisplayEndpointURL(),
 			ForcePathStyle: secret.ForcePathStyle, AccessKey: secret.AccessKey,
 			SecretKeyLength: credentialLength(secret.SecretKey),
 			ID:              row.ID, TenantID: row.TenantID, VaultPath: row.VaultPath,
@@ -121,6 +138,15 @@ func (d *integrationConfigBackfillDriver) backfillStorage(ctx context.Context) e
 		}
 	}
 	return nil
+}
+
+// nextBackfillCursor is where the next scan of a table starts: after the last row of a full batch,
+// or at the start again once a batch comes back short and the pass is complete.
+func nextBackfillCursor(rows int, last func() uuid.UUID) uuid.UUID {
+	if rows < integrationConfigBackfillBatch {
+		return uuid.Nil()
+	}
+	return last()
 }
 
 func (d *integrationConfigBackfillDriver) log(ctx context.Context) *slog.Logger {

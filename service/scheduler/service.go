@@ -378,9 +378,15 @@ func (s *Service) registerDriver(driver workflowDriver) {
 //
 // Initial scans run in registration order so prerequisite reconciliation jobs,
 // such as DNS publication, are queued before their verification jobs.
+// backgroundFirstScanDriver is a driver whose first scan nothing waits for, so it runs in the
+// driver's scan loop instead of before the scheduler starts its workers and turns ready.
+type backgroundFirstScanDriver interface {
+	firstScanInBackground()
+}
+
 func (s *Service) startScanLoops(ctx context.Context, wg *sync.WaitGroup) {
 	for _, driver := range s.drivers {
-		if driver.ScanInterval() <= 0 {
+		if _, background := driver.(backgroundFirstScanDriver); driver.ScanInterval() <= 0 || background {
 			continue
 		}
 		_ = s.runDriverScan(ctx, driver)
@@ -392,9 +398,13 @@ func (s *Service) startScanLoops(ctx context.Context, wg *sync.WaitGroup) {
 			continue
 		}
 
+		_, background := driver.(backgroundFirstScanDriver)
 		wg.Add(1)
 		go func(driver workflowDriver, interval time.Duration) {
 			defer wg.Done()
+			if background {
+				_ = s.runDriverScan(ctx, driver)
+			}
 			s.runDriverScanLoop(ctx, driver, interval)
 		}(driver, interval)
 	}

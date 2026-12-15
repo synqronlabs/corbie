@@ -101,13 +101,16 @@ func (f *fakeStore) CreateStorageIntegration(_ context.Context, arg db.CreateSto
 	if f.createErr != nil {
 		return db.StorageIntegration{}, f.createErr
 	}
-	return withConfig(db.StorageIntegration{ID: arg.ID, TenantID: arg.TenantID, StorageRef: arg.StorageRef, DisplayName: arg.DisplayName, VaultPath: arg.VaultPath}, arg), nil
+	return storedWithConfig(db.StorageIntegration{ID: arg.ID, TenantID: arg.TenantID, StorageRef: arg.StorageRef, DisplayName: arg.DisplayName, VaultPath: arg.VaultPath}, arg), nil
 }
 
-// withConfig is the row with the configuration a create stored in it.
-func withConfig(row db.StorageIntegration, arg db.CreateStorageIntegrationParams) db.StorageIntegration {
+// storedWithConfig is the row with the configuration a create stored in it, written with the row's
+// current credentials, as the queries record it.
+func storedWithConfig(row db.StorageIntegration, arg db.CreateStorageIntegrationParams) db.StorageIntegration {
 	row.BucketName, row.Region, row.EndpointUrl = &arg.BucketName, &arg.Region, &arg.EndpointUrl
 	row.ForcePathStyle, row.AccessKey, row.SecretKeyLength = &arg.ForcePathStyle, &arg.AccessKey, &arg.SecretKeyLength
+	path := row.VaultPath
+	row.ConfigVaultPath = &path
 	return row
 }
 
@@ -120,7 +123,7 @@ func (f *fakeStore) MarkStorageIntegrationSecretReady(_ context.Context, arg db.
 	row := db.StorageIntegration{ID: arg.ID, TenantID: arg.TenantID, VaultPath: arg.VaultPath, IsActive: &active, SecretPresent: present}
 	if f.created != nil {
 		row.StorageRef, row.DisplayName = f.created.StorageRef, f.created.DisplayName
-		row = withConfig(row, *f.created)
+		row = storedWithConfig(row, *f.created)
 	}
 	return row, nil
 }

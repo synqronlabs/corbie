@@ -9,22 +9,29 @@ import (
 	"uuid"
 
 	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 
 	"corbie.sh/secrets"
+	db "corbie.sh/store/postgres/gen"
 )
+
+// storedRelayRow is a relay whose row keeps the configuration written with configPath.
+func storedRelayRow(path, configPath string) db.SmtpRelay {
+	row := relayRow(uuid.New(), uuid.New(), path)
+	host, port, username, length := " smtp.provider.example", int32(2525), "user", int32(9)
+	row.Host, row.Port, row.Username, row.PasswordLength = &host, &port, &username, &length
+	row.ConfigVaultPath = &configPath
+	return row
+}
 
 // TestConfigReadsTheRowWithoutOpenBao is the list path: a row that keeps its configuration is
 // answered from Postgres alone.
 func TestConfigReadsTheRowWithoutOpenBao(t *testing.T) {
 	fake := &fakeSecrets{}
-	row := relayRow(uuid.New(), uuid.New(), "tenants/t/resources/smtp-relays/r/versions/v")
-	host, port, username, length := " smtp.provider.example", int32(2525), "user", int32(9)
-	row.Host, row.Port, row.Username, row.PasswordLength = &host, &port, &username, &length
+	path := "tenants/t/resources/smtp-relays/r/versions/v"
 
-	config, err := newTestService(t, newMockQuerier(t), fake).Config(t.Context(), row)
+	config, ok := newTestService(t, newMockQuerier(t), fake).Config(t.Context(), storedRelayRow(path, path))
 
-	require.NoError(t, err)
+	assert.True(t, ok)
 	assert.Equal(t, Config{Host: " smtp.provider.example", Port: 2525, Username: "user", PasswordLength: 9}, config)
 	assert.Empty(t, fake.reads, "a stored configuration never reaches OpenBao")
 }
@@ -35,17 +42,43 @@ func TestConfigFallsBackToOpenBaoBeforeTheBackfill(t *testing.T) {
 	fake := &fakeSecrets{stored: secrets.SMTPRelaySecret{Host: "smtp.provider.example", Port: 587, Username: "user", Password: "pässword"}}
 	row := relayRow(uuid.New(), uuid.New(), "tenants/t/resources/smtp-relays/r/versions/v#v=3")
 
-	config, err := newTestService(t, newMockQuerier(t), fake).Config(t.Context(), row)
+	config, ok := newTestService(t, newMockQuerier(t), fake).Config(t.Context(), row)
 
-	require.NoError(t, err)
+	assert.True(t, ok)
 	assert.Equal(t, Config{Host: "smtp.provider.example", Port: 587, Username: "user", PasswordLength: 8}, config)
 	assert.Equal(t, []string{row.VaultPath}, fake.reads)
 }
 
-func TestConfigReportsAnUnreadableSecret(t *testing.T) {
+// TestConfigIgnoresConfigurationOfReplacedCredentials covers an older image moving the row to new
+// credentials without writing their configuration: the stale columns are not returned.
+func TestConfigIgnoresConfigurationOfReplacedCredentials(t *testing.T) {
+	fake := &fakeSecrets{stored: secrets.SMTPRelaySecret{Host: "new.provider.example", Port: 587, Username: "new", Password: "secret"}}
+	row := storedRelayRow("relay#v=4", "relay#v=3")
+
+	config, ok := newTestService(t, newMockQuerier(t), fake).Config(t.Context(), row)
+
+	assert.True(t, ok)
+	assert.Equal(t, Config{Host: "new.provider.example", Port: 587, Username: "new", PasswordLength: 6}, config)
+	assert.Equal(t, []string{"relay#v=4"}, fake.reads)
+}
+
+// TestConfigIsUnavailableWithoutCredentials covers a row whose credentials were never stored: it
+// has nothing in OpenBao, so nothing is read and the relay is returned without configuration.
+func TestConfigIsUnavailableWithoutCredentials(t *testing.T) {
+	fake := &fakeSecrets{getErr: assert.AnError}
+	row := relayRow(uuid.New(), uuid.New(), "staged")
+	row.SecretPresent = false
+
+	_, ok := newTestService(t, newMockQuerier(t), fake).Config(t.Context(), row)
+
+	assert.False(t, ok)
+	assert.Empty(t, fake.reads)
+}
+
+func TestConfigIsUnavailableWhenTheSecretCannotBeRead(t *testing.T) {
 	fake := &fakeSecrets{getErr: assert.AnError}
 
-	_, err := newTestService(t, newMockQuerier(t), fake).Config(t.Context(), relayRow(uuid.New(), uuid.New(), "p"))
+	_, ok := newTestService(t, newMockQuerier(t), fake).Config(t.Context(), relayRow(uuid.New(), uuid.New(), "p"))
 
-	assert.ErrorIs(t, err, assert.AnError)
+	assert.False(t, ok)
 }

@@ -5,7 +5,6 @@ package storage
 
 import (
 	"context"
-	"fmt"
 	"unicode/utf8"
 
 	"corbie.sh/secrets"
@@ -34,9 +33,12 @@ func configOf(bucketName, region, endpointURL string, forcePathStyle bool, acces
 
 // storedConfig is the configuration the row keeps, and false for a row created before integrations
 // kept it, until the scheduler's backfill fills it.
+//
+// A row whose credentials an older image replaced without the configuration has none either.
 func storedConfig(row db.StorageIntegration) (Config, bool) {
 	if row.BucketName == nil || row.Region == nil || row.EndpointUrl == nil || row.ForcePathStyle == nil ||
-		row.AccessKey == nil || row.SecretKeyLength == nil {
+		row.AccessKey == nil || row.SecretKeyLength == nil ||
+		row.ConfigVaultPath == nil || *row.ConfigVaultPath != row.VaultPath {
 		return Config{}, false
 	}
 	return Config{
@@ -46,20 +48,26 @@ func storedConfig(row db.StorageIntegration) (Config, bool) {
 }
 
 // configFromSecret is the configuration of an integration that has none in its row: what OpenBao
-// holds, which is the normalized form.
+// holds, which is the normalized form, without any user information in the endpoint.
 func configFromSecret(secret secrets.StorageIntegrationSecret) Config {
-	return configOf(secret.BucketName, secret.Region, secret.EndpointURL, secret.ForcePathStyle, secret.AccessKey, secret.SecretKey)
+	return configOf(secret.BucketName, secret.Region, secret.DisplayEndpointURL(), secret.ForcePathStyle, secret.AccessKey, secret.SecretKey)
 }
 
 // Config returns the integration's configuration: from its row, or from OpenBao for a row the
-// backfill has not reached yet.
-func (s *Service) Config(ctx context.Context, row db.StorageIntegration) (Config, error) {
+// backfill has not reached yet. It reports false when the configuration cannot be read now, so one
+// integration never fails a read or a change that has already committed: an integration whose
+// credentials were never stored has nothing in OpenBao to read, and a failed read is logged.
+func (s *Service) Config(ctx context.Context, row db.StorageIntegration) (Config, bool) {
 	if config, ok := storedConfig(row); ok {
-		return config, nil
+		return config, true
+	}
+	if !row.SecretPresent {
+		return Config{}, false
 	}
 	secret, err := s.secrets.GetStorageIntegration(ctx, row.TenantID, row.VaultPath)
 	if err != nil {
-		return Config{}, fmt.Errorf("storage: read configuration: %w", err)
+		s.log(ctx).WarnContext(ctx, "read storage integration configuration failed; returning the integration without it", "tenant_id", row.TenantID, "integration_id", row.ID, "err", err)
+		return Config{}, false
 	}
-	return configFromSecret(secret), nil
+	return configFromSecret(secret), true
 }

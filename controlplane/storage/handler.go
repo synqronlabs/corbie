@@ -33,10 +33,7 @@ func (h *Handler) CreateStorageIntegration(ctx context.Context, req *gen.CreateS
 	if err != nil {
 		return api.Fail[gen.CreateStorageIntegrationRes](ctx, h.errs, err), nil
 	}
-	out, err := h.view(ctx, row)
-	if err != nil {
-		return api.Fail[gen.CreateStorageIntegrationRes](ctx, h.errs, err), nil
-	}
+	out := h.view(ctx, row)
 	return &gen.StorageIntegrationHeaders{
 		Location: gen.NewOptString("/v1/tenants/" + string(params.Slug) + "/storage-integrations/" + row.ID.String()),
 		XTraceID: api.TraceID(ctx),
@@ -66,9 +63,7 @@ func (h *Handler) ListStorageIntegrations(ctx context.Context, params gen.ListSt
 	}
 	out := make([]gen.StorageIntegration, len(rows))
 	for i, row := range rows {
-		if out[i], err = h.view(ctx, row); err != nil {
-			return api.Fail[gen.ListStorageIntegrationsRes](ctx, h.errs, err), nil
-		}
+		out[i] = h.view(ctx, row)
 	}
 	res := &gen.ListStorageIntegrationsOKHeaders{XTraceID: api.TraceID(ctx), Response: out}
 	if tokens.Previous != "" {
@@ -93,10 +88,7 @@ func (h *Handler) GetStorageIntegration(ctx context.Context, params gen.GetStora
 	if err != nil {
 		return api.Fail[gen.GetStorageIntegrationRes](ctx, h.errs, err), nil
 	}
-	out, err := h.view(ctx, row)
-	if err != nil {
-		return api.Fail[gen.GetStorageIntegrationRes](ctx, h.errs, err), nil
-	}
+	out := h.view(ctx, row)
 	return &gen.GetStorageIntegrationByRefOKHeaders{XTraceID: api.TraceID(ctx), Response: out}, nil
 }
 
@@ -110,10 +102,7 @@ func (h *Handler) GetStorageIntegrationByRef(ctx context.Context, params gen.Get
 	if err != nil {
 		return api.Fail[gen.GetStorageIntegrationByRefRes](ctx, h.errs, err), nil
 	}
-	out, err := h.view(ctx, row)
-	if err != nil {
-		return api.Fail[gen.GetStorageIntegrationByRefRes](ctx, h.errs, err), nil
-	}
+	out := h.view(ctx, row)
 	return &gen.GetStorageIntegrationByRefOKHeaders{XTraceID: api.TraceID(ctx), Response: out}, nil
 }
 
@@ -127,10 +116,7 @@ func (h *Handler) UpdateStorageIntegration(ctx context.Context, req *gen.UpdateS
 	if err != nil {
 		return api.Fail[gen.UpdateStorageIntegrationRes](ctx, h.errs, err), nil
 	}
-	out, err := h.view(ctx, row)
-	if err != nil {
-		return api.Fail[gen.UpdateStorageIntegrationRes](ctx, h.errs, err), nil
-	}
+	out := h.view(ctx, row)
 	return &gen.GetStorageIntegrationByRefOKHeaders{XTraceID: api.TraceID(ctx), Response: out}, nil
 }
 
@@ -144,10 +130,7 @@ func (h *Handler) SetStorageIntegrationActive(ctx context.Context, req *gen.SetI
 	if err != nil {
 		return api.Fail[gen.SetStorageIntegrationActiveRes](ctx, h.errs, err), nil
 	}
-	out, err := h.view(ctx, row)
-	if err != nil {
-		return api.Fail[gen.SetStorageIntegrationActiveRes](ctx, h.errs, err), nil
-	}
+	out := h.view(ctx, row)
 	return &gen.GetStorageIntegrationByRefOKHeaders{XTraceID: api.TraceID(ctx), Response: out}, nil
 }
 
@@ -184,24 +167,31 @@ func input(req storageRequest) Input {
 	}
 }
 
-// view is the integration as the API shows it, with its configuration.
-func (h *Handler) view(ctx context.Context, row db.StorageIntegration) (gen.StorageIntegration, error) {
-	config, err := h.svc.Config(ctx, row)
-	if err != nil {
-		return gen.StorageIntegration{}, err
+// view is the integration as the API shows it, with its configuration when it can be read now.
+func (h *Handler) view(ctx context.Context, row db.StorageIntegration) gen.StorageIntegration {
+	out := toAPI(row)
+	if config, ok := h.svc.Config(ctx, row); ok {
+		withConfig(&out, row, config)
 	}
-	return toAPI(row, config), nil
+	return out
 }
 
 // toAPI is the integration as the API shows it: its configuration and access key ID as the client
 // wrote them, and of the secret key only whether it is set and its length.
-func toAPI(row db.StorageIntegration, config Config) gen.StorageIntegration {
+func toAPI(row db.StorageIntegration) gen.StorageIntegration {
 	return gen.StorageIntegration{
 		ID: row.ID, TenantID: row.TenantID, StorageRef: row.StorageRef,
 		DisplayName: row.DisplayName, IsActive: row.IsActive != nil && *row.IsActive,
 		CredentialsPresent: row.SecretPresent,
-		BucketName:         config.BucketName, Region: config.Region, EndpointURL: config.EndpointURL,
-		ForcePathStyle: config.ForcePathStyle, AccessKey: config.AccessKey,
-		SecretKey: gen.MaskedCredential{Present: row.SecretPresent, Length: config.SecretKeyLength},
 	}
+}
+
+// withConfig adds the integration's configuration to its API form.
+func withConfig(out *gen.StorageIntegration, row db.StorageIntegration, config Config) {
+	out.BucketName = gen.NewOptString(config.BucketName)
+	out.Region = gen.NewOptString(config.Region)
+	out.EndpointURL = gen.NewOptString(config.EndpointURL)
+	out.ForcePathStyle = gen.NewOptBool(config.ForcePathStyle)
+	out.AccessKey = gen.NewOptString(config.AccessKey)
+	out.SecretKey = gen.NewOptMaskedCredential(gen.MaskedCredential{Present: row.SecretPresent, Length: config.SecretKeyLength})
 }

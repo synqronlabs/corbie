@@ -34,6 +34,19 @@ func TestValidateAcceptsAnEmptyEndpoint(t *testing.T) {
 	assert.Equal(t, "  ", valid.config.EndpointURL, "a read returns the endpoint as written")
 }
 
+// TestValidateRefusesCredentialsInTheEndpoint keeps a password in the URL from being stored with
+// the configuration and returned by reads; credentials go in access_key and secret_key.
+func TestValidateRefusesCredentialsInTheEndpoint(t *testing.T) {
+	for _, endpoint := range []string{"https://user:pw@s3.example.com", "https://user@s3.example.com"} {
+		in := validInput()
+		in.EndpointURL = endpoint
+
+		_, err := in.validate()
+		require.Error(t, err, endpoint)
+		assert.Contains(t, err.Error(), "user information")
+	}
+}
+
 // TestValidateKeepsTheConfigurationAsWritten is what a read returns: every value byte for byte,
 // while the secret the archive worker connects with is normalized.
 func TestValidateKeepsTheConfigurationAsWritten(t *testing.T) {

@@ -5,7 +5,6 @@ package relay
 
 import (
 	"context"
-	"fmt"
 	"unicode/utf8"
 
 	"corbie.sh/secrets"
@@ -28,9 +27,11 @@ func configOf(host string, port int, username, password string) Config {
 }
 
 // storedConfig is the configuration the row keeps, and false for a row created before relays kept
-// it, until the scheduler's backfill fills it.
+// it, or whose credentials an older image replaced without it, until the scheduler's backfill
+// fills it.
 func storedConfig(row db.SmtpRelay) (Config, bool) {
-	if row.Host == nil || row.Port == nil || row.Username == nil || row.PasswordLength == nil {
+	if row.Host == nil || row.Port == nil || row.Username == nil || row.PasswordLength == nil ||
+		row.ConfigVaultPath == nil || *row.ConfigVaultPath != row.VaultPath {
 		return Config{}, false
 	}
 	return Config{
@@ -45,14 +46,20 @@ func configFromSecret(secret secrets.SMTPRelaySecret) Config {
 }
 
 // Config returns the relay's configuration: from its row, or from OpenBao for a row the backfill
-// has not reached yet.
-func (s *Service) Config(ctx context.Context, row db.SmtpRelay) (Config, error) {
+// has not reached yet. It reports false when the configuration cannot be read now, so one relay
+// never fails a read or a change that has already committed: a relay whose credentials were never
+// stored has nothing in OpenBao to read, and a failed read is logged.
+func (s *Service) Config(ctx context.Context, row db.SmtpRelay) (Config, bool) {
 	if config, ok := storedConfig(row); ok {
-		return config, nil
+		return config, true
+	}
+	if !row.SecretPresent {
+		return Config{}, false
 	}
 	secret, err := s.secrets.GetSMTPRelay(ctx, row.TenantID, row.VaultPath)
 	if err != nil {
-		return Config{}, fmt.Errorf("relay: read configuration: %w", err)
+		s.log(ctx).WarnContext(ctx, "read relay configuration failed; returning the relay without it", "tenant_id", row.TenantID, "relay_id", row.ID, "err", err)
+		return Config{}, false
 	}
-	return configFromSecret(secret), nil
+	return configFromSecret(secret), true
 }

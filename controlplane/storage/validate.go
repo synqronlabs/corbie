@@ -81,7 +81,7 @@ func (in Input) validate() (checked, error) {
 }
 
 // normalizeEndpointURL drops trailing slashes from the endpoint and, when it is set, requires an
-// absolute HTTP(S) URL without a query or fragment. An empty endpoint uses the AWS endpoint for the
+// absolute HTTP(S) URL without user information, a query, or a fragment. An empty endpoint uses the AWS endpoint for the
 // bucket's region.
 func normalizeEndpointURL(value string) (string, error) {
 	trimmed := strings.TrimRight(strings.TrimSpace(value), "/")
@@ -97,6 +97,10 @@ func normalizeEndpointURL(value string) (string, error) {
 		return "", invalidField("endpoint_url", "endpoint_url must use http or https")
 	case parsed.Host == "":
 		return "", invalidField("endpoint_url", "endpoint_url must include a host")
+	case parsed.User != nil:
+		// Credentials belong in access_key and secret_key, which OpenBao keeps; a URL's would be
+		// stored and returned with the configuration.
+		return "", invalidField("endpoint_url", "endpoint_url must not include user information")
 	case parsed.RawQuery != "" || parsed.Fragment != "":
 		return "", invalidField("endpoint_url", "endpoint_url must not include query or fragment")
 	}
