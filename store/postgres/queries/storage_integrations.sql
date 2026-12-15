@@ -45,8 +45,17 @@ ORDER BY lower(display_name) DESC, id DESC
 LIMIT sqlc.arg('limit');
 
 -- name: CreateStorageIntegration :one
-INSERT INTO storage_integrations (id, tenant_id, storage_ref, display_name, vault_path, is_active, secret_present)
-VALUES (sqlc.arg('id'), sqlc.arg('tenant_id'), sqlc.arg('storage_ref'), sqlc.arg('display_name'), sqlc.arg('vault_path'), FALSE, FALSE)
+-- The configuration is stored as the client wrote it; the row is not ready until its credentials
+-- are written.
+INSERT INTO storage_integrations (
+    id, tenant_id, storage_ref, display_name, vault_path, is_active, secret_present,
+    bucket_name, region, endpoint_url, force_path_style, access_key, secret_key_length
+)
+VALUES (
+    sqlc.arg('id'), sqlc.arg('tenant_id'), sqlc.arg('storage_ref'), sqlc.arg('display_name'), sqlc.arg('vault_path'), FALSE, FALSE,
+    sqlc.arg('bucket_name')::text, sqlc.arg('region')::text, sqlc.arg('endpoint_url')::text,
+    sqlc.arg('force_path_style')::boolean, sqlc.arg('access_key')::text, sqlc.arg('secret_key_length')::integer
+)
 RETURNING *;
 
 -- name: UpdateStorageIntegration :one
@@ -60,6 +69,9 @@ RETURNING *;
 UPDATE storage_integrations
 SET display_name = sqlc.arg('display_name'), vault_path = sqlc.arg('vault_path')
     , secret_present = TRUE, secret_updated_at = CURRENT_TIMESTAMP
+    , bucket_name = sqlc.arg('bucket_name')::text, region = sqlc.arg('region')::text
+    , endpoint_url = sqlc.arg('endpoint_url')::text, force_path_style = sqlc.arg('force_path_style')::boolean
+    , access_key = sqlc.arg('access_key')::text, secret_key_length = sqlc.arg('secret_key_length')::integer
 WHERE id = sqlc.arg('id') AND tenant_id = sqlc.arg('tenant_id')
 RETURNING *;
 
@@ -94,3 +106,20 @@ WHERE id = $1;
 DELETE FROM storage_integrations
 WHERE id = sqlc.arg('id') AND tenant_id = sqlc.arg('tenant_id')
 RETURNING *;
+
+-- name: ListStorageIntegrationsMissingConfig :many
+-- Rows created before the configuration was kept in Postgres, for the backfill.
+SELECT id, tenant_id, vault_path FROM storage_integrations
+WHERE bucket_name IS NULL AND secret_present
+ORDER BY id
+LIMIT sqlc.arg('limit');
+
+-- name: BackfillStorageIntegrationConfig :execrows
+-- Copies the configuration read from the credentials version the row still holds; a row that has
+-- moved on or was filled meanwhile is left alone.
+UPDATE storage_integrations
+SET bucket_name = sqlc.arg('bucket_name')::text, region = sqlc.arg('region')::text,
+    endpoint_url = sqlc.arg('endpoint_url')::text, force_path_style = sqlc.arg('force_path_style')::boolean,
+    access_key = sqlc.arg('access_key')::text, secret_key_length = sqlc.arg('secret_key_length')::integer
+WHERE id = sqlc.arg('id') AND tenant_id = sqlc.arg('tenant_id')
+  AND vault_path = sqlc.arg('vault_path') AND bucket_name IS NULL;

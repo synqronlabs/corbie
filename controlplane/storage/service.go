@@ -42,8 +42,9 @@ type Store interface {
 	EnqueueSecretCleanup(ctx context.Context, arg db.EnqueueSecretCleanupParams) error
 }
 
-// SecretStore keeps a storage integration's bucket settings and credentials. It is the only place
-// they are stored; *secrets.VaultTenantResourceSecretStore implements it.
+// SecretStore keeps a storage integration's bucket settings and credentials, normalized, for the
+// archive worker; the row keeps the settings as written for reads, and never the secret key.
+// *secrets.VaultTenantResourceSecretStore implements it.
 type SecretStore interface {
 	PutStorageIntegration(ctx context.Context, tenantID uuid.UUID, secretRef string, secret secrets.StorageIntegrationSecret) (string, error)
 	GetStorageIntegration(ctx context.Context, tenantID uuid.UUID, secretRef string) (secrets.StorageIntegrationSecret, error)
@@ -88,16 +89,22 @@ func (s *Service) Create(ctx context.Context, t tenant.Tenant, in CreateInput) (
 	if err != nil {
 		return db.StorageIntegration{}, err
 	}
-	displayName, secret, err := in.validate()
+	valid, err := in.validate()
 	if err != nil {
 		return db.StorageIntegration{}, err
 	}
 	id := uuid.New()
 	staging := versionPath(t.ID, id, uuid.New())
-	if err := s.insert(ctx, t, id, storageRef, displayName, staging); err != nil {
+	params := db.CreateStorageIntegrationParams{
+		ID: id, TenantID: t.ID, StorageRef: storageRef, DisplayName: valid.displayName, VaultPath: staging,
+		BucketName: valid.config.BucketName, Region: valid.config.Region, EndpointUrl: valid.config.EndpointURL,
+		ForcePathStyle: valid.config.ForcePathStyle, AccessKey: valid.config.AccessKey,
+		SecretKeyLength: api.Int32(valid.config.SecretKeyLength),
+	}
+	if err := s.insert(ctx, t, params); err != nil {
 		return db.StorageIntegration{}, err
 	}
-	secretRef, err := s.secrets.PutStorageIntegration(ctx, t.ID, staging, secret)
+	secretRef, err := s.secrets.PutStorageIntegration(ctx, t.ID, staging, valid.secret)
 	if err != nil {
 		s.discard(ctx, t.ID, id, "")
 		return db.StorageIntegration{}, fmt.Errorf("storage: write credentials: %w", err)
@@ -111,7 +118,7 @@ func (s *Service) Create(ctx context.Context, t tenant.Tenant, in CreateInput) (
 }
 
 // insert creates the row and schedules the cleanup of the path its secret will be written to.
-func (s *Service) insert(ctx context.Context, t tenant.Tenant, id uuid.UUID, storageRef, displayName, staging string) error {
+func (s *Service) insert(ctx context.Context, t tenant.Tenant, params db.CreateStorageIntegrationParams) error {
 	err := s.tx.RunInTx(ctx, func(q db.Querier) error {
 		if _, err := q.LockTenantForStorageIntegrationCreate(ctx, t.ID); err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
@@ -122,15 +129,13 @@ func (s *Service) insert(ctx context.Context, t tenant.Tenant, id uuid.UUID, sto
 		if err := requireQuota(ctx, q, t.ID); err != nil {
 			return err
 		}
-		if _, err := q.CreateStorageIntegration(ctx, db.CreateStorageIntegrationParams{
-			ID: id, TenantID: t.ID, StorageRef: storageRef, DisplayName: displayName, VaultPath: staging,
-		}); err != nil {
+		if _, err := q.CreateStorageIntegration(ctx, params); err != nil {
 			if api.IsUniqueViolation(err) {
 				return ErrAlreadyExists
 			}
 			return fmt.Errorf("storage: insert: %w", err)
 		}
-		return scheduleCleanup(ctx, q, staging, time.Now().UTC().Add(stagedSecretCleanupDelay))
+		return scheduleCleanup(ctx, q, params.VaultPath, time.Now().UTC().Add(stagedSecretCleanupDelay))
 	})
 	return err
 }
@@ -203,7 +208,7 @@ func (s *Service) Update(ctx context.Context, t tenant.Tenant, id uuid.UUID, in 
 	if _, err := s.Get(ctx, t, id); err != nil {
 		return db.StorageIntegration{}, err
 	}
-	displayName, secret, err := in.validate()
+	valid, err := in.validate()
 	if err != nil {
 		return db.StorageIntegration{}, err
 	}
@@ -211,11 +216,11 @@ func (s *Service) Update(ctx context.Context, t tenant.Tenant, id uuid.UUID, in 
 	if err := s.stage(ctx, staging); err != nil {
 		return db.StorageIntegration{}, err
 	}
-	secretRef, err := s.secrets.PutStorageIntegration(ctx, t.ID, staging, secret)
+	secretRef, err := s.secrets.PutStorageIntegration(ctx, t.ID, staging, valid.secret)
 	if err != nil {
 		return db.StorageIntegration{}, fmt.Errorf("storage: write credentials: %w", err)
 	}
-	updated, err := s.replace(ctx, t, id, displayName, staging, secretRef)
+	updated, err := s.replace(ctx, t, id, valid, staging, secretRef)
 	if err != nil {
 		s.deleteSecret(ctx, t.ID, id, secretRef)
 		return db.StorageIntegration{}, err
@@ -228,9 +233,9 @@ func (s *Service) stage(ctx context.Context, path string) error {
 	return scheduleCleanup(ctx, s.store, path, time.Now().UTC().Add(stagedSecretCleanupDelay))
 }
 
-// replace moves the row to the new secret and queues the old path for removal, with the row locked
-// so a concurrent delete cannot lose the old path.
-func (s *Service) replace(ctx context.Context, t tenant.Tenant, id uuid.UUID, displayName, staging, secretRef string) (db.StorageIntegration, error) {
+// replace moves the row to the new secret and its configuration and queues the old path for
+// removal, with the row locked so a concurrent delete cannot lose the old path.
+func (s *Service) replace(ctx context.Context, t tenant.Tenant, id uuid.UUID, in checked, staging, secretRef string) (db.StorageIntegration, error) {
 	var updated db.StorageIntegration
 	err := s.tx.RunInTx(ctx, func(q db.Querier) error {
 		current, err := q.GetStorageIntegrationByTenantForUpdate(ctx, db.GetStorageIntegrationByTenantForUpdateParams{ID: id, TenantID: t.ID})
@@ -241,7 +246,10 @@ func (s *Service) replace(ctx context.Context, t tenant.Tenant, id uuid.UUID, di
 			return fmt.Errorf("storage: lock: %w", err)
 		}
 		row, err := q.UpdateStorageIntegrationByTenant(ctx, db.UpdateStorageIntegrationByTenantParams{
-			DisplayName: displayName, VaultPath: secretRef, ID: id, TenantID: t.ID,
+			DisplayName: in.displayName, VaultPath: secretRef, ID: id, TenantID: t.ID,
+			BucketName: in.config.BucketName, Region: in.config.Region, EndpointUrl: in.config.EndpointURL,
+			ForcePathStyle: in.config.ForcePathStyle, AccessKey: in.config.AccessKey,
+			SecretKeyLength: api.Int32(in.config.SecretKeyLength),
 		})
 		if err != nil {
 			return fmt.Errorf("storage: update: %w", err)

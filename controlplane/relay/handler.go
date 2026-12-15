@@ -34,10 +34,14 @@ func (h *Handler) CreateSMTPRelay(ctx context.Context, req *gen.CreateSMTPRelayR
 	if err != nil {
 		return api.Fail[gen.CreateSMTPRelayRes](ctx, h.errs, err), nil
 	}
+	out, err := h.view(ctx, relay)
+	if err != nil {
+		return api.Fail[gen.CreateSMTPRelayRes](ctx, h.errs, err), nil
+	}
 	return &gen.SMTPRelayHeaders{
 		Location: gen.NewOptString("/v1/tenants/" + string(params.Slug) + "/smtp-relays/" + relay.ID.String()),
 		XTraceID: api.TraceID(ctx),
-		Response: toAPI(relay),
+		Response: out,
 	}, nil
 }
 
@@ -63,7 +67,9 @@ func (h *Handler) ListSMTPRelays(ctx context.Context, params gen.ListSMTPRelaysP
 	}
 	out := make([]gen.SMTPRelay, len(rows))
 	for i, row := range rows {
-		out[i] = toAPI(row)
+		if out[i], err = h.view(ctx, row); err != nil {
+			return api.Fail[gen.ListSMTPRelaysRes](ctx, h.errs, err), nil
+		}
 	}
 	res := &gen.ListSMTPRelaysOKHeaders{XTraceID: api.TraceID(ctx), Response: out}
 	if tokens.Previous != "" {
@@ -88,7 +94,11 @@ func (h *Handler) GetSMTPRelay(ctx context.Context, params gen.GetSMTPRelayParam
 	if err != nil {
 		return api.Fail[gen.GetSMTPRelayRes](ctx, h.errs, err), nil
 	}
-	return &gen.GetSMTPRelayByRefOKHeaders{XTraceID: api.TraceID(ctx), Response: toAPI(relay)}, nil
+	out, err := h.view(ctx, relay)
+	if err != nil {
+		return api.Fail[gen.GetSMTPRelayRes](ctx, h.errs, err), nil
+	}
+	return &gen.GetSMTPRelayByRefOKHeaders{XTraceID: api.TraceID(ctx), Response: out}, nil
 }
 
 // GetSMTPRelayByRef returns the workspace's relay by the reference a routing script names.
@@ -101,7 +111,11 @@ func (h *Handler) GetSMTPRelayByRef(ctx context.Context, params gen.GetSMTPRelay
 	if err != nil {
 		return api.Fail[gen.GetSMTPRelayByRefRes](ctx, h.errs, err), nil
 	}
-	return &gen.GetSMTPRelayByRefOKHeaders{XTraceID: api.TraceID(ctx), Response: toAPI(relay)}, nil
+	out, err := h.view(ctx, relay)
+	if err != nil {
+		return api.Fail[gen.GetSMTPRelayByRefRes](ctx, h.errs, err), nil
+	}
+	return &gen.GetSMTPRelayByRefOKHeaders{XTraceID: api.TraceID(ctx), Response: out}, nil
 }
 
 // UpdateSMTPRelay replaces the relay's configuration and credentials.
@@ -117,7 +131,11 @@ func (h *Handler) UpdateSMTPRelay(ctx context.Context, req *gen.UpdateSMTPRelayR
 	if err != nil {
 		return api.Fail[gen.UpdateSMTPRelayRes](ctx, h.errs, err), nil
 	}
-	return &gen.GetSMTPRelayByRefOKHeaders{XTraceID: api.TraceID(ctx), Response: toAPI(relay)}, nil
+	out, err := h.view(ctx, relay)
+	if err != nil {
+		return api.Fail[gen.UpdateSMTPRelayRes](ctx, h.errs, err), nil
+	}
+	return &gen.GetSMTPRelayByRefOKHeaders{XTraceID: api.TraceID(ctx), Response: out}, nil
 }
 
 // SetSMTPRelayActive turns the relay on or off.
@@ -130,7 +148,11 @@ func (h *Handler) SetSMTPRelayActive(ctx context.Context, req *gen.SetIntegratio
 	if err != nil {
 		return api.Fail[gen.SetSMTPRelayActiveRes](ctx, h.errs, err), nil
 	}
-	return &gen.GetSMTPRelayByRefOKHeaders{XTraceID: api.TraceID(ctx), Response: toAPI(relay)}, nil
+	out, err := h.view(ctx, relay)
+	if err != nil {
+		return api.Fail[gen.SetSMTPRelayActiveRes](ctx, h.errs, err), nil
+	}
+	return &gen.GetSMTPRelayByRefOKHeaders{XTraceID: api.TraceID(ctx), Response: out}, nil
 }
 
 // DeleteSMTPRelay removes the workspace's relay.
@@ -145,12 +167,24 @@ func (h *Handler) DeleteSMTPRelay(ctx context.Context, params gen.DeleteSMTPRela
 	return &gen.DeleteSMTPRelayNoContent{XTraceID: api.TraceID(ctx)}, nil
 }
 
-// toAPI is the relay as the API shows it. It never carries the endpoint or the credentials: those
-// are read only by the edge agents, one delivery at a time.
-func toAPI(row db.SmtpRelay) gen.SMTPRelay {
+// view is the relay as the API shows it, with its configuration.
+func (h *Handler) view(ctx context.Context, row db.SmtpRelay) (gen.SMTPRelay, error) {
+	config, err := h.svc.Config(ctx, row)
+	if err != nil {
+		return gen.SMTPRelay{}, err
+	}
+	return toAPI(row, config), nil
+}
+
+// toAPI is the relay as the API shows it: its configuration as the client wrote it, and of the
+// password only whether it is set and its length. The password itself is read only by the edge
+// agents, one delivery at a time.
+func toAPI(row db.SmtpRelay, config Config) gen.SMTPRelay {
 	return gen.SMTPRelay{
 		ID: row.ID, TenantID: row.TenantID, RelayRef: row.RelayRef,
 		DisplayName: row.DisplayName, IsActive: row.IsActive != nil && *row.IsActive,
 		CredentialsPresent: row.SecretPresent,
+		Host:               config.Host, Port: config.Port, Username: config.Username,
+		Password: gen.MaskedCredential{Present: row.SecretPresent, Length: config.PasswordLength},
 	}
 }

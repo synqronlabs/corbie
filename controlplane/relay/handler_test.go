@@ -85,17 +85,19 @@ func TestCreateSMTPRelayReportsAValidationFailure(t *testing.T) {
 	assert.Equal(t, gen.NewOptString("/password"), unprocessable.Response.Errors[0].Pointer)
 }
 
-// TestToAPINeverCarriesTheEndpointOrCredentials is the API surface's promise: a relay's host, port,
-// username, and password never leave the platform through the control plane.
-func TestToAPINeverCarriesTheEndpointOrCredentials(t *testing.T) {
+// TestToAPIMasksThePassword is the API surface's promise: a relay's configuration is shown as
+// written, and of its password only whether it is set and its length.
+func TestToAPIMasksThePassword(t *testing.T) {
 	active := true
 	shown := toAPI(db.SmtpRelay{
 		ID: uuid.New(), TenantID: uuid.New(), RelayRef: "provider-primary", DisplayName: "Primary relay",
 		VaultPath: "tenants/t/resources/smtp-relays/r/versions/v", IsActive: &active, SecretPresent: true,
-	})
+	}, Config{Host: " smtp.provider.example", Port: 587, Username: "workspace-1", PasswordLength: 13})
 
 	assert.Equal(t, gen.SMTPRelay{
 		ID: shown.ID, TenantID: shown.TenantID, RelayRef: "provider-primary", DisplayName: "Primary relay",
 		IsActive: true, CredentialsPresent: true,
+		Host: " smtp.provider.example", Port: 587, Username: "workspace-1",
+		Password: gen.MaskedCredential{Present: true, Length: 13},
 	}, shown)
 }

@@ -113,6 +113,9 @@ type Options struct {
 	// DKIMRotationInterval is how old a domain's active DKIM key gets before the scheduler rotates
 	// it; zero takes config.DefaultDKIMRotationIntervalDays.
 	DKIMRotationInterval time.Duration
+	// IntegrationSecrets reads relay and storage-integration secrets for the configuration
+	// backfill. A nil reader leaves the backfill off.
+	IntegrationSecrets integrationSecretReader
 }
 
 // Service reconciles external state via workflow drivers: it polls durable
@@ -246,6 +249,9 @@ func (s *Service) registerDrivers(opts Options, logger *slog.Logger) {
 	s.registerDriver(newWarmupRestartDriver(logger, opts.Queries))
 	if opts.SecretCleanup != nil {
 		s.registerDriver(newSecretCleanupDriver(logger, opts.Queries, opts.SecretCleanup))
+	}
+	if opts.IntegrationSecrets != nil {
+		s.registerDriver(newIntegrationConfigBackfillDriver(logger, opts.Queries, opts.IntegrationSecrets))
 	}
 }
 
