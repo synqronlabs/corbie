@@ -89,7 +89,11 @@ swaks --server 127.0.0.1:2587 --tls \
   --header 'Subject: local golden path' --body 'hello'
 ```
 
-The same submission over HTTPS. The submission certificate is self-signed in `.state`:
+The same submission over HTTPS. The submission certificate is self-signed in `.state`. A cluster
+created before the HTTPS endpoint existed does not publish host port 2443, because `make dev-up`
+reuses an existing cluster; add the port with
+`k3d cluster edit corbie-local --port-add 2443:2443@loadbalancer`, or recreate the cluster with
+`make dev-down && make dev-up`:
 
 ```sh
 source deploy/local/.state/env

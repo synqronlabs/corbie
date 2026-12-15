@@ -16,6 +16,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"math/big"
 	"net"
 	"net/http"
@@ -24,6 +25,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -40,9 +42,9 @@ type httpsResult struct {
 	body   map[string]any
 }
 
-func postHTTPSMessage(t *testing.T, address string, opts DevelopmentOptions, query url.Values, message io.Reader, mutate func(*http.Request)) httpsResult {
+func postHTTPSMessage(t *testing.T, endpoint *pipeListener, opts DevelopmentOptions, query url.Values, message io.Reader, mutate func(*http.Request)) httpsResult {
 	t.Helper()
-	target := url.URL{Scheme: "https", Host: address, Path: messagesPath, RawQuery: query.Encode()}
+	target := url.URL{Scheme: "https", Host: "submission.example.test", Path: messagesPath, RawQuery: query.Encode()}
 	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, target.String(), message)
 	require.NoError(t, err)
 	req.Header.Set("Content-Type", "message/rfc822")
@@ -50,7 +52,7 @@ func postHTTPSMessage(t *testing.T, address string, opts DevelopmentOptions, que
 	if mutate != nil {
 		mutate(req)
 	}
-	resp, err := httpsTestClient().Do(req)
+	resp, err := httpsTestClient(endpoint).Do(req)
 	require.NoError(t, err)
 	defer func() { _ = resp.Body.Close() }()
 	var body map[string]any
@@ -58,10 +60,19 @@ func postHTTPSMessage(t *testing.T, address string, opts DevelopmentOptions, que
 	return httpsResult{status: resp.StatusCode, header: resp.Header, body: body}
 }
 
-func httpsTestClient() *http.Client {
+// httpsTestClient reaches the endpoint over in-memory connections that report a loopback client
+// address, so the tests open no socket.
+func httpsTestClient(endpoint *pipeListener) *http.Client {
+	client := &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 40000}
 	return &http.Client{
-		Timeout:   30 * time.Second,
-		Transport: &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}, ForceAttemptHTTP2: true},
+		Timeout: 30 * time.Second,
+		Transport: &http.Transport{
+			TLSClientConfig:   &tls.Config{InsecureSkipVerify: true},
+			ForceAttemptHTTP2: true,
+			DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+				return endpoint.dial(ctx, client)
+			},
+		},
 	}
 }
 
@@ -86,7 +97,7 @@ func startHTTPSDevelopment(t *testing.T, sourceAbuse *sourceAbuseControls) (e2eS
 func TestHTTPSSubmissionAcceptsRawMessage(t *testing.T) {
 	server, options := startHTTPSDevelopment(t, nil)
 
-	result := postHTTPSMessage(t, server.httpsAddress, options, envelope("sender@example.test", "recipient@example.test"),
+	result := postHTTPSMessage(t, server.https, options, envelope("sender@example.test", "recipient@example.test"),
 		strings.NewReader(lfMessage("HTTPS accept", "", "hello over https")), nil)
 
 	require.Equal(t, http.StatusAccepted, result.status, result.body)
@@ -158,7 +169,7 @@ func TestHTTPSSubmissionRefusals(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			result := postHTTPSMessage(t, server.httpsAddress, options, tt.query, strings.NewReader(tt.message), tt.mutate)
+			result := postHTTPSMessage(t, server.https, options, tt.query, strings.NewReader(tt.message), tt.mutate)
 			assert.Equal(t, tt.status, result.status, result.body)
 			assert.Equal(t, tt.code, result.body["code"])
 			if tt.smtpCode == 0 {
@@ -180,7 +191,7 @@ func TestHTTPSSubmissionRateLimitedSourceIsRetryable(t *testing.T) {
 	server, options := startHTTPSDevelopment(t, controls)
 	require.NoError(t, controls.authLocks.Lock(context.Background(), sourceAbuseKey("127.0.0.1", "auth_lock"), time.Minute))
 
-	result := postHTTPSMessage(t, server.httpsAddress, options, envelope("sender@example.test", "recipient@example.test"),
+	result := postHTTPSMessage(t, server.https, options, envelope("sender@example.test", "recipient@example.test"),
 		strings.NewReader(lfMessage("HTTPS locked", "", "body")), nil)
 
 	assert.Equal(t, http.StatusTooManyRequests, result.status, result.body)
@@ -202,31 +213,34 @@ func (r failingReader) Read(p []byte) (int, error) {
 }
 
 func TestSendDataNeverEndsDataWhenTheBodyFails(t *testing.T) {
-	serverConn, clientConn := net.Pipe()
-	received := make(chan string, 1)
-	go func() {
-		defer func() { _ = serverConn.Close() }()
-		reader := bufio.NewReader(serverConn)
-		line, _ := reader.ReadString('\n')
-		if line != "DATA\r\n" {
-			received <- "unexpected command " + line
-			return
-		}
-		_, _ = io.WriteString(serverConn, "354 go ahead\r\n")
-		rest, _ := io.ReadAll(reader)
-		received <- string(rest)
-	}()
+	synctest.Test(t, func(t *testing.T) {
+		serverConn, clientConn := net.Pipe()
+		t.Cleanup(func() { _ = clientConn.Close() })
+		received := make(chan string, 1)
+		go func() {
+			defer func() { _ = serverConn.Close() }()
+			reader := bufio.NewReader(serverConn)
+			line, _ := reader.ReadString('\n')
+			if line != "DATA\r\n" {
+				received <- "unexpected command " + line
+				return
+			}
+			_, _ = io.WriteString(serverConn, "354 go ahead\r\n")
+			rest, _ := io.ReadAll(reader)
+			received <- string(rest)
+		}()
 
-	text := textproto.NewConn(clientConn)
-	// Larger than the write buffer, so part of the body does reach the server.
-	partial := "Subject: x\r\n\r\n" + strings.Repeat("partial\r\n", 8192)
-	_, err := sendData(text, failingReader{prefix: strings.NewReader(partial)})
-	require.ErrorIs(t, err, errBodyRead)
-	require.NoError(t, clientConn.Close())
+		text := textproto.NewConn(clientConn)
+		// Larger than the write buffer, so part of the body does reach the server.
+		partial := "Subject: x\r\n\r\n" + strings.Repeat("partial\r\n", 8192)
+		_, err := sendData(text, failingReader{prefix: strings.NewReader(partial)})
+		require.ErrorIs(t, err, errBodyRead)
+		require.NoError(t, clientConn.Close())
 
-	data := <-received
-	assert.Contains(t, data, "partial")
-	assert.NotContains(t, data, "\r\n.\r\n", "a failed body must never be terminated")
+		data := <-received
+		assert.Contains(t, data, "partial")
+		assert.NotContains(t, data, "\r\n.\r\n", "a failed body must never be terminated")
+	})
 }
 
 func TestProblemForReply(t *testing.T) {
@@ -280,31 +294,31 @@ func selfSigned(t *testing.T, host string) tls.Certificate {
 	return tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key, Leaf: leaf}
 }
 
-// handshake runs a TLS handshake between server and client over loopback TCP. net.Pipe is
-// unbuffered, and a TLS 1.3 server writes after its client has finished reading, so a pipe would
-// block; the timeout keeps a failure from hanging the test.
+// handshake runs a TLS handshake between server and client over an in-memory pipe, inside a
+// synctest bubble. net.Pipe is unbuffered, so a side that fails verification can block writing its
+// alert while the other is still writing; the deadline ends that at once on the bubble's clock.
+// The bubble's clock starts in 2000, so the client verifies at the real time instead.
 func handshake(t *testing.T, server, client *tls.Config) error {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	listener, err := (&net.ListenConfig{}).Listen(ctx, "tcp", "127.0.0.1:0")
-	require.NoError(t, err)
-	defer func() { _ = listener.Close() }()
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		conn, err := listener.Accept()
-		if err != nil {
-			return
-		}
-		defer func() { _ = conn.Close() }()
-		_ = tls.Server(conn, server).HandshakeContext(ctx)
-	}()
-	conn, err := (&net.Dialer{}).DialContext(ctx, "tcp", listener.Addr().String())
-	require.NoError(t, err)
-	err = tls.Client(conn, client).HandshakeContext(ctx)
-	_ = conn.Close()
-	<-done
+	now := time.Now()
+	client = client.Clone()
+	client.Time = func() time.Time { return now }
+	var err error
+	synctest.Test(t, func(t *testing.T) {
+		serverConn, clientConn := net.Pipe()
+		deadline := time.Now().Add(10 * time.Second)
+		require.NoError(t, serverConn.SetDeadline(deadline))
+		require.NoError(t, clientConn.SetDeadline(deadline))
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			defer func() { _ = serverConn.Close() }()
+			_ = tls.Server(serverConn, server).HandshakeContext(t.Context())
+		}()
+		err = tls.Client(clientConn, client).HandshakeContext(t.Context())
+		_ = clientConn.Close()
+		<-done
+	})
 	return err
 }
 
@@ -337,4 +351,90 @@ func TestPipeClientTLSUsesANameTheCertificateCovers(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "smtp.example.test", client.ServerName)
 	require.NoError(t, handshake(t, server, client))
+}
+
+// bubbleEndpoint serves an HTTPS endpoint, with no SMTP server behind it, on an in-memory listener
+// inside the caller's synctest bubble, and reports when serve returns.
+func bubbleEndpoint(t *testing.T, certificate tls.Certificate) (*pipeListener, context.CancelFunc, <-chan error) {
+	t.Helper()
+	endpoint := newHTTPSEndpoint(slog.New(slog.DiscardHandler), "submit.example.test",
+		&tls.Config{MinVersion: tls.VersionTLS12, Certificates: []tls.Certificate{certificate}})
+	listener := newPipeListener()
+	ctx, cancel := context.WithCancel(t.Context())
+	served := make(chan error, 1)
+	go func() { served <- endpoint.serve(ctx, listener) }()
+	return listener, cancel, served
+}
+
+func TestHTTPSServeWaitsForInFlightSubmissions(t *testing.T) {
+	certificate := selfSigned(t, "submit.example.test")
+	synctest.Test(t, func(t *testing.T) {
+		listener, stop, served := bubbleEndpoint(t, certificate)
+		// Nothing accepts the relay, so the submission stays in flight until it is cut off.
+		go func() {
+			_ = postHTTPSMessageNoCheck(t.Context(), listener, envelope("sender@example.test", "recipient@example.test"))
+		}()
+		synctest.Wait()
+
+		stop()
+		synctest.Wait()
+		select {
+		case err := <-served:
+			t.Fatalf("serve returned while a submission was in flight: %v", err)
+		default:
+		}
+
+		time.Sleep(httpsShutdownTimeout)
+		synctest.Wait()
+		select {
+		case err := <-served:
+			require.NoError(t, err)
+		default:
+			t.Fatal("serve did not return once the drain deadline closed the remaining connections")
+		}
+	})
+}
+
+// postHTTPSMessageNoCheck sends a submission and returns its error, for a request a test expects
+// to be cut off.
+func postHTTPSMessageNoCheck(ctx context.Context, endpoint *pipeListener, query url.Values) error {
+	target := url.URL{Scheme: "https", Host: "submission.example.test", Path: messagesPath, RawQuery: query.Encode()}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, target.String(), strings.NewReader(lfMessage("in flight", "", "body")))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "message/rfc822")
+	req.SetBasicAuth("user", "password")
+	resp, err := httpsTestClient(endpoint).Do(req)
+	if err != nil {
+		return err
+	}
+	return resp.Body.Close()
+}
+
+func TestHTTPSRefusalBoundsTheDrainOfAStalledBody(t *testing.T) {
+	certificate := selfSigned(t, "submit.example.test")
+	synctest.Test(t, func(t *testing.T) {
+		listener, stop, served := bubbleEndpoint(t, certificate)
+		defer func() { stop(); assert.NoError(t, <-served) }()
+		raw, err := listener.dial(t.Context(), &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 40000})
+		require.NoError(t, err)
+		conn := tls.Client(raw, &tls.Config{InsecureSkipVerify: true, NextProtos: []string{"http/1.1"}})
+		defer func() { _ = conn.Close() }()
+
+		// No credentials, and a body that is announced but never sent.
+		_, err = io.WriteString(conn, "POST "+messagesPath+" HTTP/1.1\r\nHost: submission.example.test\r\n"+
+			"Content-Type: message/rfc822\r\nContent-Length: 100\r\n\r\n")
+		require.NoError(t, err)
+		reader := bufio.NewReader(conn)
+		resp, err := http.ReadResponse(reader, nil)
+		require.NoError(t, err)
+		defer func() { _ = resp.Body.Close() }()
+		assert.Equal(t, http.StatusUnauthorized, resp.StatusCode)
+		_, _ = io.Copy(io.Discard, resp.Body)
+
+		// The server gives up on the unsent body after the drain bound and closes the connection.
+		_, err = reader.ReadByte()
+		require.ErrorIs(t, err, io.EOF)
+	})
 }

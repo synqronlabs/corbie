@@ -31,6 +31,12 @@ const (
 	httpsRetryAfterSeconds = 60
 	// httpsShutdownTimeout bounds how long in-flight submissions may finish after shutdown begins.
 	httpsShutdownTimeout = 30 * time.Second
+	// httpsBodyTimeout bounds reading one request's body. It matches the SMTP server's own bound on
+	// DATA, so an upload the server would accept is never cut short here.
+	httpsBodyTimeout = 10 * time.Minute
+	// httpsRefusalDrainTimeout bounds how long a refused request's unread body is drained so the
+	// connection can be reused. A client that stops sending loses only its connection.
+	httpsRefusalDrainTimeout = 5 * time.Second
 )
 
 // httpsEndpoint accepts a raw RFC 5322 message over HTTPS for clients that cannot speak SMTP. Each
@@ -66,7 +72,9 @@ func (h *httpsEndpoint) handler() http.Handler {
 	return mux
 }
 
-// serve answers HTTPS on listener until ctx ends, then lets in-flight submissions finish.
+// serve answers HTTPS on listener until ctx ends, then lets in-flight submissions finish and
+// returns only once they have, so the relay they use stays open until then. Connections still open
+// when the drain deadline passes are closed.
 func (h *httpsEndpoint) serve(ctx context.Context, listener net.Listener) error {
 	server := &http.Server{
 		Handler:           h.handler(),
@@ -76,15 +84,21 @@ func (h *httpsEndpoint) serve(ctx context.Context, listener net.Listener) error 
 		ErrorLog:          slog.NewLogLogger(h.logger.Handler(), slog.LevelWarn),
 		BaseContext:       func(net.Listener) context.Context { return context.WithoutCancel(ctx) },
 	}
+	drained := make(chan struct{})
 	stop := context.AfterFunc(ctx, func() {
+		defer close(drained)
 		shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), httpsShutdownTimeout)
 		defer cancel()
 		if err := server.Shutdown(shutdownCtx); err != nil {
-			h.logger.Warn("https submission shutdown did not finish in time", "err", err)
+			h.logger.Warn("https submission shutdown did not finish in time; closing the remaining connections", "err", err)
+			_ = server.Close()
 		}
 	})
-	defer stop()
 	err := server.ServeTLS(listener, "", "")
+	if !stop() {
+		// Shutdown has begun, which is also what ended ServeTLS: wait for it to drain.
+		<-drained
+	}
 	if errors.Is(err, http.ErrServerClosed) {
 		return nil
 	}
@@ -99,23 +113,31 @@ func (h *httpsEndpoint) submit(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// answer relays the request and writes the server's decision.
+// answer relays the request and writes the server's decision. Reading the body is bounded as the
+// SMTP server bounds DATA, and a refusal bounds the drain of whatever body is left unread, so a
+// client that stops sending cannot hold the connection.
 func (h *httpsEndpoint) answer(w http.ResponseWriter, r *http.Request) error {
+	controller := http.NewResponseController(w)
+	_ = controller.SetReadDeadline(time.Now().Add(httpsBodyTimeout))
+	refuse := func(problem httpProblem) error {
+		_ = controller.SetReadDeadline(time.Now().Add(httpsRefusalDrainTimeout))
+		return writeProblem(w, problem)
+	}
 	req, problem := parseSubmission(r)
 	if problem != nil {
-		return writeProblem(w, *problem)
+		return refuse(*problem)
 	}
 	reply, err := h.relay(r.Context(), req)
 	if err != nil {
 		if errors.Is(err, errBodyRead) || r.Context().Err() != nil {
 			// The client stopped sending or went away; nothing was accepted.
-			return writeProblem(w, httpProblem{status: http.StatusBadRequest, code: "incomplete_body", detail: "the request body ended before it was read in full; nothing was accepted"})
+			return refuse(httpProblem{status: http.StatusBadRequest, code: "incomplete_body", detail: "the request body ended before it was read in full; nothing was accepted"})
 		}
 		telemetry.LoggerWithTrace(h.logger, r.Context()).Error("https submission session failed; the client may retry", "err", err)
-		return writeProblem(w, httpProblem{status: http.StatusServiceUnavailable, code: "submission_unavailable", detail: "the message was not accepted; retry later", retry: true})
+		return refuse(httpProblem{status: http.StatusServiceUnavailable, code: "submission_unavailable", detail: "the message was not accepted; retry later", retry: true})
 	}
 	if reply.code != 250 {
-		return writeProblem(w, problemForReply(reply))
+		return refuse(problemForReply(reply))
 	}
 	writeJSONHeaders(w, http.StatusAccepted)
 	if err := json.NewEncoder(w).Encode(acceptedResponse{MessageRef: messageRefFromReply(reply.message)}); err != nil {

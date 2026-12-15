@@ -141,7 +141,7 @@ curl "https://@@SMTP_SUBMISSION_HOST@@/v1/messages?from=receipts@acme.com&to=ale
 - **The body is the whole RFC 5322 message**, headers and all, exactly what an SMTP client sends after `DATA`. Line endings may be CRLF or bare LF; Corbie stores CRLF. Encode binary attachments as base64, as every MIME library does by default: `BINARYMIME` is SMTP-only.
 - **The envelope is in the query string.** `from` is the `MAIL FROM` address and is required; leave it empty (`from=`) for a null sender. Repeat `to` once per envelope recipient. `Bcc:` headers in the message are merged into the envelope and stripped, as over SMTP.
 - **Authenticate with HTTP Basic** using the same listener credential as `AUTH PLAIN`: the credential's `username` and `secret`.
-- **The request becomes one SMTP session.** It is authenticated, rate-limited, routed, signed, and accepted exactly as on port 587, and every rule in [Validation & Canonicalization](#validation--canonicalization) applies, including the size and recipient limits. Corbie answers only once the message is accepted or refused, so a response can take as long as the upload.
+- **The request becomes one SMTP session.** It is authenticated, rate-limited, routed, signed, and accepted exactly as on port 587, and every rule in [Validation & Canonicalization](#validation--canonicalization) applies, including the size and recipient limits. Corbie answers only once the message is accepted or refused, so a response can take as long as the upload. The upload must finish within ten minutes, the bound SMTP puts on `DATA`.
 
 A `202` means what a final `250` means: the message is durably queued.
 
@@ -149,7 +149,7 @@ A `202` means what a final `250` means: the message is durably queued.
 { "message_ref": "0194f3a2-5c1d-7e00-8a11-2b3c4d5e6f70" }
 ```
 
-Any other status is a refusal, and nothing was queued. When Corbie's mail server made the decision, `smtp` carries its reply:
+Any other status is a refusal. A permanent refusal queued nothing. A temporary one (`429` or `503`) can follow a partial publication: a multi-recipient message can have some recipients' tasks queued before a later publication fails, as over SMTP. When Corbie's mail server made the decision, `smtp` carries its reply:
 
 ```json
 {
@@ -170,7 +170,7 @@ Any other status is a refusal, and nothing was queued. When Corbie's mail server
 | `429` | `rate_limited` | Yes, after `Retry-After` seconds. |
 | `503` | `temporarily_refused`, `submission_unavailable` | Yes, after `Retry-After` seconds. |
 
-Retry a `429` or `503` with the same request. To make that retry safe, set a deterministic `Message-ID` header, exactly as described in [Idempotent retries](#idempotent-retries--best-effort-message-id-deduplication) below.
+Retry a `429` or `503` with the same request. To make that retry safe, and to keep it from queuing a recipient twice after a partial publication, set a deterministic `Message-ID` header, exactly as described in [Idempotent retries](#idempotent-retries--best-effort-message-id-deduplication) below.
 
 ## Handling SMTP reply codes from Submission
 
