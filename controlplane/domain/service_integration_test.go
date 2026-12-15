@@ -95,6 +95,14 @@ func (f fixture) jobs(t *testing.T, jobType string) int {
 	return n
 }
 
+// routes counts the inbound routes for a domain name, whatever their verification status.
+func (f fixture) routes(t *testing.T, domainName string) int {
+	t.Helper()
+	var n int
+	require.NoError(t, f.pool.QueryRow(context.Background(), `SELECT count(*) FROM inbound_routes WHERE domain_name = $1`, domainName).Scan(&n))
+	return n
+}
+
 func TestIntegrationCreatePublishesAndClaimsTheName(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
@@ -176,8 +184,7 @@ func TestIntegrationReplaceAndDelete(t *testing.T) {
 	require.NoError(t, err)
 
 	require.NoError(t, f.svc.Delete(ctx, acme, created.ID))
-	_, err = f.q.GetInboundRouteByDomain(ctx, "mail.example.com")
-	require.Error(t, err, "the domain's inbound route goes with it")
+	assert.Zero(t, f.routes(t, "mail.example.com"), "the domain's inbound route goes with it, verified or not")
 	assert.Equal(t, 1, f.jobs(t, "domain_dns_deprovision"))
 	require.ErrorIs(t, f.svc.Delete(ctx, acme, created.ID), domain.ErrNotFound)
 
