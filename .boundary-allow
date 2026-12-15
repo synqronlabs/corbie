@@ -74,3 +74,4 @@ store/postgres/queries/tenant_quotas.sql | subscription | A webhook subscription
 store/postgres/queries/webhook_endpoints.sql | subscription | A webhook subscription: which webhook endpoints receive a listener's client notification events, and of which types; nothing is bought.
 store/postgres/queries/webhook_subscriptions.sql | subscription | A webhook subscription: which webhook endpoints receive a listener's client notification events, and of which types; nothing is bought.
 store/postgres/webhook_subscription_integration_test.go | subscription | A webhook subscription: which webhook endpoints receive a listener's client notification events, and of which types; nothing is bought.
+controlplane/server/server_test.go | subscription | A webhook subscription: which webhook endpoints receive a listener's client notification events, and of which types; nothing is bought.

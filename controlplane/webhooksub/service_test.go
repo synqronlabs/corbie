@@ -37,6 +37,7 @@ type fakeConsumers struct {
 	removed   []uuid.UUID
 	ensureErr error
 	deleteErr error
+	failDel   map[uuid.UUID]bool
 	listErr   error
 }
 
@@ -51,6 +52,9 @@ func (f *fakeConsumers) EnsureSubscriptionConsumer(_ context.Context, sub bus.Su
 func (f *fakeConsumers) DeleteSubscriptionConsumer(_ context.Context, id uuid.UUID) error {
 	if f.deleteErr != nil {
 		return f.deleteErr
+	}
+	if f.failDel[id] {
+		return errors.New("hub unavailable")
 	}
 	f.removed = append(f.removed, id)
 	return nil

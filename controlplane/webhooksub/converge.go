@@ -106,7 +106,8 @@ func (s *Service) ensureAll(ctx context.Context, existing map[uuid.UUID]bool, su
 }
 
 // pruneConsumers removes the consumers, among those that existed when the pass began, whose
-// subscription Postgres no longer has.
+// subscription Postgres no longer has. A consumer that cannot be removed does not hold back the
+// others; every failure is returned with the count removed.
 func (s *Service) pruneConsumers(ctx context.Context, existing map[uuid.UUID]bool, seen map[uuid.UUID]struct{}) (int, error) {
 	var candidates []uuid.UUID
 	for id := range existing {
@@ -126,14 +127,19 @@ func (s *Service) pruneConsumers(ctx context.Context, existing map[uuid.UUID]boo
 		kept[id] = struct{}{}
 	}
 	pruned := 0
+	var failures []error
 	for _, id := range candidates {
 		if _, ok := kept[id]; ok {
 			continue
 		}
+		if err := ctx.Err(); err != nil {
+			return pruned, errors.Join(append(failures, err)...)
+		}
 		if err := s.consumers.DeleteSubscriptionConsumer(ctx, id); err != nil {
-			return pruned, fmt.Errorf("subscription %s: remove consumer of deleted subscription: %w", id, err)
+			failures = append(failures, fmt.Errorf("subscription %s: remove consumer of deleted subscription: %w", id, err))
+			continue
 		}
 		pruned++
 	}
-	return pruned, nil
+	return pruned, errors.Join(failures...)
 }

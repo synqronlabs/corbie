@@ -90,6 +90,23 @@ func TestConvergeRemovesOnlyTheConsumersOfDeletedSubscriptions(t *testing.T) {
 	assert.Equal(t, []uuid.UUID{deleted}, consumers.removed, "a subscription Postgres still has keeps its consumer")
 }
 
+func TestConvergeRemovesTheOtherConsumersPastAFailedRemoval(t *testing.T) {
+	stuck, gone := uuid.New(), uuid.New()
+	q := dbmocks.NewMockQuerier(t)
+	expectPages(q, nil)
+	q.EXPECT().ListExistingWebhookSubscriptionIDs(mock.Anything, mock.Anything).Return(nil, nil).Once()
+	consumers := &fakeConsumers{
+		existing: map[uuid.UUID]bool{stuck: true, gone: true},
+		failDel:  map[uuid.UUID]bool{stuck: true},
+	}
+
+	summary, err := newTestService(t, q, consumers).ConvergeConsumers(t.Context())
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), stuck.String())
+	assert.Equal(t, 1, summary.Pruned)
+	assert.Equal(t, []uuid.UUID{gone}, consumers.removed, "one consumer's failure does not hold back the next")
+}
+
 func TestConvergeGoesOnPastAFailure(t *testing.T) {
 	rows := subscriptionRows(2)
 	q := dbmocks.NewMockQuerier(t)
