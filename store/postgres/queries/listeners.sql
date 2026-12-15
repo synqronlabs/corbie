@@ -29,13 +29,21 @@ WHERE id = sqlc.arg('id')
 
 -- name: ListNotificationListeners :many
 -- Every listener with client notifications enabled, across workspaces, in id order. Only the
--- control plane's startup repair of notification consumers reads it; no request reaches it.
+-- control plane's convergence of notification consumers reads it; no request reaches it.
 SELECT id, tenant_id
 FROM listeners
 WHERE notifications_enabled
   AND id > sqlc.arg('after_id')::uuid
 ORDER BY id
 LIMIT sqlc.arg('limit');
+
+-- name: ListExistingListenerIDs :many
+-- Which of the given listeners still exist, across workspaces. Only the control plane's
+-- convergence of notification consumers reads it, to remove the consumers of deleted listeners;
+-- no request reaches it, and it returns ids alone.
+SELECT id
+FROM listeners
+WHERE id = ANY(sqlc.arg('ids')::uuid[]);
 
 -- name: ListListenersByTenant :many
 SELECT * FROM listeners

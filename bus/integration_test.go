@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"uuid"
+
 	"github.com/nats-io/nats.go/jetstream"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -249,4 +251,38 @@ func TestBootstrapStreamsRejectsServerBelowWirePayloadLimit(t *testing.T) {
 	err = client.BootstrapStreams(ctx)
 	require.Error(t, err)
 	assert.ErrorContains(t, err, "max_payload")
+}
+
+// ListenerConsumers reads back what the server stored: a consumer EnsureListenerConsumer made is
+// current, one with other settings is not, and consumers with other names are left out.
+func TestListenerConsumersReportsWhichConsumersAreCurrent(t *testing.T) {
+	client := testutil.NewNATSClient(t)
+	ctx := context.Background()
+	js := client.JetStream()
+	_, err := js.Stream(ctx, bus.ClientNotifyStreamName)
+	require.NoError(t, err, "the test server bootstraps CLIENT_NOTIFY")
+	consumers, err := bus.NewNotificationConsumers(js)
+	require.NoError(t, err)
+
+	tenantID, current, outdated := uuid.New(), uuid.New(), uuid.New()
+	require.NoError(t, consumers.EnsureListenerConsumer(ctx, tenantID, current))
+	outdatedName := bus.ClientNotifyDurableName(outdated.String())
+	_, err = js.CreateOrUpdateConsumer(ctx, bus.ClientNotifyStreamName, jetstream.ConsumerConfig{
+		Durable: outdatedName, Name: outdatedName, AckPolicy: jetstream.AckExplicitPolicy,
+		FilterSubject: bus.ClientNotifyListenerWildcard(tenantID.String(), outdated.String()),
+	})
+	require.NoError(t, err)
+	_, err = js.CreateOrUpdateConsumer(ctx, bus.ClientNotifyStreamName, jetstream.ConsumerConfig{
+		Durable: "hook-other", AckPolicy: jetstream.AckExplicitPolicy,
+	})
+	require.NoError(t, err)
+
+	found, err := consumers.ListenerConsumers(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, map[uuid.UUID]bool{current: true, outdated: false}, found)
+
+	require.NoError(t, consumers.EnsureListenerConsumer(ctx, tenantID, outdated))
+	found, err = consumers.ListenerConsumers(ctx)
+	require.NoError(t, err)
+	assert.True(t, found[outdated], "ensuring brings an outdated consumer up to date")
 }

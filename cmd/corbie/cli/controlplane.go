@@ -754,7 +754,7 @@ func (a *controlPlaneApp) serve(ctx context.Context) error {
 	group.Go(func() error { return a.broker.Serve(ctx, a.bus.JetStream().Conn()) })
 	group.Go(func() error { return a.runJournal(ctx) })
 	group.Go(func() error { return a.runReports(ctx) })
-	group.Go(func() error { return a.runNotifyRestore(ctx) })
+	group.Go(func() error { return a.runNotifyConvergence(ctx) })
 	group.Go(func() error {
 		<-ctx.Done()
 		shutCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), serviceShutdownTimeout)

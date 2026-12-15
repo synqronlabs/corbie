@@ -101,11 +101,14 @@ func TestClientReadsNotificationsFromTheTier(t *testing.T) {
 		return false
 	}, 30*time.Second, 200*time.Millisecond, "the client never received the hub's notification from the tier")
 
-	require.NoError(t, tierConsumers.EnsureListenerConsumer(ctx, tenantID, listenerID), "a restart's restore")
+	require.NoError(t, tierConsumers.EnsureListenerConsumer(ctx, tenantID, listenerID), "a convergence pass")
 	require.Eventually(t, func() bool {
 		info, err := consumer.Info(ctx)
 		return err == nil && info.AckFloor.Stream == 1 && info.NumPending == 0
 	}, 10*time.Second, 200*time.Millisecond, "ensuring an existing consumer keeps its acknowledgement floor")
+	found, err := tierConsumers.ListenerConsumers(ctx)
+	require.NoError(t, err, "the control plane's tier identity lists the consumers it converges")
+	require.Equal(t, map[uuid.UUID]bool{listenerID: true}, found, "a consumer the tier stored is current")
 
 	hubCP := tiers.connect(t, tiers.hubURL, "controlplane", tiers.credentials.Services["controlplane"])
 	hubConsumers, err := bus.NewNotificationConsumers(hubCP.JetStream())

@@ -14,9 +14,10 @@ import (
 	"corbie.sh/telemetry/probes"
 )
 
-// notifyRestoreRetry is how long the control plane waits before it retries a failed restore of
-// the listeners' notification consumers.
-const notifyRestoreRetry = 30 * time.Second
+// notifyConvergeInterval is how often the control plane converges the listeners' notification
+// consumers. Enabling a listener creates its consumer at once; the pass repairs a consumer the
+// server lost and removes one a failed delete left behind, so a longer interval is enough.
+const notifyConvergeInterval = time.Minute
 
 // openClientTier connects to the client NATS tier when one is configured. Clients read their
 // notifications from the tier's mirror of CLIENT_NOTIFY, so the per-listener consumers have to be
@@ -57,58 +58,55 @@ func (a *controlPlaneApp) tierReadiness() []probes.Check {
 	})}
 }
 
-// runNotifyRestore brings the listeners' notification consumers in line with their settings, then
-// returns. It retries until it succeeds or the context ends: a tier that is down at start, or
-// whose mirror bootstrap has not run yet, delays the repair but never stops serving.
-func (a *controlPlaneApp) runNotifyRestore(ctx context.Context) error {
+// runNotifyConvergence converges the listeners' notification consumers at start and then every
+// notifyConvergeInterval until the context ends. A failed pass is logged and retried on the next
+// tick: a tier that is down, or whose mirror has not been bootstrapped, delays the repair but never
+// stops serving.
+func (a *controlPlaneApp) runNotifyConvergence(ctx context.Context) error {
+	ticker := time.NewTicker(notifyConvergeInterval)
+	defer ticker.Stop()
 	for {
-		if a.restoreNotifyConsumers(ctx) {
-			return nil
-		}
+		a.convergeNotifyConsumers(ctx)
 		select {
 		case <-ctx.Done():
 			return nil
-		case <-time.After(notifyRestoreRetry):
+		case <-ticker.C:
 		}
 	}
 }
 
-// restoreNotifyConsumers makes one attempt and reports whether it completed. It ensures every
-// enabled listener's consumer first, since that is what clients need, and then, with a client tier,
-// removes the per-listener consumers earlier versions left on the hub, where no client reads them.
-// The two steps are independent: a failed hub sweep never holds back the restore.
-func (a *controlPlaneApp) restoreNotifyConsumers(ctx context.Context) bool {
-	restored := true
-	ensured, err := a.listeners.RestoreNotificationConsumers(ctx)
-	if err != nil {
-		a.logger.WarnContext(ctx, "restore notification consumers failed; retrying", "ensured", ensured, "err", err)
-		restored = false
+// convergeNotifyConsumers makes one pass: the consumers clients read first, then, with a client
+// tier, removing the per-listener consumers earlier versions left on the hub, where no client reads
+// them. The two steps are independent, so a failed hub sweep never holds back the first.
+func (a *controlPlaneApp) convergeNotifyConsumers(ctx context.Context) {
+	summary, err := a.listeners.ConvergeNotificationConsumers(ctx)
+	if err != nil && ctx.Err() == nil {
+		a.logger.WarnContext(ctx, "converge notification consumers failed; retrying on the next pass", "summary", summary, "err", err)
 	} else {
-		a.logger.InfoContext(ctx, "restored notification consumers", "ensured", ensured)
+		a.logger.DebugContext(ctx, "converged notification consumers", "summary", summary)
 	}
-	return a.sweepHubNotifyConsumers(ctx) && restored
+	a.sweepHubNotifyConsumers(ctx)
 }
 
 // sweepHubNotifyConsumers removes the per-listener consumers from the hub when they belong on the
-// client tier, and reports whether it completed. Without a tier there is nothing to sweep.
-func (a *controlPlaneApp) sweepHubNotifyConsumers(ctx context.Context) bool {
+// client tier. Without a tier there is nothing to sweep.
+func (a *controlPlaneApp) sweepHubNotifyConsumers(ctx context.Context) {
 	if a.tier == nil {
-		return true
+		return
 	}
 	hub, err := bus.NewNotificationConsumers(a.bus.JetStream())
 	if err != nil {
 		a.logger.ErrorContext(ctx, "open hub notification consumers failed", "err", err)
-		return false
+		return
 	}
 	removed, err := hub.RemoveListenerConsumers(ctx)
 	if err != nil {
-		a.logger.WarnContext(ctx, "remove hub notification consumers failed; retrying", "removed", removed, "err", err)
-		return false
+		a.logger.WarnContext(ctx, "remove hub notification consumers failed; retrying on the next pass", "removed", removed, "err", err)
+		return
 	}
 	if removed > 0 {
 		a.logger.InfoContext(ctx, "removed notification consumers from the hub", "removed", removed)
 	}
-	return true
 }
 
 // closeBus closes the client tier connection, then the hub's.

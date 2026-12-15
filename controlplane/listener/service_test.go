@@ -70,6 +70,10 @@ func (f *fakeStore) ListNotificationListeners(context.Context, db.ListNotificati
 	panic("unused")
 }
 
+func (f *fakeStore) ListExistingListenerIDs(context.Context, []uuid.UUID) ([]uuid.UUID, error) {
+	panic("unused")
+}
+
 func newTestService(t *testing.T, store Store) *Service {
 	t.Helper()
 	svc, err := NewService(Options{Store: store, Logger: slog.New(slog.DiscardHandler)})

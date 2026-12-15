@@ -55,9 +55,11 @@ is what the client tier is.
   stolen credential can do, and it is why the tier is not simply another account.
 - **The per-listener consumers live on the tier, beside the mirror they read.** The control plane
   creates `notify-<listener>` on the tier's `CLIENT_NOTIFY` mirror with its own tier identity when a
-  listener's notifications are enabled. At start, it ensures the consumer of every enabled listener
-  on the tier and removes any `notify-*` consumer from the hub, where no client can reach it. The
-  hub holds only the consumers services read.
+  listener's notifications are enabled. Postgres decides which consumers exist: at start and every
+  minute after, a convergence pass ensures the consumer of every enabled listener on the tier,
+  removes the consumer of any listener that no longer exists, and removes any `notify-*` consumer
+  from the hub, where no client can reach it. A disabled listener keeps its consumer, and with it
+  its acknowledgement floor. The hub holds only the consumers services read.
 - **Edge agents** run outside Kubernetes, on the machines that hold sending IPs.
 
 The hop to the bus is on the accept path: every spool write and every task publication crosses it,

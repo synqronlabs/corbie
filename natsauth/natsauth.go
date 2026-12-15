@@ -430,6 +430,7 @@ func tierControlPlanePublish() []string {
 	return []string{
 		"$JS.API.INFO", "$JS.API.STREAM.INFO.CLIENT_NOTIFY",
 		"$JS.API.CONSUMER.INFO.CLIENT_NOTIFY.>",
+		"$JS.API.CONSUMER.LIST.CLIENT_NOTIFY",
 		"$JS.API.CONSUMER.DELETE.CLIENT_NOTIFY.*",
 		"$JS.API.CONSUMER.CREATE.CLIENT_NOTIFY.*." + bus.ClientNotifySubjectWildcard,
 		"$JS.API.CONSUMER.MSG.NEXT.CLIENT_NOTIFY.>",
@@ -479,7 +480,8 @@ func controlPlanePublish() []string {
 		"$JS.API.CONSUMER.INFO." + bus.ClientNotifyStreamName + ".*",
 		"$JS.API.CONSUMER.DELETE." + bus.ClientNotifyStreamName + ".*",
 		"$JS.API.STREAM.NAMES",
-		"$JS.API.CONSUMER.NAMES." + bus.ClientNotifyStreamName,
+		// The convergence pass lists the per-listener consumers with their settings.
+		"$JS.API.CONSUMER.LIST." + bus.ClientNotifyStreamName,
 		"$JS.API.CONSUMER.MSG.NEXT." + bus.ClientNotifyStreamName + ".>",
 		"$JS.ACK." + bus.ClientNotifyStreamName + ".>",
 	}
