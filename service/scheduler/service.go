@@ -223,8 +223,8 @@ func (s *Service) registerDrivers(opts Options, logger *slog.Logger) {
 		domainKeyCleanup = cleanup
 	}
 	if domainKeyStore, ok := s.domainKeys.(domainKeyProvisioner); ok && s.domainDNSStore != nil {
-		s.registerDriver(newDomainDNSProvisionDriver(logger, opts.Queries, s.domainDNSStore, domainKeyStore, controlPlaneDNSConfig(opts.DNS)))
-		s.registerDriver(newDKIMRotationDriver(logger, opts.Queries, domainKeyStore, s.domainDNSStore, controlPlaneDNSConfig(opts.DNS), dkimRotationInterval(opts.DKIMRotationInterval)))
+		s.registerDriver(newDomainDNSProvisionDriver(logger, opts.Queries, opts.TxRunner, s.domainDNSStore, domainKeyStore, controlPlaneDNSConfig(opts.DNS)))
+		s.registerDriver(newDKIMRotationDriver(logger, opts.Queries, domainKeyStore, s.domainDNSStore, controlPlaneDNSConfig(opts.DNS), dkimRotationInterval(opts.DKIMRotationInterval)).withTx(opts.TxRunner))
 	}
 	if domainKeyCleanup != nil && s.domainDNSStore != nil {
 		s.registerDriver(newDomainDNSDeprovisionDriver(logger, opts.Queries, s.domainDNSStore, domainKeyCleanup))
@@ -452,6 +452,7 @@ func (s *Service) processRunnableWorkflowJobs(ctx context.Context) {
 	logger := telemetry.LoggerWithTrace(s.logger, ctx)
 	staleLockedBefore := time.Now().UTC().Add(-s.jobLeaseTimeout)
 	staleLockedBeforeParam := pgtype.Timestamptz{Time: staleLockedBefore, Valid: true}
+	s.failAbandonedWorkflowJobs(ctx, staleLockedBeforeParam)
 	jobs, err := s.queries.ListRunnableWorkflowJobs(ctx, db.ListRunnableWorkflowJobsParams{
 		StaleLockedBefore: staleLockedBeforeParam,
 		Limit:             s.jobBatchSize,
@@ -487,6 +488,22 @@ func (s *Service) processRunnableWorkflowJobs(ctx context.Context) {
 		}
 
 		s.processStartedWorkflowJob(ctx, started)
+	}
+}
+
+// failAbandonedWorkflowJobs fails the jobs whose final attempt lost its worker. No worker can claim
+// them again, so without this they would stay running, outstanding, and absorbing new requests for
+// good. A failure is logged and the next poll tries again.
+func (s *Service) failAbandonedWorkflowJobs(ctx context.Context, staleLockedBefore pgtype.Timestamptz) {
+	failed, err := s.queries.FailAbandonedWorkflowJobs(ctx, staleLockedBefore)
+	if err != nil {
+		if !errors.Is(err, context.Canceled) {
+			telemetry.LoggerWithTrace(s.logger, ctx).ErrorContext(ctx, "failed to fail abandoned workflow jobs; retrying on the next poll", slog.String("err", err.Error()))
+		}
+		return
+	}
+	if failed > 0 {
+		telemetry.LoggerWithTrace(s.logger, ctx).WarnContext(ctx, "failed workflow jobs whose final attempt lost its worker", slog.Int64("count", failed))
 	}
 }
 

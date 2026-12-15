@@ -99,7 +99,11 @@ func (h *Handler) ReplaceDomain(ctx context.Context, req *gen.ReplaceDomainReque
 	if err != nil {
 		return api.Fail[gen.ReplaceDomainRes](ctx, h.errs, err), nil
 	}
-	report, _ := req.DmarcReportAddress.Get()
+	// Null and an empty string are told apart: only null is allowed when sending is switched off.
+	var report *string
+	if value, ok := req.DmarcReportAddress.Get(); ok {
+		report = &value
+	}
 	domain, err := h.svc.Replace(ctx, t, params.DomainID, ReplaceInput{ReportAddress: report, SendingEnabled: req.SendingEnabled})
 	if err != nil {
 		return api.Fail[gen.ReplaceDomainRes](ctx, h.errs, err), nil

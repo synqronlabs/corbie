@@ -12,7 +12,6 @@ import (
 
 	"uuid"
 
-	"github.com/jackc/pgx/v5"
 	"github.com/nats-io/nats.go/jetstream"
 
 	"corbie.sh/config"
@@ -41,15 +40,17 @@ type sendingDomainDNSStore interface {
 type domainDNSProvisionDriver struct {
 	logger    *slog.Logger
 	queries   db.Querier
+	tx        QueryTxRunner
 	dnsStore  sendingDomainDNSStore
 	keyStore  domainKeyProvisioner
 	dnsConfig dns.DomainDNSConfig
 }
 
-func newDomainDNSProvisionDriver(logger *slog.Logger, queries db.Querier, dnsStore sendingDomainDNSStore, keyStore domainKeyProvisioner, dnsConfig dns.DomainDNSConfig) workflowDriver {
+func newDomainDNSProvisionDriver(logger *slog.Logger, queries db.Querier, tx QueryTxRunner, dnsStore sendingDomainDNSStore, keyStore domainKeyProvisioner, dnsConfig dns.DomainDNSConfig) workflowDriver {
 	return &domainDNSProvisionDriver{
 		logger:    logger,
 		queries:   queries,
+		tx:        tx,
 		dnsStore:  dnsStore,
 		keyStore:  keyStore,
 		dnsConfig: dnsConfig,
@@ -118,17 +119,14 @@ func (d *domainDNSProvisionDriver) ProcessJob(ctx context.Context, job db.Workfl
 		return fmt.Errorf("parse domain id: %w", err)
 	}
 
-	domain, err := d.queries.GetDomain(ctx, domainID)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil
-	}
-	if err != nil {
-		return fmt.Errorf("load domain: %w", err)
-	}
-	if !domain.SendingEnabled {
-		return nil
-	}
+	return withDomainPublishLock(ctx, d.tx, d.queries, domainID, func(q db.Querier, domain db.Domain) error {
+		return d.publish(ctx, q, domain)
+	})
+}
 
+// publish writes the domain's DKIM keys and platform records and asks for verification, while
+// withDomainPublishLock holds the domain.
+func (d *domainDNSProvisionDriver) publish(ctx context.Context, q db.Querier, domain db.Domain) error {
 	keys, err := d.ensureDKIMKeys(ctx, domain)
 	if err != nil {
 		return err
@@ -143,11 +141,11 @@ func (d *domainDNSProvisionDriver) ProcessJob(ctx context.Context, job db.Workfl
 		return fmt.Errorf("publish platform DNS records: %w", err)
 	}
 
-	if err := d.enqueueDNSVerification(ctx, domain); err != nil {
+	if err := d.enqueueDNSVerification(ctx, q, domain); err != nil {
 		return err
 	}
 
-	return recordSystemAudit(ctx, d.queries, auditRecord{
+	return recordSystemAudit(ctx, q, auditRecord{
 		TenantID:     &domain.TenantID,
 		Action:       "domain.dns.provision",
 		ResourceType: reconcile.ResourceTypeDomain,
@@ -215,13 +213,13 @@ func dkimTXTFromPrivateKey(privateKey string) (string, error) {
 	return txt, nil
 }
 
-func (d *domainDNSProvisionDriver) enqueueDNSVerification(ctx context.Context, domain db.Domain) error {
+func (d *domainDNSProvisionDriver) enqueueDNSVerification(ctx context.Context, q db.Querier, domain db.Domain) error {
 	payload, err := marshalPayload(dnsVerificationJobPayload{DomainID: domain.ID.String()})
 	if err != nil {
 		return err
 	}
 
-	_, err = d.queries.EnqueueWorkflowJob(ctx, db.EnqueueWorkflowJobParams{
+	_, err = q.EnqueueWorkflowJob(ctx, db.EnqueueWorkflowJobParams{
 		TenantID:      &domain.TenantID,
 		JobType:       reconcile.JobTypeDomainDNSVerify,
 		Payload:       payload,

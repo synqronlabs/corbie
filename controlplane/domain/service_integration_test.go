@@ -14,6 +14,7 @@ import (
 
 	"uuid"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -369,9 +370,11 @@ func TestIntegrationSendingSwitchesOffAndOnAgain(t *testing.T) {
 	_, err = f.svc.ReplacePolicy(ctx, acme, submission.ID, []domain.Grant{{DomainID: created.ID}})
 	require.NoError(t, err)
 
-	_, err = f.svc.Replace(ctx, acme, created.ID, domain.ReplaceInput{ReportAddress: "reports@mail.example.com"})
+	_, err = f.svc.Replace(ctx, acme, created.ID, domain.ReplaceInput{ReportAddress: new("reports@mail.example.com")})
 	var invalid *api.ValidationError
 	require.ErrorAs(t, err, &invalid, "a domain that does not send has no DMARC report address")
+	_, err = f.svc.Replace(ctx, acme, created.ID, domain.ReplaceInput{ReportAddress: new("")})
+	require.ErrorAs(t, err, &invalid, "an empty report address is not null")
 
 	off, err := f.svc.Replace(ctx, acme, created.ID, domain.ReplaceInput{})
 	require.NoError(t, err)
@@ -403,7 +406,7 @@ func TestIntegrationSendingSwitchesOffAndOnAgain(t *testing.T) {
 	_, err = f.pool.Exec(ctx, `UPDATE workflow_jobs SET status = 'succeeded' WHERE job_type = 'domain_dns_deprovision'`)
 	require.NoError(t, err)
 
-	on, err := f.svc.Replace(ctx, acme, created.ID, domain.ReplaceInput{SendingEnabled: true, ReportAddress: "dmarc@mail.example.com"})
+	on, err := f.svc.Replace(ctx, acme, created.ID, domain.ReplaceInput{SendingEnabled: true, ReportAddress: new("dmarc@mail.example.com")})
 	require.NoError(t, err)
 	assert.True(t, on.SendingEnabled)
 	assert.Equal(t, "dmarc@mail.example.com", *on.DmarcReportAddress)
@@ -419,26 +422,68 @@ func TestIntegrationSendingSwitchesOffAndOnAgain(t *testing.T) {
 	assert.Len(t, f.dns.published, 2, "switching on what is on publishes nothing")
 }
 
-// TestIntegrationSendingStaysOnWhileADNSJobRuns checks that sending cannot be switched off while a
-// worker is publishing the domain's records, which it could publish again after their removal.
-func TestIntegrationSendingStaysOnWhileADNSJobRuns(t *testing.T) {
+// TestIntegrationSwitchingOffWaitsForAPublication checks that switching sending off waits while a
+// publication holds the domain, so the removal it queues cannot run before the publication's writes.
+func TestIntegrationSwitchingOffWaitsForAPublication(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
 	acme := f.workspace(t, "acme")
 	created, _, err := f.svc.Create(ctx, acme, "mail.example.com", "")
 	require.NoError(t, err)
-	_, err = f.pool.Exec(ctx, `INSERT INTO workflow_jobs (tenant_id, job_type, status, dedupe_key)
-		VALUES ($1, 'domain_dkim_rotate', 'running', $2)`, acme.ID, "domain:"+created.ID.String())
+
+	publication, err := f.pool.Begin(ctx)
 	require.NoError(t, err)
+	defer func() { _ = publication.Rollback(ctx) }()
+	_, err = db.New(publication).GetDomainForPublish(ctx, created.ID)
+	require.NoError(t, err)
+
+	done := make(chan error, 1)
+	go func() {
+		_, err := f.svc.Replace(ctx, acme, created.ID, domain.ReplaceInput{})
+		done <- err
+	}()
+	require.Eventually(t, func() bool {
+		var waiting int
+		err := f.pool.QueryRow(ctx, `SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query LIKE '%FOR UPDATE%'`).Scan(&waiting)
+		return err == nil && waiting == 1
+	}, 10*time.Second, 10*time.Millisecond, "switching off waits for the publication")
+	assert.Zero(t, f.jobs(t, "domain_dns_deprovision"), "nothing is queued while the publication runs")
+
+	require.NoError(t, publication.Commit(ctx))
+	require.NoError(t, <-done)
+	assert.Equal(t, 1, f.jobs(t, "domain_dns_deprovision"))
+}
+
+// TestIntegrationAStaleVerificationIsDropped checks that a DNS verification result read before
+// sending was switched off cannot restore the verification that switching off cleared.
+func TestIntegrationAStaleVerificationIsDropped(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	acme := f.workspace(t, "acme")
+	created, _, err := f.svc.Create(ctx, acme, "mail.example.com", "")
+	require.NoError(t, err)
+	verified := db.UpdateDomainVerificationParams{
+		ID: created.ID, SpfVerified: new(true), DkimActiveVerified: true, DkimVerified: new(true), DmarcVerified: new(true),
+		Status: new("verified"), CheckedReportAddress: created.DmarcReportAddress, CheckedAt: created.DnsLastCheckedAt,
+	}
 
 	_, err = f.svc.Replace(ctx, acme, created.ID, domain.ReplaceInput{})
-	require.ErrorIs(t, err, domain.ErrDNSJobRunning)
-
-	_, err = f.pool.Exec(ctx, `UPDATE workflow_jobs SET status = 'pending' WHERE job_type = 'domain_dkim_rotate'`)
 	require.NoError(t, err)
-	off, err := f.svc.Replace(ctx, acme, created.ID, domain.ReplaceInput{})
-	require.NoError(t, err, "a waiting job skips a domain that does not send")
-	assert.False(t, off.SendingEnabled)
+	_, err = f.q.UpdateDomainVerification(ctx, verified)
+	require.ErrorIs(t, err, pgx.ErrNoRows, "a domain that no longer sends keeps its cleared state")
+
+	_, err = f.pool.Exec(ctx, `UPDATE workflow_jobs SET status = 'succeeded' WHERE job_type = 'domain_dns_deprovision'`)
+	require.NoError(t, err)
+	on, err := f.svc.Replace(ctx, acme, created.ID, domain.ReplaceInput{SendingEnabled: true})
+	require.NoError(t, err)
+	checked, err := f.q.UpdateDomainVerification(ctx, db.UpdateDomainVerificationParams{
+		ID: on.ID, SpfVerified: new(false), DkimVerified: new(false), DmarcVerified: new(false),
+		Status: new("pending"), CheckedReportAddress: on.DmarcReportAddress, CheckedAt: on.DnsLastCheckedAt,
+	})
+	require.NoError(t, err, "a result for the state it was checked against is recorded")
+	_, err = f.q.UpdateDomainVerification(ctx, verified)
+	require.ErrorIs(t, err, pgx.ErrNoRows, "a result read before a later check is dropped")
+	assert.True(t, checked.DnsLastCheckedAt.Valid)
 }
 
 func TestIntegrationAnInboundOnlyDomainStaysInboundOnly(t *testing.T) {

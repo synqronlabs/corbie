@@ -141,13 +141,34 @@ func (s *Service) Create(ctx context.Context, t tenant.Tenant, name, reportAddre
 // publish generates the sending domain's DKIM keys, publishes the platform's records, and asks for
 // verification. When publishing fails the domain stands and a job retries it; publish reports
 // whether it was queued.
+//
+// The writes run with the domain held (GetDomainByTenantForPublish), so switching its sending off
+// waits for them and the removal it queues runs after them. A domain whose sending was switched off,
+// or that was deleted, before the hold is not published.
 func (s *Service) publish(ctx context.Context, domain db.Domain) bool {
-	if err := s.provision(ctx, domain); err != nil {
+	published := false
+	err := s.tx.RunInTx(ctx, func(q db.Querier) error {
+		held, err := q.GetDomainByTenantForPublish(ctx, db.GetDomainByTenantForPublishParams{ID: domain.ID, TenantID: domain.TenantID})
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("domain: hold for publishing: %w", err)
+		}
+		if !held.SendingEnabled {
+			return nil
+		}
+		published = true
+		return s.provision(ctx, held)
+	})
+	if err != nil {
 		s.log(ctx).ErrorContext(ctx, "domain DNS provisioning failed; queued reconciliation", "tenant_id", domain.TenantID, "domain_id", domain.ID, "err", err)
 		s.enqueueProvision(ctx, domain)
 		return true
 	}
-	s.requestVerification(ctx, domain)
+	if published {
+		s.requestVerification(ctx, domain)
+	}
 	return false
 }
 
@@ -246,26 +267,24 @@ func (s *Service) Get(ctx context.Context, t tenant.Tenant, id uuid.UUID) (db.Do
 	return domain, nil
 }
 
-// ReplaceReportAddress sets the address the domain's DMARC reports go to, which DNS verification
-// then checks again.
+// ReplaceReportAddress sets the address the domain's DMARC reports go to, empty for nowhere, which
+// DNS verification then checks again. It is written with the domain locked, so it never lands on a
+// domain whose sending a concurrent request switched off.
 func (s *Service) ReplaceReportAddress(ctx context.Context, t tenant.Tenant, id uuid.UUID, reportAddress string) (db.Domain, error) {
-	domain, err := s.Get(ctx, t, id)
+	var updated db.Domain
+	err := s.tx.RunInTx(ctx, func(q db.Querier) error {
+		current, err := lockDomain(ctx, q, t.ID, id)
+		if err != nil {
+			return err
+		}
+		if !current.SendingEnabled {
+			return ErrSendingNotEnabled
+		}
+		updated, err = replaceReport(ctx, q, current, &reportAddress)
+		return err
+	})
 	if err != nil {
 		return db.Domain{}, err
-	}
-	if !domain.SendingEnabled {
-		return db.Domain{}, ErrSendingNotEnabled
-	}
-	report, err := normalizeDMARCReportAddress(reportAddress, domain.DomainName)
-	if err != nil {
-		return db.Domain{}, err
-	}
-	updated, err := s.store.UpdateDomainDMARCReportAddressByTenant(ctx, db.UpdateDomainDMARCReportAddressByTenantParams{DmarcReportAddress: report, ID: id, TenantID: t.ID})
-	if errors.Is(err, pgx.ErrNoRows) {
-		return db.Domain{}, ErrNotFound
-	}
-	if err != nil {
-		return db.Domain{}, fmt.Errorf("domain: update report address: %w", err)
 	}
 	s.requestVerification(ctx, updated)
 	return updated, nil

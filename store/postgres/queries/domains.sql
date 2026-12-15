@@ -72,6 +72,20 @@ WHERE id = sqlc.arg('id')
   AND tenant_id = sqlc.arg('tenant_id')
 FOR UPDATE;
 
+-- name: GetDomainByTenantForPublish :one
+-- Holds the domain while its DKIM keys and platform records are written, so switching its sending
+-- off (GetDomainByTenantForUpdate) waits for the writes and its cleanup runs after them.
+SELECT * FROM domains
+WHERE id = sqlc.arg('id')
+  AND tenant_id = sqlc.arg('tenant_id')
+FOR SHARE;
+
+-- name: GetDomainForPublish :one
+-- The scheduler's form of GetDomainByTenantForPublish, for the provision and DKIM rotation jobs.
+SELECT * FROM domains
+WHERE id = $1
+FOR SHARE;
+
 -- name: GetDomain :one
 SELECT * FROM domains
 WHERE id = $1;
@@ -161,6 +175,11 @@ SET spf_verified   = sqlc.arg('spf_verified'),
     status         = sqlc.arg('status'),
     dns_last_checked_at = CURRENT_TIMESTAMP
 WHERE id = sqlc.arg('id')
+  -- Only the state the verifier checked: a result read before sending was switched off, the
+  -- report address replaced, or another check recorded never overwrites what came after.
+  AND sending_enabled
+  AND dmarc_report_address IS NOT DISTINCT FROM sqlc.narg('checked_report_address')::text
+  AND dns_last_checked_at IS NOT DISTINCT FROM sqlc.narg('checked_at')::timestamptz
 RETURNING *;
 
 -- name: UpdateDomainDMARCReportAddress :one

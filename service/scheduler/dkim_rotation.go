@@ -30,7 +30,7 @@ import (
 const dkimRotationScanInterval = 5 * time.Minute
 
 type dkimRotationStore interface {
-	GetDomain(ctx context.Context, id uuid.UUID) (db.Domain, error)
+	domainPublishReader
 	RequestDueDKIMRotations(ctx context.Context, dueBefore time.Time) (int64, error)
 	ListDomainsAwaitingDKIMRotationKey(ctx context.Context) ([]db.Domain, error)
 	MarkDomainDKIMRotationPublished(ctx context.Context, arg db.MarkDomainDKIMRotationPublishedParams) (int64, error)
@@ -43,6 +43,7 @@ type dkimRotationJobPayload struct {
 type dkimRotationDriver struct {
 	logger    *slog.Logger
 	queries   dkimRotationStore
+	tx        QueryTxRunner
 	keyStore  domainKeyProvisioner
 	dnsStore  sendingDomainDNSStore
 	dnsConfig dns.DomainDNSConfig
@@ -55,6 +56,13 @@ func newDKIMRotationDriver(logger *slog.Logger, queries dkimRotationStore, keySt
 		logger: logger, queries: queries, keyStore: keyStore, dnsStore: dnsStore, dnsConfig: dnsConfig,
 		interval: interval, now: time.Now,
 	}
+}
+
+// withTx has the driver hold each domain in a transaction of tx while it writes the domain's keys
+// and records (withDomainPublishLock).
+func (d *dkimRotationDriver) withTx(tx QueryTxRunner) *dkimRotationDriver {
+	d.tx = tx
+	return d
 }
 
 func (d *dkimRotationDriver) Name() string                   { return "dkim-rotation" }
@@ -106,23 +114,18 @@ func (d *dkimRotationDriver) ProcessJob(ctx context.Context, job db.WorkflowJob)
 	if err != nil {
 		return fmt.Errorf("parse domain id: %w", err)
 	}
-	domain, err := d.queries.GetDomain(ctx, domainID)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil
-	}
-	if err != nil {
-		return fmt.Errorf("load domain: %w", err)
-	}
-	if !domain.SendingEnabled || !domain.DkimRotationRequestedAt.Valid || domain.DkimRotationPublishedAt.Valid {
-		return nil
-	}
-	return d.publishStandbyKey(ctx, domain)
+	return withDomainPublishLock(ctx, d.tx, d.queries, domainID, func(q dkimRotationStore, domain db.Domain) error {
+		if !domain.DkimRotationRequestedAt.Valid || domain.DkimRotationPublishedAt.Valid {
+			return nil
+		}
+		return d.publishStandbyKey(ctx, q, domain)
+	})
 }
 
 // publishStandbyKey replaces the standby selector's key, keeping the active one, and publishes
 // both. A failure before the rotation is marked published only repeats this in the next job: the
 // standby key signs nothing, so replacing it again is harmless.
-func (d *dkimRotationDriver) publishStandbyKey(ctx context.Context, domain db.Domain) error {
+func (d *dkimRotationDriver) publishStandbyKey(ctx context.Context, q dkimRotationStore, domain db.Domain) error {
 	current, err := d.keyStore.GetDKIMPrivateKeys(ctx, domain.TenantID, domain.ID)
 	if err != nil {
 		return fmt.Errorf("read DKIM keys: %w", err)
@@ -149,7 +152,7 @@ func (d *dkimRotationDriver) publishStandbyKey(ctx context.Context, domain db.Do
 	}); err != nil {
 		return fmt.Errorf("publish platform DNS records: %w", err)
 	}
-	if _, err := d.queries.MarkDomainDKIMRotationPublished(ctx, db.MarkDomainDKIMRotationPublishedParams{
+	if _, err := q.MarkDomainDKIMRotationPublished(ctx, db.MarkDomainDKIMRotationPublishedParams{
 		ID: domain.ID, RequestedAt: domain.DkimRotationRequestedAt,
 	}); err != nil {
 		return fmt.Errorf("mark DKIM rotation published: %w", err)

@@ -146,11 +146,17 @@ SELECT EXISTS (
       AND (status IN ('pending', 'running') OR (status = 'failed' AND attempt_count < max_attempts))
 )::boolean;
 
--- name: WorkflowJobRunning :one
--- Whether a worker holds a deduplicated job now.
-SELECT EXISTS (
-    SELECT 1 FROM workflow_jobs
-    WHERE job_type = sqlc.arg('job_type')
-      AND dedupe_key = sqlc.arg('dedupe_key')
-      AND status = 'running'
-)::boolean;
+-- name: FailAbandonedWorkflowJobs :execrows
+-- Ends a job whose final attempt lost its worker: its lease has expired and it has no attempt left,
+-- so no worker can claim it again. It fails as an exhausted job does, so it stops counting as
+-- outstanding and stops absorbing new requests. A job whose lease is still held is left alone.
+UPDATE workflow_jobs
+SET
+    status = 'failed',
+    locked_at = NULL,
+    locked_by = NULL,
+    last_error = 'the final attempt lost its worker before it finished',
+    updated_at = CURRENT_TIMESTAMP
+WHERE status = 'running'
+  AND attempt_count >= max_attempts
+  AND (locked_at IS NULL OR locked_at <= sqlc.arg('stale_locked_before'));

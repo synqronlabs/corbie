@@ -56,8 +56,14 @@ func TestServiceProcessRunnableWorkflowJobsReclaimsStaleRunningJob(t *testing.T)
 	previousWorker := "worker-1"
 	processed := false
 
+	var swept pgtype.Timestamptz
+	q.EXPECT().FailAbandonedWorkflowJobs(mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, staleLockedBefore pgtype.Timestamptz) (int64, error) {
+		swept = staleLockedBefore
+		return 1, nil
+	}).Once()
 	q.EXPECT().ListRunnableWorkflowJobs(mock.Anything, mock.MatchedBy(func(arg db.ListRunnableWorkflowJobsParams) bool {
-		return arg.Limit == 5 && arg.StaleLockedBefore.Valid
+		// Abandoned final attempts are failed with the same lease bound that reclaims stale ones.
+		return arg.Limit == 5 && arg.StaleLockedBefore.Valid && arg.StaleLockedBefore == swept
 	})).Return([]db.WorkflowJob{
 		{
 			ID:       jobID,
@@ -109,6 +115,7 @@ func TestServiceProcessRunnableWorkflowJobsReschedulesReclaimedFailure(t *testin
 	jobID := uuid.New()
 	cause := errors.New("driver failed")
 
+	q.EXPECT().FailAbandonedWorkflowJobs(mock.Anything, mock.Anything).Return(0, nil).Once()
 	q.EXPECT().ListRunnableWorkflowJobs(mock.Anything, mock.Anything).Return([]db.WorkflowJob{
 		{
 			ID:      jobID,

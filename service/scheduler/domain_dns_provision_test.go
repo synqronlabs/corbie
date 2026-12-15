@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"testing"
 
 	"uuid"
@@ -16,6 +17,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"corbie.sh/config"
+	"corbie.sh/dns"
 	reconcile "corbie.sh/jobs"
 	"corbie.sh/secrets"
 	db "corbie.sh/store/postgres/gen"
@@ -25,7 +27,7 @@ import (
 func TestDomainDNSProvisionSkipsInboundOnlyDomain(t *testing.T) {
 	domainID := uuid.New()
 	queries := dbmocks.NewMockQuerier(t)
-	queries.EXPECT().GetDomain(mock.Anything, domainID).Return(db.Domain{ID: domainID, SendingEnabled: false}, nil).Once()
+	queries.EXPECT().GetDomainForPublish(mock.Anything, domainID).Return(db.Domain{ID: domainID, SendingEnabled: false}, nil).Once()
 	payload, err := json.Marshal(domainDNSProvisionJobPayload{DomainID: domainID.String()})
 	require.NoError(t, err)
 	driver := &domainDNSProvisionDriver{queries: queries}
@@ -33,6 +35,51 @@ func TestDomainDNSProvisionSkipsInboundOnlyDomain(t *testing.T) {
 	err = driver.ProcessJob(t.Context(), db.WorkflowJob{JobType: reconcile.JobTypeDomainDNSProvision, Payload: payload})
 
 	require.NoError(t, err)
+}
+
+// holdingTx runs fn against its querier and reports whether a transaction is open, as a
+// QueryTxRunner holding the domain would.
+type holdingTx struct {
+	queries db.Querier
+	open    bool
+}
+
+func (h *holdingTx) RunInTx(_ context.Context, fn func(db.Querier) error) error {
+	h.open = true
+	defer func() { h.open = false }()
+	return fn(h.queries)
+}
+
+// heldPublisher records whether each publish ran while the domain was held.
+type heldPublisher struct {
+	tx   *holdingTx
+	held []bool
+}
+
+func (p *heldPublisher) PublishSendingDomain(context.Context, dns.SendingDomainRecords) error {
+	p.held = append(p.held, p.tx.open)
+	return nil
+}
+
+func (p *heldPublisher) DeleteSendingDomain(context.Context, string) error { return nil }
+
+func TestDomainDNSProvisionPublishesWhileTheDomainIsHeld(t *testing.T) {
+	domain := db.Domain{ID: uuid.New(), TenantID: uuid.New(), DomainName: "example.com", VerificationToken: "token", SendingEnabled: true}
+	queries := dbmocks.NewMockQuerier(t)
+	queries.EXPECT().GetDomainForPublish(mock.Anything, domain.ID).Return(domain, nil).Once()
+	queries.EXPECT().EnqueueWorkflowJob(mock.Anything, mock.Anything).Return(db.WorkflowJob{}, nil).Once()
+	queries.EXPECT().CreateAuditLog(mock.Anything, mock.Anything).Return(db.AuditLog{}, nil).Once()
+	tx := &holdingTx{queries: queries}
+	publisher := &heldPublisher{tx: tx}
+	driver := newDomainDNSProvisionDriver(slog.New(slog.DiscardHandler), queries, tx, publisher,
+		&fakeDomainKeyProvisioner{getErr: secrets.ErrNotFound}, dns.DomainDNSConfig{})
+	payload, err := json.Marshal(domainDNSProvisionJobPayload{DomainID: domain.ID.String()})
+	require.NoError(t, err)
+
+	err = driver.ProcessJob(t.Context(), db.WorkflowJob{JobType: reconcile.JobTypeDomainDNSProvision, Payload: payload})
+
+	require.NoError(t, err)
+	assert.Equal(t, []bool{true}, publisher.held)
 }
 
 type fakeDomainKeyProvisioner struct {
