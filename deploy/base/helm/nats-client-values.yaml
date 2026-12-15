@@ -20,11 +20,11 @@ fullnameOverride: nats-client
 config:
   cluster: {enabled: false}
   # The store holds the mirror and the consumers on it, and it is persistent. An
-  # acknowledgement position cannot be rebuilt from the hub, so a restart that lost
-  # this store would leave every enabled listener's consumer missing until someone
-  # disabled and re-enabled it — silently, because the setting still reads as enabled.
-  # The mirror could re-sync from the hub's 24-hour origin, but the consumers cannot,
-  # and one store keeps both. The stream's own budget is 256 MiB, so maxSize is well
+  # acknowledgement position cannot be rebuilt from the hub: a restart that lost this
+  # store gets every enabled listener's consumer back at the control plane's next
+  # start, but from the start of the retained events rather than where each client had
+  # acknowledged. The mirror re-syncs from the hub's 24-hour origin; one store keeps
+  # the mirror and the consumers' positions together. The stream's own budget is 256 MiB, so maxSize is well
   # above it and the volume leaves JetStream room for metadata and consumer state.
   jetstream:
     enabled: true

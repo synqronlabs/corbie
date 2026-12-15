@@ -42,6 +42,8 @@ type Store interface {
 	SetListenerRspamdScanningByTenant(ctx context.Context, arg db.SetListenerRspamdScanningByTenantParams) (db.Listener, error)
 	SetListenerNotificationsByTenant(ctx context.Context, arg db.SetListenerNotificationsByTenantParams) (db.Listener, error)
 	DeleteListenerByTenant(ctx context.Context, arg db.DeleteListenerByTenantParams) (int64, error)
+	ListNotificationListeners(ctx context.Context, arg db.ListNotificationListenersParams) ([]db.ListNotificationListenersRow, error)
+	ListExistingListenerIDs(ctx context.Context, ids []uuid.UUID) ([]uuid.UUID, error)
 }
 
 // NotificationConsumers manages the per-listener durable consumers client notification reads are
@@ -49,6 +51,9 @@ type Store interface {
 type NotificationConsumers interface {
 	EnsureListenerConsumer(ctx context.Context, tenantID, listenerID uuid.UUID) error
 	DeleteListenerConsumer(ctx context.Context, listenerID uuid.UUID) error
+	// ListenerConsumers returns the consumers that exist, keyed by listener, each true when its
+	// settings are current.
+	ListenerConsumers(ctx context.Context) (map[uuid.UUID]bool, error)
 }
 
 // Options are what a Service is built from. Store and Logger are required; the rest are optional.
@@ -219,7 +224,7 @@ func (s *Service) UpdateRspamdScanning(ctx context.Context, t tenant.Tenant, id 
 
 // Delete removes the listener and then its notification consumer. Removing the consumer after the
 // row means a failure leaves an inert consumer, never a live listener without the consumer its
-// credentials were granted.
+// credentials were granted; the next convergence pass removes a consumer left this way.
 func (s *Service) Delete(ctx context.Context, t tenant.Tenant, id uuid.UUID) error {
 	if _, err := s.get(ctx, t, id); err != nil {
 		return err
@@ -263,7 +268,7 @@ func (s *Service) Notifications(ctx context.Context, t tenant.Tenant, id uuid.UU
 
 // SetNotifications enables or disables client notifications for a listener. The consumer is created
 // before the setting flips, so a client that authenticates as it switches on finds the consumer it
-// was just granted.
+// was just granted. The convergence pass recreates the consumer if it is later lost.
 func (s *Service) SetNotifications(ctx context.Context, t tenant.Tenant, id uuid.UUID, enabled bool) (Setting, error) {
 	current, err := s.get(ctx, t, id)
 	if err != nil {

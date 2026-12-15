@@ -87,7 +87,8 @@ provides the file. Corbie Cloud uses this for its own sections.
 | Section | Owner | What it configures |
 | --- | --- | --- |
 | `env`, `service_name`, `log_level` | bootstrap | Deployment environment, service identity, log level. |
-| `db`, `clickhouse`, `nats`, `nats_client_tier`, `etcd` | every service | Datastore and bus endpoints, credentials, TLS. |
+| `db`, `clickhouse`, `nats`, `etcd` | every service | Datastore and bus endpoints, credentials, TLS. |
+| `nats_client_tier` | `nats` job, `controlplane` | The client NATS tier. The `nats` job creates the tier's `CLIENT_NOTIFY` mirror; the control plane creates each listener's `notify-<listener>` consumer on that mirror, recreates any enabled listener's consumer the tier lost and removes those of deleted listeners, at start and every minute after, and removes any it finds on the hub. Optional: without it there is no client tier, and the control plane keeps the consumers on the hub. |
 | `vault` | bootstrap | OpenBao address, Kubernetes auth or AppRole, mount, renewal. |
 | `accept` | `mta`, `submission`, `outcomes` | Shared accept path: scratch, 421 caps, platform signing, relay grants. |
 | `smtp_submission`, `smtp_mta` | the SMTP services | Listeners' protocol limits, rate limits, TLS, header repair, proxy protocol. |

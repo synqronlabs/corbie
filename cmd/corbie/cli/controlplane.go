@@ -91,6 +91,8 @@ type controlPlaneApp struct {
 	etcd          *etcd.Client
 	valkey        valkey.Client
 	bus           *bus.Client
+	tier          *bus.Client
+	listeners     *listener.Service
 	http          *http.Server
 	broker        *relaycreds.Broker
 	mailAnalytics *analytics.Store
@@ -167,6 +169,9 @@ func (a *controlPlaneApp) connect(ctx context.Context, cfg *config.App, boot *co
 	}
 	if a.bus, err = bus.Connect(cfg.NATS.ConnectionConfig(cfg.Env)); err != nil {
 		return fmt.Errorf("connect to nats: %w", err)
+	}
+	if err := a.openClientTier(ctx, cfg); err != nil {
+		return err
 	}
 	if err := a.extend(ctx, cfg); err != nil {
 		return err
@@ -308,6 +313,7 @@ func (a *controlPlaneApp) openAPI(ctx context.Context, boot *config.Bootstrap, e
 		probes.Named("valkey", a.pingValkey),
 		probes.Named("clickhouse_analytics", a.mailAnalytics.Ping),
 	}
+	opts.Readiness = append(opts.Readiness, a.tierReadiness()...)
 	handler, err := server.New(opts)
 	if err != nil {
 		return fmt.Errorf("build control-plane API: %w", err)
@@ -340,6 +346,7 @@ func (a *controlPlaneApp) buildConfigurationResources(ctx context.Context, boot 
 	if resources.listeners, err = a.openListeners(); err != nil {
 		return err
 	}
+	a.listeners = resources.listeners
 	if resources.autoReply, err = a.openAutoReply(); err != nil {
 		return err
 	}
@@ -689,7 +696,7 @@ func (a *controlPlaneApp) openAutoReply() (*autoreply.Service, error) {
 
 // openListeners builds the listener resource and its client notification consumers.
 func (a *controlPlaneApp) openListeners() (*listener.Service, error) {
-	consumers, err := bus.NewNotificationConsumers(a.bus.JetStream())
+	consumers, err := a.notifyConsumers()
 	if err != nil {
 		return nil, fmt.Errorf("open notification consumers: %w", err)
 	}
@@ -747,6 +754,7 @@ func (a *controlPlaneApp) serve(ctx context.Context) error {
 	group.Go(func() error { return a.broker.Serve(ctx, a.bus.JetStream().Conn()) })
 	group.Go(func() error { return a.runJournal(ctx) })
 	group.Go(func() error { return a.runReports(ctx) })
+	group.Go(func() error { return a.runNotifyConvergence(ctx) })
 	group.Go(func() error {
 		<-ctx.Done()
 		shutCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), serviceShutdownTimeout)
@@ -833,9 +841,7 @@ func (a *controlPlaneApp) close(ctx context.Context) {
 	if a.limiter != nil {
 		a.limiter.Close()
 	}
-	if a.bus != nil {
-		a.bus.Close()
-	}
+	a.closeBus()
 	if a.valkey != nil {
 		a.valkey.Close()
 	}

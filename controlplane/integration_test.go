@@ -104,6 +104,64 @@ func TestIntegrationListenerQuotaAndTenantScope(t *testing.T) {
 	assert.NotEqual(t, otherListener.ID, rows[0].ID, "another workspace's listener is not listed")
 }
 
+// The convergence pass ensures exactly the listeners whose setting is on, in every workspace, and
+// removes only the consumers whose listener is gone: a disabled listener keeps its consumer.
+func TestIntegrationListenerConvergenceMatchesPostgres(t *testing.T) {
+	f := newFixture(t)
+	consumers := &convergedConsumers{existing: map[uuid.UUID]bool{}}
+	svc, err := listener.NewService(listener.Options{
+		Store: f.q, Tx: f.tx, Notifications: consumers, Logger: slog.New(slog.DiscardHandler),
+	})
+	require.NoError(t, err)
+	ctx := context.Background()
+	acme, other := f.workspace(t, "acme"), f.workspace(t, "other")
+
+	create := func(ws tenant.Tenant, name, kind string) uuid.UUID {
+		row, err := svc.Create(ctx, ws, listener.CreateInput{DisplayName: name, ListenerType: kind, StreamType: "transactional"})
+		require.NoError(t, err)
+		return row.ID
+	}
+	acmeOn, acmeOff := create(acme, "Submission", "submission"), create(acme, "Inbound", "mta")
+	otherOn := create(other, "Submission", "submission")
+	for _, enable := range []struct {
+		ws tenant.Tenant
+		id uuid.UUID
+	}{{acme, acmeOn}, {other, otherOn}} {
+		_, err := svc.SetNotifications(ctx, enable.ws, enable.id, true)
+		require.NoError(t, err)
+	}
+	deleted := uuid.New()
+	consumers.ensured = nil
+	consumers.existing = map[uuid.UUID]bool{acmeOff: true, deleted: true}
+
+	summary, err := svc.ConvergeNotificationConsumers(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, listener.Convergence{Enabled: 2, Ensured: 2, Pruned: 1}, summary)
+	assert.ElementsMatch(t, []uuid.UUID{acmeOn, otherOn}, consumers.ensured)
+	assert.Equal(t, []uuid.UUID{deleted}, consumers.removed, "a disabled listener keeps its consumer")
+}
+
+// convergedConsumers holds the consumers that exist and records what is ensured and removed.
+type convergedConsumers struct {
+	existing map[uuid.UUID]bool
+	ensured  []uuid.UUID
+	removed  []uuid.UUID
+}
+
+func (c *convergedConsumers) EnsureListenerConsumer(_ context.Context, _, listenerID uuid.UUID) error {
+	c.ensured = append(c.ensured, listenerID)
+	return nil
+}
+
+func (c *convergedConsumers) DeleteListenerConsumer(_ context.Context, listenerID uuid.UUID) error {
+	c.removed = append(c.removed, listenerID)
+	return nil
+}
+
+func (c *convergedConsumers) ListenerConsumers(context.Context) (map[uuid.UUID]bool, error) {
+	return c.existing, nil
+}
+
 func TestIntegrationRecipientSetPaginationAndTenantScope(t *testing.T) {
 	f := newFixture(t)
 	svc, err := recipientset.NewService(recipientset.Options{Store: f.q, Tx: f.tx})

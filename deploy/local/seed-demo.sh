@@ -195,6 +195,14 @@ ensure_sending_policy() {
   expect 200 "set the submission listener's sending-domain policy"
 }
 
+# ensure_notifications turns on the submission listener's client notifications, which is what
+# creates its consumer on the client tier for `make dev-notify` to read.
+ensure_notifications() {
+  local listener="$1"
+  api PUT "/v1/tenants/$slug/listeners/$listener/notifications" '{"enabled":true}'
+  expect 200 "enable the submission listener's notifications"
+}
+
 ensure_credential() {
   local listener="$1" code username secret existing
   api GET "/v1/tenants/$slug/listeners/$listener/credentials"
@@ -538,6 +546,8 @@ case "${1:-}" in
     mta_listener="$(ensure_listener "Local inbound MTA" mta)"
     ensure_sending_policy "$submission_listener"
     ensure_credential "$submission_listener"
+    ensure_notifications "$submission_listener"
+    set_env DEMO_SUBMISSION_LISTENER_ID "$submission_listener"
     ensure_inbound_route "$mta_listener"
     set_env DEMO_INBOUND_ROUTE_ID "$DEMO_INBOUND_ROUTE_ID"
     ensure_webhook
