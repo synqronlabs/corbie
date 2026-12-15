@@ -45,6 +45,33 @@ WHERE id = sqlc.arg('id')::uuid
   AND sending_enabled = FALSE
 RETURNING *;
 
+-- name: DemoteDomainFromSending :one
+-- Switches sending off and returns the domain to how an inbound-only domain starts, so switching it
+-- on again goes through PromoteDomainForSending with fresh keys on the default selector.
+UPDATE domains
+SET sending_enabled = FALSE,
+    dmarc_report_address = NULL,
+    spf_verified = FALSE,
+    dkim_active_verified = FALSE,
+    dkim_staging_verified = FALSE,
+    dkim_verified = FALSE,
+    dmarc_verified = FALSE,
+    dns_last_checked_at = NULL,
+    status = 'pending',
+    dkim_active_selector = 's1',
+    dkim_rotation_requested_at = NULL,
+    dkim_rotation_published_at = NULL
+WHERE id = sqlc.arg('id')::uuid
+  AND tenant_id = sqlc.arg('tenant_id')::uuid
+  AND sending_enabled = TRUE
+RETURNING *;
+
+-- name: GetDomainByTenantForUpdate :one
+SELECT * FROM domains
+WHERE id = sqlc.arg('id')
+  AND tenant_id = sqlc.arg('tenant_id')
+FOR UPDATE;
+
 -- name: GetDomain :one
 SELECT * FROM domains
 WHERE id = $1;

@@ -7,7 +7,7 @@ sidebar:
 
 Verifying a domain in your workspace proves you own it, but it does **not** automatically allow every submission listener in your workspace to send from it.
 
-Each submission listener has its own **Sending Domain Policy**: an explicit allowlist of sending-enabled workspace domains. Pending or suspended domains may be configured, but runtime sending requires verified status. New submission listeners start with an empty policy (`grants: []`), which will refuse all outbound mail until you grant at least one domain.
+Each submission listener has its own **Sending Domain Policy**: an explicit allowlist of workspace domains. Any of the workspace's domains may be granted, including pending or suspended ones and ones with [sending switched off](outbound-dns.md#switching-sending-off-and-on), but runtime sending requires the domain to have sending switched on and be verified. Switching a domain's sending off keeps the grants that name it, and they apply again once sending is switched back on. New submission listeners start with an empty policy (`grants: []`), which will refuse all outbound mail until you grant at least one domain.
 
 ## Checks on every submission
 

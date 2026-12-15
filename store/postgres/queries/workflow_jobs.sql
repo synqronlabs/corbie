@@ -135,3 +135,22 @@ SET
 WHERE id = sqlc.arg('id')
   AND attempt_count = sqlc.arg('attempt_count')
 RETURNING *;
+
+-- name: WorkflowJobOutstanding :one
+-- Whether a deduplicated job is still to run or running: pending, running, or failed with attempts
+-- left, the states EnqueueWorkflowJob folds a new request into.
+SELECT EXISTS (
+    SELECT 1 FROM workflow_jobs
+    WHERE job_type = sqlc.arg('job_type')
+      AND dedupe_key = sqlc.arg('dedupe_key')
+      AND (status IN ('pending', 'running') OR (status = 'failed' AND attempt_count < max_attempts))
+)::boolean;
+
+-- name: WorkflowJobRunning :one
+-- Whether a worker holds a deduplicated job now.
+SELECT EXISTS (
+    SELECT 1 FROM workflow_jobs
+    WHERE job_type = sqlc.arg('job_type')
+      AND dedupe_key = sqlc.arg('dedupe_key')
+      AND status = 'running'
+)::boolean;

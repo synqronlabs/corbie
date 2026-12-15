@@ -12,6 +12,7 @@ import (
 
 	"uuid"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
@@ -121,4 +122,44 @@ func TestDomainDNSDeprovisionDriverProcessJobRetriesCleanupFailure(t *testing.T)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "delete platform DNS records")
 	assert.Equal(t, []string{"tok123"}, dnsStore.deletedTokens)
+}
+
+// TestDomainDNSDeprovisionDriverLeavesADomainThatSendsAgain checks the second guard on switching
+// sending off and on: a removal queued by switching it off leaves a domain that sends again alone,
+// and still removes everything once the domain is deleted or still does not send.
+func TestDomainDNSDeprovisionDriverLeavesADomainThatSendsAgain(t *testing.T) {
+	for name, tc := range map[string]struct {
+		domain  db.Domain
+		err     error
+		removed bool
+	}{
+		"sending again":     {domain: db.Domain{SendingEnabled: true}},
+		"still not sending": {domain: db.Domain{SendingEnabled: false}, removed: true},
+		"deleted meanwhile": {err: pgx.ErrNoRows, removed: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			queries := dbmocks.NewMockQuerier(t)
+			tenantID, domainID := uuid.New(), uuid.New()
+			payload, err := json.Marshal(reconcile.DomainDNSDeprovisionPayload{
+				DomainID: domainID.String(), TenantID: tenantID.String(), DomainName: "example.com",
+				VerificationToken: "tok123", SendingDisabled: true,
+			})
+			require.NoError(t, err)
+			queries.EXPECT().GetDomain(mock.Anything, domainID).Return(tc.domain, tc.err).Once()
+			if tc.removed {
+				queries.EXPECT().CreateAuditLog(mock.Anything, mock.Anything).Return(db.AuditLog{}, nil).Once()
+			}
+			dnsStore, keyStore := &fakeDomainDNSCleanupStore{}, &fakeDomainKeyCleanupStore{}
+			driver := &domainDNSDeprovisionDriver{logger: slog.New(slog.DiscardHandler), queries: queries, dnsStore: dnsStore, keyStore: keyStore}
+
+			require.NoError(t, driver.ProcessJob(t.Context(), db.WorkflowJob{JobType: reconcile.JobTypeDomainDNSDeprovision, Payload: payload}))
+			if tc.removed {
+				assert.Equal(t, []string{"tok123"}, dnsStore.deletedTokens)
+				assert.Equal(t, domainID, keyStore.deletedDomainID)
+				return
+			}
+			assert.Empty(t, dnsStore.deletedTokens, "the records of a domain that sends are kept")
+			assert.Empty(t, keyStore.deletedDomainIDs)
+		})
+	}
 }

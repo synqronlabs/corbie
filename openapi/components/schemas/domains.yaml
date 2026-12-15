@@ -39,8 +39,9 @@ Domain:
     verification_token: { type: string, minLength: 1, maxLength: 255 }
     sending_enabled:
       type: boolean
-      readOnly: true
-      description: Whether the domain is enabled for outbound sending setup. Inbound routing is configured independently.
+      description: >-
+        Whether the domain is enabled for outbound sending. createDomain switches it on; replaceDomain
+        switches it on or off. Inbound routing is configured independently.
     dkim_active_selector: { type: string, minLength: 1, maxLength: 63 }
     dkim_rotated_at:
       type: string
@@ -75,6 +76,17 @@ CreateDomainRequest:
 ReplaceDomainRequest:
   type: object
   additionalProperties: false
-  required: [dmarc_report_address]
+  required: [dmarc_report_address, sending_enabled]
   properties:
-    dmarc_report_address: { type: string, nullable: true, maxLength: 320 }
+    dmarc_report_address:
+      type: string
+      nullable: true
+      maxLength: 320
+      description: Where DMARC aggregate reports go; null for none. Must be null when sending_enabled is false.
+    sending_enabled:
+      type: boolean
+      description: >-
+        false switches outbound sending off and queues removal of the platform's sending records and
+        DKIM keys; the domain, its inbound route, and its sending-domain-policy grants stay. true
+        switches it on again, generating new DKIM keys and publishing the records as createDomain
+        does. Sending the current value changes nothing about sending.

@@ -25,7 +25,10 @@ sendingDomainPolicy:
     tags: [Sending Domain Policies]
     operationId: replaceSendingDomainPolicy
     summary: Atomically replace a submission listener's complete sending-domain policy
-    description: Pending or suspended domains may be configured, but runtime sending requires verified status.
+    description: >-
+      Any of the workspace's domains may be granted, including one with sending switched off and
+      one still pending or suspended; runtime sending requires the domain to have sending switched
+      on and be verified.
     x-tenant-bound: true
     x-required-scopes: [listeners.write, domains.write]
     requestBody:

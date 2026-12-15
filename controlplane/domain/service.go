@@ -132,13 +132,23 @@ func (s *Service) Create(ctx context.Context, t tenant.Tenant, name, reportAddre
 	if err != nil {
 		return db.Domain{}, 0, err
 	}
+	if queued := s.publish(ctx, domain); queued {
+		return domain, Queued, nil
+	}
+	return domain, outcome, nil
+}
+
+// publish generates the sending domain's DKIM keys, publishes the platform's records, and asks for
+// verification. When publishing fails the domain stands and a job retries it; publish reports
+// whether it was queued.
+func (s *Service) publish(ctx context.Context, domain db.Domain) bool {
 	if err := s.provision(ctx, domain); err != nil {
 		s.log(ctx).ErrorContext(ctx, "domain DNS provisioning failed; queued reconciliation", "tenant_id", domain.TenantID, "domain_id", domain.ID, "err", err)
 		s.enqueueProvision(ctx, domain)
-		return domain, Queued, nil
+		return true
 	}
 	s.requestVerification(ctx, domain)
-	return domain, outcome, nil
+	return false
 }
 
 // claim creates the domain, or promotes the workspace's inbound-only domain of the same name,
@@ -155,6 +165,9 @@ func claim(ctx context.Context, q db.Querier, tenantID uuid.UUID, domainName str
 	case err == nil && existing.SendingEnabled:
 		return db.Domain{}, false, ErrAlreadyClaimed
 	case err == nil:
+		if err := refuseWhileCleanupPending(ctx, q, existing.ID); err != nil {
+			return db.Domain{}, false, err
+		}
 		promoted, err := q.PromoteDomainForSending(ctx, db.PromoteDomainForSendingParams{ID: existing.ID, TenantID: tenantID, DmarcReportAddress: report})
 		if err != nil {
 			return db.Domain{}, false, fmt.Errorf("domain: promote for sending: %w", err)

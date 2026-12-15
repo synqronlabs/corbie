@@ -5,12 +5,14 @@ package scheduler
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"time"
 
 	"uuid"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/nats-io/nats.go/jetstream"
 
 	reconcile "corbie.sh/jobs"
@@ -90,6 +92,12 @@ func cleanupDomainDNS(ctx context.Context, queries db.Querier, dnsStore sendingD
 	if dnsStore == nil {
 		return fmt.Errorf("domain DNS cleanup store is not configured")
 	}
+	if payload.SendingDisabled {
+		sending, err := sendingAgain(ctx, queries, domainID)
+		if err != nil || sending {
+			return err
+		}
+	}
 	if keyStore == nil {
 		return fmt.Errorf("domain key cleanup store is not configured")
 	}
@@ -111,4 +119,18 @@ func cleanupDomainDNS(ctx context.Context, queries db.Querier, dnsStore sendingD
 			"domain_name": payload.DomainName,
 		},
 	})
+}
+
+// sendingAgain reports whether a domain whose sending was switched off sends again. The control
+// plane refuses to switch it on while this job is outstanding, so this is a second guard: a domain
+// that sends keeps the records and keys published for it.
+func sendingAgain(ctx context.Context, queries db.Querier, domainID uuid.UUID) (bool, error) {
+	domain, err := queries.GetDomain(ctx, domainID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("load domain: %w", err)
+	}
+	return domain.SendingEnabled, nil
 }

@@ -351,3 +351,107 @@ func TestIntegrationDKIMRotationCompletesWithTheDefaultSelector(t *testing.T) {
 	require.NoError(t, err, "an unset selector signs as s1, so the rotation completes")
 	assert.Equal(t, "s2", *rotated.DkimActiveSelector)
 }
+
+// TestIntegrationSendingSwitchesOffAndOnAgain is what a declarative client relies on: switching
+// sending off undoes only what switching it on did, and switching it on again restores it.
+func TestIntegrationSendingSwitchesOffAndOnAgain(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	acme := f.workspace(t, "acme")
+	created, _, err := f.svc.Create(ctx, acme, "mail.example.com", "reports@mail.example.com")
+	require.NoError(t, err)
+	mta, err := f.q.CreateListener(ctx, db.CreateListenerParams{TenantID: acme.ID, DisplayName: "Inbound", ListenerType: "mta", StreamType: "system"})
+	require.NoError(t, err)
+	_, err = f.q.CreateInboundRoute(ctx, db.CreateInboundRouteParams{TenantID: acme.ID, MtaListenerID: mta.ID, InboundVerificationToken: "vroute", DomainName: "mail.example.com"})
+	require.NoError(t, err)
+	submission, err := f.q.CreateListener(ctx, db.CreateListenerParams{TenantID: acme.ID, DisplayName: "Outbound", ListenerType: "submission", StreamType: "transactional"})
+	require.NoError(t, err)
+	_, err = f.svc.ReplacePolicy(ctx, acme, submission.ID, []domain.Grant{{DomainID: created.ID}})
+	require.NoError(t, err)
+
+	_, err = f.svc.Replace(ctx, acme, created.ID, domain.ReplaceInput{ReportAddress: "reports@mail.example.com"})
+	var invalid *api.ValidationError
+	require.ErrorAs(t, err, &invalid, "a domain that does not send has no DMARC report address")
+
+	off, err := f.svc.Replace(ctx, acme, created.ID, domain.ReplaceInput{})
+	require.NoError(t, err)
+	assert.False(t, off.SendingEnabled)
+	assert.Nil(t, off.DmarcReportAddress)
+	assert.Empty(t, f.svc.Instructions(off))
+	assert.Equal(t, 1, f.jobs(t, "domain_dns_deprovision"))
+	var sendingDisabled bool
+	require.NoError(t, f.pool.QueryRow(ctx, `SELECT (payload->>'sending_disabled')::boolean FROM workflow_jobs WHERE job_type = 'domain_dns_deprovision'`).Scan(&sendingDisabled))
+	assert.True(t, sendingDisabled)
+	var routes int
+	require.NoError(t, f.pool.QueryRow(ctx, `SELECT count(*) FROM inbound_routes WHERE domain_name = 'mail.example.com'`).Scan(&routes))
+	assert.Equal(t, 1, routes, "the inbound route stays")
+	grants, err := f.svc.Policy(ctx, acme, submission.ID)
+	require.NoError(t, err)
+	require.Len(t, grants, 1, "the grant stays, inactive while the domain does not send")
+	_, err = f.svc.ReplacePolicy(ctx, acme, submission.ID, []domain.Grant{{DomainID: created.ID}})
+	require.NoError(t, err, "a policy naming the domain can still be applied")
+
+	again, err := f.svc.Replace(ctx, acme, created.ID, domain.ReplaceInput{})
+	require.NoError(t, err)
+	assert.False(t, again.SendingEnabled)
+	assert.Equal(t, 1, f.jobs(t, "domain_dns_deprovision"), "switching off what is off queues nothing")
+
+	_, err = f.svc.Replace(ctx, acme, created.ID, domain.ReplaceInput{SendingEnabled: true})
+	require.ErrorIs(t, err, domain.ErrSendingCleanupPending)
+	_, _, err = f.svc.Create(ctx, acme, "mail.example.com", "")
+	require.ErrorIs(t, err, domain.ErrSendingCleanupPending, "createDomain waits for the removal too")
+	_, err = f.pool.Exec(ctx, `UPDATE workflow_jobs SET status = 'succeeded' WHERE job_type = 'domain_dns_deprovision'`)
+	require.NoError(t, err)
+
+	on, err := f.svc.Replace(ctx, acme, created.ID, domain.ReplaceInput{SendingEnabled: true, ReportAddress: "dmarc@mail.example.com"})
+	require.NoError(t, err)
+	assert.True(t, on.SendingEnabled)
+	assert.Equal(t, "dmarc@mail.example.com", *on.DmarcReportAddress)
+	assert.Equal(t, []string{created.VerificationToken, created.VerificationToken}, f.dns.published, "the records are published again")
+	grants, err = f.svc.Policy(ctx, acme, submission.ID)
+	require.NoError(t, err)
+	assert.Len(t, grants, 1)
+
+	same, err := f.svc.Replace(ctx, acme, created.ID, domain.ReplaceInput{SendingEnabled: true})
+	require.NoError(t, err)
+	assert.True(t, same.SendingEnabled)
+	assert.Nil(t, same.DmarcReportAddress, "with sending unchanged only the report address is replaced")
+	assert.Len(t, f.dns.published, 2, "switching on what is on publishes nothing")
+}
+
+// TestIntegrationSendingStaysOnWhileADNSJobRuns checks that sending cannot be switched off while a
+// worker is publishing the domain's records, which it could publish again after their removal.
+func TestIntegrationSendingStaysOnWhileADNSJobRuns(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	acme := f.workspace(t, "acme")
+	created, _, err := f.svc.Create(ctx, acme, "mail.example.com", "")
+	require.NoError(t, err)
+	_, err = f.pool.Exec(ctx, `INSERT INTO workflow_jobs (tenant_id, job_type, status, dedupe_key)
+		VALUES ($1, 'domain_dkim_rotate', 'running', $2)`, acme.ID, "domain:"+created.ID.String())
+	require.NoError(t, err)
+
+	_, err = f.svc.Replace(ctx, acme, created.ID, domain.ReplaceInput{})
+	require.ErrorIs(t, err, domain.ErrDNSJobRunning)
+
+	_, err = f.pool.Exec(ctx, `UPDATE workflow_jobs SET status = 'pending' WHERE job_type = 'domain_dkim_rotate'`)
+	require.NoError(t, err)
+	off, err := f.svc.Replace(ctx, acme, created.ID, domain.ReplaceInput{})
+	require.NoError(t, err, "a waiting job skips a domain that does not send")
+	assert.False(t, off.SendingEnabled)
+}
+
+func TestIntegrationAnInboundOnlyDomainStaysInboundOnly(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	acme, other := f.workspace(t, "acme"), f.workspace(t, "other")
+	inbound, err := f.q.CreateInboundOnlyDomain(ctx, db.CreateInboundOnlyDomainParams{TenantID: acme.ID, DomainName: "in.example.com", VerificationToken: "vinbound"})
+	require.NoError(t, err)
+
+	same, err := f.svc.Replace(ctx, acme, inbound.ID, domain.ReplaceInput{})
+	require.NoError(t, err)
+	assert.False(t, same.SendingEnabled)
+	assert.Zero(t, f.jobs(t, "domain_dns_deprovision"))
+	_, err = f.svc.Replace(ctx, other, inbound.ID, domain.ReplaceInput{SendingEnabled: true})
+	require.ErrorIs(t, err, domain.ErrNotFound, "another workspace's domain is not found")
+}

@@ -50,7 +50,11 @@ domains:
     tags: [Domains]
     operationId: createDomain
     summary: Enable a tenant domain for outbound sending
-    description: Creates and provisions a new sending domain, or enables outbound sending on an existing inbound-only domain owned by the tenant.
+    description: >-
+      Creates and provisions a new sending domain, or enables outbound sending on an existing
+      inbound-only domain owned by the tenant. Enabling it is refused with 409
+      sending_cleanup_pending while the removal queued by switching the domain's sending off with
+      replaceDomain has not run yet.
     x-tenant-bound: true
     x-required-scopes: [domains.write]
     requestBody:
@@ -122,7 +126,15 @@ domain:
     tags: [Domains]
     operationId: replaceDomain
     summary: Replace writable tenant domain configuration
-    description: Replaces the nullable DMARC report address and queues verification. DNS-owned state is read-only.
+    description: >-
+      Replaces the nullable DMARC report address and whether the domain sends, and queues
+      verification. DNS-owned state is read-only. Switching sending off removes only what
+      createDomain added for sending: the domain, its inbound route, and its sending-domain-policy
+      grants stay, and the grants apply again once sending is switched back on. Switching it on is
+      refused with 409 sending_cleanup_pending until the removal queued by switching it off has run,
+      and switching it off is refused with 409 domain_dns_job_running while DNS publishing or a DKIM
+      rotation for the domain is running; both can be retried. A workspace on hold answers 423 and
+      a closed workspace 409, before anything changes.
     x-tenant-bound: true
     x-required-scopes: [domains.write]
     requestBody:
