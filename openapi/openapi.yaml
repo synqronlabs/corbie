@@ -40,6 +40,8 @@ tags:
   - name: SMTP Relays
   - name: Storage Integrations
   - name: Webhook Endpoints
+  - name: Webhook Subscriptions
+    description: Delivery of a listener's client notification events to webhook endpoints.
   - name: Deliverability
     description: Measured workspace reputation.
   - name: Global Suppressions
@@ -172,6 +174,10 @@ paths:
     $ref: "./paths/listener-credentials.yaml#/listenerCredentials"
   /v1/tenants/{slug}/listeners/{listener_id}/credentials/{credential_id}:
     $ref: "./paths/listener-credentials.yaml#/listenerCredential"
+  /v1/tenants/{slug}/listeners/{listener_id}/webhook-subscriptions:
+    $ref: "./paths/webhook-subscriptions.yaml#/webhookSubscriptions"
+  /v1/tenants/{slug}/listeners/{listener_id}/webhook-subscriptions/{subscription_id}:
+    $ref: "./paths/webhook-subscriptions.yaml#/webhookSubscription"
   /v1/tenants/{slug}/smtp-relays:
     $ref: "./paths/secret-integrations.yaml#/smtpRelays"
   /v1/tenants/{slug}/smtp-relays/{relay_id}:
@@ -448,3 +454,9 @@ components:
       $ref: "./components/schemas/listener-credentials.yaml#/ListenerCredential"
     IssuedListenerCredential:
       $ref: "./components/schemas/listener-credentials.yaml#/IssuedListenerCredential"
+    WebhookSubscription:
+      $ref: "./components/schemas/webhook-subscriptions.yaml#/WebhookSubscription"
+    CreateWebhookSubscriptionRequest:
+      $ref: "./components/schemas/webhook-subscriptions.yaml#/CreateWebhookSubscriptionRequest"
+    ReplaceWebhookSubscriptionRequest:
+      $ref: "./components/schemas/webhook-subscriptions.yaml#/ReplaceWebhookSubscriptionRequest"

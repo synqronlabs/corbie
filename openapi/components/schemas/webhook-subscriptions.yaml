@@ -1,0 +1,41 @@
+WebhookEventTypes:
+  type: array
+  minItems: 1
+  maxItems: 3
+  description: >-
+    The event types delivered: one or more of accepted, attempt, and fault, or exactly ["*"] for
+    every type, including types added later. Receivers must ignore event types they do not
+    recognise, so a new type never breaks a "*" subscription.
+  items:
+    type: string
+    enum: ["*", accepted, attempt, fault]
+
+WebhookSubscription:
+  type: object
+  additionalProperties: false
+  required: [id, tenant_id, listener_id, webhook_endpoint_id, event_types, created_at]
+  properties:
+    id: { type: string, format: uuid }
+    tenant_id: { type: string, format: uuid }
+    listener_id: { type: string, format: uuid }
+    webhook_endpoint_id: { type: string, format: uuid }
+    event_types: { $ref: "#/WebhookEventTypes" }
+    created_at: { type: string, format: date-time }
+
+CreateWebhookSubscriptionRequest:
+  type: object
+  additionalProperties: false
+  required: [webhook_endpoint_id, event_types]
+  properties:
+    webhook_endpoint_id:
+      type: string
+      format: uuid
+      description: An active webhook endpoint of the same workspace that this listener has no subscription to yet.
+    event_types: { $ref: "#/WebhookEventTypes" }
+
+ReplaceWebhookSubscriptionRequest:
+  type: object
+  additionalProperties: false
+  required: [event_types]
+  properties:
+    event_types: { $ref: "#/WebhookEventTypes" }

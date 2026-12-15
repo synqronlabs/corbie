@@ -18,34 +18,39 @@ import (
 
 func TestOverLimitUsesScopedHighWatermarks(t *testing.T) {
 	effective := db.GetEffectiveTenantQuotasRow{
-		MaxListenerCredentialsPerListener: 3,
-		MaxScriptRevisionsPerListener:     10,
-		MaxRecipientSetMembersPerSet:      100,
+		MaxListenerCredentialsPerListener:  3,
+		MaxScriptRevisionsPerListener:      10,
+		MaxWebhookSubscriptionsPerListener: 2,
+		MaxRecipientSetMembersPerSet:       100,
 	}
 	usage := db.GetTenantQuotaUsageRow{
-		ListenerCredentialsPerListener: mustListenerUsage(t, 5, uuid.New(), "Transactional submission"),
-		ScriptRevisionsPerListener:     mustListenerUsage(t, 4, uuid.New(), "Transactional submission"),
-		RecipientSetMembersPerSet:      mustSetUsage(t, 150, uuid.New(), "priority-recipients", nil),
+		ListenerCredentialsPerListener:  mustListenerUsage(t, 5, uuid.New(), "Transactional submission"),
+		ScriptRevisionsPerListener:      mustListenerUsage(t, 4, uuid.New(), "Transactional submission"),
+		WebhookSubscriptionsPerListener: mustListenerUsage(t, 3, uuid.New(), "Transactional submission"),
+		RecipientSetMembersPerSet:       mustSetUsage(t, 150, uuid.New(), "priority-recipients", nil),
 	}
 
 	out := overLimit(effective, usage)
 
 	assert.True(t, out["max_listener_credentials_per_listener"])
 	assert.False(t, out["max_script_revisions_per_listener"])
+	assert.True(t, out["max_webhook_subscriptions_per_listener"])
 	assert.True(t, out["max_recipient_set_members_per_set"])
 }
 
 func TestOverLimitTreatsAbsentScopesAsZero(t *testing.T) {
 	effective := db.GetEffectiveTenantQuotasRow{
-		MaxListenerCredentialsPerListener: 3,
-		MaxScriptRevisionsPerListener:     10,
-		MaxRecipientSetMembersPerSet:      100,
+		MaxListenerCredentialsPerListener:  3,
+		MaxScriptRevisionsPerListener:      10,
+		MaxWebhookSubscriptionsPerListener: 2,
+		MaxRecipientSetMembersPerSet:       100,
 	}
 
 	out := overLimit(effective, db.GetTenantQuotaUsageRow{})
 
 	assert.False(t, out["max_listener_credentials_per_listener"])
 	assert.False(t, out["max_script_revisions_per_listener"])
+	assert.False(t, out["max_webhook_subscriptions_per_listener"])
 	assert.False(t, out["max_recipient_set_members_per_set"])
 }
 

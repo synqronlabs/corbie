@@ -142,18 +142,13 @@ func (h *Handler) GetListenerNotifications(ctx context.Context, params gen.GetLi
 	return &gen.ListenerNotificationSettingHeaders{XTraceID: api.TraceID(ctx), Response: toAPISetting(setting)}, nil
 }
 
-// UpdateListenerNotifications enables or disables client notifications for a listener, and sets or
-// removes the webhook they are also delivered to.
+// UpdateListenerNotifications enables or disables client notifications for a listener.
 func (h *Handler) UpdateListenerNotifications(ctx context.Context, req *gen.UpdateListenerNotificationsRequest, params gen.UpdateListenerNotificationsParams) (gen.UpdateListenerNotificationsRes, error) {
 	t, err := tenant.Current(ctx)
 	if err != nil {
 		return api.Fail[gen.UpdateListenerNotificationsRes](ctx, h.errs, err), nil
 	}
-	update := NotificationUpdate{Enabled: req.Enabled, SetWebhook: req.WebhookEndpointID.Set}
-	if id, ok := req.WebhookEndpointID.Get(); ok {
-		update.WebhookEndpointID = &id
-	}
-	setting, err := h.svc.SetNotifications(ctx, t, params.ListenerID, update)
+	setting, err := h.svc.SetNotifications(ctx, t, params.ListenerID, req.Enabled)
 	if err != nil {
 		return api.Fail[gen.UpdateListenerNotificationsRes](ctx, h.errs, err), nil
 	}
@@ -194,11 +189,7 @@ func (h *Handler) toAPI(row db.Listener) gen.Listener {
 }
 
 func toAPISetting(setting Setting) gen.ListenerNotificationSetting {
-	out := gen.ListenerNotificationSetting{
+	return gen.ListenerNotificationSetting{
 		Enabled: setting.Enabled, Subject: setting.Subject, Consumer: setting.Consumer,
 	}
-	if setting.WebhookEndpointID != nil {
-		out.WebhookEndpointID = gen.NewOptUUID(*setting.WebhookEndpointID)
-	}
-	return out
 }

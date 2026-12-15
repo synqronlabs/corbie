@@ -1,11 +1,13 @@
 // Copyright 2026 Synqronlabs Private Limited
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// Package webhooks delivers listeners' client notification events to the webhook endpoints their
-// notification settings name. It owns delivery only: the control plane owns each listener's
-// webhook consumer (hook-<listener_id> on CLIENT_NOTIFY), and the producers that publish events
-// are unchanged. A listener's SDK workers read their own consumer, so a webhook and the client
-// stream each receive every event.
+// Package webhooks delivers listeners' client notification events to webhook endpoints, one
+// delivery per webhook subscription. It owns delivery only: the control plane owns each
+// subscription's consumer (hook-<subscription_id> on the hub's CLIENT_NOTIFY), and the producers
+// that publish events are unchanged. A listener's SDK workers read their own consumer, so each
+// subscription and the client stream receive every event. A subscription's consumer reads every
+// event of its listener; the event types the subscription did not select are acknowledged without
+// being sent.
 //
 // Every event is POSTed, exactly as published, to the endpoint's URL, signed with the endpoint's
 // secret as routing-script calls are, or carrying the endpoint's stored credential instead. Any

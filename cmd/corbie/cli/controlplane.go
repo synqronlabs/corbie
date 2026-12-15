@@ -42,6 +42,7 @@ import (
 	"corbie.sh/controlplane/suppression"
 	"corbie.sh/controlplane/tenant"
 	"corbie.sh/controlplane/webhook"
+	"corbie.sh/controlplane/webhooksub"
 	"corbie.sh/delivery/smtp"
 	"corbie.sh/dns"
 	"corbie.sh/dns/etcd"
@@ -93,6 +94,7 @@ type controlPlaneApp struct {
 	bus           *bus.Client
 	tier          *bus.Client
 	listeners     *listener.Service
+	subscriptions *webhooksub.Service
 	http          *http.Server
 	broker        *relaycreds.Broker
 	mailAnalytics *analytics.Store
@@ -254,6 +256,7 @@ type controlPlaneResources struct {
 	listeners      *listener.Service
 	autoReply      *autoreply.Service
 	credentials    *credential.Service
+	subscriptions  *webhooksub.Service
 	inboundRoutes  *inboundroute.Service
 	suppressions   *suppression.Service
 	recipientSets  *recipientset.Service
@@ -287,8 +290,9 @@ func (a *controlPlaneApp) openAPI(ctx context.Context, boot *config.Bootstrap, e
 		Logger: a.logger, Holds: db.New(a.pool),
 		Tenants: resources.tenants, Domains: resources.domains, Listeners: resources.listeners,
 		Deliverability: resources.deliverability, AutoReply: resources.autoReply,
-		Credentials: resources.credentials, InboundRoutes: resources.inboundRoutes,
-		Suppressions: resources.suppressions, RecipientSets: resources.recipientSets,
+		Credentials: resources.credentials, WebhookSubscriptions: resources.subscriptions,
+		InboundRoutes: resources.inboundRoutes,
+		Suppressions:  resources.suppressions, RecipientSets: resources.recipientSets,
 		SMTPRelays: resources.relays, Webhooks: resources.webhooks, Storage: resources.storage,
 		Forwarding: resources.forwarding, Audit: resources.audit, RateLimits: resources.rateLimits,
 		Quotas: resources.quotas, RoutingScripts: resources.routingScripts,
@@ -353,6 +357,10 @@ func (a *controlPlaneApp) buildConfigurationResources(ctx context.Context, boot 
 	if resources.credentials, err = a.openCredentials(); err != nil {
 		return err
 	}
+	if resources.subscriptions, err = a.openWebhookSubscriptions(); err != nil {
+		return err
+	}
+	a.subscriptions = resources.subscriptions
 	if resources.inboundRoutes, err = a.openInboundRoutes(controlPlane); err != nil {
 		return err
 	}

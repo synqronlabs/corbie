@@ -227,7 +227,7 @@ listenerNotifications:
     tags: [Listeners]
     operationId: updateListenerNotifications
     summary: Update the listener's client notification setting
-    description: Enabling the setting creates the listener's durable consumer and starts event publishing. Disabling it stops publishing and retains the consumer, so events a client already handled are not replayed if it is enabled again. Setting webhook_endpoint_id also POSTs every event published from then on to that endpoint, signed with its secret; null stops it, and omitting it keeps the current webhook. A webhook receives events only while the setting is enabled.
+    description: Enabling the setting creates the listener's durable consumer and starts event publishing. Disabling it stops publishing and retains the consumer, so events a client already handled are not replayed if it is enabled again.
     x-tenant-bound: true
     x-required-scopes: [listeners.write]
     requestBody:

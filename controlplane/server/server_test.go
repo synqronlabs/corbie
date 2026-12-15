@@ -50,6 +50,7 @@ import (
 	"corbie.sh/controlplane/suppression"
 	"corbie.sh/controlplane/tenant"
 	"corbie.sh/controlplane/webhook"
+	"corbie.sh/controlplane/webhooksub"
 	"corbie.sh/dns"
 	"corbie.sh/identity/signin"
 	"corbie.sh/routing/luabox"
@@ -273,6 +274,15 @@ func newCredentials(t *testing.T) *credential.Service {
 	return svc
 }
 
+func newWebhookSubscriptions(t *testing.T) *webhooksub.Service {
+	t.Helper()
+	svc, err := webhooksub.NewService(webhooksub.Options{
+		Store: struct{ webhooksub.Store }{}, Tx: noTx{}, Logger: slog.New(slog.DiscardHandler),
+	})
+	require.NoError(t, err)
+	return svc
+}
+
 func newAutoReply(t *testing.T) *autoreply.Service {
 	t.Helper()
 	svc, err := autoreply.NewService(struct{ autoreply.Store }{}, noTx{})
@@ -332,7 +342,8 @@ func testOptions(t *testing.T, w *workspaces, h *holds, security gen.SecurityHan
 	return identityOptions(t, Options{
 		Logger: slog.New(slog.DiscardHandler), Holds: h, Tenants: newTenants(t, w), Domains: newDomains(t),
 		Listeners: newListeners(t), Deliverability: newDeliverability(t), AutoReply: newAutoReply(t),
-		Credentials: newCredentials(t), InboundRoutes: newInboundRoutes(t), Suppressions: newSuppressions(t),
+		Credentials: newCredentials(t), WebhookSubscriptions: newWebhookSubscriptions(t),
+		InboundRoutes: newInboundRoutes(t), Suppressions: newSuppressions(t),
 		RecipientSets: newRecipientSets(t), SMTPRelays: newSMTPRelays(t), Webhooks: newWebhooks(t),
 		Storage: newStorage(t), Forwarding: newForwarding(t), Audit: newAudit(t),
 		RateLimits: newRateLimits(t), Quotas: newQuotas(t), RoutingScripts: newRoutingScripts(t),

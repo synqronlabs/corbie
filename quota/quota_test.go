@@ -23,6 +23,7 @@ type fakeQueries struct {
 	limitsByTenant map[uuid.UUID]db.GetEffectiveTenantQuotasRow
 	usageByTenant  map[uuid.UUID]db.GetTenantQuotaUsageRow
 	credentials    int64
+	subscriptions  int64
 	setMembers     int64
 	poolAddresses  int64
 	leases         []db.DedicatedIpLease
@@ -44,6 +45,10 @@ func (q *fakeQueries) GetTenantQuotaUsage(_ context.Context, tenantID uuid.UUID)
 
 func (q *fakeQueries) CountListenerCredentialsByListener(context.Context, uuid.UUID) (int64, error) {
 	return q.credentials, nil
+}
+
+func (q *fakeQueries) CountWebhookSubscriptionsByListener(context.Context, uuid.UUID) (int64, error) {
+	return q.subscriptions, nil
 }
 
 func (q *fakeQueries) CountRecipientSetMembers(context.Context, uuid.UUID) (int64, error) {
@@ -132,6 +137,30 @@ func TestCheckListenerCredentialPerListener(t *testing.T) {
 	assert.Equal(t, ListenerCredentialsPerListener, exceeded.Resource)
 	assert.EqualValues(t, 2, exceeded.Limit)
 	assert.EqualValues(t, 2, exceeded.Usage)
+}
+
+func TestCheckWebhookSubscriptionPerListener(t *testing.T) {
+	enforcer := newEnforcer(t, &fakeQueries{
+		limits:        db.GetEffectiveTenantQuotasRow{MaxWebhookSubscriptionsPerListener: 2},
+		subscriptions: 2,
+	})
+
+	err := enforcer.CheckWebhookSubscriptionCreate(context.Background(), uuid.New(), uuid.New())
+
+	var exceeded *Error
+	require.ErrorAs(t, err, &exceeded)
+	assert.Equal(t, WebhookSubscriptionsPerListener, exceeded.Resource)
+	assert.EqualValues(t, 2, exceeded.Limit)
+	assert.EqualValues(t, 2, exceeded.Usage)
+}
+
+func TestCheckWebhookSubscriptionUnlimited(t *testing.T) {
+	enforcer := newEnforcer(t, &fakeQueries{
+		limits:        db.GetEffectiveTenantQuotasRow{MaxWebhookSubscriptionsPerListener: -1},
+		subscriptions: 1000,
+	})
+
+	require.NoError(t, enforcer.CheckWebhookSubscriptionCreate(context.Background(), uuid.New(), uuid.New()))
 }
 
 func TestCheckListenerCredentialTotal(t *testing.T) {

@@ -1,6 +1,6 @@
-# `corbie webhooks`: delivers listeners' client notifications to the webhook endpoint each
-# listener's notification setting names. It reads the hook-<listener> consumers the control plane
-# creates and calls customer URLs, so its egress is the public internet.
+# `corbie webhooks`: delivers listeners' client notification events to the endpoints of their
+# webhook subscriptions. It reads the hook-<subscription> consumers the control plane creates and
+# calls customer URLs, so its egress is the public internet.
 apiVersion: apps/v1
 kind: Deployment
 metadata:

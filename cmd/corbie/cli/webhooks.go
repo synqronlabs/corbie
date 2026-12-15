@@ -28,7 +28,7 @@ const webhooksService = "webhooks"
 func webhooksCommand() Command {
 	return Command{
 		Name:    webhooksService,
-		Summary: "deliver listeners' client notifications to their webhook endpoints",
+		Summary: "deliver listeners' client notification events to their webhook subscriptions' endpoints",
 		Run:     runWebhooks,
 	}
 }

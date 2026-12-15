@@ -18,11 +18,12 @@ import (
 	"github.com/nats-io/nats.go/jetstream"
 
 	"corbie.sh/bus"
+	"corbie.sh/notify"
 	db "corbie.sh/store/postgres/gen"
 )
 
 const (
-	// fetchBatch is how many events of one listener are delivered at once.
+	// fetchBatch is how many events of one subscription are delivered at once.
 	fetchBatch = 4
 	// fetchWait is how long one pull waits for an event.
 	fetchWait = 30 * time.Second
@@ -30,7 +31,7 @@ const (
 	// not be read, such as one the control plane has not created yet.
 	consumerRetryMin = time.Second
 	consumerRetryMax = time.Minute
-	// breakerFailures consecutive failed deliveries pause a listener's pulls, so an endpoint that
+	// breakerFailures consecutive failed deliveries pause a subscription's pulls, so an endpoint that
 	// is down is not sent every new event as it arrives. The pause doubles from breakerPauseMin
 	// up to breakerPauseMax while failures continue; a success ends it.
 	breakerFailures = 5
@@ -38,12 +39,13 @@ const (
 	breakerPauseMax = 5 * time.Minute
 )
 
-// worker delivers one listener's events from its webhook consumer until it is stopped.
+// worker delivers one subscription's events from its consumer until it is stopped.
 type worker struct {
-	svc        *Service
-	listenerID uuid.UUID
-	// sub is the listener's current webhook, replaced when the endpoint or its URL changes.
-	sub     atomic.Pointer[db.ListNotificationWebhooksRow]
+	svc            *Service
+	subscriptionID uuid.UUID
+	listenerID     uuid.UUID
+	// sub is the subscription's current endpoint and event types, replaced on every refresh.
+	sub     atomic.Pointer[db.ListWebhookSubscriptionTargetsRow]
 	breaker breaker
 	cancel  context.CancelFunc
 	done    chan struct{}
@@ -52,7 +54,7 @@ type worker struct {
 func (w *worker) run(ctx context.Context) {
 	defer close(w.done)
 	wait := consumerRetryMin
-	name := bus.ClientWebhookDurableName(w.listenerID.String())
+	name := bus.SubscriptionDurableName(w.subscriptionID.String())
 	for ctx.Err() == nil {
 		consumer, err := w.svc.js.Consumer(ctx, bus.ClientNotifyStreamName, name)
 		if err == nil {
@@ -62,7 +64,7 @@ func (w *worker) run(ctx context.Context) {
 		if err == nil || ctx.Err() != nil {
 			continue
 		}
-		w.svc.logger.WarnContext(ctx, "webhook consumer unavailable; will retry", "listener_id", w.listenerID, "consumer", name, "retry_in", wait.String(), "err", err)
+		w.svc.logger.WarnContext(ctx, "webhook consumer unavailable; will retry", "subscription_id", w.subscriptionID, "consumer", name, "retry_in", wait.String(), "err", err)
 		if !sleep(ctx, wait) {
 			return
 		}
@@ -110,18 +112,26 @@ func (w *worker) handle(ctx context.Context, msg jetstream.Msg) {
 		return
 	}
 	ev := eventOf(msg, meta, w.listenerID)
+	if !notify.Selects(sub.EventTypes, ev.kind) {
+		// The consumer reads every event of the listener; a type the subscription did not select
+		// is acknowledged without being sent.
+		if err := msg.Ack(); err != nil {
+			w.svc.logger.DebugContext(ctx, "acknowledge unselected webhook event failed; it is skipped again on redelivery", "subscription_id", w.subscriptionID, "err", err)
+		}
+		return
+	}
 	res := result{reason: "endpoint unavailable"}
 	target, err := w.svc.endpoints.resolve(ctx, *sub)
 	if err == nil {
 		res = post(ctx, w.svc.http, target, ev, w.svc.now())
 	} else {
-		w.svc.logger.WarnContext(ctx, "webhook endpoint could not be resolved; will retry", "tenant_id", sub.TenantID, "listener_id", w.listenerID, "webhook_id", sub.WebhookID, "err", err)
+		w.svc.logger.WarnContext(ctx, "webhook endpoint could not be resolved; will retry", "tenant_id", sub.TenantID, "subscription_id", w.subscriptionID, "listener_id", w.listenerID, "webhook_id", sub.WebhookID, "err", err)
 	}
 	w.svc.metrics.record(ctx, ev.kind, res)
 	if res.delivered {
 		w.breaker.success()
 		if err := msg.Ack(); err != nil {
-			w.svc.logger.WarnContext(ctx, "acknowledge delivered webhook event failed; it may be delivered again", "listener_id", w.listenerID, "event_id", ev.id, "err", err)
+			w.svc.logger.WarnContext(ctx, "acknowledge delivered webhook event failed; it may be delivered again", "subscription_id", w.subscriptionID, "event_id", ev.id, "err", err)
 		}
 		return
 	}
@@ -131,15 +141,15 @@ func (w *worker) handle(ctx context.Context, msg jetstream.Msg) {
 	}
 	if w.breaker.failure() {
 		w.svc.logger.WarnContext(ctx, "webhook endpoint keeps failing; pausing its deliveries",
-			"tenant_id", sub.TenantID, "listener_id", w.listenerID, "webhook_id", sub.WebhookID, "reason", res.reason)
+			"tenant_id", sub.TenantID, "subscription_id", w.subscriptionID, "listener_id", w.listenerID, "webhook_id", sub.WebhookID, "reason", res.reason)
 	}
 	w.retry(ctx, msg, delay, res.reason, res.status)
 }
 
 func (w *worker) retry(ctx context.Context, msg jetstream.Msg, delay time.Duration, reason string, status int) {
-	w.svc.logger.DebugContext(ctx, "webhook delivery failed; will retry", "listener_id", w.listenerID, "reason", reason, "status", status, "retry_in", delay.String())
+	w.svc.logger.DebugContext(ctx, "webhook delivery failed; will retry", "subscription_id", w.subscriptionID, "reason", reason, "status", status, "retry_in", delay.String())
 	if err := msg.NakWithDelay(delay); err != nil {
-		w.svc.logger.WarnContext(ctx, "schedule webhook redelivery failed; it is redelivered after the acknowledgement deadline", "listener_id", w.listenerID, "err", err)
+		w.svc.logger.WarnContext(ctx, "schedule webhook redelivery failed; it is redelivered after the acknowledgement deadline", "subscription_id", w.subscriptionID, "err", err)
 	}
 }
 
@@ -157,7 +167,7 @@ func eventOf(msg jetstream.Msg, meta *jetstream.MsgMetadata, listenerID uuid.UUI
 	return event{id: id, kind: kind, listenerID: listenerID.String(), body: msg.Data()}
 }
 
-// breaker counts a listener's consecutive failed deliveries.
+// breaker counts a subscription's consecutive failed deliveries.
 type breaker struct {
 	mu       sync.Mutex
 	failures int

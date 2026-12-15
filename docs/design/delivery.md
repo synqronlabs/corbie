@@ -91,10 +91,14 @@ Each service does one thing.
 
 Client notifications are a publisher library, not a service: `mta` and `submission` publish the
 accepted event, `outcomes` publishes delivery status, and the client tier fans them out. The
-`webhooks` service reads a second consumer per listener, `hook-<listener>`, created by the control
-plane when the listener's setting names a webhook endpoint, and POSTs each event to it. It is off
-the mail path: nothing waits on it, and an endpoint that is down only grows that consumer's backlog,
-which the stream's 24-hour retention bounds.
+`webhooks` service reads one consumer per webhook subscription, `hook-<subscription>` on the hub,
+and POSTs each event the subscription selected to its endpoint; it acknowledges the others without
+sending them. Postgres decides which of these consumers exist, as for `notify-<listener>`: the
+control plane's convergence pass creates a missing one, starting at the subscription's creation
+time so no event is missed, and removes one whose subscription is gone, including every
+subscription of a deleted listener. The service is off the mail path: nothing waits on it, and an
+endpoint that is down only grows its consumer's backlog, which the stream's 24-hour retention
+bounds.
 
 ## Accepting a message
 

@@ -25,24 +25,25 @@ type Resource string
 
 // The limits this library enforces.
 const (
-	SubmissionListeners            Resource = "max_submission_listeners"
-	MTAListeners                   Resource = "max_mta_listeners"
-	Domains                        Resource = "max_domains"
-	InboundRoutes                  Resource = "max_inbound_routes"
-	ListenerCredentials            Resource = "max_listener_credentials"              //nolint:gosec // G101: names a quota field, not a credential.
-	ListenerCredentialsPerListener Resource = "max_listener_credentials_per_listener" //nolint:gosec // G101: names a quota field, not a credential.
-	ScriptSourceBytes              Resource = "max_script_source_bytes"
-	ScriptRevisionsPerListener     Resource = "max_script_revisions_per_listener"
-	SMTPRelays                     Resource = "max_smtp_relays"
-	StorageIntegrations            Resource = "max_storage_integrations"
-	HTTPEndpoints                  Resource = "max_http_endpoints"
-	AutoReplyTemplates             Resource = "max_auto_reply_templates"
-	ManualSuppressions             Resource = "max_manual_tenant_suppressions"
-	RecipientSets                  Resource = "max_recipient_sets"
-	RecipientSetMembers            Resource = "max_recipient_set_members"
-	RecipientSetMembersPerSet      Resource = "max_recipient_set_members_per_set"
-	DedicatedIPLeases              Resource = "max_dedicated_ip_leases"
-	DedicatedIPAddresses           Resource = "max_dedicated_ip_addresses"
+	SubmissionListeners             Resource = "max_submission_listeners"
+	MTAListeners                    Resource = "max_mta_listeners"
+	Domains                         Resource = "max_domains"
+	InboundRoutes                   Resource = "max_inbound_routes"
+	ListenerCredentials             Resource = "max_listener_credentials"              //nolint:gosec // G101: names a quota field, not a credential.
+	ListenerCredentialsPerListener  Resource = "max_listener_credentials_per_listener" //nolint:gosec // G101: names a quota field, not a credential.
+	ScriptSourceBytes               Resource = "max_script_source_bytes"
+	ScriptRevisionsPerListener      Resource = "max_script_revisions_per_listener"
+	WebhookSubscriptionsPerListener Resource = "max_webhook_subscriptions_per_listener"
+	SMTPRelays                      Resource = "max_smtp_relays"
+	StorageIntegrations             Resource = "max_storage_integrations"
+	HTTPEndpoints                   Resource = "max_http_endpoints"
+	AutoReplyTemplates              Resource = "max_auto_reply_templates"
+	ManualSuppressions              Resource = "max_manual_tenant_suppressions"
+	RecipientSets                   Resource = "max_recipient_sets"
+	RecipientSetMembers             Resource = "max_recipient_set_members"
+	RecipientSetMembersPerSet       Resource = "max_recipient_set_members_per_set"
+	DedicatedIPLeases               Resource = "max_dedicated_ip_leases"
+	DedicatedIPAddresses            Resource = "max_dedicated_ip_addresses"
 )
 
 // Error is a write refused because it would pass a limit. Usage is the count before the write, so
@@ -70,6 +71,7 @@ type Queries interface {
 	GetEffectiveTenantQuotas(ctx context.Context, tenantID uuid.UUID) (db.GetEffectiveTenantQuotasRow, error)
 	GetTenantQuotaUsage(ctx context.Context, tenantID uuid.UUID) (db.GetTenantQuotaUsageRow, error)
 	CountListenerCredentialsByListener(ctx context.Context, listenerID uuid.UUID) (int64, error)
+	CountWebhookSubscriptionsByListener(ctx context.Context, listenerID uuid.UUID) (int64, error)
 	CountRecipientSetMembers(ctx context.Context, recipientSetID uuid.UUID) (int64, error)
 	CountIPAddressesByPool(ctx context.Context, poolID *uuid.UUID) (int64, error)
 	ListDedicatedIPLeasesByPool(ctx context.Context, poolID uuid.UUID) ([]db.DedicatedIpLease, error)
@@ -132,6 +134,19 @@ func (e *Enforcer) CheckListenerCredentialCreate(ctx context.Context, tenantID, 
 		return fmt.Errorf("quota: count listener credentials: %w", err)
 	}
 	return enforce(ListenerCredentialsPerListener, limits.MaxListenerCredentialsPerListener, count, 1)
+}
+
+// CheckWebhookSubscriptionCreate refuses a subscription that would pass the listener's limit.
+func (e *Enforcer) CheckWebhookSubscriptionCreate(ctx context.Context, tenantID, listenerID uuid.UUID) error {
+	limits, err := e.queries.GetEffectiveTenantQuotas(ctx, tenantID)
+	if err != nil {
+		return fmt.Errorf("quota: read limits: %w", err)
+	}
+	count, err := e.queries.CountWebhookSubscriptionsByListener(ctx, listenerID)
+	if err != nil {
+		return fmt.Errorf("quota: count webhook subscriptions: %w", err)
+	}
+	return enforce(WebhookSubscriptionsPerListener, limits.MaxWebhookSubscriptionsPerListener, count, 1)
 }
 
 // CheckScriptRevisionCreate refuses a draft whose source is larger than the workspace's cap. The cap

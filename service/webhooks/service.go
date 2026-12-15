@@ -26,15 +26,14 @@ import (
 
 const (
 	instrumentationName = "corbie.sh/service/webhooks"
-	// refreshInterval is how often the set of listeners with a webhook is read, and so how long a
-	// changed setting takes to start or stop delivery.
+	// refreshInterval is how often the set of webhook subscriptions is read, and so how long a new,
+	// changed, or deleted subscription takes to start, change, or stop delivery.
 	refreshInterval = 15 * time.Second
 )
 
-// Store lists the listeners whose notifications are delivered to a webhook. *db.Queries
-// implements it.
+// Store lists the webhook subscriptions with their endpoints. *db.Queries implements it.
 type Store interface {
-	ListNotificationWebhooks(ctx context.Context) ([]db.ListNotificationWebhooksRow, error)
+	ListWebhookSubscriptionTargets(ctx context.Context) ([]db.ListWebhookSubscriptionTargetsRow, error)
 }
 
 // Consumers opens a durable consumer by name. jetstream.JetStream implements it. The service never
@@ -54,7 +53,7 @@ type Options struct {
 	HTTPClient *http.Client
 }
 
-// Service delivers every listener's notifications to its webhook.
+// Service delivers each webhook subscription's events to its endpoint.
 type Service struct {
 	logger    *slog.Logger
 	store     Store
@@ -63,7 +62,7 @@ type Service struct {
 	http      *http.Client
 	metrics   metrics
 	now       func() time.Time
-	// workers are the running deliveries by listener. Only Run touches it.
+	// workers are the running deliveries by subscription. Only Run touches it.
 	workers map[uuid.UUID]*worker
 }
 
@@ -116,15 +115,15 @@ func guardedClient(cfg config.ScriptHTTP) *http.Client {
 	}
 }
 
-// Run delivers until ctx ends, re-reading which listeners have a webhook every refreshInterval,
-// then stops every delivery and waits for it.
+// Run delivers until ctx ends, re-reading the subscriptions every refreshInterval, then stops every
+// delivery and waits for it.
 func (s *Service) Run(ctx context.Context) error {
 	defer s.stopAll()
 	ticker := time.NewTicker(refreshInterval)
 	defer ticker.Stop()
 	for {
 		if err := s.reconcile(ctx); err != nil && ctx.Err() == nil {
-			s.logger.ErrorContext(ctx, "read listener webhooks failed; keeping current deliveries and retrying", "err", err)
+			s.logger.ErrorContext(ctx, "read webhook subscriptions failed; keeping current deliveries and retrying", "err", err)
 		}
 		select {
 		case <-ctx.Done():
@@ -134,17 +133,17 @@ func (s *Service) Run(ctx context.Context) error {
 	}
 }
 
-// reconcile starts a worker for each listener with a webhook, updates the endpoint of the ones
-// running, and stops the rest.
+// reconcile starts a worker for each subscription whose endpoint is active, updates the endpoint
+// and event types of the ones running, and stops the rest.
 func (s *Service) reconcile(ctx context.Context) error {
-	rows, err := s.store.ListNotificationWebhooks(ctx)
+	rows, err := s.store.ListWebhookSubscriptionTargets(ctx)
 	if err != nil {
-		return fmt.Errorf("list notification webhooks: %w", err)
+		return fmt.Errorf("list webhook subscriptions: %w", err)
 	}
 	wanted := make(map[uuid.UUID]bool, len(rows))
 	for _, row := range rows {
-		wanted[row.ListenerID] = true
-		if w, ok := s.workers[row.ListenerID]; ok {
+		wanted[row.SubscriptionID] = true
+		if w, ok := s.workers[row.SubscriptionID]; ok {
 			w.sub.Store(&row)
 			continue
 		}
@@ -159,11 +158,11 @@ func (s *Service) reconcile(ctx context.Context) error {
 	return nil
 }
 
-func (s *Service) start(ctx context.Context, row db.ListNotificationWebhooksRow) {
+func (s *Service) start(ctx context.Context, row db.ListWebhookSubscriptionTargetsRow) {
 	workerCtx, cancel := context.WithCancel(ctx)
-	w := &worker{svc: s, listenerID: row.ListenerID, cancel: cancel, done: make(chan struct{})}
+	w := &worker{svc: s, subscriptionID: row.SubscriptionID, listenerID: row.ListenerID, cancel: cancel, done: make(chan struct{})}
 	w.sub.Store(&row)
-	s.workers[row.ListenerID] = w
+	s.workers[row.SubscriptionID] = w
 	go w.run(workerCtx)
 }
 

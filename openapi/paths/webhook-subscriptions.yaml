@@ -1,0 +1,144 @@
+webhookSubscriptions:
+  parameters:
+    - $ref: "../components/parameters.yaml#/TenantSlug"
+    - $ref: "../components/parameters.yaml#/ListenerID"
+  get:
+    tags: [Webhook Subscriptions]
+    operationId: listWebhookSubscriptions
+    summary: List a listener's webhook subscriptions
+    x-tenant-bound: true
+    x-required-scopes: [webhook_subscriptions.read]
+    parameters:
+      - $ref: "../components/parameters.yaml#/PageSize"
+      - $ref: "../components/parameters.yaml#/PageToken"
+    responses:
+      "200":
+        description: The listener's webhook subscriptions.
+        headers:
+          X-Trace-ID: { $ref: "../components/headers.yaml#/TraceID" }
+          X-Next-Page-Token: { $ref: "../components/headers.yaml#/NextPageToken" }
+        content:
+          application/json:
+            schema:
+              type: array
+              items: { $ref: "../components/schemas/webhook-subscriptions.yaml#/WebhookSubscription" }
+      "400": { $ref: "../components/responses.yaml#/BadRequest" }
+      "401": { $ref: "../components/responses.yaml#/Unauthorized" }
+      "403": { $ref: "../components/responses.yaml#/Forbidden" }
+      "404": { $ref: "../components/responses.yaml#/NotFound" }
+      "422": { $ref: "../components/responses.yaml#/UnprocessableContent" }
+      "429": { $ref: "../components/responses.yaml#/TooManyRequests" }
+      "500": { $ref: "../components/responses.yaml#/InternalServerError" }
+      "503": { $ref: "../components/responses.yaml#/ServiceUnavailable" }
+  post:
+    tags: [Webhook Subscriptions]
+    operationId: createWebhookSubscription
+    summary: Subscribe a webhook endpoint to a listener's events
+    description: >-
+      Delivers the listener's client notification events of the chosen types to one of the
+      workspace's active webhook endpoints, from the moment the subscription is created. A listener
+      can have several subscriptions, each to a different endpoint, so tools that register webhooks
+      for themselves do not overwrite each other. An endpoint with a subscription cannot be
+      deactivated or deleted. Events are published while the listener's notifications are enabled
+      or it has at least one subscription.
+    x-tenant-bound: true
+    x-required-scopes: [webhook_subscriptions.write]
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema: { $ref: "../components/schemas/webhook-subscriptions.yaml#/CreateWebhookSubscriptionRequest" }
+    responses:
+      "201":
+        description: Webhook subscription created.
+        headers:
+          X-Trace-ID: { $ref: "../components/headers.yaml#/TraceID" }
+          Location: { $ref: "../components/headers.yaml#/Location" }
+        content:
+          application/json:
+            schema: { $ref: "../components/schemas/webhook-subscriptions.yaml#/WebhookSubscription" }
+      "400": { $ref: "../components/responses.yaml#/BadRequest" }
+      "401": { $ref: "../components/responses.yaml#/Unauthorized" }
+      "403": { $ref: "../components/responses.yaml#/Forbidden" }
+      "404": { $ref: "../components/responses.yaml#/NotFound" }
+      "409": { $ref: "../components/responses.yaml#/Conflict" }
+      "422": { $ref: "../components/responses.yaml#/UnprocessableContent" }
+      "429": { $ref: "../components/responses.yaml#/TooManyRequests" }
+      "500": { $ref: "../components/responses.yaml#/InternalServerError" }
+      "503": { $ref: "../components/responses.yaml#/ServiceUnavailable" }
+
+webhookSubscription:
+  parameters:
+    - $ref: "../components/parameters.yaml#/TenantSlug"
+    - $ref: "../components/parameters.yaml#/ListenerID"
+    - $ref: "../components/parameters.yaml#/WebhookSubscriptionID"
+  get:
+    tags: [Webhook Subscriptions]
+    operationId: getWebhookSubscription
+    summary: Get a webhook subscription
+    x-tenant-bound: true
+    x-required-scopes: [webhook_subscriptions.read]
+    responses:
+      "200":
+        description: Webhook subscription.
+        headers: { X-Trace-ID: { $ref: "../components/headers.yaml#/TraceID" } }
+        content:
+          application/json:
+            schema: { $ref: "../components/schemas/webhook-subscriptions.yaml#/WebhookSubscription" }
+      "400": { $ref: "../components/responses.yaml#/BadRequest" }
+      "401": { $ref: "../components/responses.yaml#/Unauthorized" }
+      "403": { $ref: "../components/responses.yaml#/Forbidden" }
+      "404": { $ref: "../components/responses.yaml#/NotFound" }
+      "422": { $ref: "../components/responses.yaml#/UnprocessableContent" }
+      "429": { $ref: "../components/responses.yaml#/TooManyRequests" }
+      "500": { $ref: "../components/responses.yaml#/InternalServerError" }
+      "503": { $ref: "../components/responses.yaml#/ServiceUnavailable" }
+  put:
+    tags: [Webhook Subscriptions]
+    operationId: replaceWebhookSubscription
+    summary: Replace a webhook subscription's event types
+    description: >-
+      Changes which event types the subscription delivers. It takes effect within seconds, and
+      events already queued for the subscription are delivered or skipped by the new selection.
+      The endpoint cannot be changed; create a subscription to another endpoint instead.
+    x-tenant-bound: true
+    x-required-scopes: [webhook_subscriptions.write]
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema: { $ref: "../components/schemas/webhook-subscriptions.yaml#/ReplaceWebhookSubscriptionRequest" }
+    responses:
+      "200":
+        description: Updated webhook subscription.
+        headers: { X-Trace-ID: { $ref: "../components/headers.yaml#/TraceID" } }
+        content:
+          application/json:
+            schema: { $ref: "../components/schemas/webhook-subscriptions.yaml#/WebhookSubscription" }
+      "400": { $ref: "../components/responses.yaml#/BadRequest" }
+      "401": { $ref: "../components/responses.yaml#/Unauthorized" }
+      "403": { $ref: "../components/responses.yaml#/Forbidden" }
+      "404": { $ref: "../components/responses.yaml#/NotFound" }
+      "422": { $ref: "../components/responses.yaml#/UnprocessableContent" }
+      "429": { $ref: "../components/responses.yaml#/TooManyRequests" }
+      "500": { $ref: "../components/responses.yaml#/InternalServerError" }
+      "503": { $ref: "../components/responses.yaml#/ServiceUnavailable" }
+  delete:
+    tags: [Webhook Subscriptions]
+    operationId: deleteWebhookSubscription
+    summary: Delete a webhook subscription
+    description: Stops delivery to the endpoint. Events not yet delivered are dropped.
+    x-tenant-bound: true
+    x-required-scopes: [webhook_subscriptions.delete]
+    responses:
+      "204":
+        description: Webhook subscription deleted.
+        headers: { X-Trace-ID: { $ref: "../components/headers.yaml#/TraceID" } }
+      "400": { $ref: "../components/responses.yaml#/BadRequest" }
+      "401": { $ref: "../components/responses.yaml#/Unauthorized" }
+      "403": { $ref: "../components/responses.yaml#/Forbidden" }
+      "404": { $ref: "../components/responses.yaml#/NotFound" }
+      "422": { $ref: "../components/responses.yaml#/UnprocessableContent" }
+      "429": { $ref: "../components/responses.yaml#/TooManyRequests" }
+      "500": { $ref: "../components/responses.yaml#/InternalServerError" }
+      "503": { $ref: "../components/responses.yaml#/ServiceUnavailable" }

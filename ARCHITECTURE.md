@@ -47,7 +47,7 @@ image from this repository alone (Corbie Cloud's own `build/Dockerfile` builds `
 | `corbie ledgerwriter` | `service/ledgerwriter` | Persists mail ledger events into ClickHouse. |
 | `corbie rawmessage` | `service/rawmessage` | Authorizes raw `.eml` downloads and streams them from the spool. |
 | `corbie natscallout` | `service/natscallout` | Authenticates client notification connections on the client NATS tier. |
-| `corbie webhooks` | `service/webhooks` | POSTs each listener's client notifications to the webhook endpoint its notification setting names, retrying until a `2xx` or the stream's retention ends. |
+| `corbie webhooks` | `service/webhooks` | POSTs each webhook subscription's selected client notification events to its endpoint, retrying until a `2xx` or the stream's retention ends. |
 | `corbie scheduler` | `service/scheduler` | Runs durable reconciliation jobs: domain DNS provisioning, deprovisioning, and verification, inbound-route DNS verification, the domain status notices, and sends the system mail queue. |
 | `corbie migrate` | `store/postgres/migrations`, `store/clickhouse/migrations` | Applies schema. |
 | `corbie nats` | `bus` | Bootstraps JetStream streams and prints callout keys. |
@@ -220,7 +220,7 @@ controlplane/
   signin/        the public sign-in operations
   domain/        sending and receiving domains, DKIM, DNS instructions   (reference resource)
   listener/  routingscript/  inboundroute/  recipientset/  autoreply/  forwarding/  relay/
-  storage/  webhook/  credential/  apitoken/  suppression/  ratelimit/  quota/  analytics/
+  storage/  webhook/  webhooksub/  credential/  apitoken/  suppression/  ratelimit/  quota/  analytics/
   deliverability/  ippool/  audit/      (deliverability: measured reputation)
   relaycreds/    answers edge agents' requests for a relay's smarthost credentials, over NATS
 ```

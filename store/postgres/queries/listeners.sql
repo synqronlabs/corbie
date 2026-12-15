@@ -21,11 +21,16 @@ SELECT * FROM listeners
 WHERE id = sqlc.arg('id')
   AND tenant_id = sqlc.arg('tenant_id');
 
--- name: GetListenerNotificationsEnabled :one
-SELECT notifications_enabled
-FROM listeners
-WHERE id = sqlc.arg('id')
-  AND tenant_id = sqlc.arg('tenant_id');
+-- name: GetListenerPublishesNotifications :one
+-- Whether the listener's events are published: while its client notifications are enabled, or it
+-- has at least one webhook subscription.
+SELECT COALESCE(l.notifications_enabled OR EXISTS (
+    SELECT 1 FROM webhook_subscriptions AS s
+    WHERE s.tenant_id = l.tenant_id AND s.listener_id = l.id
+), false)::boolean AS publishes
+FROM listeners AS l
+WHERE l.id = sqlc.arg('id')
+  AND l.tenant_id = sqlc.arg('tenant_id');
 
 -- name: ListNotificationListeners :many
 -- Every listener with client notifications enabled, across workspaces, in id order. Only the
@@ -132,31 +137,10 @@ RETURNING *;
 
 -- name: SetListenerNotificationsByTenant :one
 UPDATE listeners
-SET notifications_enabled = sqlc.arg('notifications_enabled'),
-    notification_webhook_id = sqlc.narg('notification_webhook_id')
+SET notifications_enabled = sqlc.arg('notifications_enabled')
 WHERE id = sqlc.arg('id')
   AND tenant_id = sqlc.arg('tenant_id')
 RETURNING *;
-
--- name: ListNotificationWebhooks :many
--- Every listener whose notifications are delivered to a webhook endpoint, with the endpoint. It
--- spans workspaces: the webhooks service delivers for all of them, and each row carries its own
--- tenant_id, which every secret read is scoped to.
-SELECT
-    l.tenant_id,
-    l.id AS listener_id,
-    w.id AS webhook_id,
-    w.target_url,
-    w.vault_path,
-    w.signing_kid,
-    w.credential_header,
-    w.credential_vault_path
-FROM listeners AS l
-JOIN webhook_endpoints AS w
-  ON w.tenant_id = l.tenant_id AND w.id = l.notification_webhook_id
-WHERE l.notifications_enabled
-  AND w.is_active
-ORDER BY l.id;
 
 -- name: DeleteListener :exec
 DELETE FROM listeners

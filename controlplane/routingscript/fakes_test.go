@@ -214,6 +214,10 @@ func (f *fakeQueries) CountListenerCredentialsByListener(context.Context, uuid.U
 	return 0, nil
 }
 
+func (f *fakeQueries) CountWebhookSubscriptionsByListener(context.Context, uuid.UUID) (int64, error) {
+	return 0, nil
+}
+
 func (f *fakeQueries) CountRecipientSetMembers(context.Context, uuid.UUID) (int64, error) {
 	return 0, nil
 }

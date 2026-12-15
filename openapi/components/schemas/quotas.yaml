@@ -19,6 +19,7 @@ QuotaValues:
     max_listener_credentials_per_listener: { $ref: "#/QuotaLimitInt32" }
     max_script_source_bytes: { $ref: "#/QuotaLimitInt32" }
     max_script_revisions_per_listener: { $ref: "#/QuotaLimitInt32" }
+    max_webhook_subscriptions_per_listener: { $ref: "#/QuotaLimitInt32" }
     max_smtp_relays: { $ref: "#/QuotaLimitInt32" }
     max_storage_integrations: { $ref: "#/QuotaLimitInt32" }
     max_http_endpoints: { $ref: "#/QuotaLimitInt32" }
@@ -133,6 +134,8 @@ TenantQuota:
           $ref: "#/ListenerScopedQuotaUsage"
         script_revisions_per_listener:
           $ref: "#/ListenerScopedQuotaUsage"
+        webhook_subscriptions_per_listener:
+          $ref: "#/ListenerScopedQuotaUsage"
         recipient_set_members_per_set:
           $ref: "#/RecipientSetScopedQuotaUsage"
     over_limit:
@@ -178,6 +181,7 @@ EffectiveTenantQuotas:
     max_listener_credentials_per_listener: { $ref: "#/QuotaLimitInt32" }
     max_script_source_bytes: { $ref: "#/QuotaLimitInt32" }
     max_script_revisions_per_listener: { $ref: "#/QuotaLimitInt32" }
+    max_webhook_subscriptions_per_listener: { $ref: "#/QuotaLimitInt32" }
     max_smtp_relays: { $ref: "#/QuotaLimitInt32" }
     max_storage_integrations: { $ref: "#/QuotaLimitInt32" }
     max_http_endpoints: { $ref: "#/QuotaLimitInt32" }

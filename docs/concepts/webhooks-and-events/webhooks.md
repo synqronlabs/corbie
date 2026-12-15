@@ -8,9 +8,9 @@ sidebar:
 A **Webhook Endpoint** (`webhook_ref`) is an HTTPS URL plus a signing secret, registered in your workspace. It is used in two ways:
 
 - A [routing script](../routing-and-actions/routing-scripts.md) names it under `deps.endpoint` and calls it with `corbie.http` to ask your service for a decision while a message is being received, for example a risk score, a mailbox lookup, or a custom notification.
-- A listener's [notification setting](client-notification-stream.md#receiving-events-on-a-webhook) names it to have every accepted message (with a signed link to the raw `.eml`), delivery attempt, and script fault POSTed to it, retried until it answers `2xx`.
+- A [webhook subscription](client-notification-stream.md#receiving-events-on-a-webhook) on a listener has the listener's accepted messages (with a signed link to the raw `.eml`), delivery attempts, and script faults POSTed to it, retried until it answers `2xx`.
 
-An endpoint either of them uses cannot be deactivated or deleted.
+An endpoint a published script or a subscription uses cannot be deactivated or deleted.
 
 ## Destination safety requirements
 

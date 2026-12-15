@@ -76,6 +76,7 @@ func toEffectiveAPI(row db.GetEffectiveTenantQuotasRow) gen.EffectiveTenantQuota
 		MaxListenerCredentialsPerListener:    optLimit(row.MaxListenerCredentialsPerListener),
 		MaxScriptSourceBytes:                 optLimit(row.MaxScriptSourceBytes),
 		MaxScriptRevisionsPerListener:        optLimit(row.MaxScriptRevisionsPerListener),
+		MaxWebhookSubscriptionsPerListener:   optLimit(row.MaxWebhookSubscriptionsPerListener),
 		MaxSMTPRelays:                        optLimit(row.MaxSmtpRelays),
 		MaxStorageIntegrations:               optLimit(row.MaxStorageIntegrations),
 		MaxHTTPEndpoints:                     optLimit(row.MaxHTTPEndpoints),
@@ -133,6 +134,9 @@ func toUsageAPI(row db.GetTenantQuotaUsageRow) gen.TenantQuotaUsage {
 	if scoped, ok := decodeListenerScopedUsage(row.ScriptRevisionsPerListener); ok {
 		usage.ScriptRevisionsPerListener = gen.NewOptListenerScopedQuotaUsage(listenerScopedAPI(scoped))
 	}
+	if scoped, ok := decodeListenerScopedUsage(row.WebhookSubscriptionsPerListener); ok {
+		usage.WebhookSubscriptionsPerListener = gen.NewOptListenerScopedQuotaUsage(listenerScopedAPI(scoped))
+	}
 	if scoped, ok := decodeSetScopedUsage(row.RecipientSetMembersPerSet); ok {
 		usage.RecipientSetMembersPerSet = gen.NewOptRecipientSetScopedQuotaUsage(gen.RecipientSetScopedQuotaUsage{
 			Usage:          gen.NonNegativeInt64(scoped.Usage),
@@ -164,6 +168,7 @@ func quotaValuesAPI(v limits) gen.QuotaValues {
 		MaxListenerCredentialsPerListener:    optLimit(v.MaxListenerCredentialsPerListener),
 		MaxScriptSourceBytes:                 optLimit(v.MaxScriptSourceBytes),
 		MaxScriptRevisionsPerListener:        optLimit(v.MaxScriptRevisionsPerListener),
+		MaxWebhookSubscriptionsPerListener:   optLimit(v.MaxWebhookSubscriptionsPerListener),
 		MaxSMTPRelays:                        optLimit(v.MaxSmtpRelays),
 		MaxStorageIntegrations:               optLimit(v.MaxStorageIntegrations),
 		MaxHTTPEndpoints:                     optLimit(v.MaxHTTPEndpoints),
@@ -207,6 +212,7 @@ func quotaValuesFromPatchAPI(p limitPatch) gen.QuotaValues {
 		MaxListenerCredentialsPerListener:    optLimitFromInt32(p.MaxListenerCredentialsPerListener),
 		MaxScriptSourceBytes:                 optLimitFromInt32(p.MaxScriptSourceBytes),
 		MaxScriptRevisionsPerListener:        optLimitFromInt32(p.MaxScriptRevisionsPerListener),
+		MaxWebhookSubscriptionsPerListener:   optLimitFromInt32(p.MaxWebhookSubscriptionsPerListener),
 		MaxSMTPRelays:                        optLimitFromInt32(p.MaxSmtpRelays),
 		MaxStorageIntegrations:               optLimitFromInt32(p.MaxStorageIntegrations),
 		MaxHTTPEndpoints:                     optLimitFromInt32(p.MaxHTTPEndpoints),
@@ -255,6 +261,7 @@ func limitsFromAPI(values gen.QuotaValues) (limitPatch, error) {
 		MaxListenerCredentialsPerListener:    int32FromLimit(values.MaxListenerCredentialsPerListener),
 		MaxScriptSourceBytes:                 int32FromLimit(values.MaxScriptSourceBytes),
 		MaxScriptRevisionsPerListener:        int32FromLimit(values.MaxScriptRevisionsPerListener),
+		MaxWebhookSubscriptionsPerListener:   int32FromLimit(values.MaxWebhookSubscriptionsPerListener),
 		MaxSmtpRelays:                        int32FromLimit(values.MaxSMTPRelays),
 		MaxStorageIntegrations:               int32FromLimit(values.MaxStorageIntegrations),
 		MaxHTTPEndpoints:                     int32FromLimit(values.MaxHTTPEndpoints),

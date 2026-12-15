@@ -54,7 +54,8 @@ type BytesPublisher interface {
 }
 
 // NotificationsEnabled reports whether one listener currently publishes client
-// notifications. Producers pass a lookup over the listener row.
+// notifications: while its notifications are enabled or it has a webhook
+// subscription. Producers pass a lookup over the listener row.
 type NotificationsEnabled func(ctx context.Context, tenantID, listenerID string) (bool, error)
 
 // ProducerOptions configures acceptance-event publishing in an SMTP producer.
@@ -66,8 +67,8 @@ type ProducerOptions struct {
 // Publisher publishes client notification events.
 //
 // The enabled check lives here rather than at each call site so every producer
-// behaves the same way: publishing into a disabled listener's subject would put
-// events in the stream that no client can authenticate to read.
+// behaves the same way: publishing for a listener with notifications disabled and
+// no webhook subscription would put events in the stream that no one reads.
 type Publisher struct {
 	publisher BytesPublisher
 	enabled   NotificationsEnabled

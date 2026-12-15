@@ -42,6 +42,7 @@ import (
 	"corbie.sh/controlplane/suppression"
 	"corbie.sh/controlplane/tenant"
 	"corbie.sh/controlplane/webhook"
+	"corbie.sh/controlplane/webhooksub"
 	idsignin "corbie.sh/identity/signin"
 	"corbie.sh/telemetry/probes"
 )
@@ -77,6 +78,8 @@ type Options struct {
 	AutoReply *autoreply.Service
 	// Credentials answers the listener credential operations.
 	Credentials *credential.Service
+	// WebhookSubscriptions answers the webhook subscription operations.
+	WebhookSubscriptions *webhooksub.Service
 	// InboundRoutes answers the inbound-route operations.
 	InboundRoutes *inboundroute.Service
 	// Suppressions answers the suppression operations.
@@ -139,6 +142,7 @@ type handler struct {
 	*deliverabilityAPI
 	*autoReplyAPI
 	*credentialAPI
+	*webhookSubscriptionAPI
 	*inboundRouteAPI
 	*suppressionAPI
 	*recipientSetAPI
@@ -165,38 +169,39 @@ type handler struct {
 // The resources' handlers are all named Handler; these aliases give each embedded field its own
 // name.
 type (
-	tenantAPI         = tenant.Handler
-	domainAPI         = domain.Handler
-	listenerAPI       = listener.Handler
-	deliverabilityAPI = deliverability.Handler
-	autoReplyAPI      = autoreply.Handler
-	credentialAPI     = credential.Handler
-	inboundRouteAPI   = inboundroute.Handler
-	suppressionAPI    = suppression.Handler
-	recipientSetAPI   = recipientset.Handler
-	relayAPI          = relay.Handler
-	webhookAPI        = webhook.Handler
-	storageAPI        = storage.Handler
-	forwardingAPI     = forwarding.Handler
-	auditAPI          = audit.Handler
-	rateLimitAPI      = ratelimit.Handler
-	quotaAPI          = quota.Handler
-	routingScriptAPI  = routingscript.Handler
-	ippoolAPI         = ippool.Handler
-	analyticsAPI      = analytics.Handler
-	memberAPI         = member.Handler
-	inviteAPI         = invite.Handler
-	apitokenAPI       = apitoken.Handler
-	meAPI             = me.Handler
-	signinAPI         = signin.Handler
-	passkeyAPI        = passkey.Handler
-	connectedAppsAPI  = connectedapp.Handler
+	tenantAPI              = tenant.Handler
+	domainAPI              = domain.Handler
+	listenerAPI            = listener.Handler
+	deliverabilityAPI      = deliverability.Handler
+	autoReplyAPI           = autoreply.Handler
+	credentialAPI          = credential.Handler
+	webhookSubscriptionAPI = webhooksub.Handler
+	inboundRouteAPI        = inboundroute.Handler
+	suppressionAPI         = suppression.Handler
+	recipientSetAPI        = recipientset.Handler
+	relayAPI               = relay.Handler
+	webhookAPI             = webhook.Handler
+	storageAPI             = storage.Handler
+	forwardingAPI          = forwarding.Handler
+	auditAPI               = audit.Handler
+	rateLimitAPI           = ratelimit.Handler
+	quotaAPI               = quota.Handler
+	routingScriptAPI       = routingscript.Handler
+	ippoolAPI              = ippool.Handler
+	analyticsAPI           = analytics.Handler
+	memberAPI              = member.Handler
+	inviteAPI              = invite.Handler
+	apitokenAPI            = apitoken.Handler
+	meAPI                  = me.Handler
+	signinAPI              = signin.Handler
+	passkeyAPI             = passkey.Handler
+	connectedAppsAPI       = connectedapp.Handler
 )
 
 // resourceErrors are the tables the server joins into the one mapping, beside the caller's.
 var resourceErrors = [][]api.Mapping{
 	errorTable, api.IdentityErrors, tenant.Errors, domain.Errors, listener.Errors,
-	autoreply.Errors, credential.Errors, inboundroute.Errors,
+	autoreply.Errors, credential.Errors, webhooksub.Errors, inboundroute.Errors,
 	suppression.Errors, recipientset.Errors, relay.Errors, webhook.Errors, storage.Errors,
 	forwarding.Errors, audit.Errors, ratelimit.Errors, quota.Errors, routingscript.Errors,
 	ippool.Errors, analytics.Errors, member.Errors, invite.Errors, apitoken.Errors,
@@ -210,32 +215,33 @@ func compose(opts Options, problems *api.Errors) (handler, error) {
 		return handler{}, fmt.Errorf("server: %w", err)
 	}
 	return handler{
-		tenantAPI:         tenant.NewHandler(opts.Tenants, problems),
-		domainAPI:         domain.NewHandler(opts.Domains, problems),
-		listenerAPI:       listener.NewHandler(opts.Listeners, problems),
-		deliverabilityAPI: deliverability.NewHandler(opts.Deliverability, problems),
-		autoReplyAPI:      autoreply.NewHandler(opts.AutoReply, problems),
-		credentialAPI:     credential.NewHandler(opts.Credentials, problems),
-		inboundRouteAPI:   inboundroute.NewHandler(opts.InboundRoutes, problems),
-		suppressionAPI:    suppression.NewHandler(opts.Suppressions, problems),
-		recipientSetAPI:   recipientset.NewHandler(opts.RecipientSets, problems),
-		relayAPI:          relay.NewHandler(opts.SMTPRelays, problems),
-		webhookAPI:        webhook.NewHandler(opts.Webhooks, problems),
-		storageAPI:        storage.NewHandler(opts.Storage, problems),
-		forwardingAPI:     forwarding.NewHandler(opts.Forwarding, problems),
-		auditAPI:          audit.NewHandler(opts.Audit, problems),
-		rateLimitAPI:      ratelimit.NewHandler(opts.RateLimits, problems),
-		quotaAPI:          quota.NewHandler(opts.Quotas, problems),
-		routingScriptAPI:  routingscript.NewHandler(opts.RoutingScripts, problems),
-		ippoolAPI:         ippool.NewHandler(opts.IPPools, opts.EdgeAgents, problems),
-		analyticsAPI:      analytics.NewHandler(opts.Analytics, problems),
-		memberAPI:         member.NewHandler(opts.Members, problems),
-		inviteAPI:         invite.NewHandler(opts.Invites, problems),
-		apitokenAPI:       apitoken.NewHandler(opts.APITokens, problems),
-		meAPI:             me.NewHandler(opts.Me, problems),
-		signinAPI:         signIn,
-		passkeyAPI:        passkey.NewHandler(opts.Passkeys, problems),
-		connectedAppsAPI:  connectedapp.NewHandler(opts.ConnectedApps, problems),
+		tenantAPI:              tenant.NewHandler(opts.Tenants, problems),
+		domainAPI:              domain.NewHandler(opts.Domains, problems),
+		listenerAPI:            listener.NewHandler(opts.Listeners, problems),
+		deliverabilityAPI:      deliverability.NewHandler(opts.Deliverability, problems),
+		autoReplyAPI:           autoreply.NewHandler(opts.AutoReply, problems),
+		credentialAPI:          credential.NewHandler(opts.Credentials, problems),
+		webhookSubscriptionAPI: webhooksub.NewHandler(opts.WebhookSubscriptions, problems),
+		inboundRouteAPI:        inboundroute.NewHandler(opts.InboundRoutes, problems),
+		suppressionAPI:         suppression.NewHandler(opts.Suppressions, problems),
+		recipientSetAPI:        recipientset.NewHandler(opts.RecipientSets, problems),
+		relayAPI:               relay.NewHandler(opts.SMTPRelays, problems),
+		webhookAPI:             webhook.NewHandler(opts.Webhooks, problems),
+		storageAPI:             storage.NewHandler(opts.Storage, problems),
+		forwardingAPI:          forwarding.NewHandler(opts.Forwarding, problems),
+		auditAPI:               audit.NewHandler(opts.Audit, problems),
+		rateLimitAPI:           ratelimit.NewHandler(opts.RateLimits, problems),
+		quotaAPI:               quota.NewHandler(opts.Quotas, problems),
+		routingScriptAPI:       routingscript.NewHandler(opts.RoutingScripts, problems),
+		ippoolAPI:              ippool.NewHandler(opts.IPPools, opts.EdgeAgents, problems),
+		analyticsAPI:           analytics.NewHandler(opts.Analytics, problems),
+		memberAPI:              member.NewHandler(opts.Members, problems),
+		inviteAPI:              invite.NewHandler(opts.Invites, problems),
+		apitokenAPI:            apitoken.NewHandler(opts.APITokens, problems),
+		meAPI:                  me.NewHandler(opts.Me, problems),
+		signinAPI:              signIn,
+		passkeyAPI:             passkey.NewHandler(opts.Passkeys, problems),
+		connectedAppsAPI:       connectedapp.NewHandler(opts.ConnectedApps, problems),
 	}, nil
 }
 
@@ -254,7 +260,7 @@ func (opts Options) coreRequired() bool {
 // configurationRequired reports whether the remaining configuration resources are set.
 func (opts Options) configurationRequired() bool {
 	return opts.Suppressions != nil && opts.RecipientSets != nil && opts.SMTPRelays != nil &&
-		opts.Webhooks != nil && opts.Storage != nil && opts.Forwarding != nil
+		opts.Webhooks != nil && opts.WebhookSubscriptions != nil && opts.Storage != nil && opts.Forwarding != nil
 }
 
 // deliveryRequired reports whether the routing, platform, and analytics resources are set.

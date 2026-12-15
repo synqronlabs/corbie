@@ -64,8 +64,8 @@ func newEndpoints(store Secrets) *endpoints {
 	return &endpoints{secrets: store, cache: expirable.NewLRU[endpointKey, endpoint](endpointCacheSize, nil, endpointCacheTTL)}
 }
 
-// resolve returns the endpoint a listener delivers to, with its secret or credential.
-func (e *endpoints) resolve(ctx context.Context, row db.ListNotificationWebhooksRow) (endpoint, error) {
+// resolve returns the endpoint a subscription delivers to, with its secret or credential.
+func (e *endpoints) resolve(ctx context.Context, row db.ListWebhookSubscriptionTargetsRow) (endpoint, error) {
 	key := endpointKey{webhookID: row.WebhookID, vaultPath: row.VaultPath}
 	if row.CredentialVaultPath != nil {
 		key.credentialPath = *row.CredentialVaultPath
@@ -82,7 +82,7 @@ func (e *endpoints) resolve(ctx context.Context, row db.ListNotificationWebhooks
 	return resolved, nil
 }
 
-func (e *endpoints) load(ctx context.Context, row db.ListNotificationWebhooksRow) (endpoint, error) {
+func (e *endpoints) load(ctx context.Context, row db.ListWebhookSubscriptionTargetsRow) (endpoint, error) {
 	secret, err := e.secrets.GetWebhookEndpoint(ctx, row.TenantID, row.VaultPath)
 	if err != nil {
 		return endpoint{}, fmt.Errorf("read webhook endpoint signing secret: %w", err)
