@@ -10,11 +10,17 @@
 set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 env_file="$root/deploy/local/.state/env"
-[[ -f "$env_file" ]] || { echo "dev-notify: $env_file is missing; run make dev-up first" >&2; exit 1; }
+[[ -f "$env_file" ]] || {
+  echo "dev-notify: $env_file is missing; run make dev-up first" >&2
+  exit 1
+}
 # shellcheck source=/dev/null
 source "$env_file"
 for name in SMTP_SUBMISSION_USERNAME SMTP_SUBMISSION_SECRET DEMO_SUBMISSION_LISTENER_ID; do
-  [[ -n "${!name:-}" ]] || { echo "dev-notify: $name is not in $env_file; rerun the seed" >&2; exit 1; }
+  [[ -n "${!name:-}" ]] || {
+    echo "dev-notify: $name is not in $env_file; rerun the seed" >&2
+    exit 1
+  }
 done
 listener="$DEMO_SUBMISSION_LISTENER_ID"
 

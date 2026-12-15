@@ -32,7 +32,7 @@ path \"secret/data/services/platform/*\" { capabilities = [\"read\"] }"
       policy="$policy
 path \"secret/data/tenants/*\" { capabilities = [\"create\", \"read\", \"update\", \"delete\"] }"
       ;;
-    scheduler|webhooks)
+    scheduler | webhooks)
       policy="$policy
 path \"secret/data/tenants/*\" { capabilities = [\"read\"] }"
       ;;
