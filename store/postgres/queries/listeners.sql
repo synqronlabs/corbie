@@ -132,10 +132,31 @@ RETURNING *;
 
 -- name: SetListenerNotificationsByTenant :one
 UPDATE listeners
-SET notifications_enabled = sqlc.arg('notifications_enabled')
+SET notifications_enabled = sqlc.arg('notifications_enabled'),
+    notification_webhook_id = sqlc.narg('notification_webhook_id')
 WHERE id = sqlc.arg('id')
   AND tenant_id = sqlc.arg('tenant_id')
 RETURNING *;
+
+-- name: ListNotificationWebhooks :many
+-- Every listener whose notifications are delivered to a webhook endpoint, with the endpoint. It
+-- spans workspaces: the webhooks service delivers for all of them, and each row carries its own
+-- tenant_id, which every secret read is scoped to.
+SELECT
+    l.tenant_id,
+    l.id AS listener_id,
+    w.id AS webhook_id,
+    w.target_url,
+    w.vault_path,
+    w.signing_kid,
+    w.credential_header,
+    w.credential_vault_path
+FROM listeners AS l
+JOIN webhook_endpoints AS w
+  ON w.tenant_id = l.tenant_id AND w.id = l.notification_webhook_id
+WHERE l.notifications_enabled
+  AND w.is_active
+ORDER BY l.id;
 
 -- name: DeleteListener :exec
 DELETE FROM listeners

@@ -24,6 +24,10 @@ type fakeStore struct {
 	listener   db.Listener
 	createdErr error
 	rowErr     error
+	// endpoints are the workspace's webhook endpoints by ID; written is the last notification
+	// setting written.
+	endpoints map[uuid.UUID]db.WebhookEndpoint
+	written   *db.SetListenerNotificationsByTenantParams
 }
 
 func (f *fakeStore) LockTenantForListenerCreate(context.Context, uuid.UUID) (uuid.UUID, error) {
@@ -58,8 +62,19 @@ func (f *fakeStore) SetListenerRspamdScanningByTenant(context.Context, db.SetLis
 	return f.listener, f.rowErr
 }
 
-func (f *fakeStore) SetListenerNotificationsByTenant(context.Context, db.SetListenerNotificationsByTenantParams) (db.Listener, error) {
-	return f.listener, f.rowErr
+func (f *fakeStore) SetListenerNotificationsByTenant(_ context.Context, arg db.SetListenerNotificationsByTenantParams) (db.Listener, error) {
+	f.written = &arg
+	row := f.listener
+	row.NotificationsEnabled, row.NotificationWebhookID = arg.NotificationsEnabled, arg.NotificationWebhookID
+	return row, f.rowErr
+}
+
+func (f *fakeStore) GetWebhookEndpointByTenant(_ context.Context, arg db.GetWebhookEndpointByTenantParams) (db.WebhookEndpoint, error) {
+	endpoint, ok := f.endpoints[arg.ID]
+	if !ok || endpoint.TenantID != arg.TenantID {
+		return db.WebhookEndpoint{}, pgx.ErrNoRows
+	}
+	return endpoint, nil
 }
 
 func (f *fakeStore) DeleteListenerByTenant(context.Context, db.DeleteListenerByTenantParams) (int64, error) {
@@ -79,6 +94,57 @@ func newTestService(t *testing.T, store Store) *Service {
 	svc, err := NewService(Options{Store: store, Logger: slog.New(slog.DiscardHandler)})
 	require.NoError(t, err)
 	return svc
+}
+
+// fakeConsumers records the consumer changes the service makes.
+type fakeConsumers struct {
+	calls []string
+}
+
+func (f *fakeConsumers) EnsureListenerConsumer(context.Context, uuid.UUID, uuid.UUID) error {
+	f.calls = append(f.calls, "ensure notify")
+	return nil
+}
+
+func (f *fakeConsumers) DeleteListenerConsumer(context.Context, uuid.UUID) error {
+	f.calls = append(f.calls, "delete notify")
+	return nil
+}
+
+func (f *fakeConsumers) EnsureWebhookConsumer(context.Context, uuid.UUID, uuid.UUID) error {
+	f.calls = append(f.calls, "ensure hook")
+	return nil
+}
+
+func (f *fakeConsumers) DeleteWebhookConsumer(context.Context, uuid.UUID) error {
+	f.calls = append(f.calls, "delete hook")
+	return nil
+}
+
+// webhookFixture is a listener of workspace with one active and one inactive webhook endpoint.
+type webhookFixture struct {
+	workspace         tenant.Tenant
+	store             *fakeStore
+	consumers         *fakeConsumers
+	svc               *Service
+	active, inactive  uuid.UUID
+	otherWorkspaceHit uuid.UUID
+}
+
+func newWebhookFixture(t *testing.T, current db.Listener) webhookFixture {
+	t.Helper()
+	f := webhookFixture{workspace: tenant.Tenant{ID: uuid.New()}, active: uuid.New(), inactive: uuid.New(), otherWorkspaceHit: uuid.New()}
+	current.TenantID = f.workspace.ID
+	f.store = &fakeStore{listener: current, endpoints: map[uuid.UUID]db.WebhookEndpoint{
+		f.active:            {ID: f.active, TenantID: f.workspace.ID, IsActive: true},
+		f.inactive:          {ID: f.inactive, TenantID: f.workspace.ID, IsActive: false},
+		f.otherWorkspaceHit: {ID: f.otherWorkspaceHit, TenantID: uuid.New(), IsActive: true},
+	}}
+	f.consumers = &fakeConsumers{}
+	svc, err := NewService(Options{Store: f.store, Notifications: f.consumers, Logger: slog.New(slog.DiscardHandler)})
+	require.NoError(t, err)
+	f.svc = svc
+	return f
 }
 
 func TestCreateDefaultsRspamdScanningByListenerType(t *testing.T) {
@@ -120,4 +186,71 @@ func TestNotificationCoordinatesComeFromTheStreamContract(t *testing.T) {
 	setting := toSetting(tenantID, db.Listener{ID: listenerID, NotificationsEnabled: true})
 	assert.Equal(t, "tenant."+tenantID.String()+".listener."+listenerID.String()+".events.>", setting.Subject)
 	assert.Equal(t, "notify-"+listenerID.String(), setting.Consumer)
+}
+
+func TestSetNotificationsSetsAWebhookAfterCreatingItsConsumer(t *testing.T) {
+	f := newWebhookFixture(t, db.Listener{ID: uuid.New()})
+
+	setting, err := f.svc.SetNotifications(context.Background(), f.workspace, f.store.listener.ID, NotificationUpdate{
+		Enabled: true, SetWebhook: true, WebhookEndpointID: &f.active,
+	})
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"ensure notify", "ensure hook"}, f.consumers.calls)
+	require.NotNil(t, setting.WebhookEndpointID)
+	assert.Equal(t, f.active, *setting.WebhookEndpointID)
+}
+
+func TestSetNotificationsKeepsTheWebhookWhenTheUpdateOmitsIt(t *testing.T) {
+	current := uuid.New()
+	f := newWebhookFixture(t, db.Listener{ID: uuid.New(), NotificationsEnabled: true})
+	f.store.endpoints[current] = db.WebhookEndpoint{ID: current, TenantID: f.workspace.ID, IsActive: true}
+	f.store.listener.NotificationWebhookID = &current
+
+	setting, err := f.svc.SetNotifications(context.Background(), f.workspace, f.store.listener.ID, NotificationUpdate{Enabled: true})
+
+	require.NoError(t, err)
+	require.NotNil(t, f.store.written.NotificationWebhookID)
+	assert.Equal(t, current, *f.store.written.NotificationWebhookID)
+	assert.Equal(t, current, *setting.WebhookEndpointID)
+	assert.Equal(t, []string{"ensure hook"}, f.consumers.calls, "an existing webhook's consumer is re-ensured")
+}
+
+func TestSetNotificationsRemovesTheWebhookAndThenItsConsumer(t *testing.T) {
+	current := uuid.New()
+	f := newWebhookFixture(t, db.Listener{ID: uuid.New(), NotificationsEnabled: true})
+	f.store.listener.NotificationWebhookID = &current
+
+	setting, err := f.svc.SetNotifications(context.Background(), f.workspace, f.store.listener.ID, NotificationUpdate{
+		Enabled: true, SetWebhook: true,
+	})
+
+	require.NoError(t, err)
+	assert.Nil(t, f.store.written.NotificationWebhookID)
+	assert.Nil(t, setting.WebhookEndpointID)
+	assert.Equal(t, []string{"delete hook"}, f.consumers.calls)
+}
+
+func TestSetNotificationsRefusesAnUnavailableWebhook(t *testing.T) {
+	f := newWebhookFixture(t, db.Listener{ID: uuid.New()})
+	for name, id := range map[string]uuid.UUID{
+		"inactive":            f.inactive,
+		"another workspace's": f.otherWorkspaceHit,
+		"unknown":             uuid.New(),
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := f.svc.SetNotifications(context.Background(), f.workspace, f.store.listener.ID, NotificationUpdate{
+				Enabled: true, SetWebhook: true, WebhookEndpointID: &id,
+			})
+			require.ErrorIs(t, err, ErrWebhookUnavailable)
+		})
+	}
+	assert.Empty(t, f.consumers.calls, "nothing is created for a refused update")
+	assert.Nil(t, f.store.written)
+}
+
+func TestDeleteRemovesBothConsumers(t *testing.T) {
+	f := newWebhookFixture(t, db.Listener{ID: uuid.New()})
+	require.NoError(t, f.svc.Delete(context.Background(), f.workspace, f.store.listener.ID))
+	assert.Equal(t, []string{"delete notify", "delete hook"}, f.consumers.calls)
 }

@@ -30,6 +30,7 @@ resources:
   - services/rawmessage.yaml
   - services/scheduler.yaml
   - services/submission.yaml
+  - services/webhooks.yaml
 
 # Every service runs the same image with its own subcommand as the argument. An
 # overlay sets the tag it built or pulled (a kustomize images entry matching `corbie`).

@@ -16,8 +16,9 @@ var (
 	ErrNotFound = errors.New("webhook: not found")
 	// ErrAlreadyExists is a webhook_ref this workspace already uses.
 	ErrAlreadyExists = errors.New("webhook: webhook_ref already exists")
-	// ErrReferenced is a deactivation or deletion of an endpoint a published routing script names.
-	ErrReferenced = errors.New("webhook: referenced by a published routing script")
+	// ErrReferenced is a deactivation or deletion of an endpoint that a published routing script
+	// names or a listener delivers its notifications to.
+	ErrReferenced = errors.New("webhook: referenced by a published routing script or a listener's notifications")
 	// ErrQuotaExceeded is a workspace that has reached its webhook endpoint limit.
 	ErrQuotaExceeded = errors.New("webhook: the workspace webhook endpoint quota has been reached")
 	// ErrInvalidCredential is a credential header or value that may not be sent to an endpoint.

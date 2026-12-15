@@ -16,7 +16,7 @@ bao secrets enable -path=secret kv-v2 > /dev/null 2>&1 || true
 bao auth enable kubernetes > /dev/null 2>&1 || true
 bao write auth/kubernetes/config kubernetes_host=https://kubernetes.default.svc > /dev/null
 
-services="archive controlplane feedback ledgerwriter migrate mta nats natscallout outcomes rawmessage scheduler submission"
+services="archive controlplane feedback ledgerwriter migrate mta nats natscallout outcomes rawmessage scheduler submission webhooks"
 
 write_policy() {
   service="$1"
@@ -32,7 +32,7 @@ path \"secret/data/services/platform/*\" { capabilities = [\"read\"] }"
       policy="$policy
 path \"secret/data/tenants/*\" { capabilities = [\"create\", \"read\", \"update\", \"delete\"] }"
       ;;
-    scheduler)
+    scheduler|webhooks)
       policy="$policy
 path \"secret/data/tenants/*\" { capabilities = [\"read\"] }"
       ;;

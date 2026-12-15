@@ -62,3 +62,44 @@ func TestOpenBaoPathsCoverAddedServiceUsers(t *testing.T) {
 	assert.Equal(t, credentials.Services["worker-x"], data["password"])
 	assert.Equal(t, []byte(credentials.Services["worker-x"]), credentialsData(credentials, extra)["WORKER-X_PASSWORD"])
 }
+
+// A release that adds a core service runs the nats job against a Secret written by the previous
+// release, which has no password for it. The job keeps every stored password and generates only
+// the new one.
+func TestStoredCredentialsCarryForwardToANewCoreService(t *testing.T) {
+	stored := storedCredentials(t)
+	secret := credentialsData(stored)
+	delete(secret, "WEBHOOKS_PASSWORD")
+	delete(secret, "WEBHOOKS_USERNAME")
+
+	got, err := credentialsFromSecret(secret, nil)
+	require.NoError(t, err)
+	assert.Empty(t, got.Services["webhooks"])
+	require.NoError(t, natsauth.FillPasswords(&got))
+
+	assert.NotEmpty(t, got.Services["webhooks"])
+	for _, name := range natsauth.ServiceNames() {
+		if name != "webhooks" {
+			assert.Equal(t, stored.Services[name], got.Services[name], "%s keeps its password", name)
+		}
+	}
+	assert.Equal(t, stored.HubCallout, got.HubCallout)
+}
+
+func TestStoredCredentialsStillRequireTheCalloutMaterial(t *testing.T) {
+	stored := storedCredentials(t)
+	secret := credentialsData(stored)
+	delete(secret, "NATS_HUB_AUTH_CALLOUT_ISSUER_SEED")
+
+	_, err := credentialsFromSecret(secret, nil)
+	require.ErrorContains(t, err, "NATS_HUB_AUTH_CALLOUT_ISSUER_SEED")
+}
+
+// storedCredentials is what a previous nats job wrote: every password and both callouts' seeds.
+func storedCredentials(t *testing.T) natsauth.Credentials {
+	t.Helper()
+	stored, err := natsauth.NewCredentials()
+	require.NoError(t, err)
+	require.NoError(t, fillCallout(&stored))
+	return stored
+}

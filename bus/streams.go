@@ -52,6 +52,11 @@ const (
 	clientNotifySubjectFormat = "tenant.%s.listener.%s.events"
 	clientNotifyDurablePrefix = "notify-"
 	clientNotifyDurableFormat = clientNotifyDurablePrefix + "%s"
+	// subscriptionDurablePrefix names the consumers the webhooks service delivers a webhook
+	// subscription's events from, one per subscription. They are separate from the client's, so a
+	// webhook and SDK workers each receive every event rather than sharing them.
+	subscriptionDurablePrefix = "hook-"
+	subscriptionDurableFormat = subscriptionDurablePrefix + "%s"
 )
 
 // ClientNotifyListenerSubject returns the notification subject root for one listener.
@@ -68,6 +73,12 @@ func ClientNotifyListenerWildcard(tenantID, listenerID string) string {
 // ClientNotifyDurableName returns the durable pull-consumer name for one listener.
 func ClientNotifyDurableName(listenerID string) string {
 	return fmt.Sprintf(clientNotifyDurableFormat, listenerID)
+}
+
+// SubscriptionDurableName returns the durable pull-consumer name the webhooks service reads one
+// webhook subscription's events from.
+func SubscriptionDurableName(subscriptionID string) string {
+	return fmt.Sprintf(subscriptionDurableFormat, subscriptionID)
 }
 
 const (

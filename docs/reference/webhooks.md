@@ -1,6 +1,6 @@
 ---
 title: Stream Payloads & Request Signing Reference
-description: JSON schemas for Client Notification Stream events, the routing decision, and the signed headers on routing-script corbie.http requests.
+description: JSON schemas for Client Notification Stream events, the routing decision, and the signed headers on routing-script corbie.http requests and notification webhooks.
 sidebar:
   order: 3
 ---
@@ -23,6 +23,18 @@ Every request a routing script makes with `corbie.http` includes:
 The signature covers only the six components listed for `X-Corbie-Signature`. `X-Corbie-Listener` and `X-Corbie-Revision` are unsigned context: use them for logging and routing, not for authorization.
 
 Plus any `content-type`, `accept`, `accept-language`, `idempotency-key`, or `x-*` header the script set. See [Webhook Endpoints & Signatures](../concepts/webhooks-and-events/webhooks.md) for verification code.
+
+## Notification webhook request headers
+
+Each event a listener's [notification webhook](../concepts/webhooks-and-events/client-notification-stream.md#receiving-events-on-a-webhook) receives is a `POST` whose body is the event payload below, with:
+
+| Header | Description |
+| --- | --- |
+| `Content-Type` | `application/json`. |
+| `X-Corbie-Event` | The event kind: `accepted`, `attempt`, or `fault`. Not signed. |
+| `X-Corbie-Listener` | UUID of the listener the event belongs to. Not signed. |
+| `X-Corbie-Webhook-ID` | The event's ID, the same on every retry. Signed. |
+| `X-Corbie-Timestamp`, `X-Corbie-Signature-Kid`, `X-Corbie-Signature` | As for `corbie.http`, computed over the same six components. Absent when the endpoint has a stored credential, which is sent instead. |
 
 ## 1. Acceptance payload (`accepted`)
 

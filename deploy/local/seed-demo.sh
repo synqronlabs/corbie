@@ -308,6 +308,17 @@ ensure_webhook() {
   secret="$(jq -r '.signing_secret // empty' <<< "$API_BODY")"
   [[ -n "$secret" ]] || fail "the webhook response carried no signing secret"
   set_env WEBHOOK_SECRET "$secret"
+  WEBHOOK_ENDPOINT_ID="$(jq -r '.id // empty' <<< "$API_BODY")"
+  [[ -n "$WEBHOOK_ENDPOINT_ID" ]] || fail "the webhook response carried no endpoint id"
+}
+
+# ensure_notifications turns on the inbound listener's client notifications and delivers them to
+# the sink's webhook as well, so dev-sink's GET /webhooks shows each accepted message's event.
+ensure_notifications() {
+  local listener="$1"
+  api PUT "/v1/tenants/$slug/listeners/$listener/notifications" \
+    "$(jq -nc --arg webhook "$WEBHOOK_ENDPOINT_ID" '{enabled: true, webhook_endpoint_id: $webhook}')"
+  expect 200 "enable the inbound listener's notifications with the sink webhook"
 }
 
 verify_domain() {
@@ -551,6 +562,7 @@ case "${1:-}" in
     ensure_inbound_route "$mta_listener"
     set_env DEMO_INBOUND_ROUTE_ID "$DEMO_INBOUND_ROUTE_ID"
     ensure_webhook
+    ensure_notifications "$mta_listener"
     # The migration seeds a default limit profile; keep it and make every limit unlimited except
     # the per-listener and per-set caps that have finite defaults.
     PGPASSWORD="$PG_PASSWORD" kubectl -n "$namespace" exec -i deploy/postgres -- psql -v ON_ERROR_STOP=1 -U corbie -d corbie > /dev/null << SQL

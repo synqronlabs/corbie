@@ -108,11 +108,22 @@ WHERE id = sqlc.arg('id') AND tenant_id = sqlc.arg('tenant_id')
 RETURNING *;
 
 -- name: CountWebhookEndpointReferences :one
-SELECT COUNT(*)::bigint
-FROM listener_script_dependencies
-WHERE tenant_id = sqlc.arg('tenant_id')
-  AND kind = 'endpoint'
-  AND ref = sqlc.arg('webhook_ref')::text;
+-- Published routing scripts that declare the endpoint, and listeners whose notifications it
+-- delivers.
+SELECT ((
+    SELECT COUNT(*)
+    FROM listener_script_dependencies AS d
+    WHERE d.tenant_id = sqlc.arg('tenant_id')
+      AND d.kind = 'endpoint'
+      AND d.ref = sqlc.arg('webhook_ref')::text
+) + (
+    SELECT COUNT(*)
+    FROM listeners AS l
+    JOIN webhook_endpoints AS w
+      ON w.tenant_id = l.tenant_id AND w.id = l.notification_webhook_id
+    WHERE w.tenant_id = sqlc.arg('tenant_id')
+      AND w.webhook_ref = sqlc.arg('webhook_ref')::text
+))::bigint;
 
 -- name: DeleteWebhookEndpoint :exec
 DELETE FROM webhook_endpoints WHERE id = $1;

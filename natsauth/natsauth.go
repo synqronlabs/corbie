@@ -47,6 +47,7 @@ func ServiceNames() []string {
 		"feedback",
 		"ledgerwriter",
 		"rawmessage",
+		"webhooks",
 	}
 }
 
@@ -368,6 +369,7 @@ func hubUsers(profile bus.StreamProfile, c Credentials) []user {
 		serviceUser("feedback", c.Services["feedback"], feedbackPublish(), nil),
 		serviceUser("ledgerwriter", c.Services["ledgerwriter"], ledgerWriterPublish(), nil),
 		serviceUser("rawmessage", c.Services["rawmessage"], ObjectReadGrant(spool.Bucket), nil),
+		serviceUser("webhooks", c.Services["webhooks"], webhooksPublish(), nil),
 	}
 }
 
@@ -538,6 +540,20 @@ func archivePublish() []string {
 	}
 	publish = append(publish, ObjectReadGrant(spool.Bucket)...)
 	return append(publish, consumerWildcardGrant(bus.S3EgressStreamName)...)
+}
+
+// webhooksPublish lets the webhooks service read and acknowledge the client notification consumers
+// the control plane creates. It cannot create, change, or delete a consumer, so it cannot widen
+// what a consumer reads. NATS permissions match whole tokens, so the grant covers every consumer on
+// the stream rather than only hook-* ones.
+func webhooksPublish() []string {
+	stream := bus.ClientNotifyStreamName
+	return []string{
+		"$JS.API.STREAM.INFO." + stream,
+		"$JS.API.CONSUMER.INFO." + stream + ".*",
+		"$JS.API.CONSUMER.MSG.NEXT." + stream + ".*",
+		"$JS.ACK." + stream + ".>",
+	}
 }
 
 func ledgerWriterPublish() []string {

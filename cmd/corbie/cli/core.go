@@ -90,5 +90,6 @@ func CoreWithOptions(opts CoreOptions) []Command {
 		schedulerCommand(opts.RegisterSystemMail),
 		submissionCommand(),
 		versionCommand(),
+		webhooksCommand(),
 	}
 }

@@ -99,6 +99,12 @@ ListenerNotificationSetting:
     consumer:
       type: string
       description: Durable pull consumer a client binds to in order to read those events.
+    webhook_endpoint_id:
+      type: string
+      format: uuid
+      description: >-
+        The webhook endpoint each event is also POSTed to while notifications are enabled. Omitted
+        when the listener has no webhook.
 
 UpdateListenerNotificationsRequest:
   type: object
@@ -107,3 +113,10 @@ UpdateListenerNotificationsRequest:
   properties:
     enabled:
       type: boolean
+    webhook_endpoint_id:
+      type: string
+      format: uuid
+      nullable: true
+      description: >-
+        An active webhook endpoint of this workspace to also deliver every event to, or null to
+        stop delivering to a webhook. Omit it to keep the current webhook.

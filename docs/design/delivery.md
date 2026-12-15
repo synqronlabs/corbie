@@ -90,7 +90,11 @@ Each service does one thing.
 | `controlplane` | Configuration, the API, pools, holds, the IP inventory, and the smarthost credentials agents fetch |
 
 Client notifications are a publisher library, not a service: `mta` and `submission` publish the
-accepted event, `outcomes` publishes delivery status, and the client tier fans them out.
+accepted event, `outcomes` publishes delivery status, and the client tier fans them out. The
+`webhooks` service reads a second consumer per listener, `hook-<listener>`, created by the control
+plane when the listener's setting names a webhook endpoint, and POSTs each event to it. It is off
+the mail path: nothing waits on it, and an endpoint that is down only grows that consumer's backlog,
+which the stream's 24-hour retention bounds.
 
 ## Accepting a message
 
