@@ -150,18 +150,20 @@ the next one; `make check-deploy-local` fails if the overlay stops pointing it t
 
 ## Notifications
 
-`make dev-notify` creates a short-lived nats-box pod, creates a pull consumer over
-`CLIENT_NOTIFY` on the hub's `tenant.*.listener.*.events.>` filter, and fetches one event. The
-script uses the control-plane hub credential and the hub CA. The client-tier mirror and public
-websocket advertise are the SDK-facing path; this example is the local verification path.
+`make dev-notify` reads one event from the demo submission listener's Client Notification Stream
+the way an SDK does. A short-lived nats-box pod connects to the client tier's websocket listener with
+the listener credential from `deploy/local/.state/env`, the tier's auth callout admits it, and it
+pulls the listener's `notify-<listener>` consumer with the listener's inbox prefix. The seed enables
+the listener's notifications, which creates that consumer on the tier; submit a message on the
+listener first so there is an event to read.
 
 ## Known limits
 
 - The dashboard application is not part of the core image; `app.corbie.localhost` currently
   reaches the API. The dashboard is built with the apps work.
 - The client-tier websocket `advertise` remains the base placeholder; in-cluster clients use the
-  headless Service, and the notification example consumes the hub. The leafnode mirror is proven
-  by `TestClientTierMirrorFollowsTheHub` (`natsauth`, integration test); the
-  overlays set `advertise`.
+  tier's Service, and the overlays set `advertise`. The leafnode mirror and a client's read through
+  the callout are proven by `TestClientTierMirrorFollowsTheHub` and
+  `TestClientReadsNotificationsFromTheTier` (`natsauth`, integration tests).
 - Archiving a message creates a filtered consumer named after the pod. A rerun on the same cluster
   can leave the old consumer on `S3_EGRESS`; `dev-down && dev-up` starts clean.

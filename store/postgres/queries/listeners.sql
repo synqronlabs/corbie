@@ -27,6 +27,16 @@ FROM listeners
 WHERE id = sqlc.arg('id')
   AND tenant_id = sqlc.arg('tenant_id');
 
+-- name: ListNotificationListeners :many
+-- Every listener with client notifications enabled, across workspaces, in id order. Only the
+-- control plane's startup repair of notification consumers reads it; no request reaches it.
+SELECT id, tenant_id
+FROM listeners
+WHERE notifications_enabled
+  AND id > sqlc.arg('after_id')::uuid
+ORDER BY id
+LIMIT sqlc.arg('limit');
+
 -- name: ListListenersByTenant :many
 SELECT * FROM listeners
 WHERE tenant_id = sqlc.arg('tenant_id')

@@ -53,6 +53,11 @@ is what the client tier is.
   are the untrusted audience, so they get a separate server, separate accounts, and a mirror of
   `CLIENT_NOTIFY`; their pulls and acknowledgements never touch the bus. That is what bounds what a
   stolen credential can do, and it is why the tier is not simply another account.
+- **The per-listener consumers live on the tier, beside the mirror they read.** The control plane
+  creates `notify-<listener>` on the tier's `CLIENT_NOTIFY` mirror with its own tier identity when a
+  listener's notifications are enabled. At start, it ensures the consumer of every enabled listener
+  on the tier and removes any `notify-*` consumer from the hub, where no client can reach it. The
+  hub holds only the consumers services read.
 - **Edge agents** run outside Kubernetes, on the machines that hold sending IPs.
 
 The hop to the bus is on the accept path: every spool write and every task publication crosses it,

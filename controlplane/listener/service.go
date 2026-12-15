@@ -42,6 +42,7 @@ type Store interface {
 	SetListenerRspamdScanningByTenant(ctx context.Context, arg db.SetListenerRspamdScanningByTenantParams) (db.Listener, error)
 	SetListenerNotificationsByTenant(ctx context.Context, arg db.SetListenerNotificationsByTenantParams) (db.Listener, error)
 	DeleteListenerByTenant(ctx context.Context, arg db.DeleteListenerByTenantParams) (int64, error)
+	ListNotificationListeners(ctx context.Context, arg db.ListNotificationListenersParams) ([]db.ListNotificationListenersRow, error)
 }
 
 // NotificationConsumers manages the per-listener durable consumers client notification reads are

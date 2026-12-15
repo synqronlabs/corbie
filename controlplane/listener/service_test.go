@@ -66,6 +66,10 @@ func (f *fakeStore) DeleteListenerByTenant(context.Context, db.DeleteListenerByT
 	return 1, nil
 }
 
+func (f *fakeStore) ListNotificationListeners(context.Context, db.ListNotificationListenersParams) ([]db.ListNotificationListenersRow, error) {
+	panic("unused")
+}
+
 func newTestService(t *testing.T, store Store) *Service {
 	t.Helper()
 	svc, err := NewService(Options{Store: store, Logger: slog.New(slog.DiscardHandler)})

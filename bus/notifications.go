@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"uuid"
@@ -24,6 +25,9 @@ const notificationMaxAckPending = 256
 // served from. The control plane owns their lifecycle: a listener's consumer appears when its
 // setting is first enabled and is removed only with the listener itself, so disabling the setting
 // keeps the consumer's acknowledgement floor.
+//
+// Clients read from the client tier's mirror of CLIENT_NOTIFY, so where a tier is deployed the
+// handle must be the tier's: a consumer on the hub's stream is one no client can reach.
 type NotificationConsumers struct {
 	js jetstream.JetStream
 }
@@ -64,4 +68,37 @@ func (n *NotificationConsumers) DeleteListenerConsumer(ctx context.Context, list
 		return fmt.Errorf("bus: delete notification consumer %q: %w", durable, err)
 	}
 	return nil
+}
+
+// RemoveListenerConsumers deletes every per-listener durable on this server's CLIENT_NOTIFY and
+// reports how many it removed. The control plane calls it on the hub once consumers live on the
+// client tier, to clear the ones earlier versions created where no client reads them. Consumers
+// with other names are left alone. A stream that does not exist has nothing to remove.
+func (n *NotificationConsumers) RemoveListenerConsumers(ctx context.Context) (int, error) {
+	stream, err := n.js.Stream(ctx, ClientNotifyStreamName)
+	if errors.Is(err, jetstream.ErrStreamNotFound) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, fmt.Errorf("bus: open %s: %w", ClientNotifyStreamName, err)
+	}
+	var durables []string
+	names := stream.ConsumerNames(ctx)
+	for name := range names.Name() {
+		if strings.HasPrefix(name, clientNotifyDurablePrefix) {
+			durables = append(durables, name)
+		}
+	}
+	if err := names.Err(); err != nil {
+		return 0, fmt.Errorf("bus: list %s consumers: %w", ClientNotifyStreamName, err)
+	}
+	removed := 0
+	for _, durable := range durables {
+		err := stream.DeleteConsumer(ctx, durable)
+		if err != nil && !errors.Is(err, jetstream.ErrConsumerNotFound) {
+			return removed, fmt.Errorf("bus: delete notification consumer %q: %w", durable, err)
+		}
+		removed++
+	}
+	return removed, nil
 }

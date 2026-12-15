@@ -104,6 +104,50 @@ func TestIntegrationListenerQuotaAndTenantScope(t *testing.T) {
 	assert.NotEqual(t, otherListener.ID, rows[0].ID, "another workspace's listener is not listed")
 }
 
+// The startup restore ensures exactly the listeners whose setting is on, in every workspace.
+func TestIntegrationListenerRestoreEnsuresEnabledListeners(t *testing.T) {
+	f := newFixture(t)
+	consumers := &ensuredConsumers{}
+	svc, err := listener.NewService(listener.Options{
+		Store: f.q, Tx: f.tx, Notifications: consumers, Logger: slog.New(slog.DiscardHandler),
+	})
+	require.NoError(t, err)
+	ctx := context.Background()
+	acme, other := f.workspace(t, "acme"), f.workspace(t, "other")
+
+	create := func(ws tenant.Tenant, name, kind string) uuid.UUID {
+		row, err := svc.Create(ctx, ws, listener.CreateInput{DisplayName: name, ListenerType: kind, StreamType: "transactional"})
+		require.NoError(t, err)
+		return row.ID
+	}
+	acmeOn, acmeOff := create(acme, "Submission", "submission"), create(acme, "Inbound", "mta")
+	otherOn := create(other, "Submission", "submission")
+	for _, enable := range []struct {
+		ws tenant.Tenant
+		id uuid.UUID
+	}{{acme, acmeOn}, {other, otherOn}} {
+		_, err := svc.SetNotifications(ctx, enable.ws, enable.id, true)
+		require.NoError(t, err)
+	}
+	consumers.ensured = nil
+
+	ensured, err := svc.RestoreNotificationConsumers(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, 2, ensured)
+	assert.ElementsMatch(t, []uuid.UUID{acmeOn, otherOn}, consumers.ensured)
+	assert.NotContains(t, consumers.ensured, acmeOff, "a listener with the setting off gets no consumer")
+}
+
+// ensuredConsumers records the listeners whose consumer was ensured.
+type ensuredConsumers struct{ ensured []uuid.UUID }
+
+func (e *ensuredConsumers) EnsureListenerConsumer(_ context.Context, _, listenerID uuid.UUID) error {
+	e.ensured = append(e.ensured, listenerID)
+	return nil
+}
+
+func (e *ensuredConsumers) DeleteListenerConsumer(context.Context, uuid.UUID) error { return nil }
+
 func TestIntegrationRecipientSetPaginationAndTenantScope(t *testing.T) {
 	f := newFixture(t)
 	svc, err := recipientset.NewService(recipientset.Options{Store: f.q, Tx: f.tx})

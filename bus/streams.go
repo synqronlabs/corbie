@@ -50,7 +50,8 @@ const (
 // client tier without a tenant lookup.
 const (
 	clientNotifySubjectFormat = "tenant.%s.listener.%s.events"
-	clientNotifyDurableFormat = "notify-%s"
+	clientNotifyDurablePrefix = "notify-"
+	clientNotifyDurableFormat = clientNotifyDurablePrefix + "%s"
 )
 
 // ClientNotifyListenerSubject returns the notification subject root for one listener.
