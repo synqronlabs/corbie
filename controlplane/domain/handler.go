@@ -92,14 +92,19 @@ func (h *Handler) GetDomain(ctx context.Context, params gen.GetDomainParams) (ge
 	return &gen.GetDomainOKHeaders{XTraceID: api.TraceID(ctx), Response: h.toAPI(domain)}, nil
 }
 
-// ReplaceDomain replaces the domain's DMARC report address; null or absent unsets it.
+// ReplaceDomain replaces the domain's DMARC report address, null unsetting it, and switches its
+// sending on or off.
 func (h *Handler) ReplaceDomain(ctx context.Context, req *gen.ReplaceDomainRequest, params gen.ReplaceDomainParams) (gen.ReplaceDomainRes, error) {
 	t, err := tenant.Current(ctx)
 	if err != nil {
 		return api.Fail[gen.ReplaceDomainRes](ctx, h.errs, err), nil
 	}
-	report, _ := req.DmarcReportAddress.Get()
-	domain, err := h.svc.ReplaceReportAddress(ctx, t, params.DomainID, report)
+	// Null and an empty string are told apart: only null is allowed when sending is switched off.
+	var report *string
+	if value, ok := req.DmarcReportAddress.Get(); ok {
+		report = &value
+	}
+	domain, err := h.svc.Replace(ctx, t, params.DomainID, ReplaceInput{ReportAddress: report, SendingEnabled: req.SendingEnabled})
 	if err != nil {
 		return api.Fail[gen.ReplaceDomainRes](ctx, h.errs, err), nil
 	}

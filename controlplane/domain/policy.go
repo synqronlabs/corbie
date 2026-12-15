@@ -29,7 +29,8 @@ func (s *Service) Policy(ctx context.Context, t tenant.Tenant, listenerID uuid.U
 }
 
 // ReplacePolicy replaces the domains the workspace's submission listener may send from. Every
-// granted domain must be one of the workspace's sending domains.
+// granted domain must be one of the workspace's domains; a grant of one with sending switched off
+// applies once sending is switched on.
 func (s *Service) ReplacePolicy(ctx context.Context, t tenant.Tenant, listenerID uuid.UUID, requested []Grant) ([]db.ListSubmissionListenerDomainGrantsRow, error) {
 	if err := s.submissionListener(ctx, t, listenerID); err != nil {
 		return nil, err
@@ -75,7 +76,7 @@ func lockPolicy(ctx context.Context, q db.Querier, tenantID, listenerID uuid.UUI
 	}
 	for _, grant := range grants {
 		domain, err := q.GetDomainForSendingPolicyUpdate(ctx, grant.DomainID)
-		if errors.Is(err, pgx.ErrNoRows) || (err == nil && (domain.TenantID != tenantID || !domain.SendingEnabled)) {
+		if errors.Is(err, pgx.ErrNoRows) || (err == nil && domain.TenantID != tenantID) {
 			return ErrNotFound
 		}
 		if err != nil {

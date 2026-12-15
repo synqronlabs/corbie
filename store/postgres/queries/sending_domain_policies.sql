@@ -54,9 +54,10 @@ DELETE FROM submission_listener_domain_grants
 WHERE listener_id = $1;
 
 -- name: GetDomainForSendingPolicyUpdate :one
+-- Any domain may be granted: one with sending switched off keeps its grants, which apply again once
+-- sending is switched on, and submission refuses it meanwhile.
 SELECT * FROM domains
 WHERE id = $1
-  AND sending_enabled = TRUE
 FOR KEY SHARE;
 
 -- name: GetListenerForSendingPolicyUpdate :one

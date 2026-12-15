@@ -30,7 +30,7 @@ type fakeDKIMRotationStore struct {
 	marked    []db.MarkDomainDKIMRotationPublishedParams
 }
 
-func (s *fakeDKIMRotationStore) GetDomain(_ context.Context, id uuid.UUID) (db.Domain, error) {
+func (s *fakeDKIMRotationStore) GetDomainForPublish(_ context.Context, id uuid.UUID) (db.Domain, error) {
 	for _, domain := range s.awaiting {
 		if domain.ID == id {
 			return domain, nil

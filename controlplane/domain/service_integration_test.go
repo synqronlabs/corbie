@@ -14,6 +14,7 @@ import (
 
 	"uuid"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -357,4 +358,152 @@ func TestIntegrationDKIMRotationCompletesWithTheDefaultSelector(t *testing.T) {
 
 	require.NoError(t, err, "an unset selector signs as s1, so the rotation completes")
 	assert.Equal(t, "s2", *rotated.DkimActiveSelector)
+}
+
+// TestIntegrationSendingSwitchesOffAndOnAgain is what a declarative client relies on: switching
+// sending off undoes only what switching it on did, and switching it on again restores it.
+func TestIntegrationSendingSwitchesOffAndOnAgain(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	acme := f.workspace(t, "acme")
+	created, _, err := f.svc.Create(ctx, acme, "mail.example.com", "reports@mail.example.com")
+	require.NoError(t, err)
+	mta, err := f.q.CreateListener(ctx, db.CreateListenerParams{TenantID: acme.ID, DisplayName: "Inbound", ListenerType: "mta", StreamType: "system"})
+	require.NoError(t, err)
+	_, err = f.q.CreateInboundRoute(ctx, db.CreateInboundRouteParams{TenantID: acme.ID, MtaListenerID: mta.ID, InboundVerificationToken: "vroute", DomainName: "mail.example.com"})
+	require.NoError(t, err)
+	submission, err := f.q.CreateListener(ctx, db.CreateListenerParams{TenantID: acme.ID, DisplayName: "Outbound", ListenerType: "submission", StreamType: "transactional"})
+	require.NoError(t, err)
+	_, err = f.svc.ReplacePolicy(ctx, acme, submission.ID, []domain.Grant{{DomainID: created.ID}})
+	require.NoError(t, err)
+
+	_, err = f.svc.Replace(ctx, acme, created.ID, domain.ReplaceInput{ReportAddress: new("reports@mail.example.com")})
+	var invalid *api.ValidationError
+	require.ErrorAs(t, err, &invalid, "a domain that does not send has no DMARC report address")
+	_, err = f.svc.Replace(ctx, acme, created.ID, domain.ReplaceInput{ReportAddress: new("")})
+	require.ErrorAs(t, err, &invalid, "an empty report address is not null")
+
+	off, err := f.svc.Replace(ctx, acme, created.ID, domain.ReplaceInput{})
+	require.NoError(t, err)
+	assert.False(t, off.SendingEnabled)
+	assert.Nil(t, off.DmarcReportAddress)
+	assert.Empty(t, f.svc.Instructions(off))
+	assert.Equal(t, 1, f.jobs(t, "domain_dns_deprovision"))
+	var sendingDisabled bool
+	require.NoError(t, f.pool.QueryRow(ctx, `SELECT (payload->>'sending_disabled')::boolean FROM workflow_jobs WHERE job_type = 'domain_dns_deprovision'`).Scan(&sendingDisabled))
+	assert.True(t, sendingDisabled)
+	var routes int
+	require.NoError(t, f.pool.QueryRow(ctx, `SELECT count(*) FROM inbound_routes WHERE domain_name = 'mail.example.com'`).Scan(&routes))
+	assert.Equal(t, 1, routes, "the inbound route stays")
+	grants, err := f.svc.Policy(ctx, acme, submission.ID)
+	require.NoError(t, err)
+	require.Len(t, grants, 1, "the grant stays, inactive while the domain does not send")
+	_, err = f.svc.ReplacePolicy(ctx, acme, submission.ID, []domain.Grant{{DomainID: created.ID}})
+	require.NoError(t, err, "a policy naming the domain can still be applied")
+
+	again, err := f.svc.Replace(ctx, acme, created.ID, domain.ReplaceInput{})
+	require.NoError(t, err)
+	assert.False(t, again.SendingEnabled)
+	assert.Equal(t, 1, f.jobs(t, "domain_dns_deprovision"), "switching off what is off queues nothing")
+
+	_, err = f.svc.Replace(ctx, acme, created.ID, domain.ReplaceInput{SendingEnabled: true})
+	require.ErrorIs(t, err, domain.ErrSendingCleanupPending)
+	_, _, err = f.svc.Create(ctx, acme, "mail.example.com", "")
+	require.ErrorIs(t, err, domain.ErrSendingCleanupPending, "createDomain waits for the removal too")
+	_, err = f.pool.Exec(ctx, `UPDATE workflow_jobs SET status = 'succeeded' WHERE job_type = 'domain_dns_deprovision'`)
+	require.NoError(t, err)
+
+	on, err := f.svc.Replace(ctx, acme, created.ID, domain.ReplaceInput{SendingEnabled: true, ReportAddress: new("dmarc@mail.example.com")})
+	require.NoError(t, err)
+	assert.True(t, on.SendingEnabled)
+	assert.Equal(t, "dmarc@mail.example.com", *on.DmarcReportAddress)
+	assert.Equal(t, []string{created.VerificationToken, created.VerificationToken}, f.dns.published, "the records are published again")
+	grants, err = f.svc.Policy(ctx, acme, submission.ID)
+	require.NoError(t, err)
+	assert.Len(t, grants, 1)
+
+	same, err := f.svc.Replace(ctx, acme, created.ID, domain.ReplaceInput{SendingEnabled: true})
+	require.NoError(t, err)
+	assert.True(t, same.SendingEnabled)
+	assert.Nil(t, same.DmarcReportAddress, "with sending unchanged only the report address is replaced")
+	assert.Len(t, f.dns.published, 2, "switching on what is on publishes nothing")
+}
+
+// TestIntegrationSwitchingOffWaitsForAPublication checks that switching sending off waits while a
+// publication holds the domain, so the removal it queues cannot run before the publication's writes.
+func TestIntegrationSwitchingOffWaitsForAPublication(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	acme := f.workspace(t, "acme")
+	created, _, err := f.svc.Create(ctx, acme, "mail.example.com", "")
+	require.NoError(t, err)
+
+	publication, err := f.pool.Begin(ctx)
+	require.NoError(t, err)
+	defer func() { _ = publication.Rollback(ctx) }()
+	_, err = db.New(publication).GetDomainForPublish(ctx, created.ID)
+	require.NoError(t, err)
+
+	done := make(chan error, 1)
+	go func() {
+		_, err := f.svc.Replace(ctx, acme, created.ID, domain.ReplaceInput{})
+		done <- err
+	}()
+	require.Eventually(t, func() bool {
+		var waiting int
+		err := f.pool.QueryRow(ctx, `SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query LIKE '%FOR UPDATE%'`).Scan(&waiting)
+		return err == nil && waiting == 1
+	}, 10*time.Second, 10*time.Millisecond, "switching off waits for the publication")
+	assert.Zero(t, f.jobs(t, "domain_dns_deprovision"), "nothing is queued while the publication runs")
+
+	require.NoError(t, publication.Commit(ctx))
+	require.NoError(t, <-done)
+	assert.Equal(t, 1, f.jobs(t, "domain_dns_deprovision"))
+}
+
+// TestIntegrationAStaleVerificationIsDropped checks that a DNS verification result read before
+// sending was switched off cannot restore the verification that switching off cleared.
+func TestIntegrationAStaleVerificationIsDropped(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	acme := f.workspace(t, "acme")
+	created, _, err := f.svc.Create(ctx, acme, "mail.example.com", "")
+	require.NoError(t, err)
+	verified := db.UpdateDomainVerificationParams{
+		ID: created.ID, SpfVerified: new(true), DkimActiveVerified: true, DkimVerified: new(true), DmarcVerified: new(true),
+		Status: new("verified"), CheckedReportAddress: created.DmarcReportAddress, CheckedAt: created.DnsLastCheckedAt,
+	}
+
+	_, err = f.svc.Replace(ctx, acme, created.ID, domain.ReplaceInput{})
+	require.NoError(t, err)
+	_, err = f.q.UpdateDomainVerification(ctx, verified)
+	require.ErrorIs(t, err, pgx.ErrNoRows, "a domain that no longer sends keeps its cleared state")
+
+	_, err = f.pool.Exec(ctx, `UPDATE workflow_jobs SET status = 'succeeded' WHERE job_type = 'domain_dns_deprovision'`)
+	require.NoError(t, err)
+	on, err := f.svc.Replace(ctx, acme, created.ID, domain.ReplaceInput{SendingEnabled: true})
+	require.NoError(t, err)
+	checked, err := f.q.UpdateDomainVerification(ctx, db.UpdateDomainVerificationParams{
+		ID: on.ID, SpfVerified: new(false), DkimVerified: new(false), DmarcVerified: new(false),
+		Status: new("pending"), CheckedReportAddress: on.DmarcReportAddress, CheckedAt: on.DnsLastCheckedAt,
+	})
+	require.NoError(t, err, "a result for the state it was checked against is recorded")
+	_, err = f.q.UpdateDomainVerification(ctx, verified)
+	require.ErrorIs(t, err, pgx.ErrNoRows, "a result read before a later check is dropped")
+	assert.True(t, checked.DnsLastCheckedAt.Valid)
+}
+
+func TestIntegrationAnInboundOnlyDomainStaysInboundOnly(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	acme, other := f.workspace(t, "acme"), f.workspace(t, "other")
+	inbound, err := f.q.CreateInboundOnlyDomain(ctx, db.CreateInboundOnlyDomainParams{TenantID: acme.ID, DomainName: "in.example.com", VerificationToken: "vinbound"})
+	require.NoError(t, err)
+
+	same, err := f.svc.Replace(ctx, acme, inbound.ID, domain.ReplaceInput{})
+	require.NoError(t, err)
+	assert.False(t, same.SendingEnabled)
+	assert.Zero(t, f.jobs(t, "domain_dns_deprovision"))
+	_, err = f.svc.Replace(ctx, other, inbound.ID, domain.ReplaceInput{SendingEnabled: true})
+	require.ErrorIs(t, err, domain.ErrNotFound, "another workspace's domain is not found")
 }

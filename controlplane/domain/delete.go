@@ -38,17 +38,24 @@ func (s *Service) Delete(ctx context.Context, t tenant.Tenant, id uuid.UUID) err
 		if !domain.SendingEnabled {
 			return nil
 		}
-		payload, err := json.Marshal(jobs.DomainDNSDeprovisionPayload{
-			DomainID: domain.ID.String(), TenantID: domain.TenantID.String(), DomainName: domain.DomainName, VerificationToken: domain.VerificationToken,
-		})
-		if err != nil {
-			return fmt.Errorf("domain: encode DNS deprovision payload: %w", err)
-		}
-		if _, err := q.EnqueueWorkflowJob(ctx, domainJob(domain, jobs.JobTypeDomainDNSDeprovision, payload)); err != nil {
-			return fmt.Errorf("domain: enqueue DNS deprovision: %w", err)
-		}
-		return nil
+		return enqueueDeprovision(ctx, q, domain, false)
 	})
+}
+
+// enqueueDeprovision queues the removal of the sending domain's platform records and DKIM keys,
+// after the domain is deleted or, with sendingDisabled, its sending switched off.
+func enqueueDeprovision(ctx context.Context, q db.Querier, domain db.Domain, sendingDisabled bool) error {
+	payload, err := json.Marshal(jobs.DomainDNSDeprovisionPayload{
+		DomainID: domain.ID.String(), TenantID: domain.TenantID.String(), DomainName: domain.DomainName, VerificationToken: domain.VerificationToken,
+		SendingDisabled: sendingDisabled,
+	})
+	if err != nil {
+		return fmt.Errorf("domain: encode DNS deprovision payload: %w", err)
+	}
+	if _, err := q.EnqueueWorkflowJob(ctx, domainJob(domain, jobs.JobTypeDomainDNSDeprovision, payload)); err != nil {
+		return fmt.Errorf("domain: enqueue DNS deprovision: %w", err)
+	}
+	return nil
 }
 
 // deleteInboundRoute removes the inbound route for the domain's name when the same workspace owns

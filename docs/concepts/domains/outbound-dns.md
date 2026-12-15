@@ -156,3 +156,32 @@ Corbie rotates every verified domain's DKIM key on a schedule, every 180 days un
 2. Once DNS serves the new key, the standby becomes the active selector (`dkim_active_selector` changes), and the old key stays published as the new standby. Mail already signed with the old key keeps verifying.
 
 While a rotation is in progress, the domain's `dkim_rotation_requested_at` is set; `dkim_rotated_at` is when the active selector last changed. A rotation request is refused with `409 dkim_rotation_not_allowed` unless the domain is verified, has no rotation in progress, and last rotated at least 7 days ago.
+
+## Switching sending off and on
+
+`POST /v1/tenants/{slug}/domains` on a domain the workspace already has for inbound mail only switches sending on for it and answers `200`. To switch sending off again without deleting the domain, replace the domain with `sending_enabled: false`:
+
+```bash
+curl -sS -X PUT "@@CONTROL_PLANE_BASE_URL@@/v1/tenants/acme-prod/domains/$DOMAIN_ID" \
+  -H "Authorization: Bearer $CORBIE_API_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"sending_enabled": false, "dmarc_report_address": null}'
+```
+
+Both fields of `PUT /v1/tenants/{slug}/domains/{domain_id}` are required. Switching sending off undoes only what switching it on did:
+
+- Corbie queues the removal of the platform's records for the domain (the bounce, DKIM, and DMARC targets your CNAMEs point at) and of its DKIM keys. You can then remove the four records from your DNS.
+- The domain, its [inbound route](inbound-routes.md), and every [sending-domain-policy](sending-policies.md) grant that names it stay. Submissions from the domain are refused until sending is switched on again, and the grants then apply again unchanged. Submission servers cache a domain for up to two minutes, so a submission already authorized for the domain can still be accepted within two minutes of switching sending off.
+- If Corbie is publishing the domain's records or rotating its DKIM key when you switch sending off, the request waits for that to finish, so the removal never runs before it.
+- `dmarc_report_address` must be `null` while sending is off; any other value, including an empty string, is refused with `422`.
+
+Send `sending_enabled: true` to switch sending on again. Corbie generates new DKIM keys, publishes the platform's records, and verifies the domain again, as for a new domain; the four records you publish keep the same names and values.
+
+| Case | Result |
+| --- | --- |
+| `sending_enabled` already has the value sent | Nothing about sending changes. With sending on, the report address is replaced and verification runs again. |
+| Switching on before the removal queued by switching off has run | `409 sending_cleanup_pending`. Retry shortly. |
+| The workspace is on hold | `423 tenant_held`, before anything changes. |
+| The workspace is closed | `409 tenant_closed`, before anything changes. |
+
+Deleting the domain with `DELETE /v1/tenants/{slug}/domains/{domain_id}` removes the domain and its inbound route as well.

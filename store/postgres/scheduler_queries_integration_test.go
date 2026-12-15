@@ -68,6 +68,37 @@ func TestIntegrationWorkflowJobsRunForActiveAndClosingWorkspaces(t *testing.T) {
 	assert.Equal(t, "scheduler", entry.ActorID)
 }
 
+// TestIntegrationAbandonedFinalAttemptsFail checks that a job whose final attempt lost its worker
+// stops counting as outstanding once its lease expires, and that a held lease is left alone.
+func TestIntegrationAbandonedFinalAttemptsFail(t *testing.T) {
+	ctx := context.Background()
+	pool := testutil.NewPostgresPool(t)
+	q := db.New(pool)
+	insert := func(key string, lockedAt time.Time, attempts int) {
+		_, err := pool.Exec(ctx, `INSERT INTO workflow_jobs (job_type, status, dedupe_key, attempt_count, max_attempts, locked_at, locked_by)
+			VALUES ('domain_dns_provision', 'running', $1, $2, 3, $3, 'scheduler-1')`, key, attempts, lockedAt)
+		require.NoError(t, err)
+	}
+	staleBefore := time.Now().Add(-15 * time.Minute)
+	insert("domain:abandoned", staleBefore.Add(-time.Minute), 3)
+	insert("domain:held", time.Now(), 3)
+	insert("domain:reclaimable", staleBefore.Add(-time.Minute), 1)
+	outstanding := func(key string) bool {
+		t.Helper()
+		found, err := q.WorkflowJobOutstanding(ctx, db.WorkflowJobOutstandingParams{JobType: "domain_dns_provision", DedupeKey: &key})
+		require.NoError(t, err)
+		return found
+	}
+	require.True(t, outstanding("domain:abandoned"), "an abandoned final attempt blocks until it is failed")
+
+	failed, err := q.FailAbandonedWorkflowJobs(ctx, pgtype.Timestamptz{Time: staleBefore, Valid: true})
+	require.NoError(t, err)
+	assert.Equal(t, int64(1), failed)
+	assert.False(t, outstanding("domain:abandoned"))
+	assert.True(t, outstanding("domain:held"), "a lease still held is left to its worker")
+	assert.True(t, outstanding("domain:reclaimable"), "a job with attempts left is reclaimed, not failed")
+}
+
 func TestIntegrationListActiveWorkspaceOwnerEmails(t *testing.T) {
 	ctx := context.Background()
 	pool := testutil.NewPostgresPool(t)

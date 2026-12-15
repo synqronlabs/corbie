@@ -27,6 +27,9 @@ var (
 	// ErrDKIMRotationNotAllowed is a DKIM rotation of a domain that is not verified, is already
 	// rotating, or rotated within the cool-down.
 	ErrDKIMRotationNotAllowed = errors.New("domain: DKIM rotation not allowed now")
+	// ErrSendingCleanupPending is switching sending on while the removal of the domain's records,
+	// queued when it was switched off, has not run yet.
+	ErrSendingCleanupPending = errors.New("domain: sending records are still being removed")
 )
 
 // Errors is the resource's table in the one error mapping. The codes are mxRaven's.
@@ -37,5 +40,6 @@ var Errors = []api.Mapping{
 	{Err: ErrListenerNotFound, Status: http.StatusNotFound, Code: "listener_not_found", Detail: "listener not found"},
 	{Err: ErrNotSubmissionListener, Status: http.StatusUnprocessableEntity, Code: "listener_type_invalid", Detail: ErrNotSubmissionListener.Error()},
 	{Err: ErrDKIMRotationNotAllowed, Status: http.StatusConflict, Code: "dkim_rotation_not_allowed", Detail: "a DKIM rotation needs a verified sending domain, no rotation in progress, and 7 days since the last one"},
+	{Err: ErrSendingCleanupPending, Status: http.StatusConflict, Code: "sending_cleanup_pending", Detail: "the domain's sending records are still being removed; retry once the removal has run"},
 	{Err: ErrQuotaExceeded, Status: http.StatusTooManyRequests, Code: "domain_quota_exceeded", Detail: "the workspace domain quota has been reached"},
 }

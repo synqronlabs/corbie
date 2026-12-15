@@ -27,6 +27,9 @@ type DomainDNSDeprovisionPayload struct {
 	TenantID          string `json:"tenant_id"`
 	DomainName        string `json:"domain_name"`
 	VerificationToken string `json:"verification_token"`
+	// SendingDisabled marks a removal queued by switching the domain's sending off rather than by
+	// deleting it. Such a job leaves alone a domain that sends again.
+	SendingDisabled bool `json:"sending_disabled,omitempty"`
 }
 
 // NATS trigger subjects emitted when scheduler work is requested. Consumers

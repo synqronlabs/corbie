@@ -157,7 +157,10 @@ func (d *dnsVerificationDriver) ProcessJob(ctx context.Context, job db.WorkflowJ
 		return err
 	}
 
-	if err := d.recordVerification(ctx, domain, result); err != nil {
+	recorded, err := d.recordVerification(ctx, domain, result)
+	if err != nil || !recorded {
+		// A result for a state that has since changed is dropped with its notice and audit; the
+		// change asks for a fresh check where it needs one.
 		return err
 	}
 
@@ -188,34 +191,41 @@ func (d *dnsVerificationDriver) ProcessJob(ctx context.Context, job db.WorkflowJ
 	return nil
 }
 
-// recordVerification stores the verification result. A status change and its notice commit
-// together, so a notice is never lost to a failure after the transition was recorded, and a notice
-// is never queued for a transition that rolled back.
-func (d *dnsVerificationDriver) recordVerification(ctx context.Context, domain db.Domain, result dnsVerificationResult) error {
+// recordVerification stores the verification result and reports whether it did. A status change
+// and its notice commit together, so a notice is never lost to a failure after the transition was
+// recorded, and a notice is never queued for a transition that rolled back. The result is stored
+// only over the state it was checked against: once sending is switched off, the report address
+// replaced, or a later check recorded, it is dropped, so a late success cannot restore what a
+// change cleared.
+func (d *dnsVerificationDriver) recordVerification(ctx context.Context, domain db.Domain, result dnsVerificationResult) (bool, error) {
 	updateParams := db.UpdateDomainVerificationParams{
-		ID:                  domain.ID,
-		SpfVerified:         new(result.SPFVerified),
-		DkimActiveVerified:  result.DKIMActiveVerified,
-		DkimStagingVerified: result.DKIMStagingVerified,
-		DkimVerified:        new(result.DKIMVerified),
-		DmarcVerified:       new(result.DMARCVerified),
-		Status:              stringPtr(result.Status),
+		ID:                   domain.ID,
+		SpfVerified:          new(result.SPFVerified),
+		DkimActiveVerified:   result.DKIMActiveVerified,
+		DkimStagingVerified:  result.DKIMStagingVerified,
+		DkimVerified:         new(result.DKIMVerified),
+		DmarcVerified:        new(result.DMARCVerified),
+		Status:               stringPtr(result.Status),
+		CheckedReportAddress: domain.DmarcReportAddress,
+		CheckedAt:            domain.DnsLastCheckedAt,
 	}
 	priorStatus := stringValue(domain.Status)
-	if priorStatus != result.Status {
-		err := d.runInTx(ctx, func(q db.Querier) error {
-			updated, err := q.UpdateDomainVerification(ctx, updateParams)
-			if err != nil {
-				return fmt.Errorf("update domain verification: %w", err)
-			}
-			return enqueueDomainStatusNotice(ctx, q, d.platformMail, updated, priorStatus, result)
-		})
-		return err
-	}
-	if _, err := d.queries.UpdateDomainVerification(ctx, updateParams); err != nil {
-		return fmt.Errorf("update domain verification: %w", err)
-	}
-	return nil
+	recorded := true
+	err := d.runInTx(ctx, func(q db.Querier) error {
+		updated, err := q.UpdateDomainVerification(ctx, updateParams)
+		if errors.Is(err, pgx.ErrNoRows) {
+			recorded = false
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("update domain verification: %w", err)
+		}
+		if priorStatus == result.Status {
+			return nil
+		}
+		return enqueueDomainStatusNotice(ctx, q, d.platformMail, updated, priorStatus, result)
+	})
+	return recorded && err == nil, err
 }
 
 type dnsVerificationResult struct {
