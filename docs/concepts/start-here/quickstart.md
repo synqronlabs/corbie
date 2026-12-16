@@ -21,7 +21,7 @@ This guide walks you through setting up outbound email in Corbie from scratch, f
 
 1. ### Register your sending domain
 
-   Add your domain to your workspace. Corbie returns four DNS instructions (three CNAME delegations and one DMARC TXT record) so you never have to modify your root `@` SPF record. You can do this on the dashboard as well as using our SDK libraries.
+   Add your domain to your workspace. Corbie returns four DNS instructions (three CNAME delegations and one DMARC TXT record) so you never have to modify your root `@` SPF record. You can do this on the dashboard, with the SDKs, or with the Terraform and OpenTofu provider.
 
    ```ts title="TypeScript (@corbie-js/admin)"
    import { AdminClient } from "@corbie-js/admin";
@@ -411,3 +411,4 @@ end
 - [Introduction to Routing Scripts](../routing-and-actions/README.md) explains the model, [Script Recipes](../routing-and-actions/recipes.md) has scripts to start from, and [Writing Routing Scripts](../routing-and-actions/routing-scripts.md) shows how to save, simulate, and publish from the admin SDKs.
 - [Inbound Mail (MTA Listeners)](../sending-and-receiving/inbound-mta.md) sets up receiving mail for your domain.
 - The [Sending Guides](../../guides/README.md) show the same send from your framework.
+- The [Terraform and OpenTofu provider guide](../../guides/manage-workspace-with-terraform.md) manages the domain, listener, sending-domain policy, and routing script declaratively.

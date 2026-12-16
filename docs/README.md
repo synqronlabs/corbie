@@ -28,11 +28,18 @@ The mail SDKs cover SMTP and HTTPS submission, signed endpoint-call and notifica
 >
 > The examples in this documentation name the credential they use. See [API Tokens & Scopes](concepts/identity/api-tokens-and-scopes.md) for how to create each.
 
+## Configuration as code
+
+The first-party [Terraform and OpenTofu provider](https://registry.terraform.io/providers/synqronlabs/corbie/latest) manages the durable configuration of a workspace from HCL: domains, listeners, routing scripts, sending-domain policies, inbound routes, recipient sets, auto-reply templates, forwarding destinations, SMTP relays, storage integrations, and webhook endpoints and subscriptions. It uses the same scoped workspace API token as the admin SDKs.
+
+See [Manage workspace configuration with Terraform](guides/manage-workspace-with-terraform.md) for setup and examples, and the [provider documentation](https://registry.terraform.io/providers/synqronlabs/corbie/latest/docs) for every resource and data source.
+
 ## Start here
 
 - [Why Corbie](concepts/start-here/why-corbie.md): See how protocol-native SMTP extensions, programmable routing scripts, and real-time event streaming set Corbie apart.
 - [Quickstart](concepts/start-here/quickstart.md): Verify a domain with 4 DNS records, create a listener, send your first message, and stream live delivery events.
 - [Sending Guides](guides/README.md): Send your first email with Corbie in the language or framework you already use, from Node.js to Go and Java.
+- [Terraform & OpenTofu Provider](guides/manage-workspace-with-terraform.md): Manage domains, listeners, routing scripts, and other workspace-scoped configuration from HCL.
 - [How Email & Corbie Work](concepts/start-here/how-email-works.md): Build a clear mental model of envelopes, headers, submission vs. inbound MTA relay, and SMTP delivery states.
 - [Users, Workspaces & Members](concepts/identity/README.md): Understand how Corbie isolates domains, credentials, routing policies, and sender reputation per workspace.
 

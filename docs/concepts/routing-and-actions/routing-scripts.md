@@ -138,6 +138,8 @@ Scripts are kept as numbered revisions. On the dashboard, open a listener's **Ro
 
 Publishing takes effect within 30 seconds, and every publish or rollback that changes the live revision is recorded in the audit log with a diff. Publishing the revision that is already live changes nothing and records nothing. Removing the script returns the listener to its default: a submission listener delivers through your workspace's leased pools for the listener's stream type, or a shared pool when it leases none, and an **MTA listener drops every message it accepts**, so publish a replacement first if mail should keep flowing. The removed revision stays in the history, and rolling back to it restores it. Simulation never sends mail or calls your endpoints.
 
+For declarative deployments, the [Terraform and OpenTofu provider](../../guides/manage-workspace-with-terraform.md) saves a draft revision for `corbie_routing_script` and publishes it only when valid; destroying the resource removes the live script.
+
 The same loop from code saves the `corbie.http` script above, simulates it with the risk service stubbed to answer `block`, and publishes only when the draft is clean:
 
 ```ts title="TypeScript (@corbie-js/admin)"

@@ -305,6 +305,10 @@ See [High-Performance SMTP Extensions](docs/concepts/sending-and-receiving/smtp-
   <sub>Control-plane SDKs use scoped workspace bearer tokens; mail SDKs use listener credentials (<code>username</code> + <code>secret</code>).</sub>
 </p>
 
+<p align="center">
+  <sub>Manage workspace configuration as code with the first-party <a href="https://registry.terraform.io/providers/synqronlabs/corbie/latest">Terraform and OpenTofu provider</a>; see the <a href="docs/guides/manage-workspace-with-terraform.md">provider guide</a>.</sub>
+</p>
+
 <br />
 
 <a name="get-started"></a>

@@ -9,14 +9,14 @@ People sign in to the dashboard (see [Signing In](signing-in.md)). Software uses
 
 | Credential | Created in | Where it is used | How it is sent | Purpose |
 | --- | --- | --- | --- | --- |
-| **Workspace API token** | The dashboard or `POST /v1/tenants/{slug}/api-tokens` (scope `api_tokens.write`) | Control Plane HTTP API (`@@CONTROL_PLANE_BASE_URL@@/v1/...`) and the admin SDKs | `Authorization: Bearer <token>` | Automate one workspace with the scopes you chose, a subset of your own. |
+| **Workspace API token** | The dashboard or `POST /v1/tenants/{slug}/api-tokens` (scope `api_tokens.write`) | Control Plane HTTP API (`@@CONTROL_PLANE_BASE_URL@@/v1/...`), the admin SDKs, and the Terraform/OpenTofu provider | `Authorization: Bearer <token>` | Automate or manage one workspace declaratively with the scopes you chose, a subset of your own. |
 | **Listener credential** (`username` + `secret`) | The Control Plane API or dashboard, scoped to one listener | SMTP submission (`:@@SMTP_SUBMISSION_PORT@@`) and [Client Notification Stream](../webhooks-and-events/client-notification-stream.md) (`@@NOTIFICATIONS_URL@@`) | SASL `AUTH PLAIN`/`LOGIN` for SMTP, or `user`/`pass` for WebSocket | Submit outbound email or pull real-time notification events for **one specific listener**. |
 
 ## Authenticating to the Control Plane API
 
 There are two ways to get a Control Plane bearer token, depending on who wrote the caller:
 
-- **Your own automation and the admin SDKs** use a **workspace API token**. Create one with a name, a list of scopes (a subset of your own), and an optional expiry. The token belongs to the workspace and outlives the member who created it, and its value is shown only once.
+- **Your own automation, the admin SDKs, and the Terraform/OpenTofu provider** use a **workspace API token**. Create one with a name, a list of scopes (a subset of your own), and an optional expiry. The token belongs to the workspace and outlives the member who created it, and its value is shown only once.
 - **Applications registered by the operator of your installation** use a **[connected application](connected-applications.md)** approval instead of a token you create:
   1. The application displays a short code and a link to the dashboard's `/connect` page.
   2. A workspace owner or admin enters the code, chooses the workspace, and approves the permissions the application requests.
@@ -28,7 +28,7 @@ There are two ways to get a Control Plane bearer token, depending on who wrote t
 
 | Caller | Credential |
 | --- | --- |
-| Your own scripts, CI jobs, and services using the admin SDKs or `curl` | A workspace API token with the scopes it needs |
+| Your own scripts, CI jobs, services, and Terraform/OpenTofu configurations using the admin SDKs, `curl`, or the provider | A workspace API token with the scopes it needs |
 | An application registered by the Corbie platform, acting for a workspace | Connected application approval; the application's access token |
 | The operator of the installation, across workspaces | A platform administrator's session, not a workspace token |
 
@@ -82,6 +82,8 @@ for (Listener listener : admin.workspace("acme-prod").listeners().list()) {
 curl -sS "@@CONTROL_PLANE_BASE_URL@@/v1/tenants/acme-prod/listeners" \
   -H "Authorization: Bearer $CORBIE_API_TOKEN"
 ```
+
+For declarative workspace configuration, the [Terraform and OpenTofu provider](../../guides/manage-workspace-with-terraform.md) takes the same workspace API token through its `token` attribute or `CORBIE_API_TOKEN`.
 
 ## Authenticating to the runtime
 
