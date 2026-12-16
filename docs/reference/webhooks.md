@@ -5,7 +5,7 @@ sidebar:
   order: 3
 ---
 
-Corbie publishes a v1 event model on each listener's [Client Notification Stream](../concepts/webhooks-and-events/client-notification-stream.md), which can also be delivered to [webhook subscriptions](../concepts/webhooks-and-events/client-notification-stream.md#receiving-events-on-a-webhook), and signs every `corbie.http` request and notification webhook delivery made to one of your webhook endpoints.
+Corbie publishes a v1 event model on each listener's [Client Notification Stream](../concepts/webhooks-and-events/client-notification-stream.md), which can also be delivered to [webhook subscriptions](../concepts/webhooks-and-events/client-notification-stream.md#receiving-events-on-a-webhook), and signs every `corbie.http` request and notification webhook delivery made to one of your webhook endpoints, except deliveries to an endpoint with a stored credential, which carry that credential instead of a signature.
 
 ## `corbie.http` request headers
 

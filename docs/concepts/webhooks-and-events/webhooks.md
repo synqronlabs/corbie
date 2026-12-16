@@ -166,7 +166,7 @@ if (event.kind === "accepted") {
 } else if (event.kind === "attempt") {
   console.log("attempt", event.attempt.channel, event.attempt.status);
 } else {
-  console.log("script fault", event.fault.fault.message);
+  console.log("script fault", request.headers.get("X-Corbie-Webhook-ID"));
 }
 ```
 
@@ -212,7 +212,7 @@ http.HandleFunc("POST /corbie/events", func(w http.ResponseWriter, r *http.Reque
     case event.Attempt != nil:
         log.Printf("attempt %s: %s", event.Attempt.TaskID, event.Attempt.Status)
     case event.Fault != nil:
-        log.Printf("script fault %s", event.Fault.Fault.Message)
+        log.Printf("script fault %s", r.Header.Get(webhook.HeaderWebhookID))
     }
     w.WriteHeader(http.StatusNoContent)
 })
@@ -234,7 +234,7 @@ if (event instanceof AcceptedNotification accepted) {
 }
 ```
 
-`X-Corbie-Event` is not part of the signature. Ignore event types your receiver does not recognise; return any `2xx` status to acknowledge a delivery, and Corbie retries anything else. Map a missing event header or undecodable body to `400`, a signature mismatch to `401`, and an oversized body to `413`. An endpoint with a stored credential receives its credential header instead of the signature and `X-Corbie-*` headers. To decode a delivery you verified separately, use `decodeEvent` from `@corbie-js/mail/webhook` or `@corbie-js/mail/notify`, `decode_event` from `corbie.webhook` or `corbie.notify`, `notify.DecodeEvent` or `webhook.DecodeEvent` in Go, or `WebhookVerifier.decodeEvent` in Java.
+`X-Corbie-Event` is not part of the signature. Ignore event types your receiver does not recognise; return any `2xx` status to acknowledge a delivery, and Corbie retries anything else. Map a missing event header or undecodable body to `400`, a signature mismatch to `401`, and an oversized body to `413`. An endpoint with a stored credential receives its credential header instead of the signature headers, but the delivery still carries `X-Corbie-Event`, `X-Corbie-Listener`, and `X-Corbie-Webhook-ID` so you can identify and deduplicate it; validate that credential yourself instead of calling the SDK verifier. To decode a delivery you verified separately, use `decodeEvent` from `@corbie-js/mail/webhook` or `@corbie-js/mail/notify`, `decode_event` from `corbie.webhook` or `corbie.notify`, `notify.DecodeEvent` or `webhook.DecodeEvent` in Go, or `WebhookVerifier.decodeEvent` in Java.
 
 ## Calling a third-party API
 

@@ -194,6 +194,9 @@ _, err = ws.Domains.Replace(ctx, domain.ID, admin.ReplaceDomainInput{
     DMARCReportAddress: &reportAddress,
     SendingEnabled:     true,
 })
+if err != nil {
+    return err
+}
 ```
 
 ```java title="Java (sh.corbie:admin)"

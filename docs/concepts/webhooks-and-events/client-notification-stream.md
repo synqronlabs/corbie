@@ -198,46 +198,29 @@ import { webhookEventType } from "@corbie-js/admin";
 
 const ws = admin.workspace("acme-prod");
 const subscriptions = ws.webhookSubscriptions(listenerId);
-const subscription = await subscriptions.create({
+await subscriptions.create({
   webhookEndpointId: endpointId,
   eventTypes: [webhookEventType.accepted, webhookEventType.attempt],
 });
-
-await subscription.replace([webhookEventType.fault]);
-await subscription.delete();
 ```
 
 ```go title="Go (corbie-go/admin)"
 ws := client.Workspace("acme-prod")
-subscription, err := ws.WebhookSubscriptions.Create(ctx, listenerID, admin.CreateWebhookSubscriptionRequest{
+if _, err := ws.WebhookSubscriptions.Create(ctx, listenerID, admin.CreateWebhookSubscriptionRequest{
     WebhookEndpointID: endpointID,
     EventTypes:        admin.WebhookEventTypes{api.WebhookEventTypesItem_accepted, api.WebhookEventTypesItem_attempt},
-})
-if err != nil {
-    return err
-}
-_, err = ws.WebhookSubscriptions.Replace(ctx, listenerID, subscription.ID, admin.ReplaceWebhookSubscriptionRequest{
-    EventTypes: admin.WebhookEventTypes{api.WebhookEventTypesItem_fault},
-})
-if err != nil {
-    return err
-}
-if err := ws.WebhookSubscriptions.Delete(ctx, listenerID, subscription.ID); err != nil {
+}); err != nil {
     return err
 }
 ```
 
 ```java title="Java (sh.corbie:admin)"
 Listener listener = admin.workspace("acme-prod").listeners().get(listenerId);
-WebhookSubscription subscription = listener.webhookSubscriptions()
+listener.webhookSubscriptions()
         .create(CreateWebhookSubscriptionRequest.builder()
                 .webhookEndpointId(endpointId)
                 .eventTypes(WebhookEventType.ACCEPTED, WebhookEventType.ATTEMPT)
                 .build());
-subscription.replace(ReplaceWebhookSubscriptionRequest.builder()
-        .eventTypes(WebhookEventType.FAULT)
-        .build());
-subscription.delete();
 ```
 
 ```sh title="curl"
@@ -250,7 +233,7 @@ curl -sS -X POST "@@CONTROL_PLANE_BASE_URL@@/v1/tenants/acme-prod/listeners/$LIS
   }'
 ```
 
-`event_types` is required: one or more of `accepted`, `attempt`, and `fault`, or exactly `["*"]` for every type, including types added later. **Ignore event types your receiver does not recognise**, so a new type never breaks it. Change the selection with `PUT .../webhook-subscriptions/{subscription_id}`, and stop delivery with `DELETE`. Creating, changing, and deleting subscriptions needs the `webhook_subscriptions.write` and `webhook_subscriptions.delete` [scopes](../identity/api-tokens-and-scopes.md), so a token for an automation tool needs no listener scopes.
+`event_types` is required: one or more of `accepted`, `attempt`, and `fault`, or exactly `["*"]` for every type, including types added later. **Ignore event types your receiver does not recognise**, so a new type never breaks it. Change the selection later with `PUT .../webhook-subscriptions/{subscription_id}` (SDK `replace`), and stop delivery with `DELETE` (SDK `delete`); deleting a subscription stops delivery and drops events not yet delivered. Creating, changing, and deleting subscriptions needs the `webhook_subscriptions.write` and `webhook_subscriptions.delete` [scopes](../identity/api-tokens-and-scopes.md), so a token for an automation tool needs no listener scopes.
 
 A listener can have several subscriptions, one per endpoint (10 by default; see [quotas](../deliverability/quotas-and-guardrails.md)). Each is independent: a tool that registers a test webhook beside its production one, and removes it afterwards, leaves the production subscription untouched. The endpoint must be active, and it cannot be deactivated or deleted while a subscription delivers to it. Deleting the listener deletes its subscriptions.
 

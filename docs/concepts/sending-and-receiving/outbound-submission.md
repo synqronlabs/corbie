@@ -210,7 +210,7 @@ try (HttpMailClient client = HttpMailClient.builder()
 }
 ```
 
-`Client` in TypeScript and Python also accepts a `baseUrl` directly, Go's `mail.New` selects HTTPS when given `mail.WithBaseURL`, and Python exposes an explicit `HTTPClient` (plus `corbie.aio` counterparts).
+TypeScript's `Client` accepts `baseUrl`, Python's `Client` accepts `base_url`, Go's `mail.New` selects HTTPS when given `mail.WithBaseURL`, and Python exposes an explicit `HTTPClient` (plus `corbie.aio` counterparts).
 
 For a raw HTTP request, the endpoint takes the message directly:
 
@@ -222,7 +222,7 @@ curl "https://@@SMTP_SUBMISSION_HOST@@/v1/messages?from=receipts@acme.com&to=ale
 ```
 
 - **The body is the whole RFC 5322 message**, headers and all, exactly what an SMTP client sends after `DATA`. Line endings may be CRLF or bare LF; Corbie stores CRLF. Encode binary attachments as base64, as every MIME library does by default: `BINARYMIME` is SMTP-only. The SDKs serialize a built message for you; HTTPS submission is raw-message only and returns no per-recipient detail.
-- **SMTP-only envelope extensions are refused.** The SDKs reject `DELIVERBY`, `REQUIRETLS`, and any DSN parameters they expose on the HTTPS transport instead of silently dropping them.
+- **SMTP-only envelope extensions are unsupported.** Raw HTTP ignores unknown query parameters, so `DELIVERBY`, `REQUIRETLS`, and DSN parameters have no effect; there is no way to request them. The SDKs reject these options on the HTTPS transport instead of silently dropping them.
 - **The envelope is in the query string.** `from` is the `MAIL FROM` address and is required; leave it empty (`from=`) for a null sender. Repeat `to` once per envelope recipient. `Bcc:` headers in the message are merged into the envelope and stripped, as over SMTP.
 - **Authenticate with HTTP Basic** using the same listener credential as `AUTH PLAIN`: the credential's `username` and `secret`.
 - **The request becomes one SMTP session.** It is authenticated, rate-limited, routed, signed, and accepted exactly as on port 587, and every rule in [Validation & Canonicalization](#validation--canonicalization) applies, including the size and recipient limits. Corbie answers only once the message is accepted or refused, so a response can take as long as the upload. The upload must finish within ten minutes, the bound SMTP puts on `DATA`.
