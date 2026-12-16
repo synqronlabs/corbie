@@ -1,11 +1,12 @@
 ---
 title: Guides
-description: Send your first email with Corbie in the language or framework you already use.
+description: Send your first email with Corbie in your stack, or manage workspace configuration as code with Terraform and OpenTofu.
 ---
 
 These guides take you from a blank project to your first message sent through
-Corbie. Pick the stack you already use.
-Every guide mirrors a complete,
+Corbie, or manage your workspace configuration as code. Pick the stack or tool
+you already use.
+Every framework guide mirrors a complete,
 runnable project in the
 [Corbie examples repository](https://github.com/synqronlabs/corbie-examples),
 so you can start from working code at any point.
@@ -44,3 +45,7 @@ through both steps in the dashboard. For the concepts behind them, see
 
 - [Send emails with Java](send-with-java.md): The sh.corbie:mail SDK from a plain Java program.
 - [Send emails with Spring Boot](send-with-spring-boot.md): A Spring Boot API with one controller per example.
+
+## Configuration as code
+
+- [Manage workspace configuration with Terraform](manage-workspace-with-terraform.md): Manage domains, listeners, routing scripts, and other workspace-scoped resources with the Terraform and OpenTofu provider.

@@ -27,7 +27,7 @@ For a domain like `acme.com`, Corbie generates a unique `<token>` and returns ex
 
 ## Registering a domain via API
 
-Create a domain in your workspace using `POST /v1/tenants/{slug}/domains`. The response includes the `required_customer_records` array with the exact DNS names and values to copy into your DNS provider. The admin SDKs wrap the call and expose those records as typed objects.
+Create a domain in your workspace using `POST /v1/tenants/{slug}/domains`. The response includes the `required_customer_records` array with the exact DNS names and values to copy into your DNS provider. The admin SDKs wrap the call and expose those records as typed objects. The Terraform and OpenTofu provider's `corbie_domain` resource does the same and exposes them as computed `required_customer_records`; see [Manage workspace configuration with Terraform](../../guides/manage-workspace-with-terraform.md).
 
 ```ts title="TypeScript (@corbie-js/admin)"
 import { AdminClient } from "@corbie-js/admin";

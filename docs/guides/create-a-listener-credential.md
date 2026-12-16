@@ -75,6 +75,7 @@ source-IP lockout, so fix the credential rather than retrying blindly.
 > **Listener credentials are not control-plane tokens**
 >
 > Control-plane bearer tokens for the `/v1/...` API are separate workspace API
-> tokens created for automation. See
+> tokens created for automation, including the admin SDKs and the
+> Terraform/OpenTofu provider. See
 > [API Tokens & Scopes](../concepts/identity/api-tokens-and-scopes.md)
 > for how the two differ.

@@ -7,7 +7,7 @@ sidebar:
 
 A **connected application** is an integration, registered by the operator of your installation, that acts on one workspace with the permissions a workspace owner or admin approved for it. Instead of you creating an API token and pasting it into the application, the application asks, you approve, and you can see and revoke the result at any time.
 
-Workspaces cannot register applications themselves. For your own scripts, CI jobs, and admin SDK code, use a workspace API token as described in [API Tokens & Scopes](api-tokens-and-scopes.md#authenticating-to-the-control-plane-api).
+Workspaces cannot register applications themselves. For your own scripts, CI jobs, admin SDK code, and Terraform/OpenTofu configuration, use a workspace API token as described in [API Tokens & Scopes](api-tokens-and-scopes.md#authenticating-to-the-control-plane-api).
 
 ## Approving an application
 
