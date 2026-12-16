@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.1](https://github.com/synqronlabs/corbie/compare/v0.4.0...v0.4.1) (2026-12-16)
+
+
+### Features
+
+* **submission:** take the client address from a PROXY header behind a passthrough proxy ([#48](https://github.com/synqronlabs/corbie/issues/48)) ([c01e05b](https://github.com/synqronlabs/corbie/commit/c01e05be2f595a84f9da6beb911c4b070784dc5c))
+
 ## [0.4.0](https://github.com/synqronlabs/corbie/compare/v0.3.1...v0.4.0) (2026-12-15)
 
 
