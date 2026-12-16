@@ -635,6 +635,33 @@ func TestPrefetchedSPFIgnoresAResultForDifferentInput(t *testing.T) {
 	sess.stopSPFPrefetch()
 }
 
+// MTA routing facts expose the message recipients routed to the current listener and workspace,
+// never a recipient routed to another listener or workspace in the same transaction.
+func TestRecipientFactsScopeRecipientsToListenerAndWorkspace(t *testing.T) {
+	sess := newTestSession(dbmocks.NewMockQuerier(t))
+	sess.evaluator = routingtest.Default{}
+	tenantA, tenantB := uuid.New(), uuid.New()
+	listenerID, otherListenerID := uuid.New(), uuid.New()
+	sess.acceptedRecipients = []acceptedRecipient{
+		{address: "a@example.test", route: db.InboundRoute{TenantID: tenantA, MtaListenerID: listenerID}},
+		{address: "b@example.test", route: db.InboundRoute{TenantID: tenantA, MtaListenerID: listenerID}},
+		{address: "c@example.test", route: db.InboundRoute{TenantID: tenantA, MtaListenerID: otherListenerID}},
+		{address: "d@example.test", route: db.InboundRoute{TenantID: tenantB, MtaListenerID: listenerID}},
+	}
+	listener := db.Listener{ID: listenerID, TenantID: tenantA, ListenerType: mailfacts.ListenerMTA}
+	facts, err := sess.recipientFacts(context.Background(), sess.acceptedRecipients[0], listener, mailfacts.Verdicts{}, messageFacts{ref: "ref"})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"a@example.test", "b@example.test"}, facts.RcptTo)
+	assert.Equal(t, "a@example.test", facts.Rcpt)
+
+	envelope, ok := facts.Lookup("envelope")
+	require.True(t, ok)
+	assert.Equal(t, []any{"a@example.test", "b@example.test"}, envelope.(map[string]any)["rcpt_to"])
+	message, ok := facts.Lookup("message")
+	require.True(t, ok)
+	assert.Equal(t, 2, message.(map[string]any)["recipient_count"])
+}
+
 // Every recipient context with body access shares the message's one Content,
 // so a multi-recipient message is parsed at most once.
 func TestRecipientFactsShareOneContentPerMessage(t *testing.T) {

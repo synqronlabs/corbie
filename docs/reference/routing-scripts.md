@@ -38,10 +38,10 @@ While a published script declares a resource, that resource cannot be deactivate
 | `mail.message.size_bytes` / `.header_bytes` / `.body_bytes` | `integer` | both |
 | `mail.message.subject` / `.message_id` / `.date` / `.body_type` | `string` | both |
 | `mail.message.has_8bit` / `.is_mime` | `boolean` | both |
-| `mail.message.recipient_count` | `integer` | both |
+| `mail.message.recipient_count` | `integer` | both; on MTA, the number of accepted recipients routed to this listener |
 | `mail.envelope.mail_from` | `string` | both |
-| `mail.envelope.rcpt_to` | `string[]` | both |
-| `mail.envelope.rcpt` | `string` | MTA |
+| `mail.envelope.rcpt_to` | `string[]` | both; on MTA, every accepted recipient of the message routed to this listener (and so to this workspace) |
+| `mail.envelope.rcpt` | `string` | MTA; the current recipient this invocation is for |
 | `mail.sender.domain` / `.local_part` | `string` | both |
 | `mail.from.address` / `.domain` / `.local_part` | `string`: the first mailbox of the first `From` header | both |
 | `mail.from.mailbox_count` | `integer`: mailboxes in the first `From` header | both |
@@ -63,6 +63,8 @@ While a published script declares a resource, that resource cannot be deactivate
 | `mail.body:links()` | `{ urls, hosts, mismatched, truncated, url_count, host_count, mismatched_count }`: up to 64 URLs, 32 hosts, and 16 `{ text_host, href_host }` links whose visible domain differs from their target | MTA with body access |
 
 Header names are case-insensitive. `mail.message.body_type` is `7BIT`, `8BITMIME`, or `BINARYMIME`: the client's `BODY=` parameter, or `7BIT` when a body declared `8BITMIME` has no 8-bit bytes. The sizes, `has_8bit`, and `body_type` describe the whole message, which is received before the script runs.
+
+On an MTA listener the script runs once for each accepted recipient. `mail.envelope.rcpt` is the recipient of the current invocation; `mail.envelope.rcpt_to` and `mail.message.recipient_count` describe all accepted recipients of the message routed to the same listener (and therefore the same workspace), not just the current one. Recipients routed to other listeners or workspaces in the same SMTP transaction are omitted so addresses never cross a workspace boundary.
 
 The body lists are capped. `truncated` is `true` when a list may be missing entries: a count passed its cap, the message has more than 64 MIME parts or nests deeper than 8, or a text part (64 KiB) or HTML part (256 KiB) is longer than the bytes read from it. The counts include entries past the caps but not parts the walk never reached. A script that blocks on content should treat a truncated list as unknown, not as clean:
 

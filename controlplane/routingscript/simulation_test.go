@@ -66,6 +66,23 @@ func TestSimulationFactsApplyNeutralDefaults(t *testing.T) {
 	assert.True(t, facts.Verdicts.IsSkipped)
 }
 
+// An MTA simulation keeps every fixture recipient in rcpt_to and recipient_count while rcpt is
+// the one recipient being evaluated, matching the facts a live listener produces.
+func TestSimulationFactsKeepAllMTARecipients(t *testing.T) {
+	listener := db.Listener{ID: uuid.New(), ListenerType: mailfacts.ListenerMTA, StreamType: "transactional"}
+	facts, err := simulationFacts(listener, "acme", SimulationFixture{
+		RcptTo: []string{"first@example.test", "second@example.test"},
+	})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"first@example.test", "second@example.test"}, facts.RcptTo)
+	assert.Equal(t, "first@example.test", facts.Rcpt)
+	assert.Equal(t, "first", facts.RouteLocalPart)
+	assert.Equal(t, "example.test", facts.RouteDomain)
+	message, ok := facts.Lookup("message")
+	require.True(t, ok)
+	assert.Equal(t, 2, message.(map[string]any)["recipient_count"])
+}
+
 // A submission listener has no auth, verdicts, or body content, exactly as in production, but
 // it has the size facts, because submission spools the body before routing too.
 func TestSimulationFactsLeaveSubmissionWithoutMTAFacts(t *testing.T) {

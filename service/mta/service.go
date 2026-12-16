@@ -1227,7 +1227,7 @@ func (s *session) recipientFacts(ctx context.Context, recipient acceptedRecipien
 		ListenerDisplayName: listener.DisplayName, TenantID: recipient.route.TenantID, TenantSlug: slug,
 		MessageRef: message.ref, SizeBytes: message.headerBytes + message.bodyBytes, HeaderBytes: message.headerBytes,
 		BodyBytes: message.bodyBytes, BodyKnown: true, Has8Bit: message.has8Bit, BodyType: string(s.bodyType),
-		MailFrom: s.mailFrom, RcptTo: []string{recipient.address}, Rcpt: recipient.address,
+		MailFrom: s.mailFrom, RcptTo: s.listenerRecipients(listener, recipient), Rcpt: recipient.address,
 		RouteDomain:    strings.ToLower(strings.TrimSpace(recipient.route.DomainName)),
 		RouteLocalPart: localPart,
 		Headers:        message.headers,
@@ -1245,6 +1245,27 @@ func (s *session) recipientFacts(ctx context.Context, recipient acceptedRecipien
 		facts.Content = message.content
 	}
 	return facts, nil
+}
+
+// listenerRecipients returns the transaction's accepted recipients routed to the current
+// listener and workspace. One SMTP transaction can carry recipients for several listeners or
+// workspaces, and those must never appear in the current recipient's facts.
+func (s *session) listenerRecipients(listener db.Listener, current acceptedRecipient) []string {
+	recipients := make([]string, 0, len(s.acceptedRecipients))
+	foundCurrent := false
+	for _, recipient := range s.acceptedRecipients {
+		if recipient.route.MtaListenerID != listener.ID || recipient.route.TenantID != current.route.TenantID {
+			continue
+		}
+		recipients = append(recipients, recipient.address)
+		if recipient.address == current.address {
+			foundCurrent = true
+		}
+	}
+	if !foundCurrent {
+		recipients = append(recipients, current.address)
+	}
+	return recipients
 }
 
 func ehloName(conn *ravenserver.Conn) string {
