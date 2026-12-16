@@ -150,6 +150,92 @@ Without an SDK, check that `X-Corbie-Timestamp` is within an acceptable window (
 
 Behind a proxy, rebuild the public host and path the request was sent to before verifying. `X-Corbie-Listener` and `X-Corbie-Revision` are useful for logging and routing your own handler, but they are outside the signature, so never authorize on them alone.
 
+## Notification webhook deliveries
+
+A [webhook subscription](client-notification-stream.md#receiving-events-on-a-webhook) POSTs a client notification event as the request body and names its type in `X-Corbie-Event` (`accepted`, `attempt`, or `fault`). The request uses the same signing scheme as a `corbie.http` call, and `X-Corbie-Webhook-ID` is the event ID, identical on every retry. The first-party mail SDKs verify the signature and decode the event in one step:
+
+```ts title="TypeScript (@corbie-js/mail/webhook)"
+import { Verifier } from "@corbie-js/mail/webhook";
+
+const verifier = new Verifier({ secret: process.env.CORBIE_ENDPOINT_SECRET! });
+
+// Inside a Fetch API handler, with the raw Request:
+const event = await verifier.verifyEvent(request); // or verifyNotification
+if (event.kind === "accepted") {
+  console.log("accepted", event.accepted.taskId);
+} else if (event.kind === "attempt") {
+  console.log("attempt", event.attempt.channel, event.attempt.status);
+} else {
+  console.log("script fault", event.fault.fault.message);
+}
+```
+
+```python title="Python (corbie.webhook)"
+import os
+
+from corbie.webhook import Verifier, WebhookRequest
+
+verifier = Verifier(secret=os.environ["CORBIE_ENDPOINT_SECRET"])
+
+# Build WebhookRequest from your framework's method, public URL, headers, and raw body.
+event = verifier.verify_event(request)  # or verify_notification
+if event.accepted is not None:
+    handle_accepted(event.accepted)
+elif event.attempt is not None:
+    handle_attempt(event.attempt)
+else:
+    handle_fault(event.fault)
+```
+
+```go title="Go (corbie-go/mail/webhook)"
+verifier, err := webhook.NewVerifier(webhook.WithSecret(os.Getenv("CORBIE_ENDPOINT_SECRET")))
+if err != nil {
+    log.Fatal(err)
+}
+
+http.HandleFunc("POST /corbie/events", func(w http.ResponseWriter, r *http.Request) {
+    event, err := verifier.VerifyEvent(r)
+    if err != nil {
+        status := http.StatusBadRequest
+        switch {
+        case errors.Is(err, webhook.ErrInvalidSignature):
+            status = http.StatusUnauthorized
+        case errors.Is(err, webhook.ErrBodyTooLarge):
+            status = http.StatusRequestEntityTooLarge
+        }
+        http.Error(w, "invalid request", status)
+        return
+    }
+    switch {
+    case event.Accepted != nil:
+        log.Printf("accepted %s", event.Accepted.TaskID)
+    case event.Attempt != nil:
+        log.Printf("attempt %s: %s", event.Attempt.TaskID, event.Attempt.Status)
+    case event.Fault != nil:
+        log.Printf("script fault %s", event.Fault.Fault.Message)
+    }
+    w.WriteHeader(http.StatusNoContent)
+})
+```
+
+```java title="Java (sh.corbie:mail)"
+WebhookVerifier verifier = WebhookVerifier.builder()
+        .secret(System.getenv("CORBIE_ENDPOINT_SECRET"))
+        .build();
+
+// In your handler: the method, public URL, headers, and exact raw body.
+NotificationEvent event = verifier.verifyEvent(method, requestUri, headers, rawBody);
+if (event instanceof AcceptedNotification accepted) {
+    handleAccepted(accepted);
+} else if (event instanceof AttemptNotification attempt) {
+    handleAttempt(attempt);
+} else if (event instanceof FaultNotification fault) {
+    handleFault(fault);
+}
+```
+
+`X-Corbie-Event` is not part of the signature. Ignore event types your receiver does not recognise; return any `2xx` status to acknowledge a delivery, and Corbie retries anything else. Map a missing event header or undecodable body to `400`, a signature mismatch to `401`, and an oversized body to `413`. An endpoint with a stored credential receives its credential header instead of the signature and `X-Corbie-*` headers. To decode a delivery you verified separately, use `decodeEvent` from `@corbie-js/mail/webhook` or `@corbie-js/mail/notify`, `decode_event` from `corbie.webhook` or `corbie.notify`, `notify.DecodeEvent` or `webhook.DecodeEvent` in Go, or `WebhookVerifier.decodeEvent` in Java.
+
 ## Calling a third-party API
 
 Some services you may want a script to ask, such as a hosted classification model, are not yours to change: they authenticate with an API key and cannot verify Corbie's signature. Store the key on the endpoint instead:

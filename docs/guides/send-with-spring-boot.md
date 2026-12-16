@@ -30,7 +30,7 @@ implement every Corbie mail action as its own REST endpoint.
    ```kotlin title="Gradle"
    dependencies {
        implementation("org.springframework.boot:spring-boot-starter-web")
-       implementation("sh.corbie:mail:4.0.0")
+       implementation("sh.corbie:mail:5.0.0")
    }
    ```
 
@@ -43,7 +43,7 @@ implement every Corbie mail action as its own REST endpoint.
      <dependency>
        <groupId>sh.corbie</groupId>
        <artifactId>mail</artifactId>
-       <version>4.0.0</version>
+       <version>5.0.0</version>
      </dependency>
    </dependencies>
    ```

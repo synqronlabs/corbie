@@ -22,14 +22,14 @@ implement every Corbie mail action with the same SDK, each as its own command.
 - A **verified sending domain** granted to that listener, and a sender address
   on it such as `noreply@example.com`. See
   [Domains and sending policies](../concepts/domains/README.md).
-- A **Go toolchain** (the examples target Go 1.26).
+- A **Go toolchain** (Go 1.27 or later; the SDK requires Go 1.27.0).
 
 ## Guide
 
 1. **Install the SDK**
 
    ```bash
-   go get github.com/synqronlabs/corbie-go
+   go get github.com/synqronlabs/corbie-go/v2
    ```
 
 2. **Configure your credentials**
@@ -62,7 +62,7 @@ implement every Corbie mail action with the same SDK, each as its own command.
     "log"
     "os"
 
-    "github.com/synqronlabs/corbie-go/mail"
+    "github.com/synqronlabs/corbie-go/v2/mail"
    )
 
    func main() {

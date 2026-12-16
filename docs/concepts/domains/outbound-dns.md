@@ -157,9 +157,49 @@ Corbie rotates every verified domain's DKIM key on a schedule, every 180 days un
 
 While a rotation is in progress, the domain's `dkim_rotation_requested_at` is set; `dkim_rotated_at` is when the active selector last changed. A rotation request is refused with `409 dkim_rotation_not_allowed` unless the domain is verified, has no rotation in progress, and last rotated at least 7 days ago.
 
+```ts title="TypeScript (@corbie-js/admin)"
+const rotated = await domain.rotateDkimKey();
+console.log(rotated.dkimActiveSelector, rotated.dkimRotatedAt, rotated.dkimRotationRequestedAt);
+```
+
+```go title="Go (corbie-go/admin)"
+rotated, err := ws.Domains.RotateDKIMKey(ctx, domain.ID)
+if err != nil {
+    return err
+}
+log.Printf("selector=%s rotated=%v", rotated.DkimActiveSelector, rotated.DkimRotatedAt)
+```
+
+```java title="Java (sh.corbie:admin)"
+Domain rotated = domain.rotateDkimKey();
+System.out.println(rotated.dkimActiveSelector() + " " + rotated.dkimRotatedAt());
+```
+
 ## Switching sending off and on
 
 `POST /v1/tenants/{slug}/domains` on a domain the workspace already has for inbound mail only switches sending on for it and answers `200`. To switch sending off again without deleting the domain, replace the domain with `sending_enabled: false`:
+
+```ts title="TypeScript (@corbie-js/admin)"
+await domain.replace({ dmarcReportAddress: null, sendingEnabled: false });
+await domain.replace({ dmarcReportAddress: "dmarc@acme.com", sendingEnabled: true });
+```
+
+```go title="Go (corbie-go/admin)"
+_, err := ws.Domains.Replace(ctx, domain.ID, admin.ReplaceDomainInput{SendingEnabled: false})
+if err != nil {
+    return err
+}
+reportAddress := "dmarc@acme.com"
+_, err = ws.Domains.Replace(ctx, domain.ID, admin.ReplaceDomainInput{
+    DMARCReportAddress: &reportAddress,
+    SendingEnabled:     true,
+})
+```
+
+```java title="Java (sh.corbie:admin)"
+domain.replace(null, false);
+domain.replace("dmarc@acme.com", true);
+```
 
 ```bash
 curl -sS -X PUT "@@CONTROL_PLANE_BASE_URL@@/v1/tenants/acme-prod/domains/$DOMAIN_ID" \

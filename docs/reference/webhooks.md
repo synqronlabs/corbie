@@ -5,7 +5,7 @@ sidebar:
   order: 3
 ---
 
-Corbie publishes a v1 event model on each listener's [Client Notification Stream](../concepts/webhooks-and-events/client-notification-stream.md), and signs every `corbie.http` request a routing script makes to one of your webhook endpoints.
+Corbie publishes a v1 event model on each listener's [Client Notification Stream](../concepts/webhooks-and-events/client-notification-stream.md), which can also be delivered to [webhook subscriptions](../concepts/webhooks-and-events/client-notification-stream.md#receiving-events-on-a-webhook), and signs every `corbie.http` request and notification webhook delivery made to one of your webhook endpoints.
 
 ## `corbie.http` request headers
 
@@ -139,4 +139,4 @@ Published to `tenant.<tenant_id>.listener.<listener_id>.events.fault` when an MT
 
 ## Identifying an event
 
-Payloads carry no event-type field. The stream subject says what an event is (`events.accepted`, `events.attempt`, or `events.fault`), and an attempt's `channel` says which worker produced it (`smtp` or `s3`).
+Payloads carry no event-type field. On the stream, the subject says what an event is (`events.accepted`, `events.attempt`, or `events.fault`); on a webhook delivery, the `X-Corbie-Event` header does. An attempt's `channel` says which worker produced it (`smtp` or `s3`).

@@ -29,7 +29,7 @@ implement every Corbie mail action with the same SDK.
 
    ```kotlin title="Gradle"
    dependencies {
-       implementation("sh.corbie:mail:4.0.0")
+       implementation("sh.corbie:mail:5.0.0")
    }
    ```
 
@@ -37,7 +37,7 @@ implement every Corbie mail action with the same SDK.
    <dependency>
      <groupId>sh.corbie</groupId>
      <artifactId>mail</artifactId>
-     <version>4.0.0</version>
+     <version>5.0.0</version>
    </dependency>
    ```
 

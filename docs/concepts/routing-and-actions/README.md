@@ -30,7 +30,7 @@ A script never sends mail directly. Each mail **effect** call stages an intent; 
 1. **Side effects** (non-terminal): edit headers, add recipients, archive to S3, forward a copy. Corbie keeps them in the order you staged them, but on an MTA listener archive and forward copies are handed to delivery together and can complete in any order, so do not rely on one finishing before another.
 2. **Terminal** (exactly one): deliver, relay, auto-reply, drop, reject, or defer. A second terminal call is a fault: it discards every staged intent, including the first terminal, and the fault fallback applies.
 
-If the script stages no terminal, the **listener-type default** applies: a submission listener delivers through the shared pool, and an MTA listener accepts and drops. A listener without a published script uses the same default.
+If the script stages no terminal, the **listener-type default** applies: a submission listener delivers through your workspace's leased pools for the listener's stream type, or a shared pool when it leases none, and an MTA listener accepts and drops. A listener without a published script uses the same default.
 
 ```d2 title="How a routing script decides a message"
 direction: down
@@ -55,7 +55,7 @@ Because the decision is ordinary code, ordering is control flow: an `if` that re
 
 - **Declared resources only.** Every relay, archive, template, forward destination, pool, endpoint, or recipient set a script names is declared once in `local deps = { … }`. Corbie checks ownership and readiness when you save and again when you publish, and refuses an undeclared name at run time.
 - **Platform rules still hold.** Forwarding requires an aligned DKIM pass, inbound header edits never touch DKIM-signed headers, auto-replies keep their anti-loop safeguards, and reject or defer codes stay in range. A script cannot opt out of any of them.
-- **Faults fail safe.** A runtime error, the 1 s time budget, or the 8 MiB memory limit discards the staged intents. An MTA listener then answers `451` so the sender retries and no mail is lost; a submission listener delivers through the shared pool. A failure on Corbie's side also answers `451`.
+- **Faults fail safe.** A runtime error, the 1 s time budget, or the 8 MiB memory limit discards the staged intents. An MTA listener then answers `451` so the sender retries and no mail is lost; a submission listener delivers through the listener-type default. A failure on Corbie's side also answers `451`.
 - **Revisions, not edits.** Saving creates a draft; only publishing changes what is live, and every publish that changes the live revision is audited with a source diff. Roll back to any earlier live revision in one step.
 
 ## Explore routing scripts

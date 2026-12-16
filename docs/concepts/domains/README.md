@@ -62,6 +62,6 @@ verified -> receive
 ## Explore Domains
 
 - [Outbound DNS & CNAME Delegation](outbound-dns.md): Onboard a sending domain with 4 DNS records—without editing your root SPF record.
-- [Sending Domain Policies](sending-policies.md): Control which submission listeners may send from a verified domain or its subdomains.
+- [Sending Domain Policies](sending-policies.md): Control which submission listeners may send from each verified domain.
 - [Inbound Routes](inbound-routes.md): Point MX records at a Corbie MTA listener to receive and route incoming mail.
 - [SPF, DKIM, DMARC & ARC](authentication.md): See how Corbie signs outbound mail, rewrites return paths, and preserves signatures when forwarding.

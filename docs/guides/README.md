@@ -21,6 +21,10 @@ authenticates with a listener **credential**:
 - Verify a **sending domain** and grant it to that listener, so the address in
   the `From` header is authorized to send.
 
+If your environment cannot speak SMTP, the same mail SDKs can
+[submit over HTTPS](../concepts/sending-and-receiving/outbound-submission.md#submitting-over-https)
+to `POST /v1/messages` with the same listener credential.
+
 [Create a submission credential](create-a-listener-credential.md) walks
 through both steps in the dashboard. For the concepts behind them, see
 [Listeners](../concepts/sending-and-receiving/README.md) and

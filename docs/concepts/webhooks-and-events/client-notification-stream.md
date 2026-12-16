@@ -191,7 +191,54 @@ When an inbound message's routing script triggers several effects (for example, 
 
 ## Receiving events on a webhook
 
-A tool that only speaks HTTP, such as a workflow automation platform, can receive the same events as POST requests instead of pulling them. Subscribe one of your workspace's [webhook endpoints](webhooks.md) to the listener, and choose the event types it receives:
+A tool that only speaks HTTP, such as a workflow automation platform, can receive the same events as POST requests instead of pulling them. Subscribe one of your workspace's [webhook endpoints](webhooks.md) to the listener, and choose the event types it receives. Reach the subscriptions from `listener.webhookSubscriptions()` or `ws.webhookSubscriptions(listenerId)` in TypeScript, `ws.WebhookSubscriptions` in Go, and `listener.webhookSubscriptions()` or `ws.webhookSubscriptions()` in Java:
+
+```ts title="TypeScript (@corbie-js/admin)"
+import { webhookEventType } from "@corbie-js/admin";
+
+const ws = admin.workspace("acme-prod");
+const subscriptions = ws.webhookSubscriptions(listenerId);
+const subscription = await subscriptions.create({
+  webhookEndpointId: endpointId,
+  eventTypes: [webhookEventType.accepted, webhookEventType.attempt],
+});
+
+await subscription.replace([webhookEventType.fault]);
+await subscription.delete();
+```
+
+```go title="Go (corbie-go/admin)"
+ws := client.Workspace("acme-prod")
+subscription, err := ws.WebhookSubscriptions.Create(ctx, listenerID, admin.CreateWebhookSubscriptionRequest{
+    WebhookEndpointID: endpointID,
+    EventTypes:        admin.WebhookEventTypes{api.WebhookEventTypesItem_accepted, api.WebhookEventTypesItem_attempt},
+})
+if err != nil {
+    return err
+}
+_, err = ws.WebhookSubscriptions.Replace(ctx, listenerID, subscription.ID, admin.ReplaceWebhookSubscriptionRequest{
+    EventTypes: admin.WebhookEventTypes{api.WebhookEventTypesItem_fault},
+})
+if err != nil {
+    return err
+}
+if err := ws.WebhookSubscriptions.Delete(ctx, listenerID, subscription.ID); err != nil {
+    return err
+}
+```
+
+```java title="Java (sh.corbie:admin)"
+Listener listener = admin.workspace("acme-prod").listeners().get(listenerId);
+WebhookSubscription subscription = listener.webhookSubscriptions()
+        .create(CreateWebhookSubscriptionRequest.builder()
+                .webhookEndpointId(endpointId)
+                .eventTypes(WebhookEventType.ACCEPTED, WebhookEventType.ATTEMPT)
+                .build());
+subscription.replace(ReplaceWebhookSubscriptionRequest.builder()
+        .eventTypes(WebhookEventType.FAULT)
+        .build());
+subscription.delete();
+```
 
 ```sh title="curl"
 curl -sS -X POST "@@CONTROL_PLANE_BASE_URL@@/v1/tenants/acme-prod/listeners/$LISTENER_ID/webhook-subscriptions" \
@@ -214,7 +261,7 @@ Each event is one request:
 - `POST` to the endpoint URL, with the event JSON exactly as a worker would receive it as the body and `Content-Type: application/json`.
 - `X-Corbie-Event` names the type: `accepted`, `attempt`, or `fault` today. `X-Corbie-Listener` is the listener.
 - `X-Corbie-Webhook-ID` identifies the event and is the same on every retry, so use it to drop duplicates.
-- The request is [signed](webhooks.md#signature-verification) with the endpoint's secret, like a `corbie.http` call. An endpoint with a [stored credential](webhooks.md#calling-a-third-party-api) carries that header instead of a signature.
+- The request is [signed](webhooks.md#signature-verification) with the endpoint's secret, like a `corbie.http` call. An endpoint with a [stored credential](webhooks.md#calling-a-third-party-api) carries that header instead of a signature. The first-party mail SDKs verify and decode these deliveries from `X-Corbie-Event` and the raw body; see [Notification webhook deliveries](webhooks.md#notification-webhook-deliveries).
 
 Any `2xx` response acknowledges the event. Anything else, a redirect, no answer within 15 seconds, or a connection failure, is retried after 10 seconds, 30 seconds, 2 minutes, 10 minutes, 30 minutes, and then every hour, or after the delay a `Retry-After` header asks for (at most an hour). Retries stop when the event leaves the stream's 24-hour retention. After five failures in a row, Corbie also pauses sending that subscription new events for between 30 seconds and 5 minutes, until a delivery succeeds again. Events can arrive out of order, and more than once.
 
