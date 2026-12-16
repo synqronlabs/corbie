@@ -129,7 +129,90 @@ try (SmtpClient client = SmtpClient.connect(config)) {
 
 ## Submitting over HTTPS
 
-Tools that can make HTTP requests but cannot speak SMTP, such as n8n, Zapier, or a serverless function, can submit the same raw message over HTTPS. Prefer an SDK or SMTP when you can: HTTPS submission is the compatibility path, and supports a subset of what SMTP does.
+Environments that can make HTTP requests but cannot speak SMTP, such as n8n, Zapier, or a serverless function, can submit the same message over HTTPS. The first-party mail SDKs support this transport too, so you keep message building and typed refusal handling. Prefer SMTP when your environment can speak it: HTTPS submission is the compatibility path and supports a subset of what SMTP does.
+
+```ts title="TypeScript (@corbie-js/mail)"
+import { HttpClient, Message } from "@corbie-js/mail";
+
+const client = new HttpClient({
+  baseUrl: "https://@@SMTP_SUBMISSION_HOST@@",
+  username: process.env.CORBIE_KEY_PREFIX!,
+  secret: process.env.CORBIE_KEY_SECRET!,
+});
+
+const result = await client.send(
+  new Message()
+    .from("Acme Billing <receipts@acme.com>")
+    .to("alex@example.net")
+    .subject("Your receipt")
+    .text("Thank you for your order."),
+);
+
+console.log("Queued:", result.messageRef);
+await client.close();
+```
+
+```python title="Python (corbie)"
+import os
+
+from corbie import Client, Message
+
+with Client(
+    base_url="https://@@SMTP_SUBMISSION_HOST@@",
+    username=os.environ["CORBIE_KEY_PREFIX"],
+    secret=os.environ["CORBIE_KEY_SECRET"],
+) as client:
+    result = client.send(
+        Message()
+        .from_("Acme Billing <receipts@acme.com>")
+        .to("alex@example.net")
+        .subject("Your receipt")
+        .text("Thank you for your order.")
+    )
+    print("Queued:", result.message_ref)
+```
+
+```go title="Go (corbie-go/mail)"
+client, err := mail.NewHTTP(
+    mail.WithBaseURL("https://@@SMTP_SUBMISSION_HOST@@"),
+    mail.WithCredentials(os.Getenv("CORBIE_KEY_PREFIX"), os.Getenv("CORBIE_KEY_SECRET")),
+)
+if err != nil {
+    return err
+}
+defer client.Close()
+
+result, err := client.Send(ctx, mail.NewMessage().
+    From("Acme Billing <receipts@acme.com>").
+    To("alex@example.net").
+    Subject("Your receipt").
+    Text("Thank you for your order."))
+if err != nil {
+    return err
+}
+log.Printf("queued as %s", result.MessageRef)
+```
+
+```java title="Java (sh.corbie:mail)"
+Mail mail = MailBuilder.create()
+        .from("Acme Billing <receipts@acme.com>")
+        .to("alex@example.net")
+        .subject("Your receipt")
+        .textBody("Thank you for your order.")
+        .build();
+
+try (HttpMailClient client = HttpMailClient.builder()
+        .baseUrl("https://@@SMTP_SUBMISSION_HOST@@")
+        .credentials(System.getenv("CORBIE_KEY_PREFIX"), System.getenv("CORBIE_KEY_SECRET"))
+        .build()) {
+    SendResult result = client.send(mail);
+    System.out.println("queued as " + result.messageRef());
+}
+```
+
+TypeScript's `Client` accepts `baseUrl`, Python's `Client` accepts `base_url`, Go's `mail.New` selects HTTPS when given `mail.WithBaseURL`, and Python exposes an explicit `HTTPClient` (plus `corbie.aio` counterparts).
+
+For a raw HTTP request, the endpoint takes the message directly:
 
 ```bash
 curl "https://@@SMTP_SUBMISSION_HOST@@/v1/messages?from=receipts@acme.com&to=alex@example.net" \
@@ -138,7 +221,8 @@ curl "https://@@SMTP_SUBMISSION_HOST@@/v1/messages?from=receipts@acme.com&to=ale
   --data-binary @message.eml
 ```
 
-- **The body is the whole RFC 5322 message**, headers and all, exactly what an SMTP client sends after `DATA`. Line endings may be CRLF or bare LF; Corbie stores CRLF. Encode binary attachments as base64, as every MIME library does by default: `BINARYMIME` is SMTP-only.
+- **The body is the whole RFC 5322 message**, headers and all, exactly what an SMTP client sends after `DATA`. Line endings may be CRLF or bare LF; Corbie stores CRLF. Encode binary attachments as base64, as every MIME library does by default: `BINARYMIME` is SMTP-only. The SDKs serialize a built message for you; HTTPS submission is raw-message only and returns no per-recipient detail.
+- **SMTP-only envelope extensions are unsupported.** Raw HTTP ignores unknown query parameters, so `DELIVERBY`, `REQUIRETLS`, and DSN parameters have no effect; there is no way to request them. The SDKs reject these options on the HTTPS transport instead of silently dropping them.
 - **The envelope is in the query string.** `from` is the `MAIL FROM` address and is required; leave it empty (`from=`) for a null sender. Repeat `to` once per envelope recipient. `Bcc:` headers in the message are merged into the envelope and stripped, as over SMTP.
 - **Authenticate with HTTP Basic** using the same listener credential as `AUTH PLAIN`: the credential's `username` and `secret`.
 - **The request becomes one SMTP session.** It is authenticated, rate-limited, routed, signed, and accepted exactly as on port 587, and every rule in [Validation & Canonicalization](#validation--canonicalization) applies, including the size and recipient limits. Corbie answers only once the message is accepted or refused, so a response can take as long as the upload. The upload must finish within ten minutes, the bound SMTP puts on `DATA`.
@@ -171,6 +255,8 @@ Any other status is a refusal. A permanent refusal queued nothing. A temporary o
 | `503` | `temporarily_refused`, `submission_unavailable` | Yes, after `Retry-After` seconds. |
 
 Retry a `429` or `503` with the same request. To make that retry safe, and to keep it from queuing a recipient twice after a partial publication, set a deterministic `Message-ID` header, exactly as described in [Idempotent retries](#idempotent-retries--best-effort-message-id-deduplication) below.
+
+The SDKs surface a refusal as an HTTP submission error (`HTTPError` in TypeScript and Python, `*mail.HTTPError` in Go, and `HttpSubmissionException` in Java) carrying the HTTP status, the stable problem `code`, `Retry-After`, and the wrapped SMTP reply when Corbie's mail server made the decision. Inspect its retryable/permanent classification or the problem code to decide whether to retry; none of the SDKs retry automatically.
 
 ## Handling SMTP reply codes from Submission
 

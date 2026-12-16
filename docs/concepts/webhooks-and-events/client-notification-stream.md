@@ -191,7 +191,37 @@ When an inbound message's routing script triggers several effects (for example, 
 
 ## Receiving events on a webhook
 
-A tool that only speaks HTTP, such as a workflow automation platform, can receive the same events as POST requests instead of pulling them. Subscribe one of your workspace's [webhook endpoints](webhooks.md) to the listener, and choose the event types it receives:
+A tool that only speaks HTTP, such as a workflow automation platform, can receive the same events as POST requests instead of pulling them. Subscribe one of your workspace's [webhook endpoints](webhooks.md) to the listener, and choose the event types it receives. Reach the subscriptions from `listener.webhookSubscriptions()` or `ws.webhookSubscriptions(listenerId)` in TypeScript, `ws.WebhookSubscriptions` in Go, and `listener.webhookSubscriptions()` or `ws.webhookSubscriptions()` in Java:
+
+```ts title="TypeScript (@corbie-js/admin)"
+import { webhookEventType } from "@corbie-js/admin";
+
+const ws = admin.workspace("acme-prod");
+const subscriptions = ws.webhookSubscriptions(listenerId);
+await subscriptions.create({
+  webhookEndpointId: endpointId,
+  eventTypes: [webhookEventType.accepted, webhookEventType.attempt],
+});
+```
+
+```go title="Go (corbie-go/admin)"
+ws := client.Workspace("acme-prod")
+if _, err := ws.WebhookSubscriptions.Create(ctx, listenerID, admin.CreateWebhookSubscriptionRequest{
+    WebhookEndpointID: endpointID,
+    EventTypes:        admin.WebhookEventTypes{api.WebhookEventTypesItem_accepted, api.WebhookEventTypesItem_attempt},
+}); err != nil {
+    return err
+}
+```
+
+```java title="Java (sh.corbie:admin)"
+Listener listener = admin.workspace("acme-prod").listeners().get(listenerId);
+listener.webhookSubscriptions()
+        .create(CreateWebhookSubscriptionRequest.builder()
+                .webhookEndpointId(endpointId)
+                .eventTypes(WebhookEventType.ACCEPTED, WebhookEventType.ATTEMPT)
+                .build());
+```
 
 ```sh title="curl"
 curl -sS -X POST "@@CONTROL_PLANE_BASE_URL@@/v1/tenants/acme-prod/listeners/$LISTENER_ID/webhook-subscriptions" \
@@ -203,7 +233,7 @@ curl -sS -X POST "@@CONTROL_PLANE_BASE_URL@@/v1/tenants/acme-prod/listeners/$LIS
   }'
 ```
 
-`event_types` is required: one or more of `accepted`, `attempt`, and `fault`, or exactly `["*"]` for every type, including types added later. **Ignore event types your receiver does not recognise**, so a new type never breaks it. Change the selection with `PUT .../webhook-subscriptions/{subscription_id}`, and stop delivery with `DELETE`. Creating, changing, and deleting subscriptions needs the `webhook_subscriptions.write` and `webhook_subscriptions.delete` [scopes](../identity/api-tokens-and-scopes.md), so a token for an automation tool needs no listener scopes.
+`event_types` is required: one or more of `accepted`, `attempt`, and `fault`, or exactly `["*"]` for every type, including types added later. **Ignore event types your receiver does not recognise**, so a new type never breaks it. Change the selection later with `PUT .../webhook-subscriptions/{subscription_id}` (SDK `replace`), and stop delivery with `DELETE` (SDK `delete`); deleting a subscription stops delivery and drops events not yet delivered. Creating, changing, and deleting subscriptions needs the `webhook_subscriptions.write` and `webhook_subscriptions.delete` [scopes](../identity/api-tokens-and-scopes.md), so a token for an automation tool needs no listener scopes.
 
 A listener can have several subscriptions, one per endpoint (10 by default; see [quotas](../deliverability/quotas-and-guardrails.md)). Each is independent: a tool that registers a test webhook beside its production one, and removes it afterwards, leaves the production subscription untouched. The endpoint must be active, and it cannot be deactivated or deleted while a subscription delivers to it. Deleting the listener deletes its subscriptions.
 
@@ -214,7 +244,7 @@ Each event is one request:
 - `POST` to the endpoint URL, with the event JSON exactly as a worker would receive it as the body and `Content-Type: application/json`.
 - `X-Corbie-Event` names the type: `accepted`, `attempt`, or `fault` today. `X-Corbie-Listener` is the listener.
 - `X-Corbie-Webhook-ID` identifies the event and is the same on every retry, so use it to drop duplicates.
-- The request is [signed](webhooks.md#signature-verification) with the endpoint's secret, like a `corbie.http` call. An endpoint with a [stored credential](webhooks.md#calling-a-third-party-api) carries that header instead of a signature.
+- The request is [signed](webhooks.md#signature-verification) with the endpoint's secret, like a `corbie.http` call. An endpoint with a [stored credential](webhooks.md#calling-a-third-party-api) carries that header instead of a signature. The first-party mail SDKs verify and decode these deliveries from `X-Corbie-Event` and the raw body; see [Notification webhook deliveries](webhooks.md#notification-webhook-deliveries).
 
 Any `2xx` response acknowledges the event. Anything else, a redirect, no answer within 15 seconds, or a connection failure, is retried after 10 seconds, 30 seconds, 2 minutes, 10 minutes, 30 minutes, and then every hour, or after the delay a `Retry-After` header asks for (at most an hour). Retries stop when the event leaves the stream's 24-hour retention. After five failures in a row, Corbie also pauses sending that subscription new events for between 30 seconds and 5 minutes, until a delivery succeeds again. Events can arrive out of order, and more than once.
 

@@ -18,7 +18,8 @@ credential is created.
    display name, set **Listener type** to **Submission**, and choose the traffic
    class: **Transactional** for application mail such as receipts, alerts, and
    password resets, or **Marketing** for bulk mail. Without a routing script
-   the listener delivers through the shared pool, which is what you want here.
+   the listener delivers through your workspace's leased pools for the stream
+   type, or a shared pool if it leases none, which is what you want here.
 
    The guided setup (takeoff) creates the listener and its first credential for you.
 

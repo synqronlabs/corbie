@@ -22,14 +22,14 @@ implement every Corbie mail action as its own endpoint.
 - A **verified sending domain** granted to that listener, and a sender address
   on it such as `noreply@example.com`. See
   [Domains and sending policies](../concepts/domains/README.md).
-- A **Go toolchain** (the examples target Go 1.26).
+- A **Go toolchain** (Go 1.27 or later; the SDK requires Go 1.27.0).
 
 ## Guide
 
 1. **Install the SDK**
 
    ```bash
-   go get github.com/gin-gonic/gin github.com/synqronlabs/corbie-go
+   go get github.com/gin-gonic/gin github.com/synqronlabs/corbie-go/v2
    ```
 
 2. **Configure your credentials**

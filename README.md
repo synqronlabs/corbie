@@ -294,11 +294,11 @@ See [High-Performance SMTP Extensions](docs/concepts/sending-and-receiving/smtp-
   First-party mail and control-plane SDKs, backed by the <a href="openapi/">OpenAPI contract</a>.
 </p>
 
-| Language | Mail runtime (`SMTP`, `notify`, `mime`, `webhook`, `feedback`) | Control Plane API |
+| Language | Mail runtime (`SMTP`/`HTTPS`, `notify`, `mime`, `webhook`, `feedback`) | Control Plane API |
 | --- | --- | --- |
 | **TypeScript** | [`@corbie-js/mail`](https://synqronlabs.github.io/corbie-js) | [`@corbie-js/admin`](https://synqronlabs.github.io/corbie-admin-js/) |
 | **Python** | [`corbie`](https://synqronlabs.github.io/corbie-py/) | — |
-| **Go** | [`corbie-go/mail`](https://github.com/synqronlabs/corbie-go) | [`corbie-go/admin`](https://github.com/synqronlabs/corbie-go) |
+| **Go** | [`corbie-go/v2/mail`](https://github.com/synqronlabs/corbie-go) | [`corbie-go/v2/admin`](https://github.com/synqronlabs/corbie-go) |
 | **Java** | [`sh.corbie:mail`](https://synqronlabs.github.io/corbie-java/mail/) | [`sh.corbie:admin`](https://synqronlabs.github.io/corbie-java/admin/) |
 
 <p align="center">

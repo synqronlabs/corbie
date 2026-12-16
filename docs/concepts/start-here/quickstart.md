@@ -186,7 +186,7 @@ This guide walks you through setting up outbound email in Corbie from scratch, f
 
 4. ### Send your first email (with `DELIVERBY` or `CHUNKING`)
 
-   Install the mail SDK for your language and send a message. This step authenticates with the **listener credential** from step 3 (`username` + `secret`, not the Control Plane bearer token). The SDK connects over `STARTTLS` and negotiates Corbie's extended `CHUNKING` (`BDAT`) and `DELIVERBY` behavior automatically:
+   Install the mail SDK for your language and send a message. This step authenticates with the **listener credential** from step 3 (`username` + `secret`, not the Control Plane bearer token). The SDK connects over `STARTTLS` and negotiates Corbie's extended `CHUNKING` (`BDAT`) and `DELIVERBY` behavior automatically. If your environment can make HTTP requests but cannot speak SMTP, the same mail SDKs can submit over HTTPS to `POST /v1/messages`; see [Submitting over HTTPS](../sending-and-receiving/outbound-submission.md#submitting-over-https).
 
    ```ts title="TypeScript (@corbie-js/mail)"
    import { Client, Message } from "@corbie-js/mail";
@@ -399,7 +399,7 @@ This guide walks you through setting up outbound email in Corbie from scratch, f
 
 ## Next steps
 
-Your new listener has no routing script yet, so it delivers everything through the shared pool (or your workspace's dedicated pool, if it leases one). When you want more control, such as tagging, a compliance Bcc, a dedicated pool, or a staging allowlist, publish a script on the listener's **Routing script** tab:
+Your new listener has no routing script yet, so it delivers everything through your workspace's leased pools for the stream type, or a shared pool if it leases none. When you want more control, such as tagging, a compliance Bcc, a dedicated pool, or a staging allowlist, publish a script on the listener's **Routing script** tab:
 
 ```lua
 function handle(mail, corbie)

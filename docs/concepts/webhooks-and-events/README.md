@@ -8,7 +8,7 @@ sidebar:
 
 Corbie connects to your application in two directions:
 
-1. **[Client Notification Stream](client-notification-stream.md) (Corbie to you, durable):** a pull-based event stream per listener, read over `wss://` with the listener's credential. When notifications are enabled on the listener, an accepted message publishes an `accepted` event (inbound ones with a signed link to the raw `.eml`; on Submission listeners, none for a recipient suppressed at acceptance), and each delivery attempt publishes `attempt` events.
+1. **[Client Notification Stream](client-notification-stream.md) (Corbie to you, durable):** a pull-based event stream per listener, read over `wss://` with the listener's credential. When notifications are enabled on the listener, an accepted message publishes an `accepted` event (inbound ones with a signed link to the raw `.eml`; on Submission listeners, none for a recipient suppressed at acceptance), and each delivery attempt publishes `attempt` events. The same events can also be POSTed to a listener [webhook subscription](client-notification-stream.md#receiving-events-on-a-webhook).
 2. **[Webhook endpoints and `corbie.http`](webhooks.md) (a routing script asks you, synchronous):** a routing script calls one of your registered HTTPS endpoints while a message is being received, and uses the answer to decide what happens to it. Requests are HMAC-SHA256 signed, except to an endpoint with a stored third-party credential, which receives that credential instead.
 
 ## Choosing between them

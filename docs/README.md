@@ -11,10 +11,10 @@ We maintain first-party SDKs for every integration surface, and the guides in th
 | --- | --- | --- |
 | **TypeScript** | [`@corbie-js/mail`](https://synqronlabs.github.io/corbie-js) | [`@corbie-js/admin`](https://synqronlabs.github.io/corbie-admin-js/) |
 | **Python** | [`corbie`](https://synqronlabs.github.io/corbie-py/) | — |
-| **Go** | [`corbie-go/mail`](https://github.com/synqronlabs/corbie-go) | [`corbie-go/admin`](https://github.com/synqronlabs/corbie-go) |
+| **Go** | [`corbie-go/v2/mail`](https://github.com/synqronlabs/corbie-go) | [`corbie-go/v2/admin`](https://github.com/synqronlabs/corbie-go) |
 | **Java** | [`sh.corbie:mail`](https://synqronlabs.github.io/corbie-java/mail/) | [`sh.corbie:admin`](https://synqronlabs.github.io/corbie-java/admin/) |
 
-The mail SDKs cover SMTP submission, signed endpoint-call verification, inbound MIME parsing, the client notification stream, and recipient feedback. The admin SDKs cover workspace configuration: domains, listeners, routing scripts, suppressions, and analytics.
+The mail SDKs cover SMTP and HTTPS submission, signed endpoint-call and notification webhook verification, inbound MIME parsing, the client notification stream, and recipient feedback. The admin SDKs cover workspace configuration: domains, listeners, webhook subscriptions, routing scripts, suppressions, and analytics.
 
 > [!NOTE]
 > **Two credential planes**
@@ -22,7 +22,7 @@ The mail SDKs cover SMTP submission, signed endpoint-call verification, inbound 
 > Corbie uses two different credentials, and they are not interchangeable:
 >
 > - **Control Plane bearer token** is a scoped [workspace API token](concepts/identity/api-tokens-and-scopes.md). It authorizes the Control Plane API and the admin SDKs: domains, listeners, routing scripts, suppressions, and analytics.
-> - **Listener credentials** (`username` + `secret`) are scoped to a single listener. They authorize SMTP submission and that listener's [Client Notification Stream](concepts/webhooks-and-events/client-notification-stream.md).
+> - **Listener credentials** (`username` + `secret`) are scoped to a single listener. They authorize SMTP or HTTPS submission and that listener's [Client Notification Stream](concepts/webhooks-and-events/client-notification-stream.md).
 >
 > In the SDKs, the admin library takes the Control Plane bearer token and the mail library takes a listener credential.
 >
@@ -41,7 +41,7 @@ The mail SDKs cover SMTP submission, signed endpoint-call verification, inbound 
 - [Domains & DNS](concepts/domains/README.md): CNAME delegation, per-listener sending policies, inbound MX routes, and SPF/DKIM/DMARC/ARC authentication.
 - [Sending & Receiving](concepts/sending-and-receiving/README.md): Submission and MTA listeners, SMTP extensions, per-recipient inbound contexts, and dedicated IP pools.
 - [Routing Scripts](concepts/routing-and-actions/README.md): Decide what happens to every message in a few lines of sandboxed Lua: archive, forward, relay, reply, reject, or defer.
-- [Webhooks & Event Stream](concepts/webhooks-and-events/README.md): The pull-based notification stream, signed corbie.http calls to your services, and scoped JWT access to raw .eml messages.
+- [Webhooks & Event Stream](concepts/webhooks-and-events/README.md): The pull-based notification stream, webhook subscriptions, signed corbie.http calls to your services, and scoped JWT access to raw .eml messages.
 - [Deliverability & Analytics](concepts/deliverability/README.md): Bounce/ARF correlation, RFC 8058 one-click unsubscribes, automatic suppressions, and mail analytics.
 - [Control Plane API Reference](/docs/reference/api/): Complete OpenAPI v1 reference for workspaces, listeners, domains, routing scripts, webhook endpoints, and analytics.
 - [Routing Scripts Reference](reference/routing-scripts.md): Every fact, effect, helper, and limit available to a routing script.
