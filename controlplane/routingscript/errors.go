@@ -37,6 +37,12 @@ var (
 	ErrSourceQuotaExceeded = errors.New("routingscript: script source is larger than this workspace allows")
 	// ErrBodyAccessNotMTA is a body-access change to a listener that is not for inbound mail.
 	ErrBodyAccessNotMTA = errors.New("routingscript: body access is only available on mta listeners")
+	// ErrBodyAccessRequired is a publish or simulation of a script that uses mail.body on a
+	// listener whose body access is off.
+	ErrBodyAccessRequired = errors.New("routingscript: script uses mail.body while body access is disabled")
+	// ErrBodyAccessInUse is an attempt to turn body access off while the live script uses
+	// mail.body.
+	ErrBodyAccessInUse = errors.New("routingscript: the live script uses mail.body")
 	// ErrFixtureInvalid is a simulation fixture the simulator cannot turn into facts.
 	ErrFixtureInvalid = errors.New("routingscript: the simulation fixture is invalid")
 )
@@ -54,5 +60,7 @@ var Errors = []api.Mapping{
 	{Err: ErrDependencyUnavailable, Status: http.StatusConflict, Code: "script_dependency_unavailable", Detail: "a resource the script depends on was deactivated or removed"},
 	{Err: ErrSourceQuotaExceeded, Status: http.StatusTooManyRequests, Code: "script_source_quota_exceeded", Detail: "script source is larger than this workspace allows"},
 	{Err: ErrBodyAccessNotMTA, Status: http.StatusUnprocessableEntity, Code: "validation_failed", Detail: "body access is only available on mta listeners"},
+	{Err: ErrBodyAccessRequired, Status: http.StatusUnprocessableEntity, Code: "validation_failed", Detail: "script uses mail.body but the listener's body access is disabled"},
+	{Err: ErrBodyAccessInUse, Status: http.StatusConflict, Code: "script_body_access_in_use", Detail: "the live script uses mail.body; remove or replace it before turning body access off"},
 	{Err: ErrFixtureInvalid, Status: http.StatusUnprocessableEntity, Code: "simulation_fixture_invalid", Detail: "the simulation fixture is invalid"},
 }

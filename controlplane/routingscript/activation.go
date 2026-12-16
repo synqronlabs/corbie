@@ -120,6 +120,13 @@ func activateInTx(ctx context.Context, q writeQueries, record auditRecorder, act
 	if act.rollback && target.Status == statusDraft {
 		return Script{}, ErrNotRollbackable
 	}
+	usesBody, err := policy.UsesBody(target.Source)
+	if err != nil {
+		return Script{}, fmt.Errorf("routingscript: inspect revision source: %w", err)
+	}
+	if usesBody && !locked.ScriptBodyAccess {
+		return Script{}, ErrBodyAccessRequired
+	}
 	if target.Status != statusPublished {
 		if err := activateRevision(ctx, q, record, act, locked, target); err != nil {
 			return Script{}, err

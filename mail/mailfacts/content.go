@@ -84,9 +84,11 @@ type Links struct {
 // script that never reads content costs nothing.
 type Content interface {
 	// Text returns at most maxBytes of the first text/plain part, or of the
-	// text extracted from the first text/html part when there is none. ok is
+	// text extracted from the first text/html part when there is none.
+	// truncated reports that more text exists beyond maxBytes, the 64 KiB text
+	// limit, the 256 KiB HTML read limit, or an incomplete MIME walk. ok is
 	// false when the message has neither.
-	Text(maxBytes int) (text string, ok bool)
+	Text(maxBytes int) (text string, truncated bool, ok bool)
 	// Attachments lists the message's attachment parts, at most
 	// MaxAttachments, with their count and a truncation signal.
 	Attachments() AttachmentList
@@ -120,7 +122,7 @@ type staticContent struct {
 }
 
 // Text returns the leading text of the already-decoded parts.
-func (c *staticContent) Text(maxBytes int) (string, bool) { return c.parts.text(maxBytes) }
+func (c *staticContent) Text(maxBytes int) (string, bool, bool) { return c.parts.text(maxBytes) }
 
 // Attachments lists the attachments the caller supplied.
 func (c *staticContent) Attachments() AttachmentList { return c.parts.attachmentList() }
@@ -142,7 +144,7 @@ type spoolContent struct {
 
 // Text stops at the first text/plain part, so the common case reads only the
 // start of the body; it walks further only to find an HTML fallback.
-func (c *spoolContent) Text(maxBytes int) (string, bool) {
+func (c *spoolContent) Text(maxBytes int) (string, bool, bool) {
 	c.textOnce.Do(func() { c.text = walkBody(c.headers, c.open, false) })
 	return c.text.text(maxBytes)
 }
@@ -190,21 +192,24 @@ func (p walkedParts) attachmentList() AttachmentList {
 	}
 }
 
-func (p walkedParts) text(maxBytes int) (string, bool) {
+func (p walkedParts) text(maxBytes int) (string, bool, bool) {
 	text := p.plain
 	if !p.plainFound {
 		if !p.htmlFound {
-			return "", false
+			return "", false, false
 		}
 		text = htmlText(p.html)
 	}
+	truncated := p.textCut || p.walkIncomplete
 	if len(text) > MaxBodyTextBytes {
 		text = text[:MaxBodyTextBytes]
+		truncated = true
 	}
 	if len(text) > maxBytes {
 		text = text[:maxBytes]
+		truncated = true
 	}
-	return strings.ToValidUTF8(text, ""), true
+	return strings.ToValidUTF8(text, ""), truncated, true
 }
 
 var errWalkDone = errors.New("body walk done")

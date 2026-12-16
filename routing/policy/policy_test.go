@@ -709,6 +709,26 @@ end`
 	}
 }
 
+// A script can tell whether mail.body:text returned all the text or only the requested prefix.
+func TestScriptsSeeTextTruncation(t *testing.T) {
+	engine := newEngine(t)
+	source := `
+function handle(mail, corbie)
+  local text, truncated = mail.body:text(4)
+  local full, full_truncated = mail.body:text(100)
+  corbie.header:set("X-Text", text .. ":" .. tostring(truncated) .. ":" .. tostring(full_truncated))
+end`
+	facts := mtaFacts()
+	facts.Content = mailfacts.ContentFromParts("hello world", "", nil)
+	outcome := evaluate(t, engine, source, facts, Input{})
+	if outcome.Fault != nil {
+		t.Fatalf("fault = %+v, logs = %q", outcome.Fault, outcome.Logs)
+	}
+	if len(outcome.Intents) != 1 || outcome.Intents[0].Value != "hell:true:false" {
+		t.Fatalf("intents = %+v", outcome.Intents)
+	}
+}
+
 func TestContentFactsAreAbsentWithoutBodyAccess(t *testing.T) {
 	engine := newEngine(t)
 	outcome := evaluate(t, engine, `

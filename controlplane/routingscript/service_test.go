@@ -114,6 +114,36 @@ func TestBodyAccessUpdatesAnMTAListener(t *testing.T) {
 	assert.True(t, script.Listener.ScriptBodyAccess)
 }
 
+func TestBodyAccessRefusesDisablingWhileTheLiveScriptUsesBody(t *testing.T) {
+	listener := testListener(mailfacts.ListenerMTA)
+	listener.ScriptBodyAccess = true
+	revision := storedRevision(t, listener, 2, statusPublished, "function handle(mail, corbie) local t = mail.body:text(8) end", []byte{1}, policy.Dependencies{})
+	listener.ActiveScriptRevisionID = &revision.ID
+	store := &fakeStore{listener: listener, active: revision}
+	svc := &Service{store: store}
+
+	_, err := svc.SetBodyAccess(context.Background(), testTenant(), listener.ID, false)
+	require.ErrorIs(t, err, ErrBodyAccessInUse)
+	assert.Nil(t, store.bodyAccess, "a refused change must not write")
+}
+
+func TestBodyAccessCanBeDisabledWithoutABodyScript(t *testing.T) {
+	listener := testListener(mailfacts.ListenerMTA)
+	listener.ScriptBodyAccess = true
+	revision := storedRevision(t, listener, 2, statusPublished, "function handle(mail, corbie) end", []byte{1}, policy.Dependencies{})
+	listener.ActiveScriptRevisionID = &revision.ID
+	updated := listener
+	updated.ScriptBodyAccess = false
+	store := &fakeStore{listener: listener, active: revision, updated: updated}
+	svc := &Service{store: store}
+
+	script, err := svc.SetBodyAccess(context.Background(), testTenant(), listener.ID, false)
+	require.NoError(t, err)
+	require.NotNil(t, store.bodyAccess)
+	assert.False(t, store.bodyAccess.ScriptBodyAccess)
+	assert.False(t, script.Listener.ScriptBodyAccess)
+}
+
 func TestRevisionsRejectsAnUnknownListener(t *testing.T) {
 	store := &fakeStore{listenerErr: errNoRows}
 	svc := &Service{store: store}

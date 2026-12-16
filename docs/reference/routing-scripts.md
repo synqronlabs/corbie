@@ -58,7 +58,7 @@ While a published script declares a resource, that resource cannot be deactivate
 | `mail.auth.dkim` | `status`, `any_pass`, `any_aligned_pass`, `results[]` (`status`, `domain`, `selector`, `identity`, `signed_headers`), `error`, and `:covers(name)` | MTA |
 | `mail.auth.dmarc` / `mail.auth.arc` | verification results; DMARC checks every `From` domain and reports the worst result | MTA |
 | `mail.verdicts` | `action`, `score`, `required_score`, `is_spam`, `has_malware`, `malware_names`, `is_skipped`, `error` | MTA |
-| `mail.body:text(max_bytes)` | up to 64 KiB of decoded `text/plain`, or the text of the `text/html` part when there is none | MTA with body access |
+| `mail.body:text(max_bytes)` | two values: up to 64 KiB of decoded `text/plain`, or the text of the `text/html` part when there is none, and `truncated` (`boolean`) | MTA with body access |
 | `mail.body:attachments()` | three values: up to 32 `{ filename, content_type, size_bytes, inline }`, `truncated` (`boolean`), and the attachment `count` | MTA with body access |
 | `mail.body:links()` | `{ urls, hosts, mismatched, truncated, url_count, host_count, mismatched_count }`: up to 64 URLs, 32 hosts, and 16 `{ text_host, href_host }` links whose visible domain differs from their target | MTA with body access |
 
@@ -66,7 +66,15 @@ Header names are case-insensitive. `mail.message.body_type` is `7BIT`, `8BITMIME
 
 On an MTA listener the script runs once for each accepted recipient. `mail.envelope.rcpt` is the recipient of the current invocation; `mail.envelope.rcpt_to` and `mail.message.recipient_count` describe all accepted recipients of the message routed to the same listener (and therefore the same workspace), not just the current one. Recipients routed to other listeners or workspaces in the same SMTP transaction are omitted so addresses never cross a workspace boundary.
 
-The body lists are capped. `truncated` is `true` when a list may be missing entries: a count passed its cap, the message has more than 64 MIME parts or nests deeper than 8, or a text part (64 KiB) or HTML part (256 KiB) is longer than the bytes read from it. The counts include entries past the caps but not parts the walk never reached. A script that blocks on content should treat a truncated list as unknown, not as clean:
+When body access is off, every `mail.body` method returns `nil` (`attachments()` returns a single `nil`, not three values). A script that references `mail.body` cannot be published or simulated while body access is off, and body access cannot be turned off while the live script references `mail.body`.
+
+The body results are capped, and each reports truncation separately:
+
+- `mail.body:text(max_bytes)`: `truncated` is `true` when more text exists than was returned: `max_bytes` cut it, the `text/plain` part exceeded 64 KiB, the `text/html` part exceeded 256 KiB before its text was extracted, or the MIME walk was incomplete.
+- `mail.body:attachments()`: `truncated` is `true` when there are more than 32 attachments, or the walk stopped at the 64-part or 8-level limit or at malformed MIME. A long text or HTML part does not set it, because the full walk still finds attachments.
+- `mail.body:links()`: `truncated` is `true` when a list passed its cap (64 URLs, 32 hosts, or 16 mismatches), a text part (64 KiB) or HTML part (256 KiB) was longer than the bytes read for links, or the walk was incomplete.
+
+The counts include entries past the caps but not parts the walk never reached. A script that blocks on content should treat a truncated result as unknown, not as clean:
 
 ```lua
 local files, truncated = mail.body:attachments()
@@ -173,6 +181,6 @@ All operations are under `/v1/tenants/{slug}/listeners/{listener_id}`:
 | `POST` | `/script/rollback` | `rules.publish` | Make an earlier live revision live again (`{ "revision": n }`) |
 | `DELETE` | `/script` | `rules.publish` | Remove the live script; the listener uses its default (MTA listeners drop mail). Revisions are kept for rollback |
 | `POST` | `/script/export` | `rules.read` | The live source and resolved dependencies |
-| `PUT` | `/script/body-access` | `listeners.write` | Allow the `mail.body` methods on an MTA listener |
+| `PUT` | `/script/body-access` | `listeners.write` | Allow the `mail.body` methods on an MTA listener; turning it off is refused while the live script references `mail.body` |
 
 Field-level schemas are in the generated [control-plane reference](/docs/reference/api/).

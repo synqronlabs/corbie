@@ -271,6 +271,31 @@ end`},
 	}
 }
 
+func TestUsesBodyIgnoresCommentsAndStrings(t *testing.T) {
+	cases := []struct {
+		source string
+		use    bool
+	}{
+		{`function handle(mail, corbie) local t = mail.body:text(8) end`, true},
+		{`function handle(mail, corbie) local a = mail.body:attachments() end`, true},
+		{`function handle(mail, corbie) local l = mail["body"]:links() end`, true},
+		{`function handle(mail, corbie) local s = "mail.body:text(8)" end`, false},
+		{`function handle(mail, corbie) -- mail.body:links()
+end`, false},
+		{`function handle(mail, corbie) local x = other.mail.body end`, false},
+		{`function handle(mail, corbie) local x = mail.message end`, false},
+	}
+	for _, tc := range cases {
+		got, err := UsesBody(tc.source)
+		if err != nil {
+			t.Fatalf("UsesBody(%q): %v", tc.source, err)
+		}
+		if got != tc.use {
+			t.Errorf("UsesBody(%q) = %v, want %v", tc.source, got, tc.use)
+		}
+	}
+}
+
 func TestLexerHandlesStringsAndComments(t *testing.T) {
 	tokens, err := lexLua("--[==[ corbie.exec() ]==]\nlocal s = [[corbie.exec]] -- corbie.exec\nlocal t = 'a\\'b'")
 	if err != nil {

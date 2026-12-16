@@ -73,8 +73,9 @@ func TestContentFromFileReadsTextAttachmentsAndLinks(t *testing.T) {
 	headers, path := invoiceMessage(t)
 	content := ContentFromFile(headers, openFile(t, path))
 
-	text, ok := content.Text(MaxBodyTextBytes)
+	text, truncated, ok := content.Text(MaxBodyTextBytes)
 	require.True(t, ok)
+	assert.False(t, truncated)
 	assert.Contains(t, text, "Your invoice is ready: https://billing.example.com/inv/42.")
 
 	attachments := content.Attachments().Items
@@ -102,12 +103,14 @@ Content-Type: text/html
 --b--
 `
 	content := ContentFromFile(multipartHeaders("b"), func() (io.ReadCloser, error) { return os.Open(writeBody(t, body)) })
-	text, ok := content.Text(MaxBodyTextBytes)
+	text, truncated, ok := content.Text(MaxBodyTextBytes)
 	require.True(t, ok)
+	assert.False(t, truncated)
 	assert.Equal(t, "Hello there\n\nSecond line", text)
 
-	text, ok = content.Text(5)
+	text, truncated, ok = content.Text(5)
 	require.True(t, ok)
+	assert.True(t, truncated)
 	assert.Equal(t, "Hello", text)
 }
 
@@ -120,8 +123,9 @@ PK
 --b--
 `
 	content := ContentFromFile(multipartHeaders("b"), func() (io.ReadCloser, error) { return os.Open(writeBody(t, body)) })
-	_, ok := content.Text(100)
+	_, truncated, ok := content.Text(100)
 	assert.False(t, ok)
+	assert.False(t, truncated)
 	require.Len(t, content.Attachments().Items, 1)
 	assert.Empty(t, content.Links().URLs)
 }
@@ -139,8 +143,9 @@ func TestContentCapsAttachments(t *testing.T) {
 func TestContentFromPartsMatchesTheSpoolShape(t *testing.T) {
 	content := ContentFromParts("", `<a href="https://x.example.org/a">Visit bank.example.com</a>`,
 		[]Attachment{{Filename: "a.pdf", ContentType: "application/pdf", SizeBytes: 10}})
-	text, ok := content.Text(100)
+	text, truncated, ok := content.Text(100)
 	require.True(t, ok)
+	assert.False(t, truncated)
 	assert.Equal(t, "Visit bank.example.com", text)
 	assert.Equal(t, []string{"x.example.org"}, content.Links().Hosts)
 	assert.Equal(t, []LinkMismatch{{TextHost: "bank.example.com", HrefHost: "x.example.org"}}, content.Links().Mismatched)

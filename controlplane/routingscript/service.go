@@ -173,6 +173,24 @@ func (s *Service) SetBodyAccess(ctx context.Context, t tenant.Tenant, listenerID
 	if listener.ListenerType != mailfacts.ListenerMTA {
 		return Script{}, ErrBodyAccessNotMTA
 	}
+	if !enabled {
+		active, err := s.store.GetActiveListenerScriptByTenant(ctx, db.GetActiveListenerScriptByTenantParams{
+			ListenerID: listener.ID, TenantID: t.ID,
+		})
+		switch {
+		case errors.Is(err, pgx.ErrNoRows):
+		case err != nil:
+			return Script{}, fmt.Errorf("routingscript: read live revision: %w", err)
+		default:
+			usesBody, inspectErr := policy.UsesBody(active.Source)
+			if inspectErr != nil {
+				return Script{}, fmt.Errorf("routingscript: inspect live revision: %w", inspectErr)
+			}
+			if usesBody {
+				return Script{}, ErrBodyAccessInUse
+			}
+		}
+	}
 	updated, err := s.store.SetListenerScriptBodyAccessByTenant(ctx, db.SetListenerScriptBodyAccessByTenantParams{
 		ScriptBodyAccess: enabled, ID: listener.ID, TenantID: t.ID,
 	})

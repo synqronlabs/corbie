@@ -149,6 +149,37 @@ end`
 	assert.Empty(t, q.order)
 }
 
+func TestPublishRefusesBodyScriptWithoutBodyAccess(t *testing.T) {
+	engine := newEngine(t)
+	listener := testListener(mailfacts.ListenerMTA)
+	source := `function handle(mail, corbie)
+  local text = mail.body:text(16)
+end`
+	report, err := policy.Validate(context.Background(), engine, source, listener.ListenerType, nil)
+	require.NoError(t, err)
+	require.True(t, report.Valid(), "diagnostics: %+v", report.Diagnostics)
+	target := storedRevision(t, listener, 2, statusDraft, source, report.Bytecode, report.Dependencies)
+	published := target
+	published.Status = statusPublished
+	q := activationQueries(t, listener, target, published)
+
+	_, err = activateInTx(context.Background(), q, (&auditLog{}).recorder(), activation{
+		engine: engine, tenantID: listener.TenantID, listener: listener, revision: 2,
+		action: actionPublish, publishedBy: "user-1", actor: activationActor(),
+	})
+	require.ErrorIs(t, err, ErrBodyAccessRequired)
+	assert.Empty(t, q.order, "a refused publish must not change anything")
+
+	listener.ScriptBodyAccess = true
+	q = activationQueries(t, listener, target, published)
+	_, err = activateInTx(context.Background(), q, (&auditLog{}).recorder(), activation{
+		engine: engine, tenantID: listener.TenantID, listener: listener, revision: 2,
+		action: actionPublish, publishedBy: "user-1", actor: activationActor(),
+	})
+	require.NoError(t, err)
+	assert.NotEmpty(t, q.order)
+}
+
 func TestPublishRefusesARevisionWithoutBytecode(t *testing.T) {
 	listener := testListener(mailfacts.ListenerMTA)
 	target := storedRevision(t, listener, 2, statusDraft, "source", nil, policy.Dependencies{})
