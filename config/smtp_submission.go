@@ -178,9 +178,26 @@ func ResolveSMTPSubmissionProxyProtocol(cfg SMTPSubmissionProxyProtocol) (SMTPSu
 		if err != nil {
 			return cfg, fmt.Errorf("smtp_submission.proxy_protocol.trusted_proxies: %q is not a CIDR: %w", raw, err)
 		}
+		prefix, err = unmapPrefix(prefix)
+		if err != nil {
+			return cfg, fmt.Errorf("smtp_submission.proxy_protocol.trusted_proxies: %q: %w", raw, err)
+		}
 		cfg.Proxies = append(cfg.Proxies, prefix.Masked())
 	}
 	return cfg, nil
+}
+
+// unmapPrefix writes an IPv4-mapped IPv6 prefix (::ffff:a.b.c.d/n) as the IPv4 prefix it covers,
+// since a proxy's address is compared in its IPv4 form. A prefix wider than the mapped range
+// mixes IPv4 and IPv6 and is refused.
+func unmapPrefix(prefix netip.Prefix) (netip.Prefix, error) {
+	if !prefix.Addr().Is4In6() {
+		return prefix, nil
+	}
+	if prefix.Bits() < 96 {
+		return prefix, fmt.Errorf("an IPv4-mapped prefix must be /96 or longer; write it as an IPv4 CIDR")
+	}
+	return netip.PrefixFrom(prefix.Addr().Unmap(), prefix.Bits()-96), nil
 }
 
 // ResolveSMTPSubmissionSourceAbuse normalizes and validates public submission

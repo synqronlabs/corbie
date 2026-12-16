@@ -142,3 +142,18 @@ func TestResolveSMTPSubmissionProxyProtocolRejectsAddressWithoutPrefix(t *testin
 		require.ErrorContains(t, err, "smtp_submission.proxy_protocol.trusted_proxies", raw)
 	}
 }
+
+func TestResolveSMTPSubmissionProxyProtocolUnmapsIPv4MappedPrefixes(t *testing.T) {
+	resolved, err := ResolveSMTPSubmission(SMTPSubmission{
+		Domain:        "submission.example.test",
+		ProxyProtocol: SMTPSubmissionProxyProtocol{TrustedProxies: []string{"::ffff:127.0.0.0/104", "::ffff:10.42.0.7/128"}},
+	})
+	require.NoError(t, err)
+	assert.Equal(t, []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8"), netip.MustParsePrefix("10.42.0.7/32")}, resolved.ProxyProtocol.Proxies)
+
+	_, err = ResolveSMTPSubmission(SMTPSubmission{
+		Domain:        "submission.example.test",
+		ProxyProtocol: SMTPSubmissionProxyProtocol{TrustedProxies: []string{"::ffff:0:0/80"}},
+	})
+	require.ErrorContains(t, err, "/96 or longer")
+}

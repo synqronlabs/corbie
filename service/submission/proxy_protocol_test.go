@@ -15,6 +15,7 @@ import (
 	"net/textproto"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/pires/go-proxyproto"
@@ -37,16 +38,40 @@ func writeProxyHeader(t *testing.T, conn net.Conn, version byte, source string) 
 	require.NoError(t, err)
 }
 
-// proxyListener listens on loopback behind the PROXY protocol, trusting trusted.
-func proxyListener(t *testing.T, trusted []netip.Prefix) net.Listener {
+// testProxy is the address the in-memory listener tests connect from.
+var testProxy = &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 40000}
+
+// testClient is the client address the in-memory listener tests' proxy announces.
+const testClient = "203.0.113.7:50000"
+
+// proxyHeaderBytes is the PROXY header a proxy sends for testClient.
+func proxyHeaderBytes(t *testing.T, version byte) []byte {
 	t.Helper()
-	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	client := net.TCPAddrFromAddrPort(netip.MustParseAddrPort(testClient))
+	header, err := proxyproto.HeaderProxyFromAddrs(version, client, &net.TCPAddr{IP: net.IPv4(192, 0, 2, 1), Port: 587}).Format()
 	require.NoError(t, err)
-	wrapped := withProxyProtocol(listener, trusted)
-	t.Cleanup(func() { _ = wrapped.Close() })
-	return wrapped
+	return header
 }
 
+// pipeProxyListener is an in-memory listener behind the PROXY protocol, so the listener tests can
+// run in a synctest bubble.
+func pipeProxyListener(trusted []netip.Prefix, maxPending int) (*pipeListener, *proxyProtocolListener) {
+	pipe := newPipeListener()
+	return pipe, newProxyProtocolListener(pipe, trusted, maxPending)
+}
+
+// dialProxy connects to pipe from remote and sends data, if any, without waiting for it to be read.
+func dialProxy(t *testing.T, pipe *pipeListener, remote net.Addr, data []byte) net.Conn {
+	t.Helper()
+	client, err := pipe.dial(t.Context(), remote)
+	require.NoError(t, err)
+	if len(data) > 0 {
+		go func() { _, _ = client.Write(data) }()
+	}
+	return client
+}
+
+// acceptAsync accepts one connection; the channel is closed without one if Accept fails.
 func acceptAsync(listener net.Listener) <-chan net.Conn {
 	accepted := make(chan net.Conn, 1)
 	go func() {
@@ -60,95 +85,155 @@ func acceptAsync(listener net.Listener) <-chan net.Conn {
 	return accepted
 }
 
-func dialLoopback(t *testing.T, listener net.Listener) net.Conn {
+// requireClosedNow requires the listener to have closed client's connection without time passing.
+func requireClosedNow(t *testing.T, client net.Conn) {
 	t.Helper()
-	conn, err := (&net.Dialer{Timeout: time.Second}).DialContext(t.Context(), "tcp", listener.Addr().String())
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = conn.Close() })
-	return conn
-}
-
-func TestProxyProtocolTrustedSourceWithHeaderIsTheClient(t *testing.T) {
-	for _, version := range []byte{1, 2} {
-		t.Run(fmt.Sprintf("v%d", version), func(t *testing.T) {
-			listener := proxyListener(t, loopbackProxies)
-			accepted := acceptAsync(listener)
-			client := dialLoopback(t, listener)
-			writeProxyHeader(t, client, version, "203.0.113.7:50000")
-
-			conn := <-accepted
-			require.NotNil(t, conn)
-			defer func() { _ = conn.Close() }()
-			assert.Equal(t, "203.0.113.7:50000", conn.RemoteAddr().String())
-		})
-	}
-}
-
-func TestProxyProtocolTrustedSourceWithoutHeaderIsNotServed(t *testing.T) {
-	listener := proxyListener(t, loopbackProxies)
-	accepted := acceptAsync(listener)
-	client := dialLoopback(t, listener)
-	_, err := io.WriteString(client, "EHLO client.example.test\r\n")
-	require.NoError(t, err)
-
-	requireClosedUnaccepted(t, client, accepted)
-}
-
-// A trusted proxy that connects and sends nothing, such as a load balancer's health check, does not
-// hold up the connections behind it.
-func TestProxyProtocolSilentConnectionDoesNotBlockAccept(t *testing.T) {
-	listener := proxyListener(t, loopbackProxies)
-	silent := dialLoopback(t, listener)
-	defer func() { _ = silent.Close() }()
-	accepted := acceptAsync(listener)
-	client := dialLoopback(t, listener)
-	writeProxyHeader(t, client, 2, "203.0.113.7:50000")
-
-	select {
-	case conn := <-accepted:
-		require.NotNil(t, conn)
-		defer func() { _ = conn.Close() }()
-		assert.Equal(t, "203.0.113.7:50000", conn.RemoteAddr().String())
-	case <-time.After(proxyHeaderTimeout / 2):
-		t.Fatal("a silent connection held up the next one")
-	}
-}
-
-func TestProxyProtocolListenerReportsClose(t *testing.T) {
-	listener := proxyListener(t, loopbackProxies)
-	accepted := acceptAsync(listener)
-	require.NoError(t, listener.Close())
-	_, ok := <-accepted
-	assert.False(t, ok, "Accept returns an error once the listener is closed")
-	_, err := listener.Accept()
-	assert.ErrorIs(t, err, net.ErrClosed)
-}
-
-func TestProxyProtocolUntrustedSourceIsClosedEvenWithAHeader(t *testing.T) {
-	listener := proxyListener(t, []netip.Prefix{netip.MustParsePrefix("192.0.2.0/24")})
-	accepted := acceptAsync(listener)
-	client := dialLoopback(t, listener)
-	writeProxyHeader(t, client, 2, "203.0.113.7:50000")
-
-	requireClosedUnaccepted(t, client, accepted)
-}
-
-// requireClosedUnaccepted requires the listener to close client's connection without handing it out.
-func requireClosedUnaccepted(t *testing.T, client net.Conn, accepted <-chan net.Conn) {
-	t.Helper()
-	require.NoError(t, client.SetReadDeadline(time.Now().Add(5*time.Second)))
+	start := time.Now()
 	_, err := client.Read(make([]byte, 1))
-	var timeout net.Error
-	require.Error(t, err, "the listener closes the connection")
-	require.False(t, errors.As(err, &timeout) && timeout.Timeout(), "the connection was left open: %v", err)
+	require.ErrorIs(t, err, io.EOF)
+	assert.Zero(t, time.Since(start), "the connection was closed at once, not timed out")
+}
+
+func requireNothingAccepted(t *testing.T, accepted <-chan net.Conn) {
+	t.Helper()
+	synctest.Wait()
 	select {
 	case conn := <-accepted:
 		if conn != nil {
 			_ = conn.Close()
 		}
-		t.Fatal("the connection was accepted")
-	case <-time.After(50 * time.Millisecond):
+		t.Fatal("the connection was handed out")
+	default:
 	}
+}
+
+func TestProxyProtocolTrustedSourceWithHeaderIsTheClient(t *testing.T) {
+	for _, version := range []byte{1, 2} {
+		t.Run(fmt.Sprintf("v%d", version), func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				pipe, listener := pipeProxyListener(loopbackProxies, maxPendingProxyConns)
+				defer func() { _ = listener.Close() }()
+				client := dialProxy(t, pipe, testProxy, proxyHeaderBytes(t, version))
+				defer func() { _ = client.Close() }()
+
+				conn, err := listener.Accept()
+				require.NoError(t, err)
+				defer func() { _ = conn.Close() }()
+				assert.Equal(t, testClient, conn.RemoteAddr().String())
+			})
+		})
+	}
+}
+
+// A LOCAL header is a proxy's own health check: it is served with the proxy's address.
+func TestProxyProtocolLocalHeaderKeepsTheProxyAddress(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		pipe, listener := pipeProxyListener(loopbackProxies, maxPendingProxyConns)
+		defer func() { _ = listener.Close() }()
+		header, err := (&proxyproto.Header{Version: 2, Command: proxyproto.LOCAL}).Format()
+		require.NoError(t, err)
+		client := dialProxy(t, pipe, testProxy, header)
+		defer func() { _ = client.Close() }()
+
+		conn, err := listener.Accept()
+		require.NoError(t, err)
+		defer func() { _ = conn.Close() }()
+		assert.Equal(t, testProxy.String(), conn.RemoteAddr().String())
+	})
+}
+
+func TestProxyProtocolConnectionsThatNameNoClientAreClosed(t *testing.T) {
+	unix, err := (&proxyproto.Header{
+		Version: 2, Command: proxyproto.PROXY, TransportProtocol: proxyproto.UnixStream,
+		SourceAddr:      &net.UnixAddr{Net: "unix", Name: "/run/client.sock"},
+		DestinationAddr: &net.UnixAddr{Net: "unix", Name: "/run/submission.sock"},
+	}).Format()
+	require.NoError(t, err)
+	tests := []struct {
+		name   string
+		remote net.Addr
+		data   []byte
+	}{
+		{name: "trusted source without a header", remote: testProxy, data: []byte("EHLO client.example.test\r\n")},
+		{name: "trusted source with a UNIX source address", remote: testProxy, data: unix},
+		{name: "untrusted source with a forged header", remote: &net.TCPAddr{IP: net.IPv4(198, 51, 100, 9), Port: 40000}, data: proxyHeaderBytes(t, 2)},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				pipe, listener := pipeProxyListener(loopbackProxies, maxPendingProxyConns)
+				accepted := acceptAsync(listener)
+				client := dialProxy(t, pipe, test.remote, test.data)
+				defer func() { _ = client.Close() }()
+
+				requireClosedNow(t, client)
+				requireNothingAccepted(t, accepted)
+				require.NoError(t, listener.Close())
+			})
+		})
+	}
+}
+
+// A trusted proxy that connects and sends nothing, such as a load balancer's health check, does not
+// hold up the connections behind it, and is closed once the header timeout passes.
+func TestProxyProtocolSilentConnectionDoesNotBlockAccept(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		pipe, listener := pipeProxyListener(loopbackProxies, maxPendingProxyConns)
+		defer func() { _ = listener.Close() }()
+		silent := dialProxy(t, pipe, testProxy, nil)
+		defer func() { _ = silent.Close() }()
+		client := dialProxy(t, pipe, testProxy, proxyHeaderBytes(t, 2))
+		defer func() { _ = client.Close() }()
+
+		start := time.Now()
+		conn, err := listener.Accept()
+		require.NoError(t, err)
+		defer func() { _ = conn.Close() }()
+		assert.Zero(t, time.Since(start), "the silent connection held up the next one")
+		assert.Equal(t, testClient, conn.RemoteAddr().String())
+
+		_, err = silent.Read(make([]byte, 1))
+		require.ErrorIs(t, err, io.EOF)
+		assert.Equal(t, proxyHeaderTimeout, time.Since(start))
+	})
+}
+
+func TestProxyProtocolClosesConnectionsPastThePendingLimit(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		pipe, listener := pipeProxyListener(loopbackProxies, 2)
+		defer func() { _ = listener.Close() }()
+		for range 2 {
+			silent := dialProxy(t, pipe, testProxy, nil)
+			defer func() { _ = silent.Close() }()
+		}
+		synctest.Wait()
+
+		requireClosedNow(t, dialProxy(t, pipe, testProxy, nil))
+	})
+}
+
+// Close closes the connections whose header is still being read and waits for their readers, but
+// leaves the ones already handed out open.
+func TestProxyProtocolCloseEndsPendingConnectionsOnly(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		pipe, listener := pipeProxyListener(loopbackProxies, maxPendingProxyConns)
+		client := dialProxy(t, pipe, testProxy, proxyHeaderBytes(t, 1))
+		defer func() { _ = client.Close() }()
+		conn, err := listener.Accept()
+		require.NoError(t, err)
+		defer func() { _ = conn.Close() }()
+		silent := dialProxy(t, pipe, testProxy, nil)
+		defer func() { _ = silent.Close() }()
+		synctest.Wait()
+
+		require.NoError(t, listener.Close())
+		requireClosedNow(t, silent)
+		go func() { _, _ = conn.Write([]byte("x")) }()
+		_, err = client.Read(make([]byte, 1))
+		require.NoError(t, err, "a connection already handed out stays open")
+		_, err = listener.Accept()
+		assert.ErrorIs(t, err, net.ErrClosed)
+	})
 }
 
 func TestTrustedProxyPolicy(t *testing.T) {
