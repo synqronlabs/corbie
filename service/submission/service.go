@@ -14,6 +14,7 @@ import (
 	"io"
 	"log/slog"
 	"net"
+	"net/netip"
 	"os"
 	"slices"
 	"strings"
@@ -83,6 +84,8 @@ type Service struct {
 	sourceAbuse        *sourceAbuseControls
 	reputationThrottle *reputationThrottle
 	tlsReloader        *tlsreload.Reloader
+	// trustedProxies are the proxies whose PROXY header names the client on the public listeners.
+	trustedProxies []netip.Prefix
 }
 
 // scratchSpace is the pod's scratch volume, and what it has room for.
@@ -325,6 +328,7 @@ func newService(p serviceParts) (*Service, error) {
 		logger:             logger,
 		server:             newServer(b, resolvedCfg, p.tlsConfig, logger),
 		https:              newHTTPSEndpoint(logger, resolvedCfg.Domain, p.tlsConfig),
+		trustedProxies:     resolvedCfg.ProxyProtocol.Proxies,
 		addr:               resolvedCfg.Addr,
 		domain:             resolvedCfg.Domain,
 		sourceAbuse:        p.sourceAbuse,
@@ -483,7 +487,7 @@ func (s *Service) ServeHTTPS(ctx context.Context, listener net.Listener) error {
 	}
 	smtpDone := make(chan error, 1)
 	go func() { smtpDone <- s.server.Serve(ctx, admission) }()
-	err := s.https.serve(ctx, listener)
+	err := s.https.serve(ctx, withProxyProtocol(listener, s.trustedProxies))
 	_ = s.https.pipe.Close()
 	// The in-memory listener ends by being closed; anything else is worth a line in the log.
 	if smtpErr := <-smtpDone; smtpErr != nil && !errors.Is(smtpErr, net.ErrClosed) && !errors.Is(smtpErr, ravenserver.ErrServerClosed) {
@@ -495,7 +499,7 @@ func (s *Service) ServeHTTPS(ctx context.Context, listener net.Listener) error {
 // Serve applies connection admission before handing accepted connections to Raven.
 func (s *Service) Serve(ctx context.Context, listener net.Listener) error {
 	admission := &sourceAdmissionListener{
-		Listener: listener,
+		Listener: withProxyProtocol(listener, s.trustedProxies),
 		ctx:      ctx,
 		controls: s.sourceAbuse,
 		logger:   s.logger,

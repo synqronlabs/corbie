@@ -6,6 +6,7 @@ package config
 import (
 	"context"
 	"fmt"
+	"net/netip"
 	"strings"
 )
 
@@ -21,6 +22,20 @@ type SMTPSubmission struct {
 	SourceAbuse        SMTPSubmissionSourceAbuse        `koanf:"source_abuse"`
 	ReputationThrottle SMTPSubmissionReputationThrottle `koanf:"reputation_throttle"`
 	HeaderFixups       SMTPSubmissionHeaderFixups       `koanf:"header_fixups"`
+	ProxyProtocol      SMTPSubmissionProxyProtocol      `koanf:"proxy_protocol"`
+}
+
+// SMTPSubmissionProxyProtocol turns on the PROXY protocol (v1 and v2) for the public submission
+// listeners, SMTP and HTTPS, behind a proxy that passes TLS through. When TrustedProxies is set, a
+// connection must come from one of them and open with a PROXY header, whose source address is then
+// the client's address everywhere: source admission, lockouts, the Received header, logs, and
+// telemetry. Any other connection is closed. Empty leaves the listeners as they are.
+type SMTPSubmissionProxyProtocol struct {
+	// TrustedProxies are the CIDRs of the proxies in front of the listeners.
+	TrustedProxies []string `koanf:"trusted_proxies"`
+
+	// Proxies is TrustedProxies parsed.
+	Proxies []netip.Prefix `koanf:"-"`
 }
 
 // SMTPSubmissionAuth is kept for backward compatibility with legacy local
@@ -146,7 +161,25 @@ func ResolveSMTPSubmission(cfg SMTPSubmission) (SMTPSubmission, error) {
 		return cfg, err
 	}
 	cfg.ReputationThrottle = throttle
+	proxyProtocol, err := ResolveSMTPSubmissionProxyProtocol(cfg.ProxyProtocol)
+	if err != nil {
+		return cfg, err
+	}
+	cfg.ProxyProtocol = proxyProtocol
 
+	return cfg, nil
+}
+
+// ResolveSMTPSubmissionProxyProtocol parses the trusted proxies of the PROXY protocol.
+func ResolveSMTPSubmissionProxyProtocol(cfg SMTPSubmissionProxyProtocol) (SMTPSubmissionProxyProtocol, error) {
+	cfg.Proxies = make([]netip.Prefix, 0, len(cfg.TrustedProxies))
+	for _, raw := range cfg.TrustedProxies {
+		prefix, err := netip.ParsePrefix(strings.TrimSpace(raw))
+		if err != nil {
+			return cfg, fmt.Errorf("smtp_submission.proxy_protocol.trusted_proxies: %q is not a CIDR: %w", raw, err)
+		}
+		cfg.Proxies = append(cfg.Proxies, prefix.Masked())
+	}
 	return cfg, nil
 }
 

@@ -430,6 +430,13 @@ type e2eServer struct {
 
 func startDevelopmentSubmission(t *testing.T, opts DevelopmentOptions, sourceAbuse *sourceAbuseControls) e2eServer {
 	t.Helper()
+	return startDevelopmentSubmissionBehindProxy(t, opts, sourceAbuse, nil)
+}
+
+// startDevelopmentSubmissionBehindProxy starts the development server with the PROXY protocol
+// trusted from trustedProxies; none leaves it off.
+func startDevelopmentSubmissionBehindProxy(t *testing.T, opts DevelopmentOptions, sourceAbuse *sourceAbuseControls, trustedProxies []string) e2eServer {
+	t.Helper()
 
 	resolved, err := ResolveDevelopmentOptions(opts)
 	require.NoError(t, err)
@@ -446,8 +453,11 @@ func startDevelopmentSubmission(t *testing.T, opts DevelopmentOptions, sourceAbu
 	egressPublisher, stored := testEgressPublisher(t, sink, queryStore)
 
 	service, err := newService(serviceParts{
-		logger:          slog.New(slog.DiscardHandler).With("component", "smtp_submission"),
-		listenerCfg:     config.SMTPSubmission{Domain: resolved.Domain, Addr: resolved.Addr},
+		logger: slog.New(slog.DiscardHandler).With("component", "smtp_submission"),
+		listenerCfg: config.SMTPSubmission{
+			Domain: resolved.Domain, Addr: resolved.Addr,
+			ProxyProtocol: config.SMTPSubmissionProxyProtocol{TrustedProxies: trustedProxies},
+		},
 		tlsConfig:       tlsConfig,
 		auth:            testAuthVerifier(t, queryStore),
 		scratch:         scratchSpace{dir: filepath.Join(resolved.OutputDir, "scratch")},
