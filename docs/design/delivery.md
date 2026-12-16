@@ -106,6 +106,11 @@ reports the HTTP client's address, so source admission, authentication, the rout
 every step below apply unchanged; the request is answered `202` only after the final `250`. A body
 that ends early abandons the session inside `DATA`, so nothing partial is accepted.
 
+Behind a proxy that passes TLS through, such as one that routes port 443 by SNI, both submission
+listeners can take the client's address from a PROXY protocol header instead
+(`smtp_submission.proxy_protocol`). Only the trusted proxies may connect then, and each connection
+must open with a header, so no client can name its own address to get past source limits.
+
 ## Accepting a message
 
 `mta` and `submission` accept in this order:

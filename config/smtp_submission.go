@@ -6,6 +6,7 @@ package config
 import (
 	"context"
 	"fmt"
+	"net/netip"
 	"strings"
 )
 
@@ -21,6 +22,20 @@ type SMTPSubmission struct {
 	SourceAbuse        SMTPSubmissionSourceAbuse        `koanf:"source_abuse"`
 	ReputationThrottle SMTPSubmissionReputationThrottle `koanf:"reputation_throttle"`
 	HeaderFixups       SMTPSubmissionHeaderFixups       `koanf:"header_fixups"`
+	ProxyProtocol      SMTPSubmissionProxyProtocol      `koanf:"proxy_protocol"`
+}
+
+// SMTPSubmissionProxyProtocol turns on the PROXY protocol (v1 and v2) for the public submission
+// listeners, SMTP and HTTPS, behind a proxy that passes TLS through. When TrustedProxies is set, a
+// connection must come from one of them and open with a PROXY header, whose source address is then
+// the client's address everywhere: source admission, lockouts, the Received header, logs, and
+// telemetry. Any other connection is closed. Empty leaves the listeners as they are.
+type SMTPSubmissionProxyProtocol struct {
+	// TrustedProxies are the CIDRs of the proxies in front of the listeners.
+	TrustedProxies []string `koanf:"trusted_proxies"`
+
+	// Proxies is TrustedProxies parsed.
+	Proxies []netip.Prefix `koanf:"-"`
 }
 
 // SMTPSubmissionAuth is kept for backward compatibility with legacy local
@@ -146,8 +161,43 @@ func ResolveSMTPSubmission(cfg SMTPSubmission) (SMTPSubmission, error) {
 		return cfg, err
 	}
 	cfg.ReputationThrottle = throttle
+	proxyProtocol, err := ResolveSMTPSubmissionProxyProtocol(cfg.ProxyProtocol)
+	if err != nil {
+		return cfg, err
+	}
+	cfg.ProxyProtocol = proxyProtocol
 
 	return cfg, nil
+}
+
+// ResolveSMTPSubmissionProxyProtocol parses the trusted proxies of the PROXY protocol.
+func ResolveSMTPSubmissionProxyProtocol(cfg SMTPSubmissionProxyProtocol) (SMTPSubmissionProxyProtocol, error) {
+	cfg.Proxies = make([]netip.Prefix, 0, len(cfg.TrustedProxies))
+	for _, raw := range cfg.TrustedProxies {
+		prefix, err := netip.ParsePrefix(strings.TrimSpace(raw))
+		if err != nil {
+			return cfg, fmt.Errorf("smtp_submission.proxy_protocol.trusted_proxies: %q is not a CIDR: %w", raw, err)
+		}
+		prefix, err = unmapPrefix(prefix)
+		if err != nil {
+			return cfg, fmt.Errorf("smtp_submission.proxy_protocol.trusted_proxies: %q: %w", raw, err)
+		}
+		cfg.Proxies = append(cfg.Proxies, prefix.Masked())
+	}
+	return cfg, nil
+}
+
+// unmapPrefix writes an IPv4-mapped IPv6 prefix (::ffff:a.b.c.d/n) as the IPv4 prefix it covers,
+// since a proxy's address is compared in its IPv4 form. A prefix wider than the mapped range
+// mixes IPv4 and IPv6 and is refused.
+func unmapPrefix(prefix netip.Prefix) (netip.Prefix, error) {
+	if !prefix.Addr().Is4In6() {
+		return prefix, nil
+	}
+	if prefix.Bits() < 96 {
+		return prefix, fmt.Errorf("an IPv4-mapped prefix must be /96 or longer; write it as an IPv4 CIDR")
+	}
+	return netip.PrefixFrom(prefix.Addr().Unmap(), prefix.Bits()-96), nil
 }
 
 // ResolveSMTPSubmissionSourceAbuse normalizes and validates public submission

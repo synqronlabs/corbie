@@ -5,6 +5,7 @@ package config
 
 import (
 	"context"
+	"net/netip"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -117,4 +118,42 @@ func TestResolveSMTPSubmissionSourceAbuseRejectsInvalidConfig(t *testing.T) {
 			assert.ErrorContains(t, err, tt.wantErr)
 		})
 	}
+}
+
+func TestResolveSMTPSubmissionProxyProtocolParsesTrustedProxies(t *testing.T) {
+	resolved, err := ResolveSMTPSubmission(SMTPSubmission{
+		Domain:        "submission.example.test",
+		ProxyProtocol: SMTPSubmissionProxyProtocol{TrustedProxies: []string{" 10.42.1.7/16 ", "2001:db8::/32"}},
+	})
+	require.NoError(t, err)
+	assert.Equal(t, []netip.Prefix{netip.MustParsePrefix("10.42.0.0/16"), netip.MustParsePrefix("2001:db8::/32")}, resolved.ProxyProtocol.Proxies)
+
+	resolved, err = ResolveSMTPSubmission(SMTPSubmission{Domain: "submission.example.test"})
+	require.NoError(t, err)
+	assert.Empty(t, resolved.ProxyProtocol.Proxies)
+}
+
+func TestResolveSMTPSubmissionProxyProtocolRejectsAddressWithoutPrefix(t *testing.T) {
+	for _, raw := range []string{"10.42.0.1", "proxy.example.test", ""} {
+		_, err := ResolveSMTPSubmission(SMTPSubmission{
+			Domain:        "submission.example.test",
+			ProxyProtocol: SMTPSubmissionProxyProtocol{TrustedProxies: []string{raw}},
+		})
+		require.ErrorContains(t, err, "smtp_submission.proxy_protocol.trusted_proxies", raw)
+	}
+}
+
+func TestResolveSMTPSubmissionProxyProtocolUnmapsIPv4MappedPrefixes(t *testing.T) {
+	resolved, err := ResolveSMTPSubmission(SMTPSubmission{
+		Domain:        "submission.example.test",
+		ProxyProtocol: SMTPSubmissionProxyProtocol{TrustedProxies: []string{"::ffff:127.0.0.0/104", "::ffff:10.42.0.7/128"}},
+	})
+	require.NoError(t, err)
+	assert.Equal(t, []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8"), netip.MustParsePrefix("10.42.0.7/32")}, resolved.ProxyProtocol.Proxies)
+
+	_, err = ResolveSMTPSubmission(SMTPSubmission{
+		Domain:        "submission.example.test",
+		ProxyProtocol: SMTPSubmissionProxyProtocol{TrustedProxies: []string{"::ffff:0:0/80"}},
+	})
+	require.ErrorContains(t, err, "/96 or longer")
 }
