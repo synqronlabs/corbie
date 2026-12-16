@@ -11,19 +11,19 @@ The first-party [Corbie provider](https://registry.terraform.io/providers/synqro
 
 - Terraform 1.0+ or OpenTofu 1.6+.
 - A Corbie workspace slug, such as `acme-prod`.
-- A [workspace API token](../concepts/identity/api-tokens-and-scopes.md) with the scopes for the resources you manage, such as `domains.write`, `listeners.write`, and `rules.write`; add `credentials.write` when resources store integration secrets. Create one in the dashboard or with `POST /v1/tenants/{slug}/api-tokens`.
+- A [workspace API token](../concepts/identity/api-tokens-and-scopes.md) with the scopes for the resources you manage. For the example below, grant `domains.read`, `domains.write`, `domains.delete`, `listeners.read`, `listeners.write`, `listeners.delete`, `rules.read`, `rules.write`, and `rules.publish`—publishing and removing a routing script uses `rules.publish`. Add `credentials.write` when resources store integration secrets. Create the token in the dashboard or with `POST /v1/tenants/{slug}/api-tokens`.
 
-Use a workspace API token, not a listener credential. When you configure the provider token in HCL, it is stored in Terraform state; prefer `CORBIE_API_TOKEN` and protect your state.
+Use a workspace API token, not a listener credential. When you configure the provider token in HCL, it is stored in Terraform state; prefer supplying it from the environment and protect your state.
 
 ## Configure the provider
 
-Declare the provider and pass the workspace API token and workspace slug through variables, or set `CORBIE_API_TOKEN` and `CORBIE_WORKSPACE` in the environment. For an installation whose Control Plane API is not at the default address, set `base_url` or `CORBIE_BASE_URL`.
+The provider reads the workspace API token and workspace slug from its `token` and `workspace` attributes, or from `CORBIE_API_TOKEN` and `CORBIE_WORKSPACE` when those attributes are omitted. The example below declares input variables; supply their values through `TF_VAR_corbie_token` and `TF_VAR_corbie_workspace` rather than committing a token. To use `CORBIE_API_TOKEN` and `CORBIE_WORKSPACE` directly instead, remove the two variable blocks and the `token` and `workspace` arguments from the provider block. For an installation whose Control Plane API is not at the default address, set `base_url` or `CORBIE_BASE_URL`.
 
 ```hcl title="versions.tf"
 terraform {
   required_providers {
     corbie = {
-      source = "synqronlabs/corbie"
+      source = "registry.terraform.io/synqronlabs/corbie"
     }
   }
 }
@@ -80,7 +80,9 @@ Run `terraform init`, `terraform plan`, and `terraform apply` (or the equivalent
 
 ## Publish DNS records
 
-The provider manages the Corbie side of domain, inbound-route, and forwarding configuration. DNS publication and ownership verification stay outside Terraform's reconciliation loop: `corbie_domain`, `corbie_inbound_route`, and `corbie_smtp_forward_destination` report their verification state and required DNS records as computed attributes, such as `required_customer_records`. Publish those records with your DNS provider or its Terraform provider, then refresh the Corbie resource to observe verification. See [Outbound DNS & CNAME Delegation](../concepts/domains/outbound-dns.md) for the records a sending domain needs.
+The provider manages the Corbie side of domain, inbound-route, and forwarding configuration. DNS publication and ownership verification stay outside Terraform's reconciliation loop: `corbie_domain` and `corbie_inbound_route` report their verification state and required DNS records as computed attributes, such as `required_customer_records`. Publish those records with your DNS provider or its Terraform provider, then refresh the Corbie resource to observe verification. Before you publish an inbound route's MX record, give Corbie's MX record the highest priority for the domain (the lowest preference number; 10 is suggested), and do not keep another MX record for that domain with a lower number—Corbie does not set or verify MX priority. See [Outbound DNS & CNAME Delegation](../concepts/domains/outbound-dns.md) for a sending domain's records and [Inbound Routes](../concepts/domains/inbound-routes.md) for the MX requirement.
+
+`corbie_smtp_forward_destination` does not verify through DNS. Corbie emails a confirmation token to the destination address, and the recipient must confirm it before a routing script can use the destination.
 
 ## Resources and data sources
 

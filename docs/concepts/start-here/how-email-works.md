@@ -51,7 +51,7 @@ Configuring the system and moving mail use different credentials:
 
 | Plane | Credential | Created in | Authorizes |
 | --- | --- | --- | --- |
-| **Control plane** | Workspace API token, sent as `Authorization: Bearer <token>` | The dashboard's **API tokens** page, or `POST /v1/tenants/{slug}/api-tokens`; a token's scopes must be among those of the member who creates it | The Control Plane API, admin SDKs, and Terraform/OpenTofu provider: domains, listeners, routing scripts, suppressions, and analytics. |
+| **Control plane** | Workspace API token, sent as `Authorization: Bearer <token>` | The dashboard's **API tokens** page, or `POST /v1/tenants/{slug}/api-tokens`; a token's scopes must be among those of the member who creates it | The Control Plane API and admin SDKs: domains, listeners, routing scripts, suppressions, and analytics. The Terraform/OpenTofu provider manages workspace configuration such as domains, listeners, sending-domain policies, and routing scripts. |
 | **Runtime (one listener)** | Listener credential (`username` + `secret`) | The Control Plane API or dashboard, scoped to a single listener | SMTP submission on that listener and its Client Notification Stream. |
 
 A workspace API token can mint listener credentials but cannot send mail; a listener credential can send mail but cannot manage the workspace. See [API Tokens & Scopes](../identity/api-tokens-and-scopes.md).
