@@ -260,11 +260,15 @@ ScriptFault:
 ScriptHTTPCall:
   type: object
   additionalProperties: false
-  required: [endpoint, status, duration_ms, request_bytes, response_bytes]
+  required: [endpoint, status, duration_ms, timeout_ms, request_bytes, response_bytes]
   properties:
     endpoint: { type: string }
     status: { type: integer, format: int32 }
     duration_ms: { type: integer, format: int64 }
+    timeout_ms:
+      type: integer
+      format: int64
+      description: The timeout actually applied to the call, after the 800 ms maximum and the remaining transaction budget.
     request_bytes: { type: integer, format: int32 }
     response_bytes: { type: integer, format: int32 }
     error: { type: string }

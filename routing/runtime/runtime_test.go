@@ -208,10 +208,13 @@ func TestRoutingDecisionProtoCarriesFaultsAndSkips(t *testing.T) {
 		DefaultApplied: true,
 		Fault:          &policy.Fault{Reason: "runtime_error", Message: "boom", Line: 4},
 		Skipped:        []policy.SkippedIntent{{Intent: policy.Intent{Kind: policy.KindForwardSMTP, Ref: "gone"}, Reason: "destination unverified"}},
+		HTTPCalls:      []policy.HTTPCallRecord{{Endpoint: "hook", Status: 200, DurationMS: 12, TimeoutMS: 800}},
 	}, events.TerminalActionType_TERMINAL_ACTION_TYPE_DROP)
 	assert.True(t, decision.GetUsedListenerDefault())
 	assert.Equal(t, "runtime_error", decision.GetFault().GetReason())
 	assert.EqualValues(t, 4, decision.GetFault().GetLine())
 	require.Len(t, decision.GetSkipped(), 1)
 	assert.Equal(t, "gone", decision.GetSkipped()[0].GetIntent().GetRef())
+	require.Len(t, decision.GetHttpCalls(), 1)
+	assert.EqualValues(t, 800, decision.GetHttpCalls()[0].GetTimeoutMs())
 }

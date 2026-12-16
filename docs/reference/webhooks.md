@@ -68,7 +68,7 @@ Published to `tenant.<tenant_id>.listener.<listener_id>.events.accepted`:
 | `skipped` | `object[]?` | Side effects that failed an execution-time check: `{ intent, reason }`. |
 | `log` | `string[]` | The script's `corbie.log` lines (up to 8 of 256 bytes, line breaks escaped). |
 | `fault` | `object?` | `{ reason, message, line? }` when the script faulted. `reason` is `runtime_error`, `deadline_exceeded`, `memory_exhausted`, `invalid_effect`, `routing_budget_exhausted`, or `quarantined`. |
-| `http_calls` | `object[]?` | One entry per `corbie.http` call: `{ endpoint, status, duration_ms, request_bytes, response_bytes, error?, cached? }`. `cached` is `true` when an identical call for another recipient of the same message already reached your endpoint, so it was not called again. Bodies are never recorded. |
+| `http_calls` | `object[]?` | One entry per `corbie.http` call: `{ endpoint, status, duration_ms, timeout_ms, request_bytes, response_bytes, error?, cached? }`. `timeout_ms` is the timeout actually applied after the 800 ms maximum and the remaining transaction budget. `cached` is `true` when an identical call for another recipient of the same message reused the earlier result, so it was not called again. Bodies are never recorded. |
 
 ## 2. Egress attempt payloads (`attempt`)
 

@@ -361,7 +361,7 @@ func TestHTTPDecisionPoint(t *testing.T) {
 	source := `
 local deps = { endpoint = { "risk-check" } }
 function handle(mail, corbie)
-  local r = corbie.http{ ref = "risk-check", body = corbie.json:encode{ from = mail.envelope.mail_from }, timeout_ms = 900 }
+  local r = corbie.http{ ref = "risk-check", body = corbie.json:encode{ from = mail.envelope.mail_from }, timeout_ms = tonumber("900") }
   if r.error ~= nil or r.status ~= 200 then
     return corbie.defer{ text = "risk service unavailable" }
   end
@@ -493,9 +493,9 @@ end`
 
 // Every recipient sees the same answer, so a failed call is shared too, and a
 // later recipient does not spend its budget waiting on a failing endpoint. A
-// call refused locally for lack of budget reaches no endpoint and is not
-// cached.
-func TestHTTPCacheSharesFailuresButNotLocalRefusals(t *testing.T) {
+// call refused before the HTTP caller for lack of budget reaches no endpoint
+// and is not cached.
+func TestHTTPCacheSharesFailuresButNotExhaustedBudget(t *testing.T) {
 	engine := newEngine(t)
 	evaluator := NewEvaluator(engine)
 	source := `
@@ -533,6 +533,98 @@ end`
 	}
 	if _, ok := fresh.get(httpRequestKey(revision.ID, HTTPRequest{Endpoint: "classifier", Method: "POST", Body: []byte("same")})); ok {
 		t.Fatal("a call refused for lack of budget must not be cached")
+	}
+}
+
+// Local caller refusals are results too: the first recipient's answer is
+// cached so every recipient of the same message sees it, including an
+// endpoint unavailable, an open circuit, a concurrency cap, an invalid method,
+// or an invalid header.
+func TestHTTPCacheCachesCallerRefusals(t *testing.T) {
+	engine := newEngine(t)
+	evaluator := NewEvaluator(engine)
+	source := `
+local deps = { endpoint = { "classifier" } }
+function handle(mail, corbie)
+  local r = corbie.http{ ref = "classifier", body = "same" }
+  if r.error ~= nil then
+    return corbie.defer{ text = r.error }
+  end
+end`
+	revision := publish(t, engine, source, mailfacts.ListenerMTA)
+	refusals := []struct {
+		name string
+		err  string
+	}{
+		{"unavailable", HTTPErrorEndpointUnavailable},
+		{"circuit", HTTPErrorCircuitOpen},
+		{"concurrency", HTTPErrorConcurrencyLimit},
+		{"method", `method "CONNECT" is not allowed`},
+		{"header", `request header "Host" is not settable`},
+	}
+	for _, tc := range refusals {
+		t.Run(tc.name, func(t *testing.T) {
+			caller := &stubHTTP{response: HTTPResponse{Err: tc.err}}
+			cache := NewHTTPCache()
+			for i := range 2 {
+				outcome, err := evaluator.Evaluate(context.Background(), revision, Input{Facts: mtaFacts(), HTTP: caller, HTTPCache: cache})
+				if err != nil || outcome.Terminal.Kind != KindDefer || outcome.Terminal.Text != tc.err {
+					t.Fatalf("outcome = %+v, %v", outcome, err)
+				}
+				if outcome.HTTPCalls[0].Cached != (i == 1) {
+					t.Fatalf("cached = %v on call %d, want refusal shared", outcome.HTTPCalls[0].Cached, i)
+				}
+			}
+			if len(caller.requests) != 1 {
+				t.Fatalf("endpoint calls = %d, want the refusal shared", len(caller.requests))
+			}
+		})
+	}
+}
+
+// The audit record reports the timeout actually used after the 800 ms cap and
+// the remaining transaction budget.
+func TestHTTPCallRecordReportsTheTimeoutUsed(t *testing.T) {
+	engine := newEngine(t)
+	source := `
+local deps = { endpoint = { "classifier" } }
+function handle(mail, corbie)
+  local r = corbie.http{ ref = "classifier", body = "same" }
+end`
+	revision := publish(t, engine, source, mailfacts.ListenerMTA)
+	caller := &stubHTTP{response: HTTPResponse{Status: 200}}
+	outcome, err := NewEvaluator(engine).Evaluate(context.Background(), revision, Input{Facts: mtaFacts(), HTTP: caller})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(caller.requests) != 1 || caller.requests[0].Timeout != DefaultHTTPTimeout {
+		t.Fatalf("default request = %+v, want timeout %s", caller.requests, DefaultHTTPTimeout)
+	}
+	if outcome.HTTPCalls[0].TimeoutMS != DefaultHTTPTimeout.Milliseconds() {
+		t.Fatalf("timeout_ms = %d, want %d", outcome.HTTPCalls[0].TimeoutMS, DefaultHTTPTimeout.Milliseconds())
+	}
+
+	clampedSource := strings.Replace(source, `ref = "classifier", body`, `ref = "classifier", timeout_ms = tonumber("2000"), body`, 1)
+	clampedRevision := publish(t, engine, clampedSource, mailfacts.ListenerMTA)
+	clampedCaller := &stubHTTP{response: HTTPResponse{Status: 200}}
+	outcome, err = NewEvaluator(engine).Evaluate(context.Background(), clampedRevision, Input{Facts: mtaFacts(), HTTP: clampedCaller})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if clampedCaller.requests[0].Timeout != MaxHTTPTimeout || outcome.HTTPCalls[0].TimeoutMS != MaxHTTPTimeout.Milliseconds() {
+		t.Fatalf("clamped request = %+v, trace timeout_ms = %d, want %d", clampedCaller.requests[0], outcome.HTTPCalls[0].TimeoutMS, MaxHTTPTimeout.Milliseconds())
+	}
+
+	budgetCaller := &stubHTTP{response: HTTPResponse{Status: 200}}
+	h := &host{
+		deps: Dependencies{Names: map[DepKind][]string{DepEndpoint: {"classifier"}}}, http: budgetCaller,
+		budget: time.Now().Add(150 * time.Millisecond), httpCache: NewHTTPCache(), revisionID: uuid.New(),
+	}
+	if _, err := h.callHTTP(context.Background(), []any{map[string]any{"ref": "classifier", "timeout_ms": int64(800)}}); err != nil {
+		t.Fatal(err)
+	}
+	if budgetCaller.requests[0].Timeout > 150*time.Millisecond || h.httpCalls[0].TimeoutMS != budgetCaller.requests[0].Timeout.Milliseconds() {
+		t.Fatalf("budget-limited request timeout = %s, trace timeout_ms = %d", budgetCaller.requests[0].Timeout, h.httpCalls[0].TimeoutMS)
 	}
 }
 

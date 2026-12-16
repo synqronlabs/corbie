@@ -140,6 +140,18 @@ func TestUnavailableEndpointAndMethod(t *testing.T) {
 	}
 }
 
+// Invalid request header values come from message data, so they are an
+// r.error value the script branches on, never a fault.
+func TestInvalidRequestHeaderIsAResponseError(t *testing.T) {
+	client := New(Options{Resolver: staticResolver{err: errors.New("inactive")}})
+	req := request()
+	req.Headers = map[string]string{"X-Trace": "bad\r\nInjected: 1"}
+	response := client.Caller(uuid.New(), uuid.New(), uuid.New()).Call(context.Background(), req)
+	if response.Err == "" || response.Status != 0 || !strings.Contains(response.Err, "line breaks") {
+		t.Fatalf("response = %+v, want a header validation error", response)
+	}
+}
+
 // A credentialed endpoint is a third-party API (for example a hosted
 // classifier): the call carries the stored credential and the script's
 // headers, and nothing that identifies or signs for Corbie.

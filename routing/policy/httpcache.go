@@ -22,10 +22,12 @@ import (
 //
 // Entries are keyed by revision and the full request (method, endpoint,
 // headers, query, and body), so different listeners or revisions never share
-// a response. Only calls that reached the endpoint are cached, including
-// transport errors and timeouts, so every recipient sees the same answer; a
-// call refused locally (an exhausted invocation budget) is not. A cache lives
-// for one transaction; create it with NewHTTPCache.
+// a response. Every result the HTTP caller returns is cached, including
+// transport errors, timeouts, and local refusals such as an invalid method or
+// header, an unavailable endpoint, an open circuit, or the concurrency limit,
+// so every recipient sees the same answer. Only a call refused before reaching
+// the caller because the invocation budget is exhausted is not cached. A cache
+// lives for one transaction; create it with NewHTTPCache.
 type HTTPCache struct {
 	mu      sync.Mutex
 	entries map[httpCacheKey]HTTPResponse

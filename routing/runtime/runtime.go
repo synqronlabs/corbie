@@ -330,6 +330,7 @@ func RoutingDecisionProto(outcome *policy.Outcome, terminal events.TerminalActio
 	for _, call := range outcome.HTTPCalls {
 		decision.HttpCalls = append(decision.HttpCalls, &events.RoutingHTTPCall{
 			Endpoint: call.Endpoint, Status: int32(call.Status), DurationMs: call.DurationMS, // #nosec G115 -- HTTP status
+			TimeoutMs:    call.TimeoutMS,
 			RequestBytes: int32(call.RequestBytes), ResponseBytes: int32(call.ResponseBytes), Error: call.Error, // #nosec G115 -- bounded by the 64 KiB caps
 			Cached: call.Cached,
 		})

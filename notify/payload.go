@@ -97,6 +97,7 @@ type RoutingHTTP struct {
 	Endpoint      string `json:"endpoint"`
 	Status        int32  `json:"status"`
 	DurationMS    int64  `json:"duration_ms"`
+	TimeoutMS     int64  `json:"timeout_ms"`
 	RequestBytes  int32  `json:"request_bytes"`
 	ResponseBytes int32  `json:"response_bytes"`
 	Error         string `json:"error,omitempty"`
@@ -127,6 +128,7 @@ func RoutingDecisionPayload(decision *events.RoutingDecision) RoutingDecision {
 	for _, call := range decision.GetHttpCalls() {
 		out.HTTPCalls = append(out.HTTPCalls, RoutingHTTP{
 			Endpoint: call.GetEndpoint(), Status: call.GetStatus(), DurationMS: call.GetDurationMs(),
+			TimeoutMS:    call.GetTimeoutMs(),
 			RequestBytes: call.GetRequestBytes(), ResponseBytes: call.GetResponseBytes(), Error: call.GetError(),
 			Cached: call.GetCached(),
 		})

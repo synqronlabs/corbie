@@ -318,6 +318,9 @@ func checkEffects(tokens []token, listenerType string, deps Dependencies, report
 		if strings.HasPrefix(effect, "header.") {
 			checkHeaderArgument(effect, args, report)
 		}
+		if effect == "http" {
+			checkHTTPArguments(args, report)
+		}
 	}
 }
 

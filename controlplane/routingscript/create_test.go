@@ -94,6 +94,29 @@ func TestCreatePrunesBeyondTheRetentionCap(t *testing.T) {
 	assert.EqualValues(t, 3, q.pruned.KeepCount)
 }
 
+func TestCreateStoresALiteralOversizedHTTPTimeoutAsInvalid(t *testing.T) {
+	engine := newEngine(t)
+	listener := testListener(mailfacts.ListenerMTA)
+	q := &fakeQueries{
+		reloaded: listener,
+		quotas:   db.GetEffectiveTenantQuotasRow{MaxScriptSourceBytes: -1, MaxScriptRevisionsPerListener: -1},
+		next:     1,
+		fakeResolverQueries: fakeResolverQueries{
+			endpoint: db.WebhookEndpoint{WebhookRef: "hook", IsActive: true},
+		},
+	}
+	source := `local deps = { endpoint = { "hook" } }
+function handle(mail, corbie)
+  corbie.http{ ref = "hook", timeout_ms = 900 }
+end`
+
+	_, err := createInTx(context.Background(), q, draft{engine: engine, tenantID: listener.TenantID, listener: listener, source: source})
+	require.NoError(t, err)
+	require.NotNil(t, q.created)
+	assert.Nil(t, q.created.Bytecode, "an oversized literal timeout makes the draft unpublishable")
+	assert.Contains(t, string(q.created.Validation), "maximum is 800")
+}
+
 // The save resolves every declared dependency and stores the manifest with the revision.
 func TestCreateResolvesAndStoresTheManifest(t *testing.T) {
 	engine := newEngine(t)

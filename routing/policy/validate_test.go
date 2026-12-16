@@ -64,6 +64,40 @@ func TestValidateDiagnosticsCarryPositions(t *testing.T) {
 	}
 }
 
+func TestValidateRefusesALiteralHTTPTimeoutAboveTheMaximum(t *testing.T) {
+	source := "local deps = { endpoint = { 'hook' } }\nfunction handle(mail, corbie)\n  corbie.http{ ref = 'hook', timeout_ms = 900 }\nend"
+	report := validateSource(t, source, mailfacts.ListenerMTA, stubResolver{})
+	if report.Valid() || report.Bytecode != nil {
+		t.Fatalf("report is valid; want a timeout diagnostic: %+v", report.Diagnostics)
+	}
+	requireDiagnostic(t, report, "timeout_ms is 900", 3)
+
+	atLimit := strings.Replace(source, "900", "800", 1)
+	valid := validateSource(t, atLimit, mailfacts.ListenerMTA, stubResolver{})
+	if !valid.Valid() {
+		t.Fatalf("timeout_ms = 800 diagnostics: %+v", valid.Diagnostics)
+	}
+
+	computed := strings.Replace(source, "timeout_ms = 900", `timeout_ms = tonumber("900")`, 1)
+	computedReport := validateSource(t, computed, mailfacts.ListenerMTA, stubResolver{})
+	if !computedReport.Valid() {
+		t.Fatalf("computed timeout_ms diagnostics: %+v", computedReport.Diagnostics)
+	}
+}
+
+func requireDiagnostic(t *testing.T, report *Report, contains string, line int) {
+	t.Helper()
+	for _, diagnostic := range report.Diagnostics {
+		if diagnostic.Severity == SeverityError && strings.Contains(diagnostic.Message, contains) {
+			if diagnostic.Line != line {
+				t.Fatalf("diagnostic %+v at line %d, want %d", diagnostic, diagnostic.Line, line)
+			}
+			return
+		}
+	}
+	t.Fatalf("diagnostics %+v do not contain %q", report.Diagnostics, contains)
+}
+
 func TestValidateWarnsOnUnboundedLoop(t *testing.T) {
 	report := validateSource(t, "function handle(mail, corbie)\n  while true do\n    corbie.log('x')\n  end\nend", mailfacts.ListenerMTA, nil)
 	if !report.Valid() || len(report.Diagnostics) != 1 || report.Diagnostics[0].Severity != SeverityWarning || report.Diagnostics[0].Line != 2 {

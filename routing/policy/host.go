@@ -75,6 +75,7 @@ type HTTPCallRecord struct {
 	Endpoint      string `json:"endpoint"`
 	Status        int    `json:"status"`
 	DurationMS    int64  `json:"duration_ms"`
+	TimeoutMS     int64  `json:"timeout_ms"`
 	RequestBytes  int    `json:"request_bytes"`
 	ResponseBytes int    `json:"response_bytes"`
 	Error         string `json:"error,omitempty"`
@@ -297,6 +298,7 @@ func (h *host) callHTTP(ctx context.Context, args []any) (any, error) {
 	record := HTTPCallRecord{
 		Endpoint:      request.Endpoint,
 		RequestBytes:  len(request.Body),
+		TimeoutMS:     max(request.Timeout, 0).Milliseconds(),
 		Cached:        cached,
 		Status:        response.Status,
 		ResponseBytes: len(response.Body),
@@ -384,10 +386,10 @@ func (h *host) httpResponse(ctx context.Context, request HTTPRequest) (HTTPRespo
 		return cached, true
 	}
 	if request.Timeout <= 0 {
-		return HTTPResponse{Err: "invocation budget exhausted"}, false
+		return HTTPResponse{Err: HTTPErrorBudgetExhausted}, false
 	}
 	if h.http == nil {
-		return HTTPResponse{Err: "http is unavailable"}, false
+		return HTTPResponse{Err: HTTPErrorUnavailable}, false
 	}
 	response := h.http.Call(ctx, request)
 	h.httpCache.put(cacheKey, response)

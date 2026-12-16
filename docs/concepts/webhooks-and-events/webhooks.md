@@ -35,7 +35,7 @@ Each `corbie.http` call is one request, made while the SMTP client waits. Unless
 | `X-Corbie-Listener` | `01958f30-...` | The listener whose script made the call. Not signed. |
 | `X-Corbie-Revision` | `01958f31-...` | The script revision that made the call. Not signed. |
 
-Answer within the script's `timeout_ms` (100 ms by default, at most 800 ms). Corbie reads at most 64 KiB of the response and parses it as JSON when it can. A per-endpoint circuit breaker stops calling an endpoint that keeps failing, so the script's `error` branch runs at once instead of waiting for a timeout on every message.
+The default method is `POST`. Answer within the script's `timeout_ms` (100 ms by default, at most 800 ms; a literal above 800 is refused when saving, publishing, or simulating). Corbie reads at most 64 KiB of the response, exposes only `content-type`, `retry-after`, and `x-*` response headers, and parses the body as JSON when it can. A per-endpoint circuit breaker stops calling an endpoint that keeps failing, so the script's `error` branch runs at once instead of waiting for a timeout on every message.
 
 ## Signature verification
 

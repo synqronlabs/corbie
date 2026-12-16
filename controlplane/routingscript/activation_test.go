@@ -128,6 +128,27 @@ func TestPublishRefusesAnInvalidDependency(t *testing.T) {
 	assert.Empty(t, q.order)
 }
 
+func TestPublishRefusesAnOldRevisionWithOversizedLiteralTimeout(t *testing.T) {
+	engine := newEngine(t)
+	listener := testListener(mailfacts.ListenerMTA)
+	source := `local deps = { endpoint = { "hook" } }
+function handle(mail, corbie)
+  corbie.http{ ref = "hook", timeout_ms = 900 }
+end`
+	manifest := policy.Dependencies{Names: map[policy.DepKind][]string{policy.DepEndpoint: {"hook"}}}
+	target := storedRevision(t, listener, 2, statusDraft, source, []byte{1}, manifest)
+	q := activationQueries(t, listener, target, target)
+	q.endpoint = db.WebhookEndpoint{WebhookRef: "hook", IsActive: true}
+
+	_, err := activateInTx(context.Background(), q, (&auditLog{}).recorder(), activation{
+		engine: engine, tenantID: listener.TenantID, listener: listener, revision: 2,
+		action: actionPublish, publishedBy: "user-1", actor: activationActor(),
+	})
+	require.ErrorIs(t, err, ErrDependenciesInvalid)
+	assert.Contains(t, err.Error(), "maximum is 800")
+	assert.Empty(t, q.order)
+}
+
 func TestPublishRefusesARevisionWithoutBytecode(t *testing.T) {
 	listener := testListener(mailfacts.ListenerMTA)
 	target := storedRevision(t, listener, 2, statusDraft, "source", nil, policy.Dependencies{})
