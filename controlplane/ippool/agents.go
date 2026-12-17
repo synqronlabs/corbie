@@ -318,15 +318,12 @@ func (s *AgentService) reportAddresses(ctx context.Context, agentID uuid.UUID, a
 		if err != nil {
 			return err
 		}
-		if address.FCRDNSIndeterminate {
+		failed := !address.FCRDNSOK && !address.FCRDNSIndeterminate
+		if address.FCRDNSIndeterminate || (failed && !s.pauseFailedRecheck(ctx, existing)) {
 			keepRecordedCheck(&params, existing)
 		}
-		reported, err := s.store.ReportIPAddress(ctx, params)
-		if err != nil {
+		if _, err := s.store.ReportIPAddress(ctx, params); err != nil {
 			return fmt.Errorf("ippool: record reported address %s: %w", address.PublicIP, err)
-		}
-		if !address.FCRDNSOK && !address.FCRDNSIndeterminate {
-			s.pauseFailedRecheck(ctx, reported)
 		}
 	}
 	return nil
@@ -378,11 +375,14 @@ func (s *AgentService) publishAfterReport(ctx context.Context, agent db.EdgeAgen
 	return nil
 }
 
-// pauseFailedRecheck pauses an active address whose PTR no longer resolves back to it. The update
-// can fail when the pool would lose its last active address; that is logged for an operator.
-func (s *AgentService) pauseFailedRecheck(ctx context.Context, address db.IpAddress) {
-	if address.Status != addressStatusActive {
-		return
+// pauseFailedRecheck pauses an active address whose PTR no longer resolves back to it, before the
+// failed check is recorded: an active address must keep a PTR hostname and a check time, so the
+// report could not clear them while it stays active. It reports whether the failed check may be
+// recorded. The update can fail, for example when the pool would lose its last active address; that
+// is logged for an operator, and the address keeps its recorded check.
+func (s *AgentService) pauseFailedRecheck(ctx context.Context, address *db.IpAddress) bool {
+	if address == nil || address.Status != addressStatusActive {
+		return true
 	}
 	reason := fcrDNSRecheckPauseReason
 	_, err := s.store.UpdateIPAddressStatus(ctx, db.UpdateIPAddressStatusParams{
@@ -390,7 +390,9 @@ func (s *AgentService) pauseFailedRecheck(ctx context.Context, address db.IpAddr
 	})
 	if err != nil {
 		s.log(ctx).ErrorContext(ctx, "pause an address whose FCrDNS recheck failed", "ip_address_id", address.ID, "err", err)
+		return false
 	}
+	return true
 }
 
 // ReportConsumerName is the control plane's durable consumer of EDGE_REPORTS.
