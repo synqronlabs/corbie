@@ -5,6 +5,7 @@ package routingscript
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"uuid"
@@ -90,28 +91,103 @@ func TestExportRendersTheResolvedManifest(t *testing.T) {
 	assert.Equal(t, []string{"hub"}, export.Dependencies.Names[policy.DepRelay])
 }
 
+func bodyAccessService(q *fakeQueries) *Service {
+	return &Service{store: &fakeStore{}, tx: &routingScriptTx{q: q}}
+}
+
 func TestBodyAccessIsMTAOnly(t *testing.T) {
 	listener := testListener(mailfacts.ListenerSubmission)
-	store := &fakeStore{listener: listener}
-	svc := &Service{store: store}
+	q := &fakeQueries{reloaded: listener}
+	svc := bodyAccessService(q)
 
 	_, err := svc.SetBodyAccess(context.Background(), testTenant(), listener.ID, true)
 	require.ErrorIs(t, err, ErrBodyAccessNotMTA)
-	assert.Nil(t, store.bodyAccess, "a refused change must not write")
+	assert.Equal(t, 1, q.lockCalls)
+	assert.Nil(t, q.bodyAccess, "a refused change must not write")
 }
 
 func TestBodyAccessUpdatesAnMTAListener(t *testing.T) {
 	listener := testListener(mailfacts.ListenerMTA)
 	updated := listener
 	updated.ScriptBodyAccess = true
-	store := &fakeStore{listener: listener, updated: updated}
-	svc := &Service{store: store}
+	q := &fakeQueries{reloaded: listener, bodyAccessRow: updated}
+	svc := bodyAccessService(q)
 
 	script, err := svc.SetBodyAccess(context.Background(), testTenant(), listener.ID, true)
 	require.NoError(t, err)
-	require.NotNil(t, store.bodyAccess)
-	assert.True(t, store.bodyAccess.ScriptBodyAccess)
+	require.NotNil(t, q.bodyAccess)
+	assert.True(t, q.bodyAccess.ScriptBodyAccess)
 	assert.True(t, script.Listener.ScriptBodyAccess)
+	assert.Equal(t, 1, q.lockCalls)
+	assert.Equal(t, []string{"lock", "body_access"}, q.transactionLog)
+}
+
+func TestBodyAccessRefusesDisablingWhileTheLiveScriptUsesBody(t *testing.T) {
+	listener := testListener(mailfacts.ListenerMTA)
+	listener.ScriptBodyAccess = true
+	revision := storedRevision(t, listener, 2, statusPublished, "function handle(mail, corbie) local t = mail.body:text(8) end", []byte{1}, policy.Dependencies{})
+	listener.ActiveScriptRevisionID = &revision.ID
+	q := &fakeQueries{reloaded: listener, active: revision}
+	svc := bodyAccessService(q)
+
+	_, err := svc.SetBodyAccess(context.Background(), testTenant(), listener.ID, false)
+	require.ErrorIs(t, err, ErrBodyAccessInUse)
+	assert.Equal(t, 1, q.lockCalls)
+	assert.Equal(t, []string{"lock", "active"}, q.transactionLog, "the live revision is read under the listener lock")
+	assert.Nil(t, q.bodyAccess, "a refused change must not write")
+}
+
+func TestBodyAccessCanBeDisabledWithoutABodyScript(t *testing.T) {
+	listener := testListener(mailfacts.ListenerMTA)
+	listener.ScriptBodyAccess = true
+	revision := storedRevision(t, listener, 2, statusPublished, "function handle(mail, corbie) end", []byte{1}, policy.Dependencies{})
+	listener.ActiveScriptRevisionID = &revision.ID
+	updated := listener
+	updated.ScriptBodyAccess = false
+	q := &fakeQueries{reloaded: listener, active: revision, bodyAccessRow: updated}
+	svc := bodyAccessService(q)
+
+	script, err := svc.SetBodyAccess(context.Background(), testTenant(), listener.ID, false)
+	require.NoError(t, err)
+	require.NotNil(t, q.bodyAccess)
+	assert.False(t, q.bodyAccess.ScriptBodyAccess)
+	assert.False(t, script.Listener.ScriptBodyAccess)
+	assert.Equal(t, []string{"lock", "active", "body_access", "active"}, q.transactionLog)
+}
+
+func TestBodyAccessLockFailureDoesNotWrite(t *testing.T) {
+	listener := testListener(mailfacts.ListenerMTA)
+	lockErr := errors.New("lock timed out")
+	q := &fakeQueries{reloaded: listener, lockErr: lockErr}
+	svc := bodyAccessService(q)
+
+	_, err := svc.SetBodyAccess(context.Background(), testTenant(), listener.ID, true)
+	require.ErrorIs(t, err, lockErr)
+	assert.Contains(t, err.Error(), "lock listener")
+	assert.Nil(t, q.bodyAccess)
+}
+
+func TestBodyAccessMissingListenerIsNotFound(t *testing.T) {
+	q := &fakeQueries{lockErr: errNoRows}
+	svc := bodyAccessService(q)
+
+	_, err := svc.SetBodyAccess(context.Background(), testTenant(), uuid.New(), true)
+	require.ErrorIs(t, err, ErrListenerNotFound)
+	assert.Nil(t, q.bodyAccess)
+	assert.Equal(t, 1, q.lockCalls)
+}
+
+func TestBodyAccessTransactionFailureDoesNotLockOrWrite(t *testing.T) {
+	beginErr := errors.New("begin failed")
+	q := &fakeQueries{}
+	tx := &routingScriptTx{q: q, err: beginErr}
+	svc := &Service{store: &fakeStore{}, tx: tx}
+
+	_, err := svc.SetBodyAccess(context.Background(), testTenant(), uuid.New(), true)
+	require.ErrorIs(t, err, beginErr)
+	assert.Equal(t, 1, tx.calls)
+	assert.Equal(t, 0, q.lockCalls)
+	assert.Nil(t, q.bodyAccess)
 }
 
 func TestRevisionsRejectsAnUnknownListener(t *testing.T) {

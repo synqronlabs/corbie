@@ -89,7 +89,7 @@ ListenerScript:
     listener_type: { $ref: "./listeners.yaml#/ListenerType" }
     body_access:
       type: boolean
-      description: MTA only. When true, mail.body:text() reads the spooled text/plain part.
+      description: MTA only. When true, the mail.body methods read the spooled message. A script that uses mail.body cannot be published or simulated while this is false, and it cannot be turned off while the live script uses mail.body.
     published: { $ref: "#/ScriptRevision" }
 
 CreateScriptRevisionRequest:

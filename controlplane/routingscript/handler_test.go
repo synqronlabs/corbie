@@ -58,7 +58,10 @@ func TestGetListenerScriptHandlerRendersThePublishedRevision(t *testing.T) {
 
 func TestBodyAccessHandlerMapsTheListenerTypeRefusal(t *testing.T) {
 	listener := testListener(mailfacts.ListenerSubmission)
-	handler := testHandler(t, &Service{store: &fakeStore{listener: listener}})
+	handler := testHandler(t, &Service{
+		store: &fakeStore{listener: listener},
+		tx:    &routingScriptTx{q: &fakeQueries{reloaded: listener}},
+	})
 
 	res, err := handler.UpdateListenerScriptBodyAccess(tenantContext(t),
 		&gen.UpdateListenerScriptBodyAccessRequest{Enabled: true},

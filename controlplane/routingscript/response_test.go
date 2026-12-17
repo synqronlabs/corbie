@@ -123,4 +123,12 @@ func TestErrorsMapToProblems(t *testing.T) {
 	bodyAccess, ok := api.Fail[gen.UpdateListenerScriptBodyAccessRes](ctx, problems, ErrBodyAccessNotMTA).(*gen.UnprocessableContentHeaders)
 	require.True(t, ok)
 	assert.Equal(t, "validation_failed", bodyAccess.Response.Code)
+
+	bodyRequired, ok := api.Fail[gen.PublishListenerScriptRevisionRes](ctx, problems, ErrBodyAccessRequired).(*gen.UnprocessableContentHeaders)
+	require.True(t, ok)
+	assert.Equal(t, "validation_failed", bodyRequired.Response.Code)
+
+	bodyInUse, ok := api.Fail[gen.UpdateListenerScriptBodyAccessRes](ctx, problems, ErrBodyAccessInUse).(*gen.ConflictHeaders)
+	require.True(t, ok)
+	assert.Equal(t, "script_body_access_in_use", bodyInUse.Response.Code)
 }

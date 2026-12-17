@@ -273,11 +273,11 @@ func (f *Facts) lookupBody(path string) (any, bool) {
 		if err != nil || maxBytes < 1 || maxBytes > MaxBodyTextBytes {
 			return nil, false
 		}
-		text, ok := f.Content.Text(maxBytes)
+		text, truncated, ok := f.Content.Text(maxBytes)
 		if !ok {
 			return nil, false
 		}
-		return text, true
+		return map[string]any{"text": text, "truncated": truncated}, true
 	}
 	switch path {
 	case "body.attachments":

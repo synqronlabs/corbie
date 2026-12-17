@@ -329,7 +329,11 @@ local function build_body()
       error("mail.body:text expects an integer max_bytes between 1 and 65536", 2)
     end
     local encoded = H.get("body.text:" .. max_bytes)
-    return encoded and decode(encoded)
+    if encoded == nil then
+      return nil
+    end
+    local value = decode(encoded)
+    return value.text, value.truncated
   end
   -- Attachments and links come from one bounded walk of the message, made on
   -- first use; repeated calls in one invocation reuse the decoded result.

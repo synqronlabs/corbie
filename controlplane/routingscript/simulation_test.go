@@ -32,8 +32,9 @@ func TestSimulationFactsSynthesizeContent(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, facts.Content)
 
-	text, ok := facts.Content.Text(100)
+	text, truncated, ok := facts.Content.Text(100)
 	require.True(t, ok)
+	assert.False(t, truncated)
 	assert.Equal(t, "Hi\nbank.example.com", text)
 	require.Len(t, facts.Content.Attachments().Items, 1)
 	assert.Equal(t, "application/pdf", facts.Content.Attachments().Items[0].ContentType)
@@ -196,6 +197,27 @@ end`
 	_, err := svc.Simulate(context.Background(), testTenant(), listener.ID, 1, SimulationInput{})
 	require.ErrorIs(t, err, ErrNotSimulatable)
 	assert.Contains(t, err.Error(), "maximum is 800")
+}
+
+func TestSimulateRefusesBodyScriptWithoutBodyAccess(t *testing.T) {
+	engine := newEngine(t)
+	listener := testListener(mailfacts.ListenerMTA)
+	source := "function handle(mail, corbie)\n  local text = mail.body:text(16)\nend"
+	report, err := policy.Validate(context.Background(), engine, source, listener.ListenerType, nil)
+	require.NoError(t, err)
+	require.True(t, report.Valid(), "diagnostics: %+v", report.Diagnostics)
+	row := storedRevision(t, listener, 1, statusDraft, source, report.Bytecode, report.Dependencies)
+	svc := &Service{store: &fakeStore{listener: listener, revision: row}, engine: engine}
+
+	_, err = svc.Simulate(context.Background(), testTenant(), listener.ID, 1, SimulationInput{})
+	require.ErrorIs(t, err, ErrBodyAccessRequired)
+
+	listener.ScriptBodyAccess = true
+	svc = &Service{store: &fakeStore{listener: listener, revision: row}, engine: engine}
+	_, err = svc.Simulate(context.Background(), testTenant(), listener.ID, 1, SimulationInput{
+		Fixture: SimulationFixture{BodyText: "hello"},
+	})
+	require.NoError(t, err)
 }
 
 func TestSimulateRefusesAnInvalidFixture(t *testing.T) {

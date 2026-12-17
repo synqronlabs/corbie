@@ -15,6 +15,68 @@ import (
 	"github.com/synqronlabs/raven/mail"
 )
 
+func TestTextReportsTruncationFromTheRequestedLimit(t *testing.T) {
+	content := ContentFromParts("hello world", "", nil)
+
+	text, truncated, ok := content.Text(5)
+	require.True(t, ok)
+	assert.Equal(t, "hello", text)
+	assert.True(t, truncated)
+
+	text, truncated, ok = content.Text(11)
+	require.True(t, ok)
+	assert.Equal(t, "hello world", text)
+	assert.False(t, truncated)
+}
+
+func TestTextReportsTruncationPastTheBodyReadCaps(t *testing.T) {
+	plain := ContentFromParts(strings.Repeat("a", MaxBodyTextBytes+5), "", nil)
+	text, truncated, ok := plain.Text(MaxBodyTextBytes)
+	require.True(t, ok)
+	assert.Len(t, text, MaxBodyTextBytes)
+	assert.True(t, truncated)
+
+	html := strings.Repeat("<p>padding</p>", maxHTMLBytes/14+1) + "<p>late</p>"
+	path := writeBody(t, "--b\nContent-Type: text/html\n\n"+html+"\n--b--\n")
+	fromFile := ContentFromFile(multipartHeaders("b"), func() (io.ReadCloser, error) { return os.Open(path) })
+	_, truncated, ok = fromFile.Text(MaxBodyTextBytes)
+	require.True(t, ok)
+	assert.True(t, truncated)
+}
+
+func TestTextReportsTruncationFromTheHTMLExtractionLimit(t *testing.T) {
+	body := "<p>" + strings.Repeat("a", MaxBodyTextBytes) + "</p><p>more</p>"
+	content := ContentFromParts("", body, nil)
+	text, truncated, ok := content.Text(MaxBodyTextBytes)
+	require.True(t, ok)
+	assert.Len(t, text, MaxBodyTextBytes)
+	assert.True(t, truncated)
+}
+
+func TestTextDoesNotReportTruncationForCompleteHTMLAtTheLimit(t *testing.T) {
+	exact := strings.Repeat("a", MaxBodyTextBytes)
+	documents := map[string]string{
+		"plain":           exact,
+		"wrapped":         "<html><body><p>" + exact + "</p></body></html>",
+		"trailing blocks": exact + "<p></p><br>",
+	}
+	for name, document := range documents {
+		t.Run(name, func(t *testing.T) {
+			text, truncated, ok := ContentFromParts("", document, nil).Text(MaxBodyTextBytes)
+			require.True(t, ok)
+			assert.Len(t, text, MaxBodyTextBytes)
+			assert.False(t, truncated)
+		})
+	}
+}
+
+func TestLookupExposesTextTruncationFact(t *testing.T) {
+	facts := &Facts{Content: ContentFromParts("hello", "", nil)}
+	value, ok := facts.Lookup("body.text:3")
+	require.True(t, ok)
+	assert.Equal(t, map[string]any{"text": "hel", "truncated": true}, value)
+}
+
 func attachmentMessage(t *testing.T, count int) Content {
 	t.Helper()
 	var body strings.Builder

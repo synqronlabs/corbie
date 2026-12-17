@@ -29,7 +29,7 @@ const (
 	MaxLinkHosts = 32
 	// MaxLinkMismatches caps the mismatched links mail.body:links() reports.
 	MaxLinkMismatches = 16
-	// MaxURLBytes is the longest URL reported; longer ones are skipped.
+	// MaxURLBytes is the longest URL reported; longer ones are omitted without setting truncation.
 	MaxURLBytes = 2048
 	// maxHTMLBytes caps the HTML part read for text and links.
 	maxHTMLBytes = 256 * 1024
@@ -84,9 +84,11 @@ type Links struct {
 // script that never reads content costs nothing.
 type Content interface {
 	// Text returns at most maxBytes of the first text/plain part, or of the
-	// text extracted from the first text/html part when there is none. ok is
-	// false when the message has neither.
-	Text(maxBytes int) (text string, ok bool)
+	// text extracted from the first text/html part when there is none.
+	// truncated reports that more text exists beyond maxBytes, the 64 KiB text
+	// or extracted-HTML limit, the 256 KiB HTML read limit, or an incomplete
+	// MIME walk. ok is false when the message has neither.
+	Text(maxBytes int) (text string, truncated bool, ok bool)
 	// Attachments lists the message's attachment parts, at most
 	// MaxAttachments, with their count and a truncation signal.
 	Attachments() AttachmentList
@@ -120,7 +122,7 @@ type staticContent struct {
 }
 
 // Text returns the leading text of the already-decoded parts.
-func (c *staticContent) Text(maxBytes int) (string, bool) { return c.parts.text(maxBytes) }
+func (c *staticContent) Text(maxBytes int) (string, bool, bool) { return c.parts.text(maxBytes) }
 
 // Attachments lists the attachments the caller supplied.
 func (c *staticContent) Attachments() AttachmentList { return c.parts.attachmentList() }
@@ -142,7 +144,7 @@ type spoolContent struct {
 
 // Text stops at the first text/plain part, so the common case reads only the
 // start of the body; it walks further only to find an HTML fallback.
-func (c *spoolContent) Text(maxBytes int) (string, bool) {
+func (c *spoolContent) Text(maxBytes int) (string, bool, bool) {
 	c.textOnce.Do(func() { c.text = walkBody(c.headers, c.open, false) })
 	return c.text.text(maxBytes)
 }
@@ -190,21 +192,26 @@ func (p walkedParts) attachmentList() AttachmentList {
 	}
 }
 
-func (p walkedParts) text(maxBytes int) (string, bool) {
+func (p walkedParts) text(maxBytes int) (string, bool, bool) {
 	text := p.plain
+	truncated := p.textCut || p.walkIncomplete
 	if !p.plainFound {
 		if !p.htmlFound {
-			return "", false
+			return "", false, false
 		}
-		text = htmlText(p.html)
+		var extractedTruncated bool
+		text, extractedTruncated = htmlTextWithTruncation(p.html)
+		truncated = truncated || extractedTruncated
 	}
 	if len(text) > MaxBodyTextBytes {
 		text = text[:MaxBodyTextBytes]
+		truncated = true
 	}
 	if len(text) > maxBytes {
 		text = text[:maxBytes]
+		truncated = true
 	}
-	return strings.ToValidUTF8(text, ""), true
+	return strings.ToValidUTF8(text, ""), truncated, true
 }
 
 var errWalkDone = errors.New("body walk done")
@@ -316,42 +323,86 @@ func readBounded(body io.Reader, limit int) ([]byte, bool, error) {
 // like a browser, reads as raw text to the end) is reported rather than
 // dropped, so markup cannot hide a body from a classifier.
 func htmlText(document string) string {
+	text, _ := htmlTextWithTruncation(document)
+	return text
+}
+
+// htmlTextWithTruncation extracts htmlText up to MaxBodyTextBytes and reports
+// whether readable text remains after that extraction limit. Trailing block
+// newlines and whitespace are trimmed before deciding.
+func htmlTextWithTruncation(document string) (string, bool) {
 	var out strings.Builder
 	tokenizer := html.NewTokenizer(strings.NewReader(document))
 	skipping := false
-	for out.Len() < MaxBodyTextBytes {
+	for {
+		if out.Len() >= MaxBodyTextBytes {
+			text := strings.TrimSpace(out.String())
+			return text, len(text) > MaxBodyTextBytes || hasReadableHTMLText(tokenizer, skipping)
+		}
+		tokenType := tokenizer.Next()
+		if tokenType == html.ErrorToken {
+			text := strings.TrimSpace(out.String())
+			return text, len(text) > MaxBodyTextBytes
+		}
+		skipping = appendHTMLToken(&out, tokenizer, tokenType, skipping)
+	}
+}
+
+// appendHTMLToken renders one token into out and returns the updated raw-text skip state.
+func appendHTMLToken(out *strings.Builder, tokenizer *html.Tokenizer, tokenType html.TokenType, skipping bool) bool {
+	switch tokenType {
+	case html.StartTagToken:
+		name, _ := tokenizer.TagName()
+		tag := atom.Lookup(name)
+		skipping = rawTextElements[tag]
+		if blockElements[tag] {
+			out.WriteByte('\n')
+		}
+	case html.SelfClosingTagToken:
+		name, _ := tokenizer.TagName()
+		if blockElements[atom.Lookup(name)] {
+			out.WriteByte('\n')
+		}
+	case html.EndTagToken:
+		name, _ := tokenizer.TagName()
+		tag := atom.Lookup(name)
+		if rawTextElements[tag] {
+			skipping = false
+		}
+		if blockElements[tag] {
+			out.WriteByte('\n')
+		}
+	case html.TextToken:
+		if !skipping {
+			writeCollapsed(out, string(tokenizer.Text()))
+		}
+	case html.ErrorToken, html.CommentToken, html.DoctypeToken:
+	}
+	return skipping
+}
+
+// hasReadableHTMLText reports whether the rest of the token stream has a
+// non-whitespace text node outside a skipped raw-text element.
+func hasReadableHTMLText(tokenizer *html.Tokenizer, skipping bool) bool {
+	for {
 		switch tokenizer.Next() {
 		case html.ErrorToken:
-			return strings.TrimSpace(out.String())
+			return false
 		case html.StartTagToken:
 			name, _ := tokenizer.TagName()
-			tag := atom.Lookup(name)
-			skipping = rawTextElements[tag]
-			if blockElements[tag] {
-				out.WriteByte('\n')
-			}
-		case html.SelfClosingTagToken:
-			name, _ := tokenizer.TagName()
-			if blockElements[atom.Lookup(name)] {
-				out.WriteByte('\n')
-			}
+			skipping = rawTextElements[atom.Lookup(name)]
 		case html.EndTagToken:
 			name, _ := tokenizer.TagName()
-			tag := atom.Lookup(name)
-			if rawTextElements[tag] {
+			if rawTextElements[atom.Lookup(name)] {
 				skipping = false
 			}
-			if blockElements[tag] {
-				out.WriteByte('\n')
-			}
 		case html.TextToken:
-			if !skipping {
-				writeCollapsed(&out, string(tokenizer.Text()))
+			if !skipping && strings.TrimSpace(string(tokenizer.Text())) != "" {
+				return true
 			}
-		case html.CommentToken, html.DoctypeToken:
+		case html.SelfClosingTagToken, html.CommentToken, html.DoctypeToken:
 		}
 	}
-	return strings.TrimSpace(out.String())
 }
 
 // rawTextElements hold no readable text.

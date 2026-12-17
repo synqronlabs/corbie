@@ -93,6 +93,13 @@ func (s *Service) Simulate(ctx context.Context, t tenant.Tenant, listenerID uuid
 	if !report.Valid() {
 		return nil, fmt.Errorf("%w: %s", ErrNotSimulatable, firstDiagnostic(report.Diagnostics))
 	}
+	usesBody, err := policy.UsesBody(row.Source)
+	if err != nil {
+		return nil, fmt.Errorf("routingscript: inspect revision source: %w", err)
+	}
+	if usesBody && !listener.ScriptBodyAccess {
+		return nil, ErrBodyAccessRequired
+	}
 	dependencies, err := decodeDependencies(row.Dependencies)
 	if err != nil {
 		return nil, err

@@ -234,7 +234,7 @@ listenerScriptBodyAccess:
     operationId: updateListenerScriptBodyAccess
     summary: Update routing script body access
     description: >-
-      Opts an MTA listener in or out of mail.body:text(), a capped text/plain read of the spooled message. Submission listeners cannot enable it.
+      Opts an MTA listener in or out of the mail.body methods, the capped reads of the spooled message. Submission listeners cannot enable it, a script that uses mail.body cannot be published or simulated while it is off, and it cannot be turned off while the live script uses mail.body.
     x-tenant-bound: true
     x-required-scopes: [listeners.write]
     requestBody: {required: true, content: {application/json: {schema: {$ref: "../components/schemas/routing-scripts.yaml#/UpdateListenerScriptBodyAccessRequest"}}}}
