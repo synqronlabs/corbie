@@ -33,8 +33,10 @@ Each event a [webhook subscription](../concepts/webhooks-and-events/client-notif
 | `Content-Type` | `application/json`. |
 | `X-Corbie-Event` | The event type: `accepted`, `attempt`, or `fault` today. Ignore types you do not recognise. Not signed. |
 | `X-Corbie-Listener` | UUID of the listener the event belongs to. Not signed. |
-| `X-Corbie-Webhook-ID` | The event's ID, the same on every retry. Signed. |
+| `X-Corbie-Webhook-ID` | The event's ID, the same on every retry. Covered by the signature; in credential mode it is sent unsigned (authenticated by the stored credential over TLS). |
 | `X-Corbie-Timestamp`, `X-Corbie-Signature-Kid`, `X-Corbie-Signature` | As for `corbie.http`, computed over the same six components. Absent when the endpoint has a stored credential, which is sent instead. |
+
+When the endpoint has a stored credential, `X-Corbie-Timestamp`, `X-Corbie-Signature-Kid`, and `X-Corbie-Signature` are omitted and the credential header is sent instead. `X-Corbie-Event`, `X-Corbie-Listener`, and `X-Corbie-Webhook-ID` are still sent so a receiver can identify and deduplicate deliveries, but they are **not signed**: the delivery is authenticated by the stored credential over TLS. This differs deliberately from `corbie.http`, which omits every `X-Corbie-` header in credential mode because it calls a third-party API; subscriptions keep these headers because duplicate retry detection matters more for event deliveries. A receiver that needs cryptographic proof of origin and integrity should use signing instead of a stored credential.
 
 ## 1. Acceptance payload (`accepted`)
 

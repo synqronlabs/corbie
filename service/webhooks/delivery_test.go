@@ -86,6 +86,8 @@ func TestPostSendsTheCredentialInsteadOfASignature(t *testing.T) {
 	req := <-got
 	assert.Equal(t, "Bearer abc", req.header.Get("Authorization"))
 	assert.Equal(t, "task-1", req.header.Get(httpcall.RequestIDHeader))
+	assert.Equal(t, "accepted", req.header.Get(EventHeader))
+	assert.Equal(t, "listener-1", req.header.Get(httpcall.ListenerHeader))
 	assert.Empty(t, req.header.Get(httpcall.SignatureHeader))
 }
 
