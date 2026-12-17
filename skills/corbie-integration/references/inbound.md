@@ -13,53 +13,53 @@ Without a published routing script an MTA listener **accepts and drops every mes
 
 1. **Create the MTA listener** (use a transactional or marketing stream; `system` is reserved):
 
-```sh
-curl -sS -X POST "$CORBIE_API_URL/v1/tenants/$CORBIE_WORKSPACE/listeners" \
-  -H "Authorization: Bearer $CORBIE_API_TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{"display_name":"app-inbound","listener_type":"mta","stream_type":"transactional"}'
-```
+   ```sh
+   curl -sS -X POST "$CORBIE_API_URL/v1/tenants/$CORBIE_WORKSPACE/listeners" \
+     -H "Authorization: Bearer $CORBIE_API_TOKEN" \
+     -H "Content-Type: application/json" \
+     -d '{"display_name":"app-inbound","listener_type":"mta","stream_type":"transactional"}'
+   ```
 
-For MTA listeners `rspamd_scanning_enabled` defaults to true; scanning also requires the workspace to be allowed `mta_rspamd_scanning_enabled` (check `GET /v1/tenants/{slug}/quotas`). Toggle per listener with `PUT /v1/tenants/{slug}/listeners/{id}/rspamd-scanning {"enabled": true|false}`.
+   For MTA listeners `rspamd_scanning_enabled` defaults to true; scanning also requires the workspace to be allowed `mta_rspamd_scanning_enabled` (check `GET /v1/tenants/{slug}/quotas`). Toggle per listener with `PUT /v1/tenants/{slug}/listeners/{id}/rspamd-scanning {"enabled": true|false}`.
 
 2. **Write, simulate, and publish the routing script first.** A script that only feeds your app is:
 
-```lua
-function handle(mail, corbie)
-  return corbie.drop{ reason = "processed from the notification stream" }
-end
-```
+   ```lua
+   function handle(mail, corbie)
+     return corbie.drop{ reason = "processed from the notification stream" }
+   end
+   ```
 
-`corbie.drop` returns `250`, delivers nothing, and **still runs staged non-terminal effects**—so archive-then-drop works. `corbie.reject` and `corbie.defer` **discard** staged effects. Use `POST .../script/revisions`, `POST .../script/revisions/{rev}/simulate`, then `POST .../script/revisions/{rev}/publish`. If the script uses `mail.body` (`text()`, `attachments()`, or `links()`), first opt the MTA listener into body access with `PUT .../script/body-access {"enabled": true}`: publishing or simulating a script that references `mail.body` while access is off is refused (`422 validation_failed`), and turning access off while the live script references `mail.body` is refused (`409 script_body_access_in_use`). Submission listeners cannot enable it.
+   `corbie.drop` returns `250`, delivers nothing, and **still runs staged non-terminal effects**—so archive-then-drop works. `corbie.reject` and `corbie.defer` **discard** staged effects. Use `POST .../script/revisions`, `POST .../script/revisions/{rev}/simulate`, then `POST .../script/revisions/{rev}/publish`. If the script uses `mail.body` (`text()`, `attachments()`, or `links()`), first opt the MTA listener into body access with `PUT .../script/body-access {"enabled": true}`: publishing or simulating a script that references `mail.body` while access is off is refused (`422 validation_failed`), and turning access off while the live script references `mail.body` is refused (`409 script_body_access_in_use`). Submission listeners cannot enable it.
 
 3. **Create the Inbound Route.** Either bind an existing workspace domain or set `onboard_domain_if_missing: true` to register the domain and route in one request:
 
-```sh
-curl -sS -X POST "$CORBIE_API_URL/v1/tenants/$CORBIE_WORKSPACE/inbound-routes" \
-  -H "Authorization: Bearer $CORBIE_API_TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "domain_name": "inbound.acme.com",
-    "mta_listener_id": "'"$MTA_LISTENER_ID"'",
-    "onboard_domain_if_missing": true
-  }'
-```
+   ```sh
+   curl -sS -X POST "$CORBIE_API_URL/v1/tenants/$CORBIE_WORKSPACE/inbound-routes" \
+     -H "Authorization: Bearer $CORBIE_API_TOKEN" \
+     -H "Content-Type: application/json" \
+     -d '{
+       "domain_name": "inbound.acme.com",
+       "mta_listener_id": "'"$MTA_LISTENER_ID"'",
+       "onboard_domain_if_missing": true
+     }'
+   ```
 
-Publish the returned `required_customer_records`: a `TXT` ownership challenge and an `MX` record pointing at Corbie's inbound fleet (prefer priority `10`, and do not publish a competing lower-preference MX). A root domain already used for employee mail (Google Workspace/Microsoft 365) should keep its root MX; use a dedicated subdomain such as `inbound.acme.com`, `replies.acme.com`, or `parse.acme.com`. Corbie re-checks route DNS every 5 minutes and MTA servers cache routes for up to 5 seconds; while `pending` or `suspended`, Corbie rejects `RCPT TO` for the domain with a generic `550`. Once verified, mail enters the listener.
+   Publish the returned `required_customer_records`: a `TXT` ownership challenge and an `MX` record pointing at Corbie's inbound fleet (prefer priority `10`, and do not publish a competing lower-preference MX). A root domain already used for employee mail (Google Workspace/Microsoft 365) should keep its root MX; use a dedicated subdomain such as `inbound.acme.com`, `replies.acme.com`, or `parse.acme.com`. Corbie re-checks route DNS every 5 minutes and MTA servers cache routes for up to 5 seconds; while `pending` or `suspended`, Corbie rejects `RCPT TO` for the domain with a generic `550`. Once verified, mail enters the listener.
 
 4. **Connect your app.** To pull events, enable the listener's notification stream and mint a listener credential (on an MTA listener the credential is only used to read the stream; SMTP inbound is public):
 
-```sh
-curl -sS -X PUT "$CORBIE_API_URL/v1/tenants/$CORBIE_WORKSPACE/listeners/$MTA_LISTENER_ID/notifications" \
-  -H "Authorization: Bearer $CORBIE_API_TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{"enabled": true}'
+   ```sh
+   curl -sS -X PUT "$CORBIE_API_URL/v1/tenants/$CORBIE_WORKSPACE/listeners/$MTA_LISTENER_ID/notifications" \
+     -H "Authorization: Bearer $CORBIE_API_TOKEN" \
+     -H "Content-Type: application/json" \
+     -d '{"enabled": true}'
 
-curl -sS -X POST "$CORBIE_API_URL/v1/tenants/$CORBIE_WORKSPACE/listeners/$MTA_LISTENER_ID/credentials" \
-  -H "Authorization: Bearer $CORBIE_API_TOKEN"
-```
+   curl -sS -X POST "$CORBIE_API_URL/v1/tenants/$CORBIE_WORKSPACE/listeners/$MTA_LISTENER_ID/credentials" \
+     -H "Authorization: Bearer $CORBIE_API_TOKEN"
+   ```
 
-Alternatively, or in addition, subscribe a webhook endpoint to the listener's events (`accepted`, `attempt`, `fault`, or `["*"]`) — subscriptions work without enabling notifications. See [events.md](events.md) for both consumption paths.
+   Alternatively, or in addition, subscribe a webhook endpoint to the listener's events (`accepted`, `attempt`, `fault`, or `["*"]`) — subscriptions work without enabling notifications. See [events.md](events.md) for both consumption paths.
 
 ## Processing accepted mail in your app
 

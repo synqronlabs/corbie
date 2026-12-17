@@ -34,6 +34,16 @@ The first-party [Terraform and OpenTofu provider](https://registry.terraform.io/
 
 See [Manage workspace configuration with Terraform](guides/manage-workspace-with-terraform.md) for setup and examples, and the [provider documentation](https://registry.terraform.io/providers/synqronlabs/corbie/latest/docs) for every resource and data source.
 
+## Use with coding agents
+
+Install the Corbie integration skill in Claude Code, Codex, OpenCode, Cursor, or another Agent Skills client:
+
+```sh
+npx skills add synqronlabs/corbie --skill corbie-integration
+```
+
+Once deployed, `npx skills add corbie.sh --skill corbie-integration` installs the same skill from this site's well-known endpoint. The skill routes an agent to the right references for submission, inbound MTA listeners, Lua routing scripts, webhooks, and the Control Plane API; see [skills/corbie-integration/SKILL.md](../skills/corbie-integration/SKILL.md).
+
 ## Start here
 
 - [Why Corbie](concepts/start-here/why-corbie.md): See how protocol-native SMTP extensions, programmable routing scripts, and real-time event streaming set Corbie apart.
