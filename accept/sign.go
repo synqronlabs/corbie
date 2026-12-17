@@ -99,7 +99,7 @@ func NewMailSigner(cfg SignerConfig) (*MailSigner, error) {
 		return nil, err
 	}
 	failures, err := otel.Meter("corbie.sh/accept").Int64Counter(
-		"corbie.accept.dkim_sign_failures_total",
+		"corbie.accept.dkim_sign_failures",
 		otelmetric.WithDescription("Workspace DKIM signing failures by domain; repeated failures for one domain mean its key or Vault read is broken."),
 	)
 	if err != nil {
@@ -241,8 +241,9 @@ func (s *MailSigner) signDKIM(ctx context.Context, task *corbiev1.SmtpEgressTask
 			return
 		}
 		if s.signingFailures != nil {
+			// The domain stays out of the label: every customer domain would be its own series.
+			// The returned error names it for the log.
 			s.signingFailures.Add(ctx, 1, otelmetric.WithAttributes(
-				attribute.String("domain", domainName),
 				attribute.String("signing_policy", task.GetSigningPolicy().String()),
 			))
 		}

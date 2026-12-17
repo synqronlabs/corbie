@@ -91,7 +91,7 @@ func runEdge(ctx context.Context, env Env, args []string) error {
 		return err
 	}
 	if cfg.Telemetry.Enabled {
-		provider, err := telemetry.Init(ctx, edgeService, boot.Env, cfg.Telemetry.Endpoint)
+		provider, err := telemetry.Init(ctx, edgeService, boot.Env, cfg.Telemetry.Endpoint, telemetry.WithServiceVersion(Version()))
 		if err != nil {
 			return fmt.Errorf("init telemetry: %w", err)
 		}

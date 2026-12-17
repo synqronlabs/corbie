@@ -58,14 +58,14 @@ const (
 	// enforces on distinct recipients.
 	maxSubmissionRcptCommands = 4 * maxSubmissionRecipients
 	metricActiveSessions      = "corbie.smtp_submission.active_sessions"
-	metricCommandTotal        = "corbie.smtp_submission.command_total"
+	metricCommandTotal        = "corbie.smtp_submission.commands"
 	metricCommandDuration     = "corbie.smtp_submission.command_duration"
-	metricAuthFailures        = "corbie.smtp_submission.auth_failures_total"
-	metricAcceptedMessages    = "corbie.smtp_submission.accepted_messages_total"
+	metricAuthFailures        = "corbie.smtp_submission.auth_failures"
+	metricAcceptedMessages    = "corbie.smtp_submission.accepted_messages"
 	metricAcceptedMsgSize     = "corbie.smtp_submission.accepted_message_size"
 	metricRecipientCount      = "corbie.smtp_submission.recipient_count"
-	metricEgressTasks         = "corbie.smtp_submission.egress_tasks_total"
-	metricMessageOutcomes     = "corbie.smtp_submission.message_outcomes_total"
+	metricEgressTasks         = "corbie.smtp_submission.egress_tasks"
+	metricMessageOutcomes     = "corbie.smtp_submission.message_outcomes"
 )
 
 var (
@@ -1486,7 +1486,7 @@ func (s *session) finishCommand(ctx context.Context, span trace.Span, command st
 type metrics struct {
 	activeSessions      otelmetric.Int64UpDownCounter
 	commandTotal        otelmetric.Int64Counter
-	commandDuration     otelmetric.Int64Histogram
+	commandDuration     otelmetric.Float64Histogram
 	authFailures        otelmetric.Int64Counter
 	acceptedMessages    otelmetric.Int64Counter
 	acceptedMessageSize otelmetric.Int64Histogram
@@ -1512,10 +1512,11 @@ func newMetrics(meter otelmetric.Meter) (metrics, error) {
 		return metrics{}, fmt.Errorf("create command counter: %w", err)
 	}
 
-	commandDuration, err := meter.Int64Histogram(
+	commandDuration, err := meter.Float64Histogram(
 		metricCommandDuration,
-		otelmetric.WithDescription("SMTP submission command durations in milliseconds."),
-		otelmetric.WithUnit("ms"),
+		otelmetric.WithDescription("SMTP submission command durations in seconds."),
+		otelmetric.WithUnit("s"),
+		telemetry.FastDuration(),
 	)
 	if err != nil {
 		return metrics{}, fmt.Errorf("create command duration histogram: %w", err)
@@ -1555,6 +1556,7 @@ func addMessageMetrics(meter otelmetric.Meter, m *metrics) error {
 		metricAcceptedMsgSize,
 		otelmetric.WithDescription("Accepted SMTP submission message sizes in bytes."),
 		otelmetric.WithUnit("By"),
+		telemetry.Size(),
 	)
 	if err != nil {
 		return fmt.Errorf("create accepted message size histogram: %w", err)
@@ -1564,6 +1566,7 @@ func addMessageMetrics(meter otelmetric.Meter, m *metrics) error {
 		metricRecipientCount,
 		otelmetric.WithDescription("Recipient counts for accepted SMTP submission messages."),
 		otelmetric.WithUnit("{recipient}"),
+		telemetry.Count(),
 	)
 	if err != nil {
 		return fmt.Errorf("create recipient count histogram: %w", err)
@@ -1623,7 +1626,7 @@ func (m metrics) recordCommand(ctx context.Context, command string, duration tim
 		m.commandTotal.Add(ctx, 1, otelmetric.WithAttributes(attrs...))
 	}
 	if m.commandDuration != nil {
-		m.commandDuration.Record(ctx, duration.Milliseconds(), otelmetric.WithAttributes(attrs...))
+		m.commandDuration.Record(ctx, duration.Seconds(), otelmetric.WithAttributes(attrs...))
 	}
 }
 

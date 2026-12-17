@@ -451,13 +451,13 @@ func writeError(w http.ResponseWriter, status int, message string) {
 type rawMessageMetrics struct {
 	requests       otelmetric.Int64Counter
 	responseBytes  otelmetric.Int64Histogram
-	verifyDuration otelmetric.Int64Histogram
+	verifyDuration otelmetric.Float64Histogram
 	tokenFailures  otelmetric.Int64Counter
 }
 
 func newRawMessageMetrics(meter otelmetric.Meter) (rawMessageMetrics, error) {
 	requests, err := meter.Int64Counter(
-		"corbie.raw_message.requests_total",
+		"corbie.raw_message.requests",
 		otelmetric.WithDescription("Count of raw message HTTP requests by outcome and status."),
 	)
 	if err != nil {
@@ -466,21 +466,21 @@ func newRawMessageMetrics(meter otelmetric.Meter) (rawMessageMetrics, error) {
 	responseBytes, err := meter.Int64Histogram(
 		"corbie.raw_message.response_bytes",
 		otelmetric.WithDescription("Raw message response sizes in bytes."),
-		otelmetric.WithUnit("By"),
+		otelmetric.WithUnit("By"), telemetry.Size(),
 	)
 	if err != nil {
 		return rawMessageMetrics{}, fmt.Errorf("create raw message response bytes histogram: %w", err)
 	}
-	verifyDuration, err := meter.Int64Histogram(
+	verifyDuration, err := meter.Float64Histogram(
 		"corbie.raw_message.verify_duration",
-		otelmetric.WithDescription("Raw message file verification durations in milliseconds."),
-		otelmetric.WithUnit("ms"),
+		otelmetric.WithDescription("Raw message file verification durations in seconds."),
+		otelmetric.WithUnit("s"), telemetry.FastDuration(),
 	)
 	if err != nil {
 		return rawMessageMetrics{}, fmt.Errorf("create raw message verify duration histogram: %w", err)
 	}
 	tokenFailures, err := meter.Int64Counter(
-		"corbie.raw_message.token_failures_total",
+		"corbie.raw_message.token_failures",
 		otelmetric.WithDescription("Count of raw message JWT verification failures by reason."),
 	)
 	if err != nil {
@@ -510,7 +510,7 @@ func (m rawMessageMetrics) recordVerifyDuration(ctx context.Context, duration ti
 	if m.verifyDuration == nil {
 		return
 	}
-	m.verifyDuration.Record(ctx, duration.Milliseconds())
+	m.verifyDuration.Record(ctx, duration.Seconds())
 }
 
 func (m rawMessageMetrics) recordTokenFailure(ctx context.Context, reason string) {

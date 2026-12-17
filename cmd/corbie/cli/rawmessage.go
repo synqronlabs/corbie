@@ -88,7 +88,7 @@ func (a *rawMessageApp) connect(ctx context.Context, cfg *config.App, boot *conf
 	if cfg.RawMessage.Signing, err = config.ResolveHMACKeyRingSecrets(ctx, a.provider, rawMessageService, "raw_message.signing", cfg.RawMessage.Signing); err != nil {
 		return fmt.Errorf("resolve raw message signing secrets: %w", err)
 	}
-	if a.telemetry, err = telemetry.Init(ctx, rawMessageService, boot.Env, serviceOTLPEndpoint); err != nil {
+	if a.telemetry, err = telemetry.Init(ctx, rawMessageService, boot.Env, serviceOTLPEndpoint, telemetry.WithServiceVersion(Version())); err != nil {
 		return fmt.Errorf("init telemetry: %w", err)
 	}
 	if a.bus, err = bus.Connect(cfg.NATS.ConnectionConfig(cfg.Env)); err != nil {

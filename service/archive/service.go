@@ -1061,48 +1061,48 @@ func truncateStatusText(value string, limit int) string {
 
 type s3Metrics struct {
 	outcomes           otelmetric.Int64Counter
-	uploadLatency      otelmetric.Int64Histogram
-	retryDelay         otelmetric.Int64Histogram
-	processingDuration otelmetric.Int64Histogram
-	queueAge           otelmetric.Int64Histogram
+	uploadLatency      otelmetric.Float64Histogram
+	retryDelay         otelmetric.Float64Histogram
+	processingDuration otelmetric.Float64Histogram
+	queueAge           otelmetric.Float64Histogram
 }
 
 func newS3Metrics(meter otelmetric.Meter) (s3Metrics, error) {
 	outcomes, err := meter.Int64Counter(
-		"corbie.s3_egress.outcomes_total",
+		"corbie.s3_egress.outcomes",
 		otelmetric.WithDescription("Count of s3 egress delivery outcomes."),
 	)
 	if err != nil {
 		return s3Metrics{}, fmt.Errorf("create s3 outcome counter: %w", err)
 	}
-	uploadLatency, err := meter.Int64Histogram(
+	uploadLatency, err := meter.Float64Histogram(
 		"corbie.s3_egress.upload_duration",
-		otelmetric.WithDescription("S3 egress upload durations in milliseconds."),
-		otelmetric.WithUnit("ms"),
+		otelmetric.WithDescription("S3 egress upload durations in seconds."),
+		otelmetric.WithUnit("s"), telemetry.SlowDuration(),
 	)
 	if err != nil {
 		return s3Metrics{}, fmt.Errorf("create s3 upload duration histogram: %w", err)
 	}
-	retryDelay, err := meter.Int64Histogram(
+	retryDelay, err := meter.Float64Histogram(
 		"corbie.s3_egress.retry_delay",
-		otelmetric.WithDescription("S3 egress retry delays in milliseconds."),
-		otelmetric.WithUnit("ms"),
+		otelmetric.WithDescription("S3 egress retry delays in seconds."),
+		otelmetric.WithUnit("s"), telemetry.Age(),
 	)
 	if err != nil {
 		return s3Metrics{}, fmt.Errorf("create s3 retry delay histogram: %w", err)
 	}
-	processingDuration, err := meter.Int64Histogram(
+	processingDuration, err := meter.Float64Histogram(
 		"corbie.s3_egress.processing_duration",
-		otelmetric.WithDescription("S3 egress message processing duration in milliseconds."),
-		otelmetric.WithUnit("ms"),
+		otelmetric.WithDescription("S3 egress message processing duration in seconds."),
+		otelmetric.WithUnit("s"), telemetry.SlowDuration(),
 	)
 	if err != nil {
 		return s3Metrics{}, fmt.Errorf("create s3 processing duration histogram: %w", err)
 	}
-	queueAge, err := meter.Int64Histogram(
+	queueAge, err := meter.Float64Histogram(
 		"corbie.s3_egress.queue_age",
 		otelmetric.WithDescription("S3 egress task age when processing starts."),
-		otelmetric.WithUnit("ms"),
+		otelmetric.WithUnit("s"), telemetry.Age(),
 	)
 	if err != nil {
 		return s3Metrics{}, fmt.Errorf("create s3 queue age histogram: %w", err)
@@ -1124,19 +1124,19 @@ func (m s3Metrics) recordUploadDuration(ctx context.Context, duration time.Durat
 	if m.uploadLatency == nil {
 		return
 	}
-	m.uploadLatency.Record(ctx, duration.Milliseconds())
+	m.uploadLatency.Record(ctx, duration.Seconds())
 }
 
 func (m s3Metrics) recordRetryDelay(ctx context.Context, delay time.Duration) {
 	if m.retryDelay == nil {
 		return
 	}
-	m.retryDelay.Record(ctx, delay.Milliseconds())
+	m.retryDelay.Record(ctx, delay.Seconds())
 }
 
 func (m s3Metrics) recordProcessing(ctx context.Context, outcome string, duration time.Duration) {
 	if m.processingDuration != nil {
-		m.processingDuration.Record(ctx, duration.Milliseconds(), otelmetric.WithAttributes(attribute.String("outcome", outcome)))
+		m.processingDuration.Record(ctx, duration.Seconds(), otelmetric.WithAttributes(attribute.String("outcome", outcome)))
 	}
 }
 
@@ -1145,7 +1145,7 @@ func (m s3Metrics) recordQueueAge(ctx context.Context, acceptedAt time.Time) {
 		return
 	}
 	age := max(time.Since(acceptedAt), 0)
-	m.queueAge.Record(ctx, age.Milliseconds())
+	m.queueAge.Record(ctx, age.Seconds())
 }
 
 var _ ObjectWriter = AWSObjectWriter{}

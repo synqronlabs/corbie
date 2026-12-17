@@ -154,7 +154,7 @@ func (a *controlPlaneApp) connect(ctx context.Context, cfg *config.App, boot *co
 	if err != nil {
 		return fmt.Errorf("resolve etcd: %w", err)
 	}
-	if a.telemetry, err = telemetry.Init(ctx, controlPlaneService, boot.Env, serviceOTLPEndpoint); err != nil {
+	if a.telemetry, err = telemetry.Init(ctx, controlPlaneService, boot.Env, serviceOTLPEndpoint, telemetry.WithServiceVersion(Version())); err != nil {
 		return fmt.Errorf("init telemetry: %w", err)
 	}
 	if a.pool, err = postgres.New(ctx, cfg.DB); err != nil {

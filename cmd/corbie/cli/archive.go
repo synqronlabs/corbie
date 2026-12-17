@@ -92,7 +92,7 @@ func (a *archiveApp) connect(ctx context.Context, cfg *config.App, boot *config.
 	if err := resolveArchiveSecrets(ctx, a.provider, cfg); err != nil {
 		return err
 	}
-	if a.telemetry, err = telemetry.Init(ctx, archiveService, boot.Env, serviceOTLPEndpoint); err != nil {
+	if a.telemetry, err = telemetry.Init(ctx, archiveService, boot.Env, serviceOTLPEndpoint, telemetry.WithServiceVersion(Version())); err != nil {
 		return fmt.Errorf("init telemetry: %w", err)
 	}
 	if a.pool, err = postgres.New(ctx, cfg.DB); err != nil {

@@ -130,7 +130,7 @@ func (a *natscalloutApp) connect(ctx context.Context, cfg *config.App, boot *con
 		return err
 	}
 	var err error
-	if a.telemetry, err = telemetry.Init(ctx, natscalloutService, boot.Env, serviceOTLPEndpoint); err != nil {
+	if a.telemetry, err = telemetry.Init(ctx, natscalloutService, boot.Env, serviceOTLPEndpoint, telemetry.WithServiceVersion(Version())); err != nil {
 		return fmt.Errorf("init telemetry: %w", err)
 	}
 	if a.pool, err = postgres.New(ctx, cfg.DB); err != nil {

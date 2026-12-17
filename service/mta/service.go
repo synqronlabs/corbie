@@ -51,16 +51,16 @@ const (
 	instrumentationName         = "corbie.sh/service/mta"
 	deliveryByMinSeconds        = 300
 	metricActiveSessions        = "corbie.smtp_mta.active_sessions"
-	metricCommandTotal          = "corbie.smtp_mta.command_total"
+	metricCommandTotal          = "corbie.smtp_mta.commands"
 	metricCommandDuration       = "corbie.smtp_mta.command_duration"
-	metricAcceptedMessages      = "corbie.smtp_mta.accepted_messages_total"
+	metricAcceptedMessages      = "corbie.smtp_mta.accepted_messages"
 	metricAcceptedMsgSize       = "corbie.smtp_mta.accepted_message_size"
 	metricRecipientCount        = "corbie.smtp_mta.recipient_count"
 	metricContextCount          = "corbie.smtp_mta.context_count"
-	metricEgressTasks           = "corbie.smtp_mta.egress_tasks_total"
-	metricContextOutcomes       = "corbie.smtp_mta.routing_context_outcomes_total"
-	metricRspamdScans           = "corbie.smtp_mta.rspamd_scans_total"
-	metricAutoReplySuppressions = "corbie.smtp_mta.auto_reply_suppressions_total"
+	metricEgressTasks           = "corbie.smtp_mta.egress_tasks"
+	metricContextOutcomes       = "corbie.smtp_mta.routing_context_outcomes"
+	metricRspamdScans           = "corbie.smtp_mta.rspamd_scans"
+	metricAutoReplySuppressions = "corbie.smtp_mta.auto_reply_suppressions"
 )
 
 var errFeedbackReportTooLarge = errors.New("feedback report too large")
@@ -1468,7 +1468,7 @@ func (s *session) checkTenantSuspension(ctx context.Context, tenantID uuid.UUID)
 type metrics struct {
 	activeSessions        otelmetric.Int64UpDownCounter
 	commandTotal          otelmetric.Int64Counter
-	commandDuration       otelmetric.Int64Histogram
+	commandDuration       otelmetric.Float64Histogram
 	acceptedMessages      otelmetric.Int64Counter
 	acceptedMessageSize   otelmetric.Int64Histogram
 	recipientCount        otelmetric.Int64Histogram
@@ -1496,10 +1496,11 @@ func newMetrics(meter otelmetric.Meter) (metrics, error) {
 		return metrics{}, fmt.Errorf("create command counter: %w", err)
 	}
 
-	commandDuration, err := meter.Int64Histogram(
+	commandDuration, err := meter.Float64Histogram(
 		metricCommandDuration,
-		otelmetric.WithDescription("SMTP MTA command durations in milliseconds."),
-		otelmetric.WithUnit("ms"),
+		otelmetric.WithDescription("SMTP MTA command durations in seconds."),
+		otelmetric.WithUnit("s"),
+		telemetry.FastDuration(),
 	)
 	if err != nil {
 		return metrics{}, fmt.Errorf("create command duration histogram: %w", err)
@@ -1532,6 +1533,7 @@ func addMessageMetrics(meter otelmetric.Meter, m *metrics) error {
 		metricAcceptedMsgSize,
 		otelmetric.WithDescription("Accepted SMTP MTA message sizes in bytes."),
 		otelmetric.WithUnit("By"),
+		telemetry.Size(),
 	)
 	if err != nil {
 		return fmt.Errorf("create accepted message size histogram: %w", err)
@@ -1541,6 +1543,7 @@ func addMessageMetrics(meter otelmetric.Meter, m *metrics) error {
 		metricRecipientCount,
 		otelmetric.WithDescription("Recipient counts for accepted SMTP MTA messages."),
 		otelmetric.WithUnit("{recipient}"),
+		telemetry.Count(),
 	)
 	if err != nil {
 		return fmt.Errorf("create recipient count histogram: %w", err)
@@ -1550,6 +1553,7 @@ func addMessageMetrics(meter otelmetric.Meter, m *metrics) error {
 		metricContextCount,
 		otelmetric.WithDescription("Recipient routing context counts for accepted SMTP MTA messages."),
 		otelmetric.WithUnit("{context}"),
+		telemetry.Count(),
 	)
 	if err != nil {
 		return fmt.Errorf("create context count histogram: %w", err)
@@ -1609,7 +1613,7 @@ func (m metrics) recordCommand(ctx context.Context, command string, duration tim
 		m.commandTotal.Add(ctx, 1, otelmetric.WithAttributes(attrs...))
 	}
 	if m.commandDuration != nil {
-		m.commandDuration.Record(ctx, duration.Milliseconds(), otelmetric.WithAttributes(attrs...))
+		m.commandDuration.Record(ctx, duration.Seconds(), otelmetric.WithAttributes(attrs...))
 	}
 }
 

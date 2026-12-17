@@ -95,6 +95,12 @@ they change only in a commit that explains the behavior change.
 - Log at the boundary that decides what happens next. Say whether the operation will retry.
 - Never log secrets, tokens, message bodies, or full email addresses where a domain is enough.
 - Metric and span names start with `corbie.` followed by the service: `corbie.egress.attempts`.
+- A metric name says what is counted, without a `_total` or unit suffix; the unit goes in
+  `WithUnit`. Durations are seconds (`s`, a Float64 histogram), sizes are bytes (`By`).
+- Every histogram passes its buckets (`telemetry.FastDuration`, `SlowDuration`, `Age`, `Size`,
+  `Count`); the SDK default buckets fit neither seconds nor bytes.
+- Metric labels are bounded sets. A tenant, listener, domain, or address is never a label.
+- A new or renamed metric is listed in `docs/reference/observability.md`.
 
 ## Tests
 
