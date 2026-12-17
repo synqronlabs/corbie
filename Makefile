@@ -175,11 +175,23 @@ test: ## Run unit tests with the race detector
 # a package's container when several start together (store/spool's 100 MiB case was the first to
 # time out).
 .PHONY: check
-check: fmt-check lint lint-proto lint-limits lint-license check-boundary check-mod check-deploy check-deploy-local test ## Everything a pull request must pass, except integration tests
+check: fmt-check lint lint-proto lint-limits lint-license check-boundary check-mod check-deploy check-deploy-local check-skill-version test ## Everything a pull request must pass, except integration tests
 
 .PHONY: test-integration
 test-integration: ## Run integration tests (testcontainers; needs Docker)
 	@$(GO) test -race -tags integration -p 1 ./...
+
+# release-please bumps `.release-please-manifest.json` and the skill's
+# `metadata.version` together (see `extra-files` in release-please-config.json).
+# This check catches a hand edit or a release that updated only one of them.
+.PHONY: check-skill-version
+check-skill-version: ## Fail when the integration skill version differs from the release manifest
+	@expected="$$(sed -n 's/.*"\.":[[:space:]]*"\([^"]*\)".*/\1/p' .release-please-manifest.json | head -n 1)"; \
+	actual="$$(sed -n 's/^[[:space:]]*version:[[:space:]]*"\([^"]*\)".*/\1/p' skills/corbie-integration/SKILL.md | head -n 1)"; \
+	if [[ -z "$$expected" || "$$actual" != "$$expected" ]]; then \
+		echo "check-skill-version: skill version '$$actual' does not match manifest '$$expected'" >&2; \
+		exit 1; \
+	fi
 
 .PHONY: dev-up dev-down dev-watch dev-notify dev-dns dev-trust
 dev-up: ## Bring up the local k3d stack

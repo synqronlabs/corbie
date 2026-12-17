@@ -189,7 +189,7 @@ resource "corbie_routing_script" "outbound" {
 
 ## Minimal onboarding recipes
 
-**Outbound submission listener ready for sending**
+### Outbound submission listener ready for sending
 
 ```sh
 # 1) Domain (capture id + publish required_customer_records in DNS)
@@ -217,7 +217,7 @@ curl -sS -X PUT "$CORBIE_API_URL/v1/tenants/$CORBIE_WORKSPACE/listeners/$LISTENE
   -d '{"enabled": true}'
 ```
 
-**Inbound MTA listener feeding an app**
+### Inbound MTA listener feeding an app
 
 1. Create MTA listener.
 2. Publish the drop/relay script; if it reads `mail.body`, enable body access first (publish/simulate is refused while off, and access cannot be turned off while the live script references `mail.body`).

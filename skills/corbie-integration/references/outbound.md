@@ -8,42 +8,42 @@ Your app talks to the submission listener with a **listener credential** (`usern
 
 1. **Register the sending domain** and publish the four records returned in `required_customer_records` (three CNAMEs under `bounces` and `s1`/`s2._domainkey`, plus one `_dmarc` TXT). Disable HTTP proxying on the CNAMEs. The domain transitions to `verified` after DNS checks pass.
 
-```sh
-curl -sS -X POST "$CORBIE_API_URL/v1/tenants/$CORBIE_WORKSPACE/domains" \
-  -H "Authorization: Bearer $CORBIE_API_TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{"domain_name":"acme.com","dmarc_report_address":"dmarc@acme.com"}'
-```
+   ```sh
+   curl -sS -X POST "$CORBIE_API_URL/v1/tenants/$CORBIE_WORKSPACE/domains" \
+     -H "Authorization: Bearer $CORBIE_API_TOKEN" \
+     -H "Content-Type: application/json" \
+     -d '{"domain_name":"acme.com","dmarc_report_address":"dmarc@acme.com"}'
+   ```
 
 2. **Create a submission listener** (use separate transactional and marketing listeners):
 
-```sh
-curl -sS -X POST "$CORBIE_API_URL/v1/tenants/$CORBIE_WORKSPACE/listeners" \
-  -H "Authorization: Bearer $CORBIE_API_TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{"display_name":"app-transactional","listener_type":"submission","stream_type":"transactional"}'
-```
+   ```sh
+   curl -sS -X POST "$CORBIE_API_URL/v1/tenants/$CORBIE_WORKSPACE/listeners" \
+     -H "Authorization: Bearer $CORBIE_API_TOKEN" \
+     -H "Content-Type: application/json" \
+     -d '{"display_name":"app-transactional","listener_type":"submission","stream_type":"transactional"}'
+   ```
 
 3. **Grant the domain to the listener** with `PUT /v1/tenants/{slug}/listeners/{listener_id}/sending-domain-policy`. The body is the complete list of grants; a new listener has none and refuses outbound mail until granted:
 
-```sh
-curl -sS -X PUT "$CORBIE_API_URL/v1/tenants/$CORBIE_WORKSPACE/listeners/$LISTENER_ID/sending-domain-policy" \
-  -H "Authorization: Bearer $CORBIE_API_TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{"grants":[{"domain_id":"'"$DOMAIN_ID"'"}]}'
-```
+   ```sh
+   curl -sS -X PUT "$CORBIE_API_URL/v1/tenants/$CORBIE_WORKSPACE/listeners/$LISTENER_ID/sending-domain-policy" \
+     -H "Authorization: Bearer $CORBIE_API_TOKEN" \
+     -H "Content-Type: application/json" \
+     -d '{"grants":[{"domain_id":"'"$DOMAIN_ID"'"}]}'
+   ```
 
-Grants are per exact domain: a grant on `acme.com` does not cover `alerts.acme.com`. Pending domains may be pre-granted; sending starts once verified. Submission caches domain status and policy for up to 2 minutes and re-checks DNS every 5 minutes.
+   Grants are per exact domain: a grant on `acme.com` does not cover `alerts.acme.com`. Pending domains may be pre-granted; sending starts once verified. Submission caches domain status and policy for up to 2 minutes and re-checks DNS every 5 minutes.
 
 4. **Mint a listener credential** and store the one-time secret immediately:
 
-```sh
-curl -sS -X POST "$CORBIE_API_URL/v1/tenants/$CORBIE_WORKSPACE/listeners/$LISTENER_ID/credentials" \
-  -H "Authorization: Bearer $CORBIE_API_TOKEN"
-# response: { "id": "...", "username": "crb_tx_...", "secret": "..." }
-```
+   ```sh
+   curl -sS -X POST "$CORBIE_API_URL/v1/tenants/$CORBIE_WORKSPACE/listeners/$LISTENER_ID/credentials" \
+     -H "Authorization: Bearer $CORBIE_API_TOKEN"
+   # response: { "id": "...", "username": "crb_tx_...", "secret": "..." }
+   ```
 
-Rotate by creating a replacement, deploying it, then deleting the old credential. Credentials are cached briefly; fix a bad credential instead of retrying, since repeated auth failures can lock out the source IP.
+   Rotate by creating a replacement, deploying it, then deleting the old credential. Credentials are cached briefly; fix a bad credential instead of retrying, since repeated auth failures can lock out the source IP.
 
 5. **Get the submission endpoint** from the dashboard/onboarding (`CORBIE_SMTP_HOST`, `CORBIE_SMTP_PORT`). Connections require mandatory `STARTTLS` and SASL `AUTH PLAIN`/`LOGIN`.
 

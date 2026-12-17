@@ -1,6 +1,9 @@
 ---
 name: corbie-integration
 description: Integrate Corbie (corbie.sh) email infrastructure into an application. Use whenever the user wants to send outbound email through a Corbie submission listener, receive or route inbound mail through an MTA listener, write/simulate/publish Lua 5.4 routing scripts, make routing-time decisions with corbie.http, or consume accepted/attempt/fault delivery events via the Client Notification Stream or webhook subscriptions. Also use for Corbie listener credentials, workspace API tokens and scopes, sending domain policies, inbound routes, raw_email JWTs, delivery diagnostics, and the Corbie TypeScript/Python/Go/Java mail and admin SDKs.
+license: AGPL-3.0-only
+metadata:
+  version: "0.4.1" # x-release-please-version
 ---
 
 # Corbie application integration
@@ -28,7 +31,9 @@ Use the installation values shown in the workspace dashboard or onboarding; the 
 
 ## Smallest working integrations
 
-**Send outbound (TypeScript; Python/Go/Java examples are in [outbound.md](references/outbound.md))**
+### Send outbound
+
+TypeScript example; Python, Go, and Java examples are in [outbound.md](references/outbound.md).
 
 ```ts
 import { Client, Message } from "@corbie-js/mail";
@@ -54,7 +59,9 @@ await client.close();
 
 The listener credential binds to one submission listener, and both the envelope sender domain and every `From:` mailbox domain must be verified and granted to that listener before the script runs.
 
-**Accept inbound mail for your app (Lua on an MTA listener)**
+### Accept inbound mail for your app
+
+Lua on an MTA listener:
 
 ```lua
 function handle(mail, corbie)
@@ -65,7 +72,9 @@ end
 
 An MTA listener with no published script—or with the script deleted—accepts and drops every message. Publish the script before pointing `MX` at Corbie. Then enable notifications or add a webhook subscription and process `accepted` events; inbound `accepted` events carry a signed `raw_email` link to download the full `.eml`.
 
-**Consume events (TypeScript; other SDKs in [events.md](references/events.md))**
+### Consume events
+
+TypeScript example; other SDKs are in [events.md](references/events.md).
 
 ```ts
 import { NotificationClient } from "@corbie-js/mail/notify";
