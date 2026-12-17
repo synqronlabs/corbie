@@ -41,7 +41,10 @@ func instrument(logger *slog.Logger, problems *api.Errors, route func(*http.Requ
 		}()
 		next.ServeHTTP(recorder, r)
 	})
+	// The API is public, so a caller's traceparent is linked, not followed: with parent-based
+	// sampling, following it would let any client choose which of its requests are traced.
 	return otelhttp.NewHandler(observed, "control-plane",
+		otelhttp.WithPublicEndpointFn(telemetry.PublicEndpoint),
 		otelhttp.WithSpanNameFormatter(func(_ string, r *http.Request) string { return r.Method + " " + route(r) }))
 }
 

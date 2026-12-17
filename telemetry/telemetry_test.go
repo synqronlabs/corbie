@@ -4,6 +4,7 @@
 package telemetry
 
 import (
+	"crypto/tls"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -122,4 +123,14 @@ func TestKubernetesResourceAttributesIncludesPodIdentity(t *testing.T) {
 	assert.Equal(t, "smtp-egress-123", values["k8s.pod.name"])
 	assert.Equal(t, "pod-uid", values["service.instance.id"])
 	assert.Equal(t, "stg-egress-1", values["host.name"])
+}
+
+func TestExporterOptionsUseTLSAndHeadersWhenGiven(t *testing.T) {
+	plain := traceExporterOptions("collector:4317", options{})
+	secure := traceExporterOptions("collector:4317", options{exporterTLS: &tls.Config{MinVersion: tls.VersionTLS12}, headers: map[string]string{"authorization": "Bearer x"}})
+	// Timeout, endpoint, and transport; then headers.
+	assert.Len(t, plain, 3)
+	assert.Len(t, secure, 4)
+	assert.Len(t, metricExporterOptions("collector:4317", options{exporterTLS: &tls.Config{MinVersion: tls.VersionTLS12}}), 3)
+	assert.Len(t, traceExporterOptions("", options{exporterTLS: &tls.Config{MinVersion: tls.VersionTLS12}}), 1, "the environment configures its own endpoint")
 }

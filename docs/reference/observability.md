@@ -20,7 +20,8 @@ release notes.
 | `OTEL_RESOURCE_ATTRIBUTES` | Anything else the backend should group by, such as cluster or region. |
 
 The edge agent runs outside the cluster and sends telemetry only when `edge.telemetry.enabled` is
-set ([Configuration](configuration.md)).
+set. It sends over TLS, with optional authentication headers from a file, unless
+`edge.telemetry.insecure` is set ([Configuration](configuration.md)).
 
 Logs are not exported over OTLP; collect them from standard output. NATS stream and consumer
 backlog come from the NATS server's own exporter, not from Corbie.
@@ -36,6 +37,10 @@ A message's trace starts at the SMTP session that accepted it and continues thro
 it crosses: the bus carries W3C `traceparent` in message headers, and each consumer starts its
 span from it. A delivery attempt on an edge agent (`corbie.edge.deliver`) and a webhook delivery
 are therefore part of the trace that accepted the message, as are their retries.
+
+Public HTTP endpoints (the control-plane API and the feedback endpoints) do not continue a
+caller's trace: a request starts its own trace, linked to the caller's, so a client cannot choose
+which of its requests are sampled.
 
 A span is marked failed (status `Error`) only for a Corbie fault. An outcome that belongs to the
 other side, such as a bounce or a webhook endpoint's error, is an attribute on a successful span.

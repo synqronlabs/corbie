@@ -38,6 +38,16 @@ type Edge struct {
 type EdgeTelemetry struct {
 	Enabled  bool   `koanf:"enabled"`
 	Endpoint string `koanf:"endpoint"`
+	// Insecure sends OTLP without TLS, for a collector on the agent's own host or network. Off,
+	// the default, the agent verifies the collector's certificate against TLSCAFile, or the
+	// system roots when it is empty.
+	Insecure      bool   `koanf:"insecure"`
+	TLSCAFile     string `koanf:"tls_ca_file"`
+	TLSServerName string `koanf:"tls_server_name"`
+	// HeadersFile holds headers sent with every export, one "Name: value" per line, such as the
+	// collector's authorization. It holds a credential, so the agent refuses it when it is
+	// readable by anyone but its owner.
+	HeadersFile string `koanf:"headers_file"`
 }
 
 // EdgeNATS is the agent's connection to the hub.
@@ -56,6 +66,33 @@ type EdgeBind struct {
 	Bind   string `koanf:"bind"`
 }
 
+// resolveEdgeTelemetry validates the agent's OTLP export.
+func resolveEdgeTelemetry(cfg EdgeTelemetry) (EdgeTelemetry, error) {
+	cfg.Endpoint = strings.TrimSpace(cfg.Endpoint)
+	cfg.TLSCAFile = strings.TrimSpace(cfg.TLSCAFile)
+	cfg.TLSServerName = strings.TrimSpace(cfg.TLSServerName)
+	cfg.HeadersFile = strings.TrimSpace(cfg.HeadersFile)
+	if !cfg.Enabled {
+		return cfg, nil
+	}
+	if cfg.Endpoint == "" {
+		return cfg, fmt.Errorf("edge.telemetry.endpoint is required when edge.telemetry.enabled is true")
+	}
+	if cfg.Insecure && (cfg.TLSCAFile != "" || cfg.TLSServerName != "") {
+		return cfg, fmt.Errorf("edge.telemetry.tls_ca_file and edge.telemetry.tls_server_name need TLS; unset edge.telemetry.insecure")
+	}
+	for name, path := range map[string]*string{"edge.telemetry.tls_ca_file": &cfg.TLSCAFile, "edge.telemetry.headers_file": &cfg.HeadersFile} {
+		if *path == "" {
+			continue
+		}
+		if !filepath.IsAbs(*path) {
+			return cfg, fmt.Errorf("%s must be an absolute path", name)
+		}
+		*path = filepath.Clean(*path)
+	}
+	return cfg, nil
+}
+
 // edgeDefaults are the defaults of the edge section.
 func edgeDefaults() map[string]any {
 	defaults := map[string]any{
@@ -63,6 +100,7 @@ func edgeDefaults() map[string]any {
 		"edge.max_in_flight_per_ip": 16,
 		"edge.probes.addr":          DefaultEdgeProbeAddr,
 		"edge.telemetry.enabled":    false,
+		"edge.telemetry.insecure":   false,
 	}
 	for key, value := range deliveryDefaults("edge.delivery") {
 		defaults[key] = value
@@ -99,9 +137,10 @@ func ResolveEdge(cfg Edge) (Edge, error) {
 	if cfg.Probes.Addr == "" {
 		cfg.Probes.Addr = DefaultEdgeProbeAddr
 	}
-	cfg.Telemetry.Endpoint = strings.TrimSpace(cfg.Telemetry.Endpoint)
-	if cfg.Telemetry.Enabled && cfg.Telemetry.Endpoint == "" {
-		return cfg, fmt.Errorf("edge.telemetry.endpoint is required when edge.telemetry.enabled is true")
+	telemetry, err := resolveEdgeTelemetry(cfg.Telemetry)
+	cfg.Telemetry = telemetry
+	if err != nil {
+		return cfg, err
 	}
 	delivery, err := resolveDelivery("edge.delivery", cfg.Delivery)
 	cfg.Delivery = delivery
