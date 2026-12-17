@@ -262,7 +262,7 @@ func (c *Client) call(ctx context.Context, caller *caller, request policy.HTTPRe
 	key := endpointKey{tenantID: caller.tenantID, ref: request.Endpoint}
 	endpoint, ok := c.resolve(ctx, caller, key)
 	if !ok {
-		return policy.HTTPResponse{Err: "endpoint is unavailable"}
+		return policy.HTTPResponse{Err: policy.HTTPErrorEndpointUnavailable}
 	}
 	release, refusal := c.admit(key)
 	if refusal != "" {
@@ -272,7 +272,7 @@ func (c *Client) call(ctx context.Context, caller *caller, request policy.HTTPRe
 
 	target, err := url.Parse(endpoint.URL)
 	if err != nil || target.Scheme != "https" {
-		return policy.HTTPResponse{Err: "endpoint URL is invalid"}
+		return policy.HTTPResponse{Err: policy.HTTPErrorEndpointURLInvalid}
 	}
 	addQuery(target, request.Query)
 
@@ -280,7 +280,7 @@ func (c *Client) call(ctx context.Context, caller *caller, request policy.HTTPRe
 	defer cancel()
 	httpRequest, err := http.NewRequestWithContext(callCtx, request.Method, target.String(), bytes.NewReader(request.Body))
 	if err != nil {
-		return policy.HTTPResponse{Err: "request could not be built"}
+		return policy.HTTPResponse{Err: policy.HTTPErrorRequestBuild}
 	}
 	for name, value := range request.Headers {
 		httpRequest.Header.Set(name, value)
@@ -350,7 +350,7 @@ func (c *Client) authenticate(httpRequest *http.Request, body []byte, endpoint E
 		// A third-party API: the credential is set last so a script header of
 		// the same name cannot replace it, and no Corbie identifiers leave.
 		if err := ValidateCredentialHeader(endpoint.CredentialHeader, endpoint.CredentialValue); err != nil {
-			return "endpoint credential is invalid"
+			return policy.HTTPErrorAuthInvalid
 		}
 		httpRequest.Header.Set(endpoint.CredentialHeader, endpoint.CredentialValue)
 		return ""
@@ -358,7 +358,7 @@ func (c *Client) authenticate(httpRequest *http.Request, body []byte, endpoint E
 	httpRequest.Header.Set(ListenerHeader, caller.listenerID.String())
 	httpRequest.Header.Set(RevisionHeader, caller.revisionID.String())
 	if err := Sign(httpRequest, body, uuid.New().String(), endpoint.SigningKID, endpoint.Secret, c.now()); err != nil {
-		return "request could not be signed"
+		return policy.HTTPErrorSigningFailed
 	}
 	return ""
 }
@@ -370,15 +370,15 @@ func (c *Client) send(callCtx context.Context, key endpointKey, httpRequest *htt
 	if err != nil {
 		c.recordResult(key, false)
 		if errors.Is(callCtx.Err(), context.DeadlineExceeded) {
-			return policy.HTTPResponse{Err: "timeout"}
+			return policy.HTTPResponse{Err: policy.HTTPErrorTimeout}
 		}
-		return policy.HTTPResponse{Err: "transport error"}
+		return policy.HTTPResponse{Err: policy.HTTPErrorTransport}
 	}
 	defer func() { _ = httpResponse.Body.Close() }()
 	body, err := io.ReadAll(io.LimitReader(httpResponse.Body, policy.MaxHTTPResponseBodyBytes))
 	if err != nil {
 		c.recordResult(key, false)
-		return policy.HTTPResponse{Err: "response body could not be read"}
+		return policy.HTTPResponse{Err: policy.HTTPErrorResponseBodyRead}
 	}
 	c.recordResult(key, httpResponse.StatusCode < 500)
 	return policy.HTTPResponse{Status: httpResponse.StatusCode, Headers: responseHeaders(httpResponse.Header), Body: body}
@@ -426,10 +426,10 @@ func (c *Client) admit(key endpointKey) (func(), string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if b := c.breakers[key]; b != nil && c.now().Before(b.openUntil) {
-		return nil, "circuit open"
+		return nil, policy.HTTPErrorCircuitOpen
 	}
 	if c.inFlight[key] >= MaxConcurrentPerEndpt {
-		return nil, "endpoint concurrency limit reached"
+		return nil, policy.HTTPErrorConcurrencyLimit
 	}
 	c.inFlight[key]++
 	return func() {

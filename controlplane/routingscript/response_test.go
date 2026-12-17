@@ -68,7 +68,7 @@ func TestSimulationResultToAPICopiesTheOutcome(t *testing.T) {
 		Intents: []policy.Intent{{Kind: policy.KindHeaderSet, Header: "X-A", Value: "1"}},
 		Skipped: []policy.SkippedIntent{{Intent: policy.Intent{Kind: policy.KindForwardSMTP}, Reason: "no"}},
 		Logs:    []string{"line"}, Fault: &policy.Fault{Reason: policy.FaultReasonRuntime, Message: "boom", Line: 4},
-		HTTPCalls: []policy.HTTPCallRecord{{Endpoint: "hook", Status: 200, DurationMS: 5, RequestBytes: 2, ResponseBytes: 3}},
+		HTTPCalls: []policy.HTTPCallRecord{{Endpoint: "hook", Status: 200, DurationMS: 5, TimeoutMS: 100, RequestBytes: 2, ResponseBytes: 3}},
 		Trace:     []policy.TraceEntry{{Op: "get", Detail: "mail.from"}},
 		Duration:  1500 * time.Microsecond,
 	}
@@ -83,6 +83,7 @@ func TestSimulationResultToAPICopiesTheOutcome(t *testing.T) {
 	assert.EqualValues(t, 4, out.Fault.Value.Line.Or(0))
 	require.Len(t, out.HTTPCalls, 1)
 	assert.EqualValues(t, 5, out.HTTPCalls[0].DurationMs)
+	assert.EqualValues(t, 100, out.HTTPCalls[0].TimeoutMs)
 	require.Len(t, out.Trace, 1)
 	assert.Equal(t, "mail.from", out.Trace[0].Detail.Or(""))
 	assert.EqualValues(t, 1500, out.DurationUs)

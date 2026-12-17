@@ -113,7 +113,35 @@ At most 8 non-terminal effects and 16 header operations per call.
 | `corbie.hash:sha256_hex(s)` | `string` |
 | `corbie.json:encode(value)` / `corbie.json:decode(s)` | `string` / value |
 | `corbie.log(line)` | records a log line |
-| `corbie.http{ ref, method, query, headers, body, timeout_ms }` | `{ status, headers, body, json, error }` |
+| `corbie.http{ ref, method, query, headers, body, timeout_ms }` | `{ duration_ms, status?, headers?, body?, json?, error? }` |
+
+### `corbie.http`
+
+`corbie.http` makes one request to a declared `deps.endpoint`. `method` defaults to `POST`. `timeout_ms` defaults to 100 and has a maximum of 800; a literal `timeout_ms` above 800 is a validation error when saving, publishing, or simulating. Values computed at run time are silently capped at 800 so already-published revisions keep running, and the remaining shared MTA transaction budget can cap the time further. The timeout actually applied is recorded as `timeout_ms` in `http_calls`.
+
+The result always has `duration_ms`. When an HTTP response was received — including any non-2xx or 5xx status — it also has `status`, `headers`, `body` (at most 64 KiB), and `json` when the body parses as JSON. `headers` contains only `content-type`, `retry-after`, and `x-*` response headers, lowercased; every other response header is hidden. When no response was received (a timeout, a transport failure, or a local refusal), the result has only `duration_ms` and `error`, never `status`, `headers`, or `body`.
+
+`error` is a value the script branches on, never an exception. Its stable values are:
+
+| `error` | Meaning |
+| --- | --- |
+| `timeout` | No response arrived before the call's timeout. |
+| `transport error` | DNS, connection, or TLS failure. |
+| `response body could not be read` | The response body could not be read. |
+| `endpoint is unavailable` | The declared endpoint is missing, inactive, or could not be resolved. |
+| `circuit open` | The endpoint failed repeatedly and its circuit breaker is open. |
+| `endpoint concurrency limit reached` | 8 calls to the endpoint are already in flight. |
+| `invocation budget exhausted` | The shared MTA transaction routing budget was spent before the call; this local refusal is not cached. |
+| `endpoint URL is invalid` | The endpoint URL is unusable. |
+| `request could not be built` | The request could not be constructed. |
+| `endpoint credential is invalid` | The endpoint's stored credential is invalid. |
+| `request could not be signed` | The request could not be signed. |
+| `http is unavailable` | No HTTP caller is configured. |
+| `method "<METHOD>" is not allowed` | The method is not `GET`, `POST`, `PUT`, `PATCH`, or `DELETE`. |
+| `at most 16 request headers are allowed` | The call sets too many headers. |
+| `request header "<name>" ...` | A header name is invalid, uses the host-owned `x-corbie-` prefix, is not settable, or its value is longer than 1,024 bytes or contains line breaks. Invalid header values stay in `error`, not a fault, because their values often come from the sender. |
+
+Call setup errors — an endpoint not declared under `deps.endpoint`, more than 2 calls in one invocation, request bodies over 32 KiB in total, a non-positive `timeout_ms`, or a malformed `headers` or `query` table — are script faults, not `error` values. When several recipients on the same listener run the same revision in one transaction, an identical call (endpoint, method, headers, query, and body) reuses the first result, including failures and caller refusals (`method`, `request header`, `endpoint is unavailable`, `circuit open`, and concurrency); only a call refused for an exhausted invocation budget is not cached. Repeated calls are marked `cached` in `http_calls`.
 
 ## Limits
 
@@ -125,7 +153,7 @@ At most 8 non-terminal effects and 16 header operations per call.
 | Memory per call | 8 MiB |
 | `corbie.log` lines per call | 8, each at most 256 bytes, then one `log limit reached` line |
 | `corbie.http` calls per call | 2 |
-| `corbie.http` timeout | 100 ms by default, at most 800 ms |
+| `corbie.http` timeout | 100 ms by default, at most 800 ms; a literal above 800 is refused at save, publish, and simulation, and runtime values are capped at 800 and the remaining transaction budget |
 | `corbie.http` request body / response body | 32 KiB / 64 KiB |
 | Quarantine | 20 faults in 5 minutes for one revision |
 | Revisions kept per listener | 50 (your workspace's `max_script_revisions_per_listener`) |

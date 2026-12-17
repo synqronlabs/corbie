@@ -86,6 +86,13 @@ func (s *Service) Simulate(ctx context.Context, t tenant.Tenant, listenerID uuid
 	if !publishable(row) {
 		return nil, ErrNotSimulatable
 	}
+	report, err := policy.Validate(ctx, s.engine, row.Source, listener.ListenerType, nil)
+	if err != nil {
+		return nil, fmt.Errorf("routingscript: validate revision: %w", err)
+	}
+	if !report.Valid() {
+		return nil, fmt.Errorf("%w: %s", ErrNotSimulatable, firstDiagnostic(report.Diagnostics))
+	}
 	dependencies, err := decodeDependencies(row.Dependencies)
 	if err != nil {
 		return nil, err
@@ -111,6 +118,17 @@ func (s *Service) Simulate(ctx context.Context, t tenant.Tenant, listenerID uuid
 		return nil, fmt.Errorf("routingscript: simulate revision: %w", err)
 	}
 	return outcome, nil
+}
+
+// firstDiagnostic returns the first error diagnostic's message, or a generic
+// message when the report has none.
+func firstDiagnostic(diagnostics []policy.Diagnostic) string {
+	for _, diagnostic := range diagnostics {
+		if diagnostic.Severity == policy.SeverityError {
+			return diagnostic.Message
+		}
+	}
+	return ErrNotSimulatable.Error()
 }
 
 // simulationFacts builds the fact model for a simulated run. Omitted fields take neutral

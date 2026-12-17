@@ -181,6 +181,23 @@ func TestSimulateRefusesAnUncompiledRevision(t *testing.T) {
 	require.ErrorIs(t, err, ErrNotSimulatable)
 }
 
+func TestSimulateRefusesAnOldRevisionWithOversizedLiteralTimeout(t *testing.T) {
+	engine := newEngine(t)
+	listener := testListener(mailfacts.ListenerMTA)
+	source := `local deps = { endpoint = { "hook" } }
+function handle(mail, corbie)
+  corbie.http{ ref = "hook", timeout_ms = 900 }
+end`
+	row := storedRevision(t, listener, 1, statusDraft, source, []byte{1}, policy.Dependencies{
+		Names: map[policy.DepKind][]string{policy.DepEndpoint: {"hook"}},
+	})
+	svc := &Service{store: &fakeStore{listener: listener, revision: row}, engine: engine}
+
+	_, err := svc.Simulate(context.Background(), testTenant(), listener.ID, 1, SimulationInput{})
+	require.ErrorIs(t, err, ErrNotSimulatable)
+	assert.Contains(t, err.Error(), "maximum is 800")
+}
+
 func TestSimulateRefusesAnInvalidFixture(t *testing.T) {
 	engine := newEngine(t)
 	listener := testListener(mailfacts.ListenerMTA)

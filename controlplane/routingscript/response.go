@@ -153,6 +153,7 @@ func applyHTTPCalls(out []gen.ScriptHTTPCall, calls []policy.HTTPCallRecord) {
 	for i, call := range calls {
 		out[i] = gen.ScriptHTTPCall{
 			Endpoint: call.Endpoint, Status: int32(call.Status), DurationMs: call.DurationMS, // #nosec G115 -- HTTP status
+			TimeoutMs:    call.TimeoutMS,
 			RequestBytes: int32(call.RequestBytes), ResponseBytes: int32(call.ResponseBytes), // #nosec G115 -- bounded by the 64 KiB caps
 		}
 		if call.Error != "" {

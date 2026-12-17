@@ -171,6 +171,9 @@ message RoutingHTTPCall {
   // cached reports that an identical earlier call in the same transaction
   // answered this one, so the endpoint was not called again.
   bool cached = 7;
+  // timeout_ms is the timeout actually applied to the call, after the 800 ms
+  // maximum and the remaining transaction budget.
+  int64 timeout_ms = 8;
 }
 
 // SmtpEgressTask is delivered to the smtp-egress worker. The task selects the
