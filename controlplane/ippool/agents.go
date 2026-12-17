@@ -261,14 +261,18 @@ type ReportedIP struct {
 	PTRHostname     string
 	FCRDNSOK        bool
 	FCRDNSCheckedAt time.Time
-	SentToday       uint64
-	SentTodayDate   string
-	LastSentAt      time.Time
+	// FCRDNSIndeterminate is set when the agent's resolver could not answer its latest check. The
+	// address's recorded check and status are then kept: a resolver failure is not a failed check.
+	FCRDNSIndeterminate bool
+	SentToday           uint64
+	SentTodayDate       string
+	LastSentAt          time.Time
 }
 
 // Report records an agent's version, last-seen time, and addresses, and reconnects it when the set
 // of pools its addresses are in changed. An active address whose FCrDNS recheck failed is paused,
-// which is the gate a failed recheck enforces.
+// which is the gate a failed recheck enforces; one whose recheck the agent could not complete is
+// kept as it is.
 type Report struct {
 	AgentID   uuid.UUID
 	Version   string
@@ -302,40 +306,55 @@ func (s *AgentService) Report(ctx context.Context, report Report) error {
 }
 
 // reportAddresses records each reported address and pauses an active one whose check failed. An
-// address another agent holds is refused: an IP belongs to exactly one machine.
+// address another agent holds is refused: an IP belongs to exactly one machine. A check the agent
+// could not complete keeps the address's recorded check and does not pause it.
 func (s *AgentService) reportAddresses(ctx context.Context, agentID uuid.UUID, addresses []ReportedIP) error {
 	for _, address := range addresses {
 		params, err := reportParams(agentID, address)
 		if err != nil {
 			return err
 		}
-		if err := s.claim(ctx, agentID, params.IpAddress); err != nil {
+		existing, err := s.claim(ctx, agentID, params.IpAddress)
+		if err != nil {
 			return err
+		}
+		if address.FCRDNSIndeterminate {
+			keepRecordedCheck(&params, existing)
 		}
 		reported, err := s.store.ReportIPAddress(ctx, params)
 		if err != nil {
 			return fmt.Errorf("ippool: record reported address %s: %w", address.PublicIP, err)
 		}
-		if !address.FCRDNSOK {
+		if !address.FCRDNSOK && !address.FCRDNSIndeterminate {
 			s.pauseFailedRecheck(ctx, reported)
 		}
 	}
 	return nil
 }
 
-// claim refuses an address another agent already holds.
-func (s *AgentService) claim(ctx context.Context, agentID uuid.UUID, address netip.Addr) error {
+// keepRecordedCheck replaces a report's FCrDNS result with the one already recorded for the
+// address, or with none for an address reported for the first time.
+func keepRecordedCheck(params *db.ReportIPAddressParams, existing *db.IpAddress) {
+	params.PtrHostname, params.FcrdnsCheckedAt = nil, pgtype.Timestamptz{}
+	if existing != nil {
+		params.PtrHostname, params.FcrdnsCheckedAt = existing.PtrHostname, existing.FcrdnsCheckedAt
+	}
+}
+
+// claim refuses an address another agent already holds, and returns the address's recorded row,
+// or nil when it has none.
+func (s *AgentService) claim(ctx context.Context, agentID uuid.UUID, address netip.Addr) (*db.IpAddress, error) {
 	existing, err := s.store.GetIPAddressByAddress(ctx, address)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return nil
+		return nil, nil
 	}
 	if err != nil {
-		return fmt.Errorf("ippool: read reported address %s: %w", address, err)
+		return nil, fmt.Errorf("ippool: read reported address %s: %w", address, err)
 	}
 	if existing.AgentID != nil && *existing.AgentID != agentID {
-		return ErrAddressClaimed
+		return nil, ErrAddressClaimed
 	}
-	return nil
+	return &existing, nil
 }
 
 // publishAfterReport bumps the generation when the agent's pools changed, then writes the agent's
@@ -435,7 +454,8 @@ func reportFromProto(agentID uuid.UUID, report *events.EdgeAgentReport) Report {
 	for _, ip := range report.GetIps() {
 		address := ReportedIP{
 			PublicIP: ip.GetPublicIp(), BindIP: ip.GetBindIp(), PTRHostname: ip.GetPtrHostname(),
-			FCRDNSOK: ip.GetFcrdnsOk(), SentToday: ip.GetSentToday(), SentTodayDate: ip.GetSentTodayDate(),
+			FCRDNSOK: ip.GetFcrdnsOk(), FCRDNSIndeterminate: ip.GetFcrdnsIndeterminate(),
+			SentToday: ip.GetSentToday(), SentTodayDate: ip.GetSentTodayDate(),
 		}
 		if checked := ip.GetFcrdnsCheckedAtUnixMs(); checked > 0 {
 			address.FCRDNSCheckedAt = time.UnixMilli(checked).UTC()

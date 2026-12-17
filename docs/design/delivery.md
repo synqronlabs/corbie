@@ -268,7 +268,8 @@ binary. It depends on NATS only.
   permit. Machine-wide resources (CPU, file descriptors, connections) have their own caps, so one
   busy pool cannot starve another on the same machine. A loop whose last fetch found nothing
   reserves one delivery slot for the next fetch rather than one per task its IPs may send, so idle
-  pools cannot hold every slot between them.
+  pools cannot hold every slot between them. A pool configured with no IP on this agent logs a warning and its
+  loop stops until the configuration changes.
 - **Delivering a task.** Read the message from `SPOOL`, resolve MX, open or reuse a connection from
   the chosen IP with raven, apply TLS requirements (STARTTLS, `REQUIRETLS`, MTA-STS, DANE), and
   stream the task's header block followed by the stored message. Send in-progress acknowledgements
@@ -289,7 +290,8 @@ binary. It depends on NATS only.
   Negatively acknowledging them instead would burn the delivery count, raise terminal-failure DSNs
   for mail that was never attempted, and deliver a backlog the moment the hold lifts.
 - **Reports.** Every minute, and when anything changes: its IPs (bind and public address), FCrDNS
-  results, capacity, version, and each IP's sent count for today.
+  results (or that the resolver could not answer), capacity, version, and each IP's sent count for
+  today.
 - **Holds no platform credentials.** No database access, no DKIM keys, no API tokens, and no stored
   workspace credentials: a smarthost's credentials are fetched for one delivery and discarded
   ("Smarthost relays"). It does read stored messages for every workspace and keeps a connection to
@@ -394,7 +396,11 @@ Rules:
 
 - An IP reported for the first time is `provisioning` with no pool.
 - An IP can become `active` only while its PTR equals its hostname and the hostname resolves back to
-  it. A failed recheck pauses it and raises an alert.
+  it. A failed recheck pauses it and raises an alert. A recheck fails only on a definitive answer: no
+  PTR record, no address record for the name, or an address record that does not match. When the
+  agent's resolver cannot answer (a timeout, `SERVFAIL`), the agent logs it, reports the check as
+  indeterminate, and checks again at its next report; the control plane keeps the IP's recorded
+  check and status.
 - An agent is enrolled with a single-use token; rotating or revoking its credentials is an API
   operation. An operator drains a host by removing its IPs from their pools, waiting for the backlog
   to clear, then revoking the agent.

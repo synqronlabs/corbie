@@ -6,6 +6,8 @@ package edge
 import (
 	"context"
 	"errors"
+	"fmt"
+	"log/slog"
 	"math"
 	"sync"
 	"time"
@@ -18,6 +20,7 @@ import (
 
 	messaging "corbie.sh/bus"
 	"corbie.sh/delivery/smtp"
+	"corbie.sh/telemetry"
 )
 
 // A fetch loop takes only as many tasks as its pool's IPs may send now and the machine has room
@@ -70,14 +73,16 @@ func (s *slots) give(n int) {
 	}
 }
 
-// fetchLoop delivers one pool's tasks until ctx ends.
+// fetchLoop delivers one pool's tasks until ctx ends, or until it finds the pool has no IP on this
+// agent: a pool's IPs change only with the configuration, which restarts the loops.
 //
 // A pool whose last fetch found nothing reserves one slot for the next, not as many as its IPs
 // may send: the machine's slots are shared by every pool, and an idle pool that held them all
 // through each wait would starve the others.
 func (a *Agent) fetchLoop(ctx context.Context, poolID uuid.UUID, pool *Pool, deliveries *sync.WaitGroup) {
-	logger := a.logger.With("pool_id", poolID.String())
+	logger := telemetry.LoggerWithTrace(a.logger, ctx).With("pool_id", poolID.String())
 	var consumer jetstream.Consumer
+	var failures reserveFailures
 	idle := true
 	for ctx.Err() == nil {
 		if consumer == nil {
@@ -92,7 +97,15 @@ func (a *Agent) fetchLoop(ctx context.Context, poolID uuid.UUID, pool *Pool, del
 		if idle {
 			limit = 1
 		}
-		reservations := a.reserve(ctx, poolID, pool, limit)
+		reservations, err := a.reserve(ctx, poolID, pool, limit)
+		if errors.Is(err, errNoIPs) {
+			logger.WarnContext(ctx, "edge pool has no IP on this agent; its fetch loop stops until the configuration changes", "err", err)
+			return
+		}
+		if failures.observe(ctx, logger, err) {
+			sleep(ctx, idleWait)
+			continue
+		}
 		if len(reservations) == 0 {
 			continue
 		}
@@ -105,33 +118,67 @@ func (a *Agent) fetchLoop(ctx context.Context, poolID uuid.UUID, pool *Pool, del
 	}
 }
 
+// reserveFailures logs a pool's reservation failures when they start and when they end, not at
+// every retry, so a lasting failure does not flood the log.
+type reserveFailures struct{ failing bool }
+
+// observe records one reservation's outcome and reports whether it failed.
+func (f *reserveFailures) observe(ctx context.Context, logger *slog.Logger, err error) bool {
+	switch {
+	case err != nil && !f.failing:
+		logger.WarnContext(ctx, "edge pool reservation failed; retrying", "err", err, "retry_in", idleWait)
+	case err == nil && f.failing:
+		logger.InfoContext(ctx, "edge pool reservation recovered")
+	}
+	f.failing = err != nil
+	return f.failing
+}
+
 // reserve waits until the pool may send and the machine has room, then reserves an IP and a slot
-// for each task it may start now, at most limit. It returns nothing when ctx ends.
-func (a *Agent) reserve(ctx context.Context, poolID uuid.UUID, pool *Pool, limit int) []*Reservation {
+// for each task it may start now, at most limit. It returns nothing when ctx ends, and errNoIPs
+// when the pool has no IP on this agent.
+func (a *Agent) reserve(ctx context.Context, poolID uuid.UUID, pool *Pool, limit int) ([]*Reservation, error) {
 	for ctx.Err() == nil {
 		ready, wait, err := pool.Ready(a.now())
 		if err != nil {
-			sleep(ctx, idleWait)
-			continue
+			return nil, fmt.Errorf("edge: check pool capacity: %w", err)
 		}
-		taken := a.slots.take(min(ready, limit))
-		var reservations []*Reservation
-		for range taken {
-			reservation, _, err := pool.Reserve(a.now())
-			if err != nil || reservation == nil {
-				break
-			}
-			reservations = append(reservations, reservation)
+		reservations, err := a.reserveSlots(pool, min(ready, limit))
+		if err != nil {
+			return nil, err
 		}
-		a.slots.give(taken - len(reservations))
 		if len(reservations) > 0 {
-			return reservations
+			return reservations, nil
 		}
 		started := a.now()
 		a.waitForCapacity(ctx, pool, ready, wait)
 		a.observer.ObserveCapacityWait(ctx, poolID.String(), a.now().Sub(started))
 	}
-	return nil
+	return nil, nil
+}
+
+// reserveSlots takes up to n of the machine's slots and reserves an IP for each, returning the
+// slots it could not reserve an IP for. When a reservation fails, it releases the others and
+// returns the error.
+func (a *Agent) reserveSlots(pool *Pool, n int) ([]*Reservation, error) {
+	taken := a.slots.take(n)
+	var reservations []*Reservation
+	for range taken {
+		reservation, _, err := pool.Reserve(a.now())
+		if err != nil {
+			for _, reserved := range reservations {
+				reserved.Release(a.now(), true)
+			}
+			a.slots.give(taken)
+			return nil, fmt.Errorf("edge: reserve pool IP: %w", err)
+		}
+		if reservation == nil {
+			break
+		}
+		reservations = append(reservations, reservation)
+	}
+	a.slots.give(taken - len(reservations))
+	return reservations, nil
 }
 
 // waitForCapacity waits for a delivery to finish, or for the pool's next send when its IPs are
