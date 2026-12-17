@@ -74,21 +74,19 @@ func (d *dataRun) prepareContext(ctx context.Context, recipientContext recipient
 	if address := strings.TrimSpace(recipientContext.decision.RecipientAddress); address != "" {
 		effectiveRecipient.address = address
 	}
-	terminalActionType, terminalActionErr := terminalActionTypeForDecision(recipientContext.decision)
 	acceptedTaskID := ""
-	if terminalActionErr == nil {
-		acceptedTaskID, err = d.acceptedNotification(recipientContext, effectiveRecipient, terminalActionType)
-		if err != nil {
-			return err
-		}
-	}
 	if outcome.disposition != "suppressed" {
+		terminalActionType, terminalActionErr := terminalActionTypeForDecision(recipientContext.decision)
 		if terminalActionErr != nil {
 			d.commandReason = "terminal_action_resolution_failed"
 			d.failureCause = terminalActionErr
 			d.failureFields = mtaRecipientFailureFields(recipientContext)
 			recordSpanError(d.span, terminalActionErr)
 			return &ravenserver.SMTPError{Code: 451, EnhancedCode: ravenserver.EnhancedCode{4, 3, 0}, Message: "unable to queue message tasks"}
+		}
+		acceptedTaskID, err = d.acceptedNotification(recipientContext, effectiveRecipient, terminalActionType)
+		if err != nil {
+			return err
 		}
 		if err := d.addSideEffectTasks(recipientContext, effectiveRecipient, terminalActionType, acceptedTaskID); err != nil {
 			return err

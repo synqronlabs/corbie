@@ -46,6 +46,7 @@ import (
 	"corbie.sh/mail/feedbacktoken"
 	"corbie.sh/mail/mailfacts"
 	"corbie.sh/mail/srs"
+	mailnotify "corbie.sh/notify"
 	"corbie.sh/rspamd"
 	db "corbie.sh/store/postgres/gen"
 	dbmocks "corbie.sh/store/postgres/gen/mocks"
@@ -546,13 +547,28 @@ func TestSessionDataSuppressesRejectedSiblingContext(t *testing.T) {
   end
 end`, nil)
 	sess.publisher = publisher
+	transport := &notificationRecorder{}
+	notifications, err := mailnotify.NewPublisher(transport, func(context.Context, string, string) (bool, error) { return true, nil })
+	require.NoError(t, err)
+	builder, err := mailnotify.BuilderFromConfig(config.MailNotify{
+		RawMessageBaseURL: "https://raw.example.test", TokenIssuer: "corbie-test", TokenAudience: "raw-message-test",
+		TokenTTLSeconds: int((25 * time.Hour).Seconds()),
+		Signing:         config.HMACKeyRing{ActiveKID: "key-1", Keys: []config.HMACKey{{KID: "key-1", Secret: "test-signing-key-with-enough-bytes-for-hmac"}}},
+	})
+	require.NoError(t, err)
+	sess.notifications = mailnotify.ProducerOptions{Builder: builder, Publisher: notifications}
 
-	err := sess.Data([]byte("From: sender@example.net\r\nSubject: mixed\r\n"), strings.NewReader("hello world"))
+	err = sess.Data([]byte("From: sender@example.net\r\nSubject: mixed\r\n"), strings.NewReader("hello world"))
 	require.NoError(t, err)
 	assert.Equal(t, 1, sess.acceptedMessages)
 	assert.Equal(t, "mixed_suppressed", rejectedOutcome.Disposition)
 	assert.Equal(t, "example.test", rejectedOutcome.RecipientDomain)
 	assert.Equal(t, "recipient policy", rejectedOutcome.AuditReason)
+	require.Equal(t, 1, transport.calls, "only the allowed recipient gets an accepted event")
+	var payload mailnotify.RequestPayload
+	require.NoError(t, json.Unmarshal(transport.body, &payload))
+	assert.Equal(t, []string{"allowed@example.test"}, payload.Envelope.RcptTo)
+	assert.Equal(t, 1, storedMessageCount(t, sess), "no raw copy is stored for the suppressed recipient")
 }
 
 func TestSessionDataRejectsWhenAllContextsReject(t *testing.T) {
