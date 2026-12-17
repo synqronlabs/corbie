@@ -37,6 +37,11 @@ it crosses: the bus carries W3C `traceparent` in message headers, and each consu
 span from it. A delivery attempt on an edge agent (`corbie.edge.deliver`) and a webhook delivery
 are therefore part of the trace that accepted the message, as are their retries.
 
+Calls to Rspamd and MTA-STS policy fetches get client spans. A policy fetch does not send
+`traceparent`, because the policy host belongs to the recipient's domain. Webhook posts and
+routing script HTTP calls have no client span, because their URLs are the customer's and can
+carry secrets.
+
 A span is marked failed (status `Error`) only for a Corbie fault. An outcome that belongs to the
 other side, such as a bounce or a webhook endpoint's error, is an attribute on a successful span.
 
@@ -66,7 +71,10 @@ service.
 | `corbie.routing_script.` | MTA, submission | `invocations`, `faults`, `infrastructure_faults`, `duration`, `compute_target_exceeded`, `intents`, `quarantined`, `http_calls`, `http_duration` |
 | `corbie.accept.` | MTA, submission, outcomes | `dkim_sign_failures` |
 | `corbie.edge.` | Edge agent | `delivery_attempts`, `delivery_duration`, `queue_age`, `retry_delay`, `source_capacity_wait` |
-| `corbie.webhooks.` | Webhooks | `delivery_attempts` |
+| `corbie.webhooks.` | Webhooks | `delivery_attempts` (with `status_class`), `request_duration`, `paused_subscriptions` |
+| `corbie.outcomes.` | Outcomes | `operations` (`handle`, `return_dsn`, with `result`), `operation_duration`, `queue_age` |
+| `corbie.natscallout.` | NATS auth callout | `decisions` (by `tier`, `outcome`, `reason`), `decision_duration` |
+| `corbie.outbox.` | MTA | `dispatches` (by `owner`, `kind`, `outcome`), `pending`, `oldest_age` |
 | `corbie.s3_egress.` | Archive | `outcomes`, `upload_duration`, `retry_delay`, `processing_duration`, `queue_age` |
 | `corbie.ledger_writer.` | Ledger writer | `events`, `invalid_messages`, `batches`, `batch_duration`, `batch_size`, `queue_age` |
 | `corbie.raw_message.` | Raw message | `requests`, `response_bytes`, `verify_duration`, `token_failures` |

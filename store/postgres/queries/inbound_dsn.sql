@@ -187,3 +187,12 @@ WHERE tenant_id = $1
   )
 ORDER BY created_at DESC, id DESC
 LIMIT sqlc.arg(page_size);
+
+-- name: GeneratedTaskOutboxBacklog :one
+-- The owner's undispatched rows and the age of the oldest, through the claim index.
+SELECT
+    count(*)::bigint AS pending,
+    COALESCE(EXTRACT(EPOCH FROM (CURRENT_TIMESTAMP - min(created_at))), 0)::double precision AS oldest_age_seconds
+FROM smtp_generated_task_outbox
+WHERE owner_service = $1
+  AND status IN ('pending', 'publishing');

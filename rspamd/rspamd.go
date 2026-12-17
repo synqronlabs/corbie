@@ -28,6 +28,8 @@ import (
 	"os"
 	"strings"
 	"time"
+
+	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 )
 
 // LearnAction selects whether a message is learned as spam or ham.
@@ -101,7 +103,7 @@ func New(cfg Config) (*Client, error) {
 	}
 	return &Client{
 		cfg: cfg,
-		http: &http.Client{Timeout: t, Transport: transport, CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
+		http: &http.Client{Timeout: t, Transport: otelhttp.NewTransport(transport), CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
 			return http.ErrUseLastResponse
 		}},
 	}, nil

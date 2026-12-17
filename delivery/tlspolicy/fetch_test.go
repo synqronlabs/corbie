@@ -11,6 +11,9 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/propagation"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 )
 
 const testPolicy = "version: STSv1\nmode: enforce\nmx: mx.example.test\nmax_age: 86400\n"
@@ -18,11 +21,9 @@ const testPolicy = "version: STSv1\nmode: enforce\nmx: mx.example.test\nmax_age:
 // trusting returns the default policy client, trusting server's certificate so a test can reach it.
 func trusting(t *testing.T, server *httptest.Server, allowPrivate bool) *http.Client {
 	t.Helper()
-	client := newPolicyHTTPClient(allowPrivate)
-	transport, ok := client.Transport.(*http.Transport)
-	require.True(t, ok)
+	transport := newPolicyTransport(allowPrivate)
 	transport.TLSClientConfig = server.Client().Transport.(*http.Transport).TLSClientConfig.Clone()
-	return client
+	return policyHTTPClient(transport)
 }
 
 // status fetches url and returns the response status code.
@@ -71,7 +72,30 @@ func TestPolicyClientDoesNotFollowARedirect(t *testing.T) {
 // Go never proxies a loopback destination, so a test server cannot show the proxy is unused; the
 // transport's Proxy field is what decides it.
 func TestPolicyClientIgnoresTheProxyEnvironment(t *testing.T) {
-	transport, ok := newPolicyHTTPClient(false).Transport.(*http.Transport)
-	require.True(t, ok)
-	assert.Nil(t, transport.Proxy)
+	assert.Nil(t, newPolicyTransport(false).Proxy)
+}
+
+// A policy fetch is traced here, but the policy host belongs to a third party, so the request must
+// not carry this process's trace context.
+func TestPolicyClientDoesNotSendTheTraceContext(t *testing.T) {
+	var traceparent string
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		traceparent = r.Header.Get("traceparent")
+		_, _ = w.Write([]byte(testPolicy))
+	}))
+	defer server.Close()
+
+	previous := otel.GetTextMapPropagator()
+	otel.SetTextMapPropagator(propagation.TraceContext{})
+	t.Cleanup(func() { otel.SetTextMapPropagator(previous) })
+	provider := sdktrace.NewTracerProvider()
+	ctx, span := provider.Tracer("test").Start(context.Background(), "parent")
+	defer span.End()
+
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, server.URL, nil)
+	require.NoError(t, err)
+	response, err := trusting(t, server, true).Do(request)
+	require.NoError(t, err)
+	_ = response.Body.Close()
+	assert.Empty(t, traceparent)
 }

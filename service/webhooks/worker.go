@@ -123,7 +123,9 @@ func (w *worker) handle(ctx context.Context, msg jetstream.Msg) {
 	res := result{reason: "endpoint unavailable"}
 	target, err := w.svc.endpoints.resolve(ctx, *sub)
 	if err == nil {
+		startedAt := time.Now()
 		res = post(ctx, w.svc.http, target, ev, w.svc.now())
+		w.svc.metrics.recordDuration(ctx, ev.kind, res, time.Since(startedAt))
 	} else {
 		w.svc.logger.WarnContext(ctx, "webhook endpoint could not be resolved; will retry", "tenant_id", sub.TenantID, "subscription_id", w.subscriptionID, "listener_id", w.listenerID, "webhook_id", sub.WebhookID, "err", err)
 	}
@@ -172,6 +174,8 @@ type breaker struct {
 	mu       sync.Mutex
 	failures int
 	opened   time.Duration
+	// open counts the service's open breakers, for the paused-subscriptions gauge; nil counts nothing.
+	open *atomic.Int64
 }
 
 // failure counts a failed delivery and reports whether it opened the breaker.
@@ -179,13 +183,33 @@ func (b *breaker) failure() bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.failures++
-	return b.failures == breakerFailures
+	opened := b.failures == breakerFailures
+	if opened && b.open != nil {
+		b.open.Add(1)
+	}
+	return opened
 }
 
 func (b *breaker) success() {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	b.closeLocked()
+}
+
+// closeLocked resets the breaker, counting it closed if it was open.
+func (b *breaker) closeLocked() {
+	if b.failures >= breakerFailures && b.open != nil {
+		b.open.Add(-1)
+	}
 	b.failures, b.opened = 0, 0
+}
+
+// release forgets the breaker when its worker stops, so a stopped subscription is not counted as
+// paused.
+func (b *breaker) release() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.closeLocked()
 }
 
 // pause is how long to wait before the next pull: zero while deliveries succeed.

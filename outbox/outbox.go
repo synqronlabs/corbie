@@ -20,6 +20,9 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
+	otelmetric "go.opentelemetry.io/otel/metric"
 	"google.golang.org/protobuf/proto"
 
 	corbiev1 "corbie.sh/api/proto/gen/corbie/v1"
@@ -47,6 +50,44 @@ type Store interface {
 	DeleteFinishedGeneratedTaskOutbox(context.Context, db.DeleteFinishedGeneratedTaskOutboxParams) (int64, error)
 }
 
+// BacklogStore reports an owner's undispatched rows. A Store that implements it gets the backlog
+// gauges.
+type BacklogStore interface {
+	GeneratedTaskOutboxBacklog(ctx context.Context, ownerService string) (db.GeneratedTaskOutboxBacklogRow, error)
+}
+
+const instrumentationName = "corbie.sh/outbox"
+
+// dispatches counts dispatch attempts by owner, kind, and outcome (published or retried).
+var dispatches, _ = otel.Meter(instrumentationName).Int64Counter("corbie.outbox.dispatches",
+	otelmetric.WithDescription("Generated task dispatches by owner, kind, and outcome."))
+
+// registerBacklog reports the owner's backlog on every collection: a DSN or SRS return that cannot
+// be published shows here as a growing count and age, not only as warning logs.
+func (d *Dispatcher) registerBacklog(store BacklogStore) (otelmetric.Registration, error) {
+	meter := otel.Meter(instrumentationName)
+	pending, err := meter.Int64ObservableGauge("corbie.outbox.pending",
+		otelmetric.WithDescription("Generated tasks written and not yet published."), otelmetric.WithUnit("{task}"))
+	if err != nil {
+		return nil, err
+	}
+	oldest, err := meter.Float64ObservableGauge("corbie.outbox.oldest_age",
+		otelmetric.WithDescription("Age of the oldest generated task not yet published."), otelmetric.WithUnit("s"))
+	if err != nil {
+		return nil, err
+	}
+	owner := otelmetric.WithAttributes(attribute.String("owner", d.Owner))
+	return meter.RegisterCallback(func(ctx context.Context, o otelmetric.Observer) error {
+		backlog, err := store.GeneratedTaskOutboxBacklog(ctx, d.Owner)
+		if err != nil {
+			return fmt.Errorf("read generated task outbox backlog: %w", err)
+		}
+		o.ObserveInt64(pending, backlog.Pending, owner)
+		o.ObserveFloat64(oldest, backlog.OldestAgeSeconds, owner)
+		return nil
+	}, pending, oldest)
+}
+
 // Dispatcher publishes durable generated SMTP tasks (DSNs, SRS returns) and
 // their correlated ledger events. Owner scopes claim ownership; a nil store
 // or publisher makes Run a no-op.
@@ -67,6 +108,14 @@ func (d *Dispatcher) Run(ctx context.Context) {
 	logger := d.Logger
 	if logger == nil {
 		logger = slog.Default()
+	}
+	if store, ok := d.Store.(BacklogStore); ok {
+		registration, err := d.registerBacklog(store)
+		if err != nil {
+			logger.WarnContext(ctx, "generated SMTP task outbox backlog metrics unavailable", "owner", d.Owner, "err", err)
+		} else {
+			defer func() { _ = registration.Unregister() }()
+		}
 	}
 	poll := time.NewTicker(pollInterval)
 	cleanup := time.NewTicker(cleanupInterval)
@@ -123,6 +172,7 @@ func (d *Dispatcher) ProcessNext(ctx context.Context) (bool, error) {
 	}
 
 	if err := d.publish(ctx, row); err != nil {
+		d.countDispatch(ctx, row, "retried")
 		_, retryErr := d.Store.RetryGeneratedTaskOutbox(ctx, db.RetryGeneratedTaskOutboxParams{
 			DeadLetter:   false,
 			AvailableAt:  time.Now().UTC().Add(retryDelay(row.AttemptCount)),
@@ -136,6 +186,7 @@ func (d *Dispatcher) ProcessNext(ctx context.Context) (bool, error) {
 		return true, fmt.Errorf("dispatch generated SMTP task %s: %w", row.ID, err)
 	}
 
+	d.countDispatch(ctx, row, "published")
 	updated, err := d.Store.CompleteGeneratedTaskOutbox(ctx, db.CompleteGeneratedTaskOutboxParams{ID: row.ID, AttemptCount: row.AttemptCount})
 	if err != nil {
 		return true, fmt.Errorf("complete generated SMTP task %s: %w", row.ID, err)
@@ -175,6 +226,11 @@ func (d *Dispatcher) publish(ctx context.Context, row db.SmtpGeneratedTaskOutbox
 		}
 	}
 	return nil
+}
+
+func (d *Dispatcher) countDispatch(ctx context.Context, row db.SmtpGeneratedTaskOutbox, outcome string) {
+	dispatches.Add(ctx, 1, otelmetric.WithAttributes(
+		attribute.String("owner", d.Owner), attribute.String("kind", row.Kind), attribute.String("outcome", outcome)))
 }
 
 func retryDelay(attempt int32) time.Duration {
