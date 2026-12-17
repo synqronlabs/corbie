@@ -21,6 +21,9 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/testcontainers/testcontainers-go"
 	"github.com/testcontainers/testcontainers-go/wait"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/propagation"
+	"go.opentelemetry.io/otel/trace"
 	"google.golang.org/protobuf/proto"
 
 	ledger "corbie.sh/api/proto/gen/corbie/v1"
@@ -91,8 +94,16 @@ func TestIntegrationLedgerWriterPersistsMailEvent(t *testing.T) {
 		StreamType:        ledger.MailStreamType_MAIL_STREAM_TYPE_TRANSACTIONAL,
 		AcceptedEmlSha256: hash,
 	}
+	// Published from a sampled trace, the event's row leads back to it.
+	previousPropagator := otel.GetTextMapPropagator()
+	otel.SetTextMapPropagator(propagation.TraceContext{})
+	t.Cleanup(func() { otel.SetTextMapPropagator(previousPropagator) })
+	publisherTrace := trace.NewSpanContext(trace.SpanContextConfig{
+		TraceID: trace.TraceID(uuid.New()), SpanID: trace.SpanID{1, 2, 3, 4, 5, 6, 7, 8}, TraceFlags: trace.FlagsSampled,
+	})
+	publishCtx := trace.ContextWithSpanContext(ctx, publisherTrace)
 	require.Eventually(t, func() bool {
-		return nc.Publish(ctx, cfg.Subject, event, messaging.WithMessageID(event.GetEventId())) == nil
+		return nc.Publish(publishCtx, cfg.Subject, event, messaging.WithMessageID(event.GetEventId())) == nil
 	}, 5*time.Second, 100*time.Millisecond)
 
 	queryConn, err := openClickHouse(clickhouseDSN)
@@ -109,6 +120,9 @@ func TestIntegrationLedgerWriterPersistsMailEvent(t *testing.T) {
 		err := queryConn.QueryRow(ctx, "SELECT count() FROM `corbie`.`mail_events` WHERE event_id = ?", eventID).Scan(&count)
 		return err == nil && count == 1
 	}, 10*time.Second, 200*time.Millisecond)
+	var storedTraceID string
+	require.NoError(t, queryConn.QueryRow(ctx, "SELECT trace_id FROM `corbie`.`mail_events` WHERE event_id = ?", eventID).Scan(&storedTraceID))
+	assert.Equal(t, publisherTrace.TraceID().String(), storedTraceID)
 	require.Eventually(t, func() bool {
 		var count uint64
 		err := queryConn.QueryRow(ctx, "SELECT count() FROM `corbie`.`mail_event_hashes` WHERE event_id = ? AND hash_kind = 'accepted_eml_sha256' AND listener_id = ? AND direction = ? AND stream_type = ?", eventID, listenerID, ledger.MailDirection_MAIL_DIRECTION_OUTBOUND.String(), ledger.MailStreamType_MAIL_STREAM_TYPE_TRANSACTIONAL.String()).Scan(&count)

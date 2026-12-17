@@ -99,7 +99,8 @@ WITH receipt AS (
         listener_id,
         subject,
         task_payload,
-        ledger_event_payload
+        ledger_event_payload,
+        traceparent
     )
     SELECT
         sqlc.arg(outbox_id)::uuid,
@@ -112,7 +113,8 @@ WITH receipt AS (
         receipt.listener_id,
         sqlc.arg(outbox_subject)::text,
         sqlc.arg(outbox_task_payload)::bytea,
-        sqlc.narg(ledger_event_payload)::bytea
+        sqlc.narg(ledger_event_payload)::bytea,
+        sqlc.arg(outbox_traceparent)::text
     FROM receipt
     WHERE sqlc.arg(create_outbox)::boolean
     ON CONFLICT (owner_service, kind, dedupe_key) DO NOTHING

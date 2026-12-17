@@ -149,6 +149,7 @@ func (w *ClickHouseWriter) InsertMailEvents(ctx context.Context, rows []mailEven
 			row.SuppressionScope,
 			row.SuppressionReason,
 			row.SuppressionCount,
+			row.TraceID,
 		); err != nil {
 			return fmt.Errorf("append mail event %s: %w", row.EventID, err)
 		}
@@ -201,7 +202,8 @@ func insertMailEventsSQL(database string) string {
     feedback_signal_type,
     suppression_scope,
     suppression_reason,
-    suppression_feedback_count
+    suppression_feedback_count,
+    trace_id
 )`, quoteIdent(database), quoteIdent(mailEventsTable))
 }
 

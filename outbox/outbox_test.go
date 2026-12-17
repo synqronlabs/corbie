@@ -16,12 +16,16 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/propagation"
+	"go.opentelemetry.io/otel/trace"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
 
 	corbiev1 "corbie.sh/api/proto/gen/corbie/v1"
 	messaging "corbie.sh/bus"
 	db "corbie.sh/store/postgres/gen"
+	"corbie.sh/telemetry"
 )
 
 type testStore struct {
@@ -57,13 +61,15 @@ func (s *testStore) DeleteFinishedGeneratedTaskOutbox(context.Context, db.Delete
 
 type testPublisher struct {
 	messages []protoreflect.ProtoMessage
+	traces   []trace.TraceID
 	err      error
 	failAt   int
 	calls    int
 }
 
-func (p *testPublisher) Publish(_ context.Context, _ string, message protoreflect.ProtoMessage, _ ...messaging.PublishOption) error {
+func (p *testPublisher) Publish(ctx context.Context, _ string, message protoreflect.ProtoMessage, _ ...messaging.PublishOption) error {
 	p.calls++
+	p.traces = append(p.traces, trace.SpanContextFromContext(ctx).TraceID())
 	if p.err != nil && (p.failAt == 0 || p.calls == p.failAt) {
 		return p.err
 	}
@@ -162,4 +168,29 @@ func TestDispatcherReturnsIdle(t *testing.T) {
 	processed, err := dispatcher.ProcessNext(t.Context())
 	require.NoError(t, err)
 	assert.False(t, processed)
+}
+
+func TestDispatcherPublishesInTheTraceThatWroteTheRow(t *testing.T) {
+	previousPropagator := otel.GetTextMapPropagator()
+	otel.SetTextMapPropagator(propagation.TraceContext{})
+	t.Cleanup(func() { otel.SetTextMapPropagator(previousPropagator) })
+	writer := trace.NewSpanContext(trace.SpanContextConfig{
+		TraceID: trace.TraceID(uuid.New()), SpanID: trace.SpanID{1, 2, 3, 4, 5, 6, 7, 8}, TraceFlags: trace.FlagsSampled,
+	})
+	traceparent := telemetry.Traceparent(trace.ContextWithSpanContext(context.Background(), writer))
+	require.NotEmpty(t, traceparent)
+
+	event := &corbiev1.MailEvent{EventId: uuid.New().String()}
+	eventData, err := proto.Marshal(event)
+	require.NoError(t, err)
+	store := &testStore{row: db.SmtpGeneratedTaskOutbox{
+		ID: uuid.New(), TaskID: uuid.New(), LedgerEventPayload: eventData, AttemptCount: 1, Traceparent: traceparent,
+	}}
+	publisher := &testPublisher{}
+	dispatcher := &Dispatcher{Owner: "smtp-mta", Store: store, Publisher: publisher}
+
+	processed, err := dispatcher.ProcessNext(t.Context())
+	require.NoError(t, err)
+	assert.True(t, processed)
+	assert.Equal(t, []trace.TraceID{writer.TraceID()}, publisher.traces)
 }

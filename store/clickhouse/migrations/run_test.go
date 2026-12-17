@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"regexp"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -49,13 +50,18 @@ func TestBaselineHasTaskAndUsageColumns(t *testing.T) {
 	assert.Contains(t, eventColumns, columnSpec{name: "usage_units", typeName: "UInt64"})
 }
 
-// TestBaselineCreatesTheExpectedColumns holds the baseline and the contract it
-// is verified against together: a column added to one and not the other is a
-// schema that Verify rejects.
-func TestBaselineCreatesTheExpectedColumns(t *testing.T) {
+// TestMigrationsCreateTheExpectedColumns holds the migrations and the contract
+// they are verified against together: a column added to one and not the other is
+// a schema that Verify rejects.
+func TestMigrationsCreateTheExpectedColumns(t *testing.T) {
 	migration, err := fs.ReadFile(FS, "00001_mail_ledger.sql")
 	require.NoError(t, err)
 	created := createdTableColumns(t, string(migration))
+	later, err := fs.ReadFile(FS, "00002_mail_event_trace_id.sql")
+	require.NoError(t, err)
+	for _, added := range addColumnPattern.FindAllStringSubmatch(upSection(string(later)), -1) {
+		created[added[1]] = append(created[added[1]], added[2])
+	}
 	require.Len(t, created, len(expectedColumns))
 	for table, names := range created {
 		specs, ok := expectedColumns[table]
@@ -70,6 +76,14 @@ func TestBaselineCreatesTheExpectedColumns(t *testing.T) {
 
 // createdTableColumns returns the columns each CREATE TABLE of the baseline
 // declares, in the order it declares them.
+var addColumnPattern = regexp.MustCompile(`ALTER TABLE (\w+) ADD COLUMN IF NOT EXISTS (\w+)`)
+
+// upSection is the part of a migration that goose applies going up.
+func upSection(migration string) string {
+	up, _, _ := strings.Cut(migration, "-- +goose Down")
+	return up
+}
+
 func createdTableColumns(t *testing.T, migration string) map[string][]string {
 	t.Helper()
 	created := map[string][]string{}

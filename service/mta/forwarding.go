@@ -202,6 +202,7 @@ func (s *session) recordSRSReturn(ctx context.Context, ret srsReturnMessage, rec
 		return false, fmt.Errorf("encode forwarding DSN ledger event: %w", err)
 	}
 	params.LedgerEventPayload = ledgerData
+	params.OutboxTraceparent = telemetry.Traceparent(ctx)
 	// A stored return whose receipt already existed, or failed to write, expires with the
 	// spool's maximum age.
 	inserted, err := s.routes.InsertSRSReturnReceiptAndOutbox(ctx, params)
