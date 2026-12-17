@@ -176,11 +176,11 @@ func applyBodySize(facts *mailfacts.Facts, fixture SimulationFixture, headerByte
 	facts.BodyBytes = facts.SizeBytes - headerBytes
 }
 
-// applyMTADefaults fills the facts only an MTA listener produces: one recipient context and the
-// verdict groups a script may branch on.
+// applyMTADefaults fills the facts only an MTA listener produces: the current recipient context
+// and the verdict groups a script may branch on. The fixture's recipients all belong to this
+// listener, so rcpt_to and recipient_count retain the whole list.
 func applyMTADefaults(facts *mailfacts.Facts) {
 	facts.Rcpt = facts.RcptTo[0]
-	facts.RcptTo = facts.RcptTo[:1]
 	if at := strings.LastIndexByte(facts.Rcpt, '@'); at >= 0 {
 		facts.RouteLocalPart = facts.Rcpt[:at]
 		facts.RouteDomain = strings.ToLower(facts.Rcpt[at+1:])

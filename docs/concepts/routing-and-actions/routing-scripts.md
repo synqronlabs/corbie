@@ -10,7 +10,7 @@ A routing script is a Lua 5.4 program that defines `handle(mail, corbie)`. Corbi
 | Listener | Calls per message | `mail.envelope` |
 | --- | --- | --- |
 | Submission | once | every accepted recipient (after `Bcc` merge) |
-| MTA | once per accepted recipient | that recipient as `mail.envelope.rcpt` |
+| MTA | once per accepted recipient | `mail.envelope.rcpt` is the current recipient; `mail.envelope.rcpt_to` and `mail.message.recipient_count` cover all accepted recipients routed to the same listener (same workspace) |
 
 The script runs inside the SMTP `DATA` window, before Corbie answers, so it can reject or defer without the client ever seeing acceptance. Each call starts with fresh globals: nothing carries over between messages, and there is no clock, randomness, file, or network access other than `corbie.http`.
 
@@ -42,8 +42,8 @@ Dedicated pools are named by their lease's `ref`, not by a pool ID. The dashboar
 | --- | --- | --- |
 | `mail.listener` | both | `id`, `type`, `stream`, `display_name` |
 | `mail.tenant` | both | `id`, `slug` |
-| `mail.message` | both | `ref`, `size_bytes`, `header_bytes`, `body_bytes`, `subject`, `message_id`, `date`, `has_8bit`, `body_type`, `is_mime`, `recipient_count` |
-| `mail.envelope` | both | `mail_from`, `rcpt_to` (array), `rcpt` (MTA) |
+| `mail.message` | both | `ref`, `size_bytes`, `header_bytes`, `body_bytes`, `subject`, `message_id`, `date`, `has_8bit`, `body_type`, `is_mime`, `recipient_count` (on MTA, recipients routed to this listener) |
+| `mail.envelope` | both | `mail_from`, `rcpt_to` (array; on MTA, recipients routed to this listener), `rcpt` (MTA, the current recipient) |
 | `mail.sender` | both | `domain`, `local_part` of `mail_from` |
 | `mail.from` | both | `address`, `domain`, `local_part` of the first mailbox in the first `From` header, `mailbox_count` (mailboxes in that header), and `count` (`From` headers) |
 | `mail.headers` | both | `:get(name)`, `:all(name)`, `:count(name)`, `:names()`, case-insensitive |

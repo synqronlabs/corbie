@@ -5,7 +5,7 @@ sidebar:
   order: 5
 ---
 
-A routing script on an **MTA Listener** (`listener_type: "mta"`) runs once for **each accepted recipient**, with that recipient in `mail.envelope.rcpt`. It can combine side effects (archive, forward, header tags) with one terminal. Without a terminal call, the message is accepted and dropped.
+A routing script on an **MTA Listener** (`listener_type: "mta"`) runs once for **each accepted recipient**, with that recipient in `mail.envelope.rcpt`; `mail.envelope.rcpt_to` and `mail.message.recipient_count` cover all accepted recipients of the message routed to the same listener (and so the same workspace), not only the current one. It can combine side effects (archive, forward, header tags) with one terminal. Without a terminal call, the message is accepted and dropped.
 
 ## Summary of MTA effects
 
