@@ -1,0 +1,51 @@
+{
+  "skill_name": "corbie-integration",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "We use Corbie (corbie.sh) for email. Our workspace slug is acme-prod and we have a submission listener (id from CORBIE_LISTENER_ID) that we want to use from a TypeScript backend to send order receipts. Write the integration code and the setup steps we need if the 550 5.7.1 'From header must use a verified domain granted to this submission listener' error is happening. Make retries safe and show how to track delivery outcomes.",
+      "expected_output": "A TypeScript implementation using @corbie-js/mail with listener credentials from env, deterministic Message-ID for retries, messageRef recording, reply-code/retry guidance, and setup steps fixing the sending-domain policy/verified domain grant; plus stream/webhook consumption for delivery attempts.",
+      "files": [],
+      "expectations": [
+        "Sending code uses @corbie-js/mail with listener credentials (username/secret from env), not the workspace API token.",
+        "Records the returned messageRef after acceptance with 250 after DATA/BDAT LAST (not after RCPT TO).",
+        "Uses a deterministic Message-ID per logical send and explains 24-hour best-effort per-recipient deduplication and never reusing it for different content.",
+        "Explains the 550 5.7.1 fix: domain must be DNS-verified and granted in the listener's sending-domain-policy (PUT with domain_id), and both MAIL FROM and From domains are checked before routing.",
+        "Treats 4xx as retryable with backoff/jitter and 5xx as permanent; notes temporary 429/503 may follow partial publication and retry should reuse the same Message-ID.",
+        "Shows how to consume accepted/attempt events via the Client Notification Stream or webhook subscription to track delivery outcomes, including listener credential and dedupe/ack awareness.",
+        "Does not hardcode or print secrets or tokens."
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "We want inbound mail for replies.acme.com to go straight into our Node.js app without running a mail server. We need Corbie set up so our app can receive the full message (including attachments) and know whether delivery/relay attempts succeeded. Give us the complete setup (listener, DNS, routing script, credentials, event consumption) and the worker code, including what can go wrong and how to handle duplicates/retries.",
+      "expected_output": "MTA listener setup, routing script that archives or drops (published before MX), inbound route TXT/MX records, listener credential and notification stream or webhook subscription, event consumer handling accepted/attempt/fault with ack/dedupe, raw_email JWT download+verification+parsing, and edge cases (no script drops, mixed rejects, at-least-once events).",
+      "files": [],
+      "expectations": [
+        "Creates an MTA listener (listener_type mta) and explains an MTA listener with no script or a deleted script accepts and drops mail, so a routing script must be published before MX.",
+        "Creates an inbound route for replies.acme.com with the MTA listener and publishes the returned TXT ownership and MX records; warns about not replacing a root domain's existing MX unintentionally.",
+        "Enables notifications (PUT .../notifications) and mints a listener credential, or sets up a webhook endpoint + subscription with event_types accepted/attempt/fault or [\"*\"], plus worker code using NotificationClient with the listener credential and listener id.",
+        "Worker consumes accepted/attempt/fault events, acknowledges only after durable processing, is idempotent/deduplicates, tolerates out-of-order/at-least-once delivery, and ignores unknown event types.",
+        "Designs an ingest/archive routing script that returns a terminal (corbie.drop or archive then drop) and explains that drop keeps staged side effects while reject/defer discard them.",
+        "Downloads the raw .eml via raw_email URL with Bearer token (or fetchAndParseRawEmail), verifies size/SHA-256, and extracts attachments in Node.js.",
+        "Explains key failure/edge cases such as script faults deferring 451 with fault events, 24-hour stream retention, 25-hour single-message raw_email JWT, malformed/mixed recipient behavior, or duplicate event handling."
+      ]
+    },
+    {
+      "id": 3,
+      "prompt": "Write a Lua 5.4 routing script for a Corbie MTA listener (workspace acme-prod, listener id from CORBIE_LISTENER_ID) that: rejects malware, quarantines spam to our S3 integration 'quarantine', calls our webhook endpoint 'classifier' with a compact message summary to block phishing, defers when the classifier fails, and rejects mail claiming to be from acme.com when DMARC fails. If attachments look truncated, it should reject rather than treat the message as clean. Then show how to save, simulate with stubs, and publish it, and call out mistakes that would cause the script to fault.",
+      "expected_output": "A valid Lua script with deps manifest, correct effects/helpers/Facts (mail.auth.dmarc, mail.verdicts, mail.body with body access, corbie.http failure handling, archive/drop/reject/defer, explicit returns), simulation request with fixtures and HTTP stubs, publish API calls, and edge-case warnings including multiple terminals faulting and discarding all staged intents.",
+      "files": [],
+      "expectations": [
+        "Provides a Lua script defining function handle(mail, corbie) with a literal local deps manifest declaring endpoint 'classifier' and storage 'quarantine'.",
+        "Rejects malware using mail.verdicts.has_malware and rejects spoofed acme.com mail using mail.from.domain and mail.auth.dmarc.status ~= 'pass'.",
+        "Quarantines spam via corbie.archive:s3 with the declared storage ref and an .eml key, then returns corbie.drop so staged archive still runs.",
+        "Calls corbie.http with ref 'classifier' and a JSON body built with corbie.json:encode; branches on r.error / non-200 to corbie.defer and blocks on a parsed JSON verdict.",
+        "Checks mail.body:attachments() under body access, guards nil/truncated and rejects when truncated; mentions enabling script body-access.",
+        "Every terminal branch uses return/one terminal effect and explains a second terminal call faults and discards all staged intents.",
+        "Shows saving a revision (POST .../script/revisions), inspecting publishable/diagnostics, simulating with fixture and http_stubs, then publishing (POST .../revisions/{rev}/publish), and notes simulation never sends mail or calls endpoints.",
+        "Calls out real Corbie limit/failure edge cases (for example 1 s/8 MiB, 2 corbie.http calls, timeout cap 800 ms, 8 log lines, MTA fault defers 451, quarantine after 20 faults, reject/defer discard staged effects, body access off returns nil, or 30 s publish propagation)."
+      ]
+    }
+  ]
+}
