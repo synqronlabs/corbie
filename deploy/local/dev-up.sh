@@ -181,15 +181,29 @@ kubectl wait --for=condition=Established crd/clickhouseclusters.clickhouse.com c
 kubectl -n "$namespace" apply --server-side --force-conflicts -f "$state/local.yaml" > /dev/null
 
 echo "dev-up: waiting for ClickHouse"
-# The operator creates the StatefulSet asynchronously; wait for the pod to exist before waiting
-# on its condition, or kubectl wait fails immediately with NotFound.
-for _ in $(seq 1 120); do
-  if kubectl -n "$namespace" get pod corbie-clickhouse-0-0-0 > /dev/null 2>&1; then
-    break
+# The operator creates the StatefulSet only after its version-probe pod has pulled the ClickHouse
+# image and run. Wait for the pod to exist for the same 600-second budget it gets to become ready,
+# and show the probe's status if it never appears instead of letting kubectl wait fail with NotFound.
+clickhouse_wait_seconds=600
+clickhouse_deadline=$((SECONDS + clickhouse_wait_seconds))
+until kubectl -n "$namespace" get pod corbie-clickhouse-0-0-0 > /dev/null 2>&1; do
+  if ((SECONDS >= clickhouse_deadline)); then
+    echo "dev-up: ClickHouse did not start; the image pull may still be running, so re-run make dev-up" >&2
+    echo "dev-up: ClickHouse version-probe status:" >&2
+    probe_jobs="$(kubectl -n "$namespace" get jobs -l app=corbie-clickhouse,clickhouse.com/role=version-probe -o name 2> /dev/null || true)"
+    if [[ -n "$probe_jobs" ]]; then
+      kubectl -n "$namespace" get jobs -l app=corbie-clickhouse,clickhouse.com/role=version-probe -o wide >&2 || true
+      while IFS= read -r job; do
+        [[ -z "$job" ]] && continue
+        job_name="${job#job.batch/}"
+        kubectl -n "$namespace" get pods -l "batch.kubernetes.io/job-name=$job_name" -o wide >&2 || true
+      done <<< "$probe_jobs"
+    fi
+    exit 1
   fi
   sleep 2
 done
-kubectl -n "$namespace" wait --for=condition=Ready pod/corbie-clickhouse-0-0-0 --timeout=600s
+kubectl -n "$namespace" wait --for=condition=Ready pod/corbie-clickhouse-0-0-0 --timeout="${clickhouse_wait_seconds}s"
 # ClickHouse can take longer than the bootstrap Job's deadline on a cold image pull. Recreate
 # both Jobs now that the server is ready; the migrations then run against a live database.
 kubectl -n "$namespace" delete job clickhouse-database-bootstrap migrate --ignore-not-found > /dev/null
