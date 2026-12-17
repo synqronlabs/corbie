@@ -273,6 +273,16 @@ binary. It depends on NATS only.
   the chosen IP with raven, apply TLS requirements (STARTTLS, `REQUIRETLS`, MTA-STS, DANE), and
   stream the task's header block followed by the stored message. Send in-progress acknowledgements
   during long transfers.
+- **MTA-STS lookups follow RFC 8461 section 5.1.** A fetched policy is refetched at most daily but
+  stays valid for its whole `max_age`: when a refresh fails (a DNS error, an HTTPS failure, a bad
+  policy document) or the `_mta-sts` record disappears, the agent keeps applying the cached policy,
+  logs a warning, and asks again after five minutes, so an `enforce` policy it knows is never
+  silently downgraded. A domain with no `_mta-sts` record (NXDOMAIN, no record, or not exactly one
+  valid `v=STSv1` record) has no policy. When the lookup fails and no unexpired policy is cached,
+  the agent logs a warning with the recipient domain and delivers as though the domain published no
+  policy, as the RFC requires; it does not defer, since deferring would let whoever can break the
+  policy fetch delay mail without making it safer. The cache is in memory, so an agent restart
+  forgets it.
 - **Results.** Publish one outcome event per task, then acknowledge it. On a temporary failure,
   negatively acknowledge it with the delay from the retry policy (or the delay the remote server
   asked for). A task past its maximum lifetime becomes a terminal failure. The outcome records

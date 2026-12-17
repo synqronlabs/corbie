@@ -17,6 +17,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"strconv"
@@ -27,6 +28,7 @@ import (
 	"github.com/miekg/dns"
 
 	"corbie.sh/httpguard"
+	"corbie.sh/telemetry"
 )
 
 // Mode is an MTA-STS policy's mode.
@@ -70,8 +72,15 @@ var (
 	ErrDNSSECUnvalidated = errors.New("tlspolicy: TLSA answer is not DNSSEC authenticated")
 )
 
-// cacheTTL bounds how long a fetched policy is reused, even when its max_age is longer.
+// cacheTTL bounds how long a fetched policy is used before it is fetched again, even when its
+// max_age is longer. The policy stays valid for its whole max_age if a refresh fails.
 const cacheTTL = 24 * time.Hour
+
+// refreshRetry is how long a cached policy is used without asking again after a failed refresh.
+const refreshRetry = 5 * time.Minute
+
+// maxPolicyAge is the largest max_age RFC 8461 section 3.2 allows, about one year.
+const maxPolicyAge = 31557600 * time.Second
 
 // negativeTTL is how long a domain with no MTA-STS policy is remembered.
 const negativeTTL = 5 * time.Minute
@@ -91,6 +100,8 @@ type Options struct {
 	AllowPrivate bool
 	// Now is the clock; nil is time.Now.
 	Now func() time.Time
+	// Logger records a failed refresh of a cached policy. Nil is slog.Default.
+	Logger *slog.Logger
 }
 
 // Client fetches MTA-STS policies and reads TLSA records. It is safe for concurrent use.
@@ -99,15 +110,20 @@ type Client struct {
 	resolver string
 	http     *http.Client
 	now      func() time.Time
+	logger   *slog.Logger
 
 	mu        sync.Mutex
 	cache     map[string]cacheEntry
 	daneCache map[string]daneEntry
 }
 
+// cacheEntry is what is known of one domain's MTA-STS policy. refresh is when the policy is next
+// looked up; expires is when a found policy stops being valid (its max_age). A domain without a
+// policy is remembered until refresh only.
 type cacheEntry struct {
 	policy  Policy
 	found   bool
+	refresh time.Time
 	expires time.Time
 }
 
@@ -118,13 +134,14 @@ type daneEntry struct {
 }
 
 // New returns a Client that reads the system resolver configuration. allowPrivate lets it fetch
-// policies from non-public addresses, for development and local only.
-func New(allowPrivate bool) (*Client, error) {
+// policies from non-public addresses, for development and local only. logger records failed
+// refreshes; nil is slog.Default.
+func New(allowPrivate bool, logger *slog.Logger) (*Client, error) {
 	resolver, err := systemResolver()
 	if err != nil {
 		return nil, err
 	}
-	return NewWith(Options{Resolver: resolver, AllowPrivate: allowPrivate}), nil
+	return NewWith(Options{Resolver: resolver, AllowPrivate: allowPrivate, Logger: logger}), nil
 }
 
 // NewWith returns a Client from the given options, filling in defaults.
@@ -135,11 +152,15 @@ func NewWith(opts Options) *Client {
 	if opts.HTTP == nil {
 		opts.HTTP = newPolicyHTTPClient(opts.AllowPrivate)
 	}
+	if opts.Logger == nil {
+		opts.Logger = slog.Default()
+	}
 	return &Client{
 		dns:       &dns.Client{Timeout: 5 * time.Second},
 		resolver:  opts.Resolver,
 		http:      opts.HTTP,
 		now:       opts.Now,
+		logger:    opts.Logger,
 		cache:     make(map[string]cacheEntry),
 		daneCache: make(map[string]daneEntry),
 	}
@@ -175,70 +196,155 @@ func newPolicyHTTPClient(allowPrivate bool) *http.Client {
 	}
 }
 
-// MTASTS returns the domain's policy. found is false when the domain publishes none.
+// MTASTS returns the policy to apply to the domain's mail, following RFC 8461 section 5.1. found
+// is false when the domain publishes no policy: no _mta-sts TXT record (NXDOMAIN included) or no
+// single valid STSv1 record. When a refresh fails, or the record disappears, while a fetched policy
+// has not yet reached its max_age, that cached policy is returned and the failure is logged. An
+// error means no live policy could be discovered and no cached one applies; RFC 8461 then has the
+// sender deliver as though the domain published none, and the caller decides how to record that.
 func (c *Client) MTASTS(ctx context.Context, domain string) (Policy, bool, error) {
 	domain = strings.ToLower(strings.TrimSuffix(domain, "."))
 	if domain == "" {
 		return Policy{}, false, errors.New("tlspolicy: empty domain")
 	}
-	if policy, found, ok := c.cached(domain); ok {
-		return policy, found, nil
+	now := c.now()
+	prev, ok := c.cached(domain)
+	if ok && now.Before(prev.refresh) {
+		return prev.policy, prev.found, nil
 	}
-	found, err := c.policyPublished(ctx, domain)
-	if err != nil {
-		return Policy{}, false, err
-	}
-	if !found {
-		c.store(domain, Policy{}, false, negativeTTL)
+	live := ok && prev.found && now.Before(prev.expires)
+	published, err := c.policyPublished(ctx, domain)
+	switch {
+	case err != nil:
+		return c.fallBack(ctx, domain, prev, live, err)
+	case !published && live:
+		// An absent record does not withdraw a cached policy (RFC 8461 sections 5.1 and 8.3).
+		c.retryLater(domain, prev, now)
+		return prev.policy, true, nil
+	case !published:
+		c.store(domain, cacheEntry{refresh: now.Add(negativeTTL)})
 		return Policy{}, false, nil
 	}
 	policy, err := c.fetchPolicy(ctx, domain)
 	if err != nil {
-		return Policy{}, false, err
+		return c.fallBack(ctx, domain, prev, live, err)
 	}
-	ttl := policy.MaxAge
-	if ttl <= 0 || ttl > cacheTTL {
-		ttl = cacheTTL
-	}
-	c.store(domain, policy, true, ttl)
+	c.store(domain, freshEntry(policy, now))
 	return policy, true, nil
 }
 
-func (c *Client) cached(domain string) (Policy, bool, bool) {
+// freshEntry caches a just-fetched policy: it is valid for its max_age and refreshed after at most
+// cacheTTL, so a changed policy is picked up within a day.
+func freshEntry(policy Policy, now time.Time) cacheEntry {
+	maxAge := min(max(policy.MaxAge, 0), maxPolicyAge)
+	return cacheEntry{
+		policy:  policy,
+		found:   true,
+		refresh: now.Add(min(maxAge, cacheTTL)),
+		expires: now.Add(maxAge),
+	}
+}
+
+// fallBack handles a failed refresh. A cached policy that has not expired keeps being applied
+// (RFC 8461 section 5.1); without one the error is returned.
+func (c *Client) fallBack(ctx context.Context, domain string, prev cacheEntry, live bool, err error) (Policy, bool, error) {
+	if !live {
+		return Policy{}, false, err
+	}
+	c.retryLater(domain, prev, c.now())
+	telemetry.LoggerWithTrace(c.logger, ctx).WarnContext(ctx, "MTA-STS policy refresh failed; applying the cached policy",
+		"recipient_domain", domain, "policy_mode", string(prev.policy.Mode), "policy_expires", prev.expires, "err", err)
+	return prev.policy, true, nil
+}
+
+// retryLater keeps a cached policy and schedules the next refresh attempt, never past its expiry,
+// so a failing policy host is not asked again on every delivery.
+func (c *Client) retryLater(domain string, entry cacheEntry, now time.Time) {
+	entry.refresh = now.Add(refreshRetry)
+	if entry.refresh.After(entry.expires) {
+		entry.refresh = entry.expires
+	}
+	c.store(domain, entry)
+}
+
+func (c *Client) cached(domain string) (cacheEntry, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	entry, ok := c.cache[domain]
-	if !ok || !c.now().Before(entry.expires) {
-		return Policy{}, false, false
-	}
-	return entry.policy, entry.found, true
+	return entry, ok
 }
 
-func (c *Client) store(domain string, policy Policy, found bool, ttl time.Duration) {
+func (c *Client) store(domain string, entry cacheEntry) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.cache[domain] = cacheEntry{policy: policy, found: found, expires: c.now().Add(ttl)}
+	c.cache[domain] = entry
 }
 
-// policyPublished reads the _mta-sts TXT record, which announces that a policy exists
-// (RFC 8461 section 3.1). The record's id is not part of the policy document.
+// policyPublished reads the _mta-sts TXT records, which announce that a policy exists
+// (RFC 8461 section 3.1). Records that do not start with v=STSv1 are discarded; unless exactly one
+// valid record remains, the domain has no available policy. A missing name or record is not an
+// error; a lookup that did not complete is.
 func (c *Client) policyPublished(ctx context.Context, domain string) (bool, error) {
 	reply, err := c.query(ctx, "_mta-sts."+domain, dns.TypeTXT)
 	if err != nil {
 		return false, err
 	}
+	records := 0
+	valid := false
 	for _, record := range reply.Answer {
 		txt, ok := record.(*dns.TXT)
 		if !ok {
 			continue
 		}
 		value := strings.Join(txt.Txt, "")
-		fields := strings.Fields(value)
-		if len(fields) == 2 && strings.EqualFold(strings.TrimSuffix(fields[0], ";"), "v=STSv1") && strings.HasPrefix(strings.ToLower(fields[1]), "id=") {
-			return true, nil
+		if !isSTSv1(value) {
+			continue
+		}
+		records++
+		valid = validSTSRecord(value)
+	}
+	return records == 1 && valid, nil
+}
+
+// isSTSv1 reports whether a TXT record starts with the STSv1 version field and its delimiter.
+func isSTSv1(value string) bool {
+	rest, ok := strings.CutPrefix(value, "v=STSv1")
+	return ok && strings.HasPrefix(strings.TrimLeft(rest, " \t"), ";")
+}
+
+// validSTSRecord checks an STSv1 record's syntax: semicolon-separated key=value fields with an id
+// of 1 to 32 letters and digits (RFC 8461 section 3.1).
+func validSTSRecord(value string) bool {
+	hasID := false
+	for _, field := range strings.Split(value, ";") {
+		field = strings.TrimSpace(field)
+		if field == "" {
+			continue
+		}
+		key, val, ok := strings.Cut(field, "=")
+		if !ok || key == "" {
+			return false
+		}
+		if key == "id" {
+			hasID = validPolicyID(val)
+			if !hasID {
+				return false
+			}
 		}
 	}
-	return false, nil
+	return hasID
+}
+
+func validPolicyID(id string) bool {
+	if id == "" || len(id) > 32 {
+		return false
+	}
+	for _, r := range id {
+		if (r < 'a' || r > 'z') && (r < 'A' || r > 'Z') && (r < '0' || r > '9') {
+			return false
+		}
+	}
+	return true
 }
 
 // fetchPolicy retrieves and parses the well-known policy document.
