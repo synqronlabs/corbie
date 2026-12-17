@@ -314,7 +314,9 @@ func (s *Service) processDecodedMessages(ctx context.Context, messages []ledgerM
 	for _, msg := range messages {
 		messageCtx := ctx
 		var messageSpan trace.Span
+		var publisher trace.SpanContext
 		if jetStreamMessage, ok := msg.(jetstream.Msg); ok {
+			publisher = publisherSpanContext(jetStreamMessage)
 			messageCtx, messageSpan = messaging.StartConsumerSpan(ctx, jetStreamMessage)
 		}
 		messageLogger := telemetry.LoggerWithTrace(s.logger, messageCtx)
@@ -328,7 +330,7 @@ func (s *Service) processDecodedMessages(ctx context.Context, messages []ledgerM
 		for _, eventTime := range eventTimes {
 			s.metrics.recordQueueAge(messageCtx, eventTime)
 		}
-		rows = append(rows, withTraceID(messageRows, messageCtx)...)
+		rows = append(rows, withTraceID(messageRows, publisher)...)
 		validMessages = append(validMessages, tracedLedgerMessage{message: msg, ctx: messageCtx, span: messageSpan})
 	}
 	if len(rows) == 0 {
@@ -356,11 +358,18 @@ func (s *Service) processDecodedMessages(ctx context.Context, messages []ledgerM
 	s.metrics.recordInsert(ctx, "inserted", len(rows))
 }
 
+// publisherSpanContext returns the trace context the message was published in, read from its
+// headers alone. The writer's own spans are not a fallback: a row must lead to the trace that
+// produced the event, not to the batch that stored it.
+func publisherSpanContext(msg jetstream.Msg) trace.SpanContext {
+	return trace.SpanContextFromContext(messaging.ExtractContext(context.Background(), msg.Headers()))
+}
+
 // withTraceID stamps rows with the trace that published them, so a ledger row leads to its trace.
 // Only a sampled trace is recorded: an unsampled one was never exported, and its ID would lead
-// nowhere.
-func withTraceID(rows []mailEventRow, ctx context.Context) []mailEventRow {
-	spanContext := trace.SpanContextFromContext(ctx)
+// nowhere. The publisher's sampling decision is the one that counts, whatever the writer samples.
+func withTraceID(rows []mailEventRow, publisher trace.SpanContext) []mailEventRow {
+	spanContext := publisher
 	if !spanContext.IsValid() || !spanContext.IsSampled() {
 		return rows
 	}
