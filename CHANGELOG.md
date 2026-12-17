@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.1](https://github.com/synqronlabs/corbie/compare/v0.5.0...v0.5.1) (2026-12-17)
+
+
+### Bug Fixes
+
+* **release:** sync skill version to 0.5.0 and always update PRs ([#66](https://github.com/synqronlabs/corbie/issues/66)) ([8e1dcbb](https://github.com/synqronlabs/corbie/commit/8e1dcbbc6a9d07efeda04b71f9d6f0b7f36c7755))
+
 ## [0.5.0](https://github.com/synqronlabs/corbie/compare/v0.4.1...v0.5.0) (2026-12-17)
 
 
