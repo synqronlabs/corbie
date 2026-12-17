@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.5.0](https://github.com/synqronlabs/corbie/compare/v0.4.1...v0.5.0) (2026-12-17)
+
+
+### ⚠ BREAKING CHANGES
+
+* **mta:** MTA scripts now see every same-listener recipient in mail.envelope.rcpt_to and a matching mail.message.recipient_count instead of only the current recipient and 1.
+
+### Features
+
+* **mta:** expose all same-listener recipients in routing facts ([#60](https://github.com/synqronlabs/corbie/issues/60)) ([f82a31e](https://github.com/synqronlabs/corbie/commit/f82a31efca75f1bdd051175d35e9ac589f9c85cd))
+
+
+### Bug Fixes
+
+* **deploy:** give the ClickHouse pod the full wait budget in dev-up ([#58](https://github.com/synqronlabs/corbie/issues/58)) ([a781bc2](https://github.com/synqronlabs/corbie/commit/a781bc27a96fa9ff6db7dd24cec168f2f2b74cf0))
+* **mta:** stop emitting accepted events for suppressed recipients ([#59](https://github.com/synqronlabs/corbie/issues/59)) ([e40e7d0](https://github.com/synqronlabs/corbie/commit/e40e7d01be4bf913095253e97096dba020adc1f5))
+* **routing:** add body truncation flag and body-access checks ([#61](https://github.com/synqronlabs/corbie/issues/61)) ([0f2e91b](https://github.com/synqronlabs/corbie/commit/0f2e91bfd2778486112e42e8a0976b6c714515ea))
+* **routing:** harden and document corbie.http timeouts and errors ([#62](https://github.com/synqronlabs/corbie/issues/62)) ([156f60b](https://github.com/synqronlabs/corbie/commit/156f60bc100425898cb925aa0d2ba962b28eba5a))
+
 ## [0.4.1](https://github.com/synqronlabs/corbie/compare/v0.4.0...v0.4.1) (2026-12-16)
 
 
