@@ -177,7 +177,11 @@ func (a *Agent) fetch(ctx context.Context, consumer jetstream.Consumer, poolID u
 			// A delivery outlives the agent's stop by up to its timeout, so that stopping drains it.
 			taskCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), a.cfg.TaskTimeout)
 			defer cancel()
+			// The task carries the trace of the transaction that accepted it, so a delivery and
+			// each of its retries join that trace instead of starting their own.
+			taskCtx = messaging.ExtractContext(taskCtx, msg.Headers())
 			taskCtx, span := a.observer.Tracer().Start(taskCtx, "corbie.edge.deliver",
+				trace.WithSpanKind(trace.SpanKindConsumer),
 				trace.WithAttributes(attribute.String("corbie.edge.pool_id", poolID.String())))
 			defer span.End()
 			a.sender.Handle(taskCtx, poolID.String(), reservedSource{reservation: reservation, poolID: poolID.String(), now: a.now}, msg)

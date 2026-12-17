@@ -67,6 +67,7 @@ service/webhooks/endpoint.go | subscription | A webhook subscription: which webh
 service/webhooks/integration_test.go | subscription | A webhook subscription: which webhook endpoints receive a listener's client notification events, and of which types; nothing is bought.
 service/webhooks/service.go | subscription | A webhook subscription: which webhook endpoints receive a listener's client notification events, and of which types; nothing is bought.
 service/webhooks/worker.go | subscription | A webhook subscription: which webhook endpoints receive a listener's client notification events, and of which types; nothing is bought.
+service/webhooks/worker_span_test.go | subscription | A webhook subscription: which webhook endpoints receive a listener's client notification events, and of which types; nothing is bought.
 store/postgres/gen/** | subscription | Generated from the webhook subscription schema and queries: which webhook endpoints receive a listener's client notification events; nothing is bought.
 store/postgres/migrations/00017_webhook_subscriptions.sql | subscription | A webhook subscription: which webhook endpoints receive a listener's client notification events, and of which types; nothing is bought.
 store/postgres/queries/listeners.sql | subscription | A webhook subscription: which webhook endpoints receive a listener's client notification events, and of which types; nothing is bought.

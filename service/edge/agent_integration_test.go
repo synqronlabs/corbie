@@ -19,6 +19,11 @@ import (
 	"github.com/nats-io/nats.go/jetstream"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/propagation"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
+	"go.opentelemetry.io/otel/trace"
 	"google.golang.org/protobuf/proto"
 
 	events "corbie.sh/api/proto/gen/corbie/v1"
@@ -108,6 +113,13 @@ func (b *edgeBus) publishTask(t *testing.T, tenantID uuid.UUID) *events.SmtpEgre
 // publishTaskTo stores a message and publishes its task to a pool.
 func (b *edgeBus) publishTaskTo(t *testing.T, poolID, tenantID uuid.UUID) *events.SmtpEgressTask {
 	t.Helper()
+	return b.publishTaskIn(t, t.Context(), poolID, tenantID)
+}
+
+// publishTaskIn stores a message and publishes its task to a pool from ctx, whose trace the task
+// carries.
+func (b *edgeBus) publishTaskIn(t *testing.T, ctx context.Context, poolID, tenantID uuid.UUID) *events.SmtpEgressTask {
+	t.Helper()
 	messageID := uuid.New()
 	key := objectkey.SpoolKey(tenantID, time.Now(), messageID)
 	object, err := b.spool.Put(t.Context(), key, bytes.NewReader([]byte("Subject: hello\r\n\r\nbody\r\n")))
@@ -123,7 +135,7 @@ func (b *edgeBus) publishTaskTo(t *testing.T, poolID, tenantID uuid.UUID) *event
 		DeliveryTarget: &events.SmtpDeliveryTarget{Target: &events.SmtpDeliveryTarget_DirectMx{DirectMx: &events.DirectMxDelivery{}}},
 		HeaderBlock:    []byte("Message-ID: <" + messageID.String() + "@example.com>\r\n"),
 	}
-	require.NoError(t, b.client.Publish(t.Context(), messaging.PoolSubject(poolID), task))
+	require.NoError(t, b.client.Publish(ctx, messaging.PoolSubject(poolID), task))
 	return task
 }
 
@@ -356,4 +368,46 @@ func TestAgentAcknowledgesAHeldWorkspacesTask(t *testing.T) {
 	assert.Zero(t, waiting)
 	assert.Zero(t, heldCount)
 	assert.Empty(t, transport.started, "nothing was sent")
+}
+
+// traceTransport reports the trace each delivery runs in.
+type traceTransport struct{ traces chan trace.TraceID }
+
+func (tt traceTransport) Deliver(ctx context.Context, _ *events.SmtpEgressTask, _ smtp.Message, _ smtp.DeliverySource) smtp.DeliveryResult {
+	tt.traces <- trace.SpanContextFromContext(ctx).TraceID()
+	return smtp.DeliveryResult{Status: smtp.DeliveryStatusDelivered}
+}
+
+func TestAgentDeliversInTheTraceThatQueuedTheTask(t *testing.T) {
+	recorder := tracetest.NewSpanRecorder()
+	provider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
+	previousProvider, previousPropagator := otel.GetTracerProvider(), otel.GetTextMapPropagator()
+	otel.SetTracerProvider(provider)
+	otel.SetTextMapPropagator(propagation.TraceContext{})
+	t.Cleanup(func() {
+		otel.SetTracerProvider(previousProvider)
+		otel.SetTextMapPropagator(previousPropagator)
+	})
+
+	b := newEdgeBus(t)
+	transport := traceTransport{traces: make(chan trace.TraceID, 1)}
+	b.startAgent(t, uuid.New(), "192.0.2.1", transport)
+	ctx, accept := provider.Tracer("test").Start(t.Context(), "accept")
+	b.publishTaskIn(t, ctx, b.poolID, uuid.New())
+	accept.End()
+
+	select {
+	case traceID := <-transport.traces:
+		assert.Equal(t, accept.SpanContext().TraceID(), traceID)
+	case <-time.After(30 * time.Second):
+		t.Fatal("no delivery started")
+	}
+	require.Eventually(t, func() bool {
+		for _, span := range recorder.Ended() {
+			if span.Name() == "corbie.edge.deliver" {
+				return span.Parent().TraceID() == accept.SpanContext().TraceID() && span.SpanKind() == trace.SpanKindConsumer
+			}
+		}
+		return false
+	}, 30*time.Second, 100*time.Millisecond)
 }

@@ -241,7 +241,7 @@ func Subscribe[T proto.Message](
 			return
 		}
 		if err := handler(messageCtx, msg); err != nil {
-			trace.SpanFromContext(messageCtx).RecordError(err)
+			telemetry.RecordSpanError(trace.SpanFromContext(messageCtx), err)
 			_ = Nak(messageCtx, slog.Default(), m)
 			return
 		}

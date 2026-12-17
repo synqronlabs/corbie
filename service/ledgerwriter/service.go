@@ -340,7 +340,7 @@ func (s *Service) processDecodedMessages(ctx context.Context, messages []ledgerM
 	defer cancel()
 	if err := s.writer.InsertMailEvents(insertCtx, rows); err != nil {
 		outcome = "failed"
-		span.RecordError(err)
+		telemetry.RecordSpanError(span, err)
 		logger.ErrorContext(ctx, "ledger writer insert failed", "rows", len(rows), "err", err)
 		s.metrics.recordInsert(ctx, "failed", len(rows))
 		for _, msg := range validMessages {
@@ -397,7 +397,7 @@ func endLedgerMessageSpan(span trace.Span, outcome string, err error) {
 	}
 	span.SetAttributes(attribute.String("corbie.ledger_writer.outcome", outcome))
 	if err != nil {
-		span.RecordError(err)
+		telemetry.RecordSpanError(span, err)
 	}
 	span.End()
 }

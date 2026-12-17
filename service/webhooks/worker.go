@@ -16,6 +16,8 @@ import (
 	"uuid"
 
 	"github.com/nats-io/nats.go/jetstream"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/trace"
 
 	"corbie.sh/bus"
 	"corbie.sh/notify"
@@ -86,7 +88,12 @@ func (w *worker) pull(ctx context.Context, consumer jetstream.Consumer) error {
 		}
 		var wg sync.WaitGroup
 		for msg := range batch.Messages() {
-			wg.Go(func() { w.handle(ctx, msg) })
+			wg.Go(func() {
+				// The event carries the trace of the mail operation that produced it.
+				msgCtx, span := bus.StartConsumerSpan(ctx, msg)
+				defer span.End()
+				w.handle(msgCtx, msg)
+			})
 		}
 		wg.Wait()
 		cancel()
@@ -128,6 +135,7 @@ func (w *worker) handle(ctx context.Context, msg jetstream.Msg) {
 		w.svc.logger.WarnContext(ctx, "webhook endpoint could not be resolved; will retry", "tenant_id", sub.TenantID, "subscription_id", w.subscriptionID, "listener_id", w.listenerID, "webhook_id", sub.WebhookID, "err", err)
 	}
 	w.svc.metrics.record(ctx, ev.kind, res)
+	recordDeliverySpan(ctx, sub.WebhookID.String(), w.subscriptionID.String(), ev.kind, res)
 	if res.delivered {
 		w.breaker.success()
 		if err := msg.Ack(); err != nil {
@@ -213,4 +221,22 @@ func sleep(ctx context.Context, d time.Duration) bool {
 	case <-timer.C:
 		return true
 	}
+}
+
+// recordDeliverySpan puts a delivery's result on the event's span. An endpoint that refuses or
+// fails is the receiver's outcome, not a Corbie fault, so the span keeps its status unset.
+func recordDeliverySpan(ctx context.Context, webhookID, subscriptionID, kind string, res result) {
+	attrs := []attribute.KeyValue{
+		attribute.String("corbie.webhooks.webhook_id", webhookID),
+		attribute.String("corbie.webhooks.subscription_id", subscriptionID),
+		attribute.String("corbie.webhooks.event", kind),
+		attribute.Bool("corbie.webhooks.delivered", res.delivered),
+	}
+	if res.status > 0 {
+		attrs = append(attrs, attribute.Int("http.response.status_code", res.status))
+	}
+	if !res.delivered && res.reason != "" {
+		attrs = append(attrs, attribute.String("corbie.webhooks.reason", res.reason))
+	}
+	trace.SpanFromContext(ctx).SetAttributes(attrs...)
 }
