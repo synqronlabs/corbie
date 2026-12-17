@@ -141,7 +141,8 @@ func (d *dataRun) admit(ctx context.Context) error {
 	}
 	reservation, err := s.reserveDataAdmission(ctx)
 	if err != nil {
-		d.commandReason = "rate_limited"
+		d.commandReason = rateLimitReason(err, "rate_limited")
+		d.failureCause = err
 		recordSpanError(d.span, err)
 		return smtpRateLimitCommandError(err)
 	}
@@ -297,7 +298,8 @@ func (d *dataRun) handleFeedback(ctx context.Context) (bool, error) {
 	}
 	reservation, err := s.reserveMessageAndTasks(ctx, nil)
 	if err != nil {
-		d.commandReason = "rate_limited"
+		d.commandReason = rateLimitReason(err, "rate_limited")
+		d.failureCause = err
 		recordSpanError(d.span, err)
 		return true, smtpRateLimitCommandError(err)
 	}

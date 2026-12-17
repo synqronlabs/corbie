@@ -44,7 +44,8 @@ func (d *dataRun) prepareTasks(ctx context.Context) error {
 	d.egressTasks, d.withheldTasks = kept, withheld
 	reservation, err := s.reserveMessageAndTasks(ctx, d.taskCountsByListener)
 	if err != nil {
-		d.commandReason = "rate_limited"
+		d.commandReason = rateLimitReason(err, "rate_limited")
+		d.failureCause = err
 		recordSpanError(d.span, err)
 		return smtpRateLimitCommandError(err)
 	}
