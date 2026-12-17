@@ -13,8 +13,10 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"uuid"
 
 	"corbie.sh/controlplane/api/gen"
+	"corbie.sh/identity"
 	"corbie.sh/ratelimit"
 	"corbie.sh/telemetry"
 )
@@ -124,17 +126,40 @@ type failure struct {
 }
 
 // failure turns err into the problem it maps to. The built-in kinds come first: a validation
-// error, a held workspace, an invalid page token, and a rate limit. An error that nothing maps is an internal error:
-// the cause is logged with the request's trace, and the caller learns nothing about it.
+// error, a held workspace, an invalid page token, and a rate limit. A mapped server error (5xx) is
+// logged before it is returned, because its cause is an operator's problem the caller cannot see.
+// An error that nothing maps is an internal error: the cause is logged with the request's trace,
+// and the caller learns nothing about it.
 func (e *Errors) failure(ctx context.Context, err error) failure {
 	if f, ok := e.known(ctx, err); ok {
+		if f.status >= http.StatusInternalServerError {
+			e.requestLogger(ctx).ErrorContext(ctx, "control-plane request failed",
+				"status", f.status, "code", f.problem.Code, "err", err)
+		}
 		return f
 	}
-	telemetry.LoggerWithTrace(e.logger, ctx).ErrorContext(ctx, "control-plane request failed", "err", err)
+	e.requestLogger(ctx).ErrorContext(ctx, "control-plane request failed",
+		"status", http.StatusInternalServerError, "err", err)
 	return failure{
 		status:  http.StatusInternalServerError,
 		problem: NewProblem(ctx, http.StatusInternalServerError, "internal_error", "the control plane could not complete the request"),
 	}
+}
+
+// requestLogger is the logger with the request's trace, its operation, and the workspace and
+// principal it was authorized as, when they are known. None of these carry a secret.
+func (e *Errors) requestLogger(ctx context.Context) *slog.Logger {
+	logger := telemetry.LoggerWithTrace(e.logger, ctx)
+	if route, ok := RouteFromContext(ctx); ok && route.Matched {
+		logger = logger.With("operation", route.OperationID)
+	}
+	if p, ok := identity.FromContext(ctx); ok {
+		if p.TenantID != (uuid.UUID{}) {
+			logger = logger.With("tenant_id", p.TenantID)
+		}
+		logger = logger.With("principal", p.Actor())
+	}
+	return logger
 }
 
 // known maps err when it is a built-in kind or in a resource's table.
