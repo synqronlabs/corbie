@@ -63,10 +63,6 @@ type fakeStore struct {
 	rows       []db.ListenerScript
 	listParams *db.ListListenerScriptRevisionsByTenantParams
 	listErr    error
-
-	bodyAccess    *db.SetListenerScriptBodyAccessByTenantParams
-	bodyAccessErr error
-	updated       db.Listener
 }
 
 func (f *fakeStore) GetListenerByTenant(_ context.Context, arg db.GetListenerByTenantParams) (db.Listener, error) {
@@ -85,11 +81,6 @@ func (f *fakeStore) GetListenerScriptRevisionByTenant(context.Context, db.GetLis
 func (f *fakeStore) ListListenerScriptRevisionsByTenant(_ context.Context, arg db.ListListenerScriptRevisionsByTenantParams) ([]db.ListenerScript, error) {
 	f.listParams = &arg
 	return f.rows, f.listErr
-}
-
-func (f *fakeStore) SetListenerScriptBodyAccessByTenant(_ context.Context, arg db.SetListenerScriptBodyAccessByTenantParams) (db.Listener, error) {
-	f.bodyAccess = &arg
-	return f.updated, f.bodyAccessErr
 }
 
 // fakeResolverQueries answers a dependency resolution's tenant-scoped lookups.
@@ -159,7 +150,9 @@ type fakeQueries struct {
 	quotas    db.GetEffectiveTenantQuotasRow
 	quotasErr error
 
-	lockErr error
+	lockCalls  int
+	lockParams *db.LockListenerForScriptMutationParams
+	lockErr    error
 
 	revision    db.ListenerScript
 	revisionErr error
@@ -190,14 +183,16 @@ type fakeQueries struct {
 	activated   *db.SetListenerActiveScriptParams
 	activateErr error
 
-	clearedDeps int
-	clearErr    error
-
-	inserted  []db.InsertListenerScriptDependencyParams
-	insertErr error
-
-	reloaded  db.Listener
-	reloadErr error
+	bodyAccess     *db.SetListenerScriptBodyAccessByTenantParams
+	bodyAccessErr  error
+	bodyAccessRow  db.Listener
+	clearedDeps    int
+	clearErr       error
+	inserted       []db.InsertListenerScriptDependencyParams
+	insertErr      error
+	reloaded       db.Listener
+	reloadErr      error
+	transactionLog []string
 
 	order []string
 }
@@ -230,7 +225,10 @@ func (f *fakeQueries) ListDedicatedIPLeasesByPool(context.Context, uuid.UUID) ([
 	return nil, nil
 }
 
-func (f *fakeQueries) LockListenerForScriptMutation(context.Context, db.LockListenerForScriptMutationParams) (db.Listener, error) {
+func (f *fakeQueries) LockListenerForScriptMutation(_ context.Context, arg db.LockListenerForScriptMutationParams) (db.Listener, error) {
+	f.lockCalls++
+	f.lockParams = &arg
+	f.transactionLog = append(f.transactionLog, "lock")
 	return f.reloaded, f.lockErr
 }
 
@@ -243,6 +241,7 @@ func (f *fakeQueries) GetListenerScriptRevisionByTenant(context.Context, db.GetL
 }
 
 func (f *fakeQueries) GetActiveListenerScriptByTenant(context.Context, db.GetActiveListenerScriptByTenantParams) (db.ListenerScript, error) {
+	f.transactionLog = append(f.transactionLog, "active")
 	if len(f.activeRows) == 0 {
 		return f.active, f.activeErr
 	}
@@ -289,6 +288,12 @@ func (f *fakeQueries) SetListenerActiveScript(_ context.Context, arg db.SetListe
 	return f.reloaded, f.activateErr
 }
 
+func (f *fakeQueries) SetListenerScriptBodyAccessByTenant(_ context.Context, arg db.SetListenerScriptBodyAccessByTenantParams) (db.Listener, error) {
+	f.bodyAccess = &arg
+	f.transactionLog = append(f.transactionLog, "body_access")
+	return f.bodyAccessRow, f.bodyAccessErr
+}
+
 func (f *fakeQueries) DeleteListenerScriptDependencies(context.Context, uuid.UUID) error {
 	f.clearedDeps++
 	f.order = append(f.order, "clear")
@@ -299,6 +304,40 @@ func (f *fakeQueries) InsertListenerScriptDependency(_ context.Context, arg db.I
 	f.inserted = append(f.inserted, arg)
 	f.order = append(f.order, "insert")
 	return f.insertErr
+}
+
+// routingScriptTx runs a transaction against fakeQueries through an adapter that satisfies db.Querier.
+type routingScriptTx struct {
+	q     *fakeQueries
+	err   error
+	calls int
+}
+
+func (f *routingScriptTx) RunInTx(_ context.Context, fn func(db.Querier) error) error {
+	f.calls++
+	if f.err != nil {
+		return f.err
+	}
+	return fn(routingScriptTxQueries{q: f.q})
+}
+
+// routingScriptTxQueries exposes the listener/script queries a body-access transaction reaches from
+// fakeQueries; the embedded Querier makes it satisfy db.Querier, and any other call fails.
+type routingScriptTxQueries struct {
+	db.Querier
+	q *fakeQueries
+}
+
+func (t routingScriptTxQueries) LockListenerForScriptMutation(ctx context.Context, arg db.LockListenerForScriptMutationParams) (db.Listener, error) {
+	return t.q.LockListenerForScriptMutation(ctx, arg)
+}
+
+func (t routingScriptTxQueries) GetActiveListenerScriptByTenant(ctx context.Context, arg db.GetActiveListenerScriptByTenantParams) (db.ListenerScript, error) {
+	return t.q.GetActiveListenerScriptByTenant(ctx, arg)
+}
+
+func (t routingScriptTxQueries) SetListenerScriptBodyAccessByTenant(ctx context.Context, arg db.SetListenerScriptBodyAccessByTenantParams) (db.Listener, error) {
+	return t.q.SetListenerScriptBodyAccessByTenant(ctx, arg)
 }
 
 // auditLog collects the audit events a mutation writes.

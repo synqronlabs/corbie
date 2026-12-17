@@ -21,19 +21,18 @@ import (
 	db "corbie.sh/store/postgres/gen"
 )
 
-// Store is what the routing-script operations read and write outside a transaction. *db.Queries
-// implements it. Saves and activations run through api.TxRunner instead, because they lock the
-// listener and rewrite its dependency mirror atomically.
+// Store is what the routing-script operations read outside a transaction. *db.Queries
+// implements it. Saves, activations, and body-access changes run through api.TxRunner instead,
+// because they lock the listener and write atomically.
 type Store interface {
 	GetListenerByTenant(ctx context.Context, arg db.GetListenerByTenantParams) (db.Listener, error)
 	GetActiveListenerScriptByTenant(ctx context.Context, arg db.GetActiveListenerScriptByTenantParams) (db.ListenerScript, error)
 	GetListenerScriptRevisionByTenant(ctx context.Context, arg db.GetListenerScriptRevisionByTenantParams) (db.ListenerScript, error)
 	ListListenerScriptRevisionsByTenant(ctx context.Context, arg db.ListListenerScriptRevisionsByTenantParams) ([]db.ListenerScript, error)
-	SetListenerScriptBodyAccessByTenant(ctx context.Context, arg db.SetListenerScriptBodyAccessByTenantParams) (db.Listener, error)
 }
 
-// writeQueries are the generated queries a save or an activation runs inside its transaction,
-// where the listener row is locked.
+// writeQueries are the generated queries a save, activation, or body-access change runs inside
+// its transaction, where the listener row is locked.
 type writeQueries interface {
 	resolverQueries
 	quota.Queries
@@ -47,6 +46,7 @@ type writeQueries interface {
 	SupersedePublishedListenerScript(ctx context.Context, listenerID uuid.UUID) error
 	MarkListenerScriptPublished(ctx context.Context, arg db.MarkListenerScriptPublishedParams) (db.ListenerScript, error)
 	SetListenerActiveScript(ctx context.Context, arg db.SetListenerActiveScriptParams) (db.Listener, error)
+	SetListenerScriptBodyAccessByTenant(ctx context.Context, arg db.SetListenerScriptBodyAccessByTenantParams) (db.Listener, error)
 	DeleteListenerScriptDependencies(ctx context.Context, listenerID uuid.UUID) error
 	InsertListenerScriptDependency(ctx context.Context, arg db.InsertListenerScriptDependencyParams) error
 }
@@ -163,35 +163,41 @@ func (s *Service) Export(ctx context.Context, t tenant.Tenant, listenerID uuid.U
 	return Export{ListenerID: listener.ID, Revision: row.Revision, Source: row.Source, Dependencies: dependencies}, nil
 }
 
-// SetBodyAccess opts an MTA listener in or out of mail.body:text(). Submission listeners never
-// spool a readable body, so the switch is refused for them.
+// SetBodyAccess opts an MTA listener in or out of the mail.body methods. Submission listeners
+// never spool a readable body, so the switch is refused for them. The listener stays locked from
+// the live-script check through the write, serializing the switch with publication and rollback.
 func (s *Service) SetBodyAccess(ctx context.Context, t tenant.Tenant, listenerID uuid.UUID, enabled bool) (Script, error) {
-	listener, err := s.get(ctx, t, listenerID)
+	var script Script
+	err := s.tx.RunInTx(ctx, func(q db.Querier) error {
+		var err error
+		script, err = setBodyAccessInTx(ctx, q, t, listenerID, enabled)
+		return err
+	})
 	if err != nil {
-		return Script{}, err
+		return Script{}, fmt.Errorf("routingscript: set body access: %w", err)
+	}
+	return script, nil
+}
+
+// setBodyAccessInTx changes body access under the same listener lock publication uses, so a
+// concurrent publish cannot make a body-reading revision live while access is being disabled.
+func setBodyAccessInTx(ctx context.Context, q writeQueries, t tenant.Tenant, listenerID uuid.UUID, enabled bool) (Script, error) {
+	listener, err := q.LockListenerForScriptMutation(ctx, db.LockListenerForScriptMutationParams{ID: listenerID, TenantID: t.ID})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Script{}, ErrListenerNotFound
+	}
+	if err != nil {
+		return Script{}, fmt.Errorf("routingscript: lock listener: %w", err)
 	}
 	if listener.ListenerType != mailfacts.ListenerMTA {
 		return Script{}, ErrBodyAccessNotMTA
 	}
 	if !enabled {
-		active, err := s.store.GetActiveListenerScriptByTenant(ctx, db.GetActiveListenerScriptByTenantParams{
-			ListenerID: listener.ID, TenantID: t.ID,
-		})
-		switch {
-		case errors.Is(err, pgx.ErrNoRows):
-		case err != nil:
-			return Script{}, fmt.Errorf("routingscript: read live revision: %w", err)
-		default:
-			usesBody, inspectErr := policy.UsesBody(active.Source)
-			if inspectErr != nil {
-				return Script{}, fmt.Errorf("routingscript: inspect live revision: %w", inspectErr)
-			}
-			if usesBody {
-				return Script{}, ErrBodyAccessInUse
-			}
+		if err := refuseBodyAccessInUse(ctx, q, t.ID, listener.ID); err != nil {
+			return Script{}, err
 		}
 	}
-	updated, err := s.store.SetListenerScriptBodyAccessByTenant(ctx, db.SetListenerScriptBodyAccessByTenantParams{
+	updated, err := q.SetListenerScriptBodyAccessByTenant(ctx, db.SetListenerScriptBodyAccessByTenantParams{
 		ScriptBodyAccess: enabled, ID: listener.ID, TenantID: t.ID,
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -200,7 +206,28 @@ func (s *Service) SetBodyAccess(ctx context.Context, t tenant.Tenant, listenerID
 	if err != nil {
 		return Script{}, fmt.Errorf("routingscript: update body access: %w", err)
 	}
-	return scriptResponse(ctx, s.store, t.ID, updated)
+	return scriptResponse(ctx, q, t.ID, updated)
+}
+
+// refuseBodyAccessInUse rejects disabling body access while the live revision uses mail.body.
+func refuseBodyAccessInUse(ctx context.Context, q writeQueries, tenantID, listenerID uuid.UUID) error {
+	active, err := q.GetActiveListenerScriptByTenant(ctx, db.GetActiveListenerScriptByTenantParams{
+		ListenerID: listenerID, TenantID: tenantID,
+	})
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		return nil
+	case err != nil:
+		return fmt.Errorf("routingscript: read live revision: %w", err)
+	}
+	usesBody, err := policy.UsesBody(active.Source)
+	if err != nil {
+		return fmt.Errorf("routingscript: inspect live revision: %w", err)
+	}
+	if usesBody {
+		return ErrBodyAccessInUse
+	}
+	return nil
 }
 
 // scriptResponse renders a listener's script state, reading the published revision only when the

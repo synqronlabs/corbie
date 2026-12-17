@@ -44,6 +44,32 @@ func TestTextReportsTruncationPastTheBodyReadCaps(t *testing.T) {
 	assert.True(t, truncated)
 }
 
+func TestTextReportsTruncationFromTheHTMLExtractionLimit(t *testing.T) {
+	body := "<p>" + strings.Repeat("a", MaxBodyTextBytes) + "</p><p>more</p>"
+	content := ContentFromParts("", body, nil)
+	text, truncated, ok := content.Text(MaxBodyTextBytes)
+	require.True(t, ok)
+	assert.Len(t, text, MaxBodyTextBytes)
+	assert.True(t, truncated)
+}
+
+func TestTextDoesNotReportTruncationForCompleteHTMLAtTheLimit(t *testing.T) {
+	exact := strings.Repeat("a", MaxBodyTextBytes)
+	documents := map[string]string{
+		"plain":           exact,
+		"wrapped":         "<html><body><p>" + exact + "</p></body></html>",
+		"trailing blocks": exact + "<p></p><br>",
+	}
+	for name, document := range documents {
+		t.Run(name, func(t *testing.T) {
+			text, truncated, ok := ContentFromParts("", document, nil).Text(MaxBodyTextBytes)
+			require.True(t, ok)
+			assert.Len(t, text, MaxBodyTextBytes)
+			assert.False(t, truncated)
+		})
+	}
+}
+
 func TestLookupExposesTextTruncationFact(t *testing.T) {
 	facts := &Facts{Content: ContentFromParts("hello", "", nil)}
 	value, ok := facts.Lookup("body.text:3")

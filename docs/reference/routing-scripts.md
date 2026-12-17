@@ -66,15 +66,17 @@ Header names are case-insensitive. `mail.message.body_type` is `7BIT`, `8BITMIME
 
 On an MTA listener the script runs once for each accepted recipient. `mail.envelope.rcpt` is the recipient of the current invocation; `mail.envelope.rcpt_to` and `mail.message.recipient_count` describe all accepted recipients of the message routed to the same listener (and therefore the same workspace), not just the current one. Recipients routed to other listeners or workspaces in the same SMTP transaction are omitted so addresses never cross a workspace boundary.
 
-When body access is off, every `mail.body` method returns `nil` (`attachments()` returns a single `nil`, not three values). A script that references `mail.body` cannot be published or simulated while body access is off, and body access cannot be turned off while the live script references `mail.body`.
+When body access is off, every `mail.body` method returns `nil` (`attachments()` returns a single `nil`, not three values). A script that references `mail.body` cannot be published or simulated while body access is off, and body access cannot be turned off while the live script references `mail.body`. When body access is on but the message has neither a `text/plain` nor a `text/html` part, `mail.body:text(max_bytes)` returns a single `nil` (not `nil, false`), which is distinct from a present message with `truncated == false`.
 
 The body results are capped, and each reports truncation separately:
 
-- `mail.body:text(max_bytes)`: `truncated` is `true` when more text exists than was returned: `max_bytes` cut it, the `text/plain` part exceeded 64 KiB, the `text/html` part exceeded 256 KiB before its text was extracted, or the MIME walk was incomplete.
+- `mail.body:text(max_bytes)`: `truncated` is `true` when more text exists than was returned: `max_bytes` cut it, the `text/plain` part exceeded 64 KiB, the `text/html` part exceeded 256 KiB or its extracted text exceeded 64 KiB, or the MIME walk was incomplete.
 - `mail.body:attachments()`: `truncated` is `true` when there are more than 32 attachments, or the walk stopped at the 64-part or 8-level limit or at malformed MIME. A long text or HTML part does not set it, because the full walk still finds attachments.
 - `mail.body:links()`: `truncated` is `true` when a list passed its cap (64 URLs, 32 hosts, or 16 mismatches), a text part (64 KiB) or HTML part (256 KiB) was longer than the bytes read for links, or the walk was incomplete.
 
-The counts include entries past the caps but not parts the walk never reached. A script that blocks on content should treat a truncated result as unknown, not as clean:
+The counts include entries past the caps but not parts the walk never reached. `mail.body:links()` omits URLs longer than 2048 bytes from both its lists and counts without setting `truncated`; a script that relies on complete link results must treat an omitted or unknown URL result as unsafe rather than clean.
+
+A script that blocks on content should treat a truncated result as unknown, not as clean:
 
 ```lua
 local files, truncated = mail.body:attachments()
