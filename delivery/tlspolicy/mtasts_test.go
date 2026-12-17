@@ -30,6 +30,7 @@ type stsServer struct {
 	status  int
 	policy  string
 	fetches int
+	onFetch func()
 }
 
 func (s *stsServer) set(update func(*stsServer)) {
@@ -58,6 +59,9 @@ func (s *stsServer) RoundTrip(request *http.Request) (*http.Response, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.fetches++
+	if s.onFetch != nil {
+		s.onFetch()
+	}
 	if s.status == 0 {
 		return nil, errors.New("connection refused")
 	}
@@ -227,6 +231,54 @@ func TestMTASTSDropsACachedPolicyAfterItsMaxAge(t *testing.T) {
 	assert.False(t, found)
 }
 
+func TestMTASTSLogsAMissingAnnouncementThatKeepsACachedPolicy(t *testing.T) {
+	f := newSTSFixture(t)
+	f.server.set(func(s *stsServer) { s.policy = strings.Replace(testPolicy, "86400", "604800", 1) })
+	_, _, err := f.lookup(t)
+	require.NoError(t, err)
+
+	f.server.set(func(s *stsServer) { s.txt = nil })
+	f.advance(cacheTTL + time.Minute)
+	_, found, err := f.lookup(t)
+	require.NoError(t, err)
+	require.True(t, found)
+	assert.Contains(t, f.logs.String(), "level=WARN")
+	assert.Contains(t, f.logs.String(), "no longer published")
+}
+
+// A policy that reaches its max_age while a refresh is failing is not applied.
+func TestMTASTSDoesNotApplyAPolicyThatExpiredDuringTheLookup(t *testing.T) {
+	f := newSTSFixture(t)
+	f.server.set(func(s *stsServer) { s.policy = strings.Replace(testPolicy, "86400", "604800", 1) })
+	_, _, err := f.lookup(t)
+	require.NoError(t, err)
+
+	f.advance(7*24*time.Hour - time.Second)
+	f.server.set(func(s *stsServer) {
+		s.status = 0
+		s.onFetch = func() { f.advance(2 * time.Second) }
+	})
+	_, found, err := f.lookup(t)
+	require.Error(t, err)
+	assert.False(t, found)
+}
+
+// A refresh that fails after another lookup stored a newer policy keeps the newer policy.
+func TestMTASTSFailedRefreshKeepsANewerPolicy(t *testing.T) {
+	client := NewWith(Options{})
+	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	client.store("example.test", freshEntry(Policy{Mode: ModeEnforce, MaxAge: time.Hour}, now))
+	stale, _ := client.cached("example.test")
+	client.store("example.test", freshEntry(Policy{Mode: ModeTesting, MaxAge: time.Hour}, now))
+
+	policy, found, err := client.fallBack(context.Background(), "example.test", stale, true, errors.New("fetch failed"))
+	require.NoError(t, err)
+	require.True(t, found)
+	assert.Equal(t, ModeTesting, policy.Mode)
+	current, _ := client.cached("example.test")
+	assert.Equal(t, ModeTesting, current.policy.Mode)
+}
+
 func TestValidSTSRecord(t *testing.T) {
 	cases := map[string]bool{
 		"v=STSv1; id=20160831085700Z;":           true,
@@ -234,6 +286,7 @@ func TestValidSTSRecord(t *testing.T) {
 		"v=STSv1 ; id=abc ; ext=x":               true,
 		"v=STSv1;":                               false,
 		"v=STSv1; id=;":                          false,
+		"v=STSv1; id=abc; ext=":                  false,
 		"v=STSv1; id=" + strings.Repeat("a", 33): false,
 		"v=STSv1; junk":                          false,
 	}

@@ -114,6 +114,7 @@ type Client struct {
 
 	mu        sync.Mutex
 	cache     map[string]cacheEntry
+	stored    uint64
 	daneCache map[string]daneEntry
 }
 
@@ -125,6 +126,9 @@ type cacheEntry struct {
 	found   bool
 	refresh time.Time
 	expires time.Time
+	// seq identifies the store that wrote the entry, so a failed refresh does not replace an
+	// entry another lookup stored in the meantime.
+	seq uint64
 }
 
 type daneEntry struct {
@@ -212,26 +216,31 @@ func (c *Client) MTASTS(ctx context.Context, domain string) (Policy, bool, error
 	if ok && now.Before(prev.refresh) {
 		return prev.policy, prev.found, nil
 	}
-	live := ok && prev.found && now.Before(prev.expires)
+	// Whether the cached policy still applies is decided when the lookup has finished, so a
+	// policy that expired during a slow lookup is not applied.
+	live := func() bool { return ok && prev.found && c.now().Before(prev.expires) }
 	published, err := c.policyPublished(ctx, domain)
 	switch {
 	case err != nil:
-		return c.fallBack(ctx, domain, prev, live, err)
-	case !published && live:
+		return c.fallBack(ctx, domain, prev, live(), err)
+	case !published && live():
 		// An absent record does not withdraw a cached policy (RFC 8461 sections 5.1 and 8.3).
-		c.retryLater(domain, prev, now)
-		return prev.policy, true, nil
+		return c.fallBack(ctx, domain, prev, true, errAnnouncementMissing)
 	case !published:
-		c.store(domain, cacheEntry{refresh: now.Add(negativeTTL)})
+		c.store(domain, cacheEntry{refresh: c.now().Add(negativeTTL)})
 		return Policy{}, false, nil
 	}
 	policy, err := c.fetchPolicy(ctx, domain)
 	if err != nil {
-		return c.fallBack(ctx, domain, prev, live, err)
+		return c.fallBack(ctx, domain, prev, live(), err)
 	}
-	c.store(domain, freshEntry(policy, now))
+	c.store(domain, freshEntry(policy, c.now()))
 	return policy, true, nil
 }
+
+// errAnnouncementMissing is the refresh failure logged when a domain's _mta-sts record disappears
+// while its cached policy is still live.
+var errAnnouncementMissing = errors.New("tlspolicy: _mta-sts record no longer published")
 
 // freshEntry caches a just-fetched policy: it is valid for its max_age and refreshed after at most
 // cacheTTL, so a changed policy is picked up within a day.
@@ -251,20 +260,33 @@ func (c *Client) fallBack(ctx context.Context, domain string, prev cacheEntry, l
 	if !live {
 		return Policy{}, false, err
 	}
-	c.retryLater(domain, prev, c.now())
+	current, replaced := c.retryLater(domain, prev, c.now())
+	if replaced {
+		// Another lookup stored a newer result while this one was failing; use it.
+		return current.policy, current.found, nil
+	}
 	telemetry.LoggerWithTrace(c.logger, ctx).WarnContext(ctx, "MTA-STS policy refresh failed; applying the cached policy",
 		"recipient_domain", domain, "policy_mode", string(prev.policy.Mode), "policy_expires", prev.expires, "err", err)
 	return prev.policy, true, nil
 }
 
 // retryLater keeps a cached policy and schedules the next refresh attempt, never past its expiry,
-// so a failing policy host is not asked again on every delivery.
-func (c *Client) retryLater(domain string, entry cacheEntry, now time.Time) {
+// so a failing policy host is not asked again on every delivery. When another lookup has stored a
+// newer entry since this one read the cache, that entry is kept and returned with replaced true.
+func (c *Client) retryLater(domain string, entry cacheEntry, now time.Time) (cacheEntry, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if current, ok := c.cache[domain]; ok && current.seq != entry.seq {
+		return current, true
+	}
 	entry.refresh = now.Add(refreshRetry)
 	if entry.refresh.After(entry.expires) {
 		entry.refresh = entry.expires
 	}
-	c.store(domain, entry)
+	c.stored++
+	entry.seq = c.stored
+	c.cache[domain] = entry
+	return entry, false
 }
 
 func (c *Client) cached(domain string) (cacheEntry, bool) {
@@ -277,6 +299,8 @@ func (c *Client) cached(domain string) (cacheEntry, bool) {
 func (c *Client) store(domain string, entry cacheEntry) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.stored++
+	entry.seq = c.stored
 	c.cache[domain] = entry
 }
 
@@ -322,7 +346,7 @@ func validSTSRecord(value string) bool {
 			continue
 		}
 		key, val, ok := strings.Cut(field, "=")
-		if !ok || key == "" {
+		if !ok || key == "" || val == "" {
 			return false
 		}
 		if key == "id" {
