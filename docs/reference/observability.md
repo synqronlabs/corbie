@@ -52,6 +52,10 @@ other side, such as a bounce or a webhook endpoint's error, is an attribute on a
 Spans never carry an email address or an authentication identity: they carry a stable hash
 (`*_hash`, the same value logs carry) and, for an address, its domain (`*_domain`).
 
+Each ledger event in ClickHouse (`mail_events.trace_id`) records the trace that published it, when
+that trace was sampled, so support can go from a message's events to its trace. Work queued
+through the outbox, such as SRS returns, is published inside the trace that wrote the row.
+
 ## Logs
 
 Logs are JSON objects with `time`, `level`, `msg`, `service`, and `env`. A log written inside a

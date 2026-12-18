@@ -20,7 +20,7 @@ import (
 
 const (
 	// LatestVersion is the highest migration embedded in FS.
-	LatestVersion = int64(1)
+	LatestVersion = int64(2)
 
 	versionTable = "goose_db_version"
 )
@@ -156,8 +156,8 @@ type columnSpec struct {
 	defaultExpression string
 }
 
-// expectedColumns is the baseline's contract: every column of the two tables,
-// with the type and default the migration creates.
+// expectedColumns is the contract at LatestVersion: every column of the two tables, with the type
+// and default the migrations create.
 var expectedColumns = map[string][]columnSpec{
 	"mail_events": {
 		{name: "event_id", typeName: "UUID"},
@@ -194,6 +194,7 @@ var expectedColumns = map[string][]columnSpec{
 		{name: "suppression_scope", typeName: "LowCardinality(String)"},
 		{name: "suppression_reason", typeName: "LowCardinality(String)"},
 		{name: "suppression_feedback_count", typeName: "UInt64"},
+		{name: "trace_id", typeName: "String"},
 	},
 	"mail_event_hashes": {
 		{name: "tenant_id", typeName: "UUID"},
