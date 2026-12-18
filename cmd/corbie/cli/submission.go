@@ -103,7 +103,7 @@ func (a *submissionApp) connect(ctx context.Context, cfg *config.App, boot *conf
 	if err := resolveSubmissionSecrets(ctx, a.provider, cfg); err != nil {
 		return err
 	}
-	if a.telemetry, err = telemetry.Init(ctx, submissionService, boot.Env, serviceOTLPEndpoint); err != nil {
+	if a.telemetry, err = telemetry.Init(ctx, submissionService, boot.Env, serviceOTLPEndpoint, telemetry.WithServiceVersion(Version())); err != nil {
 		return fmt.Errorf("init telemetry: %w", err)
 	}
 	if a.pool, err = postgres.New(ctx, cfg.DB); err != nil {

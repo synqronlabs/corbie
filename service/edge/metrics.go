@@ -7,6 +7,8 @@ import (
 	"context"
 	"time"
 
+	"corbie.sh/telemetry"
+
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
@@ -34,28 +36,28 @@ type Observer struct {
 // NewObserver creates the agent's instruments.
 func NewObserver() (*Observer, error) {
 	meter := otel.Meter(instrumentationName)
-	attempts, err := meter.Int64Counter("corbie.edge.delivery_attempts_total",
+	attempts, err := meter.Int64Counter("corbie.edge.delivery_attempts",
 		metric.WithDescription("Delivery attempts by outcome and reason."))
 	if err != nil {
 		return nil, err
 	}
-	duration, err := meter.Float64Histogram("corbie.edge.delivery_duration_seconds",
-		metric.WithDescription("Time from fetching a task to publishing its result."))
+	duration, err := meter.Float64Histogram("corbie.edge.delivery_duration",
+		metric.WithDescription("Time from fetching a task to publishing its result."), metric.WithUnit("s"), telemetry.SlowDuration())
 	if err != nil {
 		return nil, err
 	}
-	queueAge, err := meter.Float64Histogram("corbie.edge.queue_age_seconds",
-		metric.WithDescription("Time between a task's acceptance and its delivery attempt."))
+	queueAge, err := meter.Float64Histogram("corbie.edge.queue_age",
+		metric.WithDescription("Time between a task's acceptance and its delivery attempt."), metric.WithUnit("s"), telemetry.Age())
 	if err != nil {
 		return nil, err
 	}
-	retryDelay, err := meter.Float64Histogram("corbie.edge.retry_delay_seconds",
-		metric.WithDescription("Delay applied to a deferred task by reason."))
+	retryDelay, err := meter.Float64Histogram("corbie.edge.retry_delay",
+		metric.WithDescription("Delay applied to a deferred task by reason."), metric.WithUnit("s"), telemetry.Age())
 	if err != nil {
 		return nil, err
 	}
-	capacityWait, err := meter.Float64Histogram("corbie.edge.source_capacity_wait_seconds",
-		metric.WithDescription("Time a pool waited for warmup, IP, or machine capacity before fetching."))
+	capacityWait, err := meter.Float64Histogram("corbie.edge.source_capacity_wait",
+		metric.WithDescription("Time a pool waited for warmup, IP, or machine capacity before fetching."), metric.WithUnit("s"), telemetry.Age())
 	if err != nil {
 		return nil, err
 	}
@@ -86,7 +88,9 @@ func (o *Observer) ObserveDelivery(ctx context.Context, observation smtp.Deliver
 		attribute.String("corbie.edge.pool_id", observation.PoolID),
 		attribute.String("corbie.edge.outcome", outcome),
 		attribute.String("corbie.edge.reason", string(observation.Result.Reason)),
-		attribute.Int("corbie.edge.attempt", int(observation.Attempt)),
+		// First attempt or retry, not the attempt number: retries of one task can run for a
+		// day, and every distinct number would be its own series.
+		attribute.Bool("corbie.edge.retry", observation.Attempt > 1),
 	}
 	o.attempts.Add(ctx, 1, metric.WithAttributes(attrs...))
 	o.duration.Record(ctx, observation.Duration.Seconds(), metric.WithAttributes(attrs...))

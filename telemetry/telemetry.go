@@ -15,6 +15,8 @@ import (
 	"strings"
 	"time"
 
+	"go.opentelemetry.io/contrib/instrumentation/runtime"
+
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/exporters/otlp/otlpmetric/otlpmetricgrpc"
@@ -52,6 +54,19 @@ type traceSamplerConfig struct {
 	sampler sdktrace.Sampler
 }
 
+// Option configures Init.
+type Option func(*options)
+
+type options struct {
+	serviceVersion string
+}
+
+// WithServiceVersion sets the service.version resource attribute, so every signal can be split
+// and compared by release.
+func WithServiceVersion(version string) Option {
+	return func(o *options) { o.serviceVersion = strings.TrimSpace(version) }
+}
+
 // Provider bundles the SDK providers so callers can shut them down together.
 type Provider struct {
 	tracer *sdktrace.TracerProvider
@@ -78,13 +93,23 @@ type Provider struct {
 // When unset, production and unknown environments default to
 // parentbased_traceidratio at 1%. Staging, kind, development, and test default
 // to parentbased_always_on so diagnostic environments retain complete traces.
-func Init(ctx context.Context, serviceName, environment, otlpEndpoint string) (*Provider, error) {
+//
+// Init also starts the Go runtime metrics (goroutines, heap, GC, scheduler latency) on the
+// meter provider it registers.
+func Init(ctx context.Context, serviceName, environment, otlpEndpoint string, opts ...Option) (*Provider, error) {
+	var o options
+	for _, opt := range opts {
+		opt(&o)
+	}
 	samplerCfg, err := resolveTraceSamplerForEnvironment(environment, os.Getenv(envTraceSampler), os.Getenv(envTraceSamplerArg))
 	if err != nil {
 		return nil, fmt.Errorf("telemetry: sampler: %w", err)
 	}
 
 	serviceAttributes := []attribute.KeyValue{semconv.ServiceName(serviceName)}
+	if o.serviceVersion != "" {
+		serviceAttributes = append(serviceAttributes, semconv.ServiceVersion(o.serviceVersion))
+	}
 	if environment = strings.TrimSpace(environment); environment != "" {
 		serviceAttributes = append(serviceAttributes, attribute.String("deployment.environment.name", environment))
 	}
@@ -140,6 +165,9 @@ func Init(ctx context.Context, serviceName, environment, otlpEndpoint string) (*
 	otel.SetTracerProvider(tp)
 	otel.SetMeterProvider(mp)
 	otel.SetTextMapPropagator(propagation.TraceContext{})
+	if err := runtime.Start(runtime.WithMeterProvider(mp)); err != nil {
+		return nil, fmt.Errorf("telemetry: runtime metrics: %w", err)
+	}
 
 	return &Provider{tracer: tp, meter: mp}, nil
 }

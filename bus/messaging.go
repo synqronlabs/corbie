@@ -31,17 +31,17 @@ import (
 const instrumentationName = "corbie.sh/bus"
 
 var ackErrors, _ = otel.Meter(instrumentationName).Int64Counter(
-	"corbie.messaging.ack_errors_total",
+	"corbie.bus.ack_errors",
 	otelmetric.WithDescription("JetStream acknowledgement operation failures."),
 )
 
 var consumerLoopErrors, _ = otel.Meter(instrumentationName).Int64Counter(
-	"corbie.messaging.consumer_loop_errors_total",
+	"corbie.bus.consumer_loop_errors",
 	otelmetric.WithDescription("JetStream consume-loop failures that require reconciliation."),
 )
 
 var consumerRecoveries, _ = otel.Meter(instrumentationName).Int64Counter(
-	"corbie.messaging.consumer_recoveries_total",
+	"corbie.bus.consumer_recoveries",
 	otelmetric.WithDescription("JetStream consumer reconciliation outcomes."),
 )
 

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"go.opentelemetry.io/otel"
 
 	"corbie.sh/config"
 )
@@ -52,6 +53,10 @@ func New(ctx context.Context, cfg config.Database) (*pgxpool.Pool, error) {
 	pool, err := pgxpool.NewWithConfig(ctx, poolConfig)
 	if err != nil {
 		return nil, fmt.Errorf("open postgres pool: %w", err)
+	}
+	if err := registerPoolMetrics(otel.Meter("corbie.sh/store/postgres"), poolStat(pool)); err != nil {
+		pool.Close()
+		return nil, fmt.Errorf("postgres pool metrics: %w", err)
 	}
 	return pool, nil
 }

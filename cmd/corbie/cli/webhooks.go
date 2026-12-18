@@ -89,7 +89,7 @@ func (a *webhooksApp) connect(ctx context.Context, cfg *config.App, boot *config
 	if cfg.NATS, err = config.ResolveNATSSecrets(ctx, a.provider, webhooksService, cfg.NATS); err != nil {
 		return fmt.Errorf("resolve nats secrets: %w", err)
 	}
-	if a.telemetry, err = telemetry.Init(ctx, webhooksService, boot.Env, serviceOTLPEndpoint); err != nil {
+	if a.telemetry, err = telemetry.Init(ctx, webhooksService, boot.Env, serviceOTLPEndpoint, telemetry.WithServiceVersion(Version())); err != nil {
 		return fmt.Errorf("init telemetry: %w", err)
 	}
 	if a.pool, err = postgres.New(ctx, cfg.DB); err != nil {

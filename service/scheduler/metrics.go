@@ -10,49 +10,51 @@ import (
 
 	"go.opentelemetry.io/otel/attribute"
 	otelmetric "go.opentelemetry.io/otel/metric"
+
+	"corbie.sh/telemetry"
 )
 
 type schedulerMetrics struct {
 	operations        otelmetric.Int64Counter
-	operationDuration otelmetric.Int64Histogram
+	operationDuration otelmetric.Float64Histogram
 	jobs              otelmetric.Int64Counter
-	jobDuration       otelmetric.Int64Histogram
-	queueAge          otelmetric.Int64Histogram
+	jobDuration       otelmetric.Float64Histogram
+	queueAge          otelmetric.Float64Histogram
 	polls             otelmetric.Int64Counter
 	pollJobs          otelmetric.Int64Histogram
 	enqueues          otelmetric.Int64Counter
 }
 
 func newSchedulerMetrics(meter otelmetric.Meter) (schedulerMetrics, error) {
-	operations, err := meter.Int64Counter("corbie.scheduler.operations_total", otelmetric.WithDescription("Scheduler operation outcomes."))
+	operations, err := meter.Int64Counter("corbie.scheduler.operations", otelmetric.WithDescription("Scheduler operation outcomes."))
 	if err != nil {
 		return schedulerMetrics{}, fmt.Errorf("create operation counter: %w", err)
 	}
-	operationDuration, err := meter.Int64Histogram("corbie.scheduler.operation_duration", otelmetric.WithDescription("Scheduler operation duration."), otelmetric.WithUnit("ms"))
+	operationDuration, err := meter.Float64Histogram("corbie.scheduler.operation_duration", otelmetric.WithDescription("Scheduler operation duration."), otelmetric.WithUnit("s"), telemetry.SlowDuration())
 	if err != nil {
 		return schedulerMetrics{}, fmt.Errorf("create operation duration: %w", err)
 	}
-	jobs, err := meter.Int64Counter("corbie.scheduler.jobs_total", otelmetric.WithDescription("Workflow job outcomes."))
+	jobs, err := meter.Int64Counter("corbie.scheduler.jobs", otelmetric.WithDescription("Workflow job outcomes."))
 	if err != nil {
 		return schedulerMetrics{}, fmt.Errorf("create job counter: %w", err)
 	}
-	jobDuration, err := meter.Int64Histogram("corbie.scheduler.job_duration", otelmetric.WithDescription("Workflow job processing duration."), otelmetric.WithUnit("ms"))
+	jobDuration, err := meter.Float64Histogram("corbie.scheduler.job_duration", otelmetric.WithDescription("Workflow job processing duration."), otelmetric.WithUnit("s"), telemetry.SlowDuration())
 	if err != nil {
 		return schedulerMetrics{}, fmt.Errorf("create job duration: %w", err)
 	}
-	queueAge, err := meter.Int64Histogram("corbie.scheduler.queue_age", otelmetric.WithDescription("Workflow job runnable age when claimed."), otelmetric.WithUnit("ms"))
+	queueAge, err := meter.Float64Histogram("corbie.scheduler.queue_age", otelmetric.WithDescription("Workflow job runnable age when claimed."), otelmetric.WithUnit("s"), telemetry.Age())
 	if err != nil {
 		return schedulerMetrics{}, fmt.Errorf("create queue age: %w", err)
 	}
-	polls, err := meter.Int64Counter("corbie.scheduler.polls_total", otelmetric.WithDescription("Workflow queue poll outcomes."))
+	polls, err := meter.Int64Counter("corbie.scheduler.polls", otelmetric.WithDescription("Workflow queue poll outcomes."))
 	if err != nil {
 		return schedulerMetrics{}, fmt.Errorf("create poll counter: %w", err)
 	}
-	pollJobs, err := meter.Int64Histogram("corbie.scheduler.poll_jobs", otelmetric.WithDescription("Runnable jobs returned per scheduler poll."), otelmetric.WithUnit("{job}"))
+	pollJobs, err := meter.Int64Histogram("corbie.scheduler.poll_jobs", otelmetric.WithDescription("Runnable jobs returned per scheduler poll."), otelmetric.WithUnit("{job}"), telemetry.Count())
 	if err != nil {
 		return schedulerMetrics{}, fmt.Errorf("create poll job histogram: %w", err)
 	}
-	enqueues, err := meter.Int64Counter("corbie.scheduler.enqueues_total", otelmetric.WithDescription("Workflow enqueue outcomes."))
+	enqueues, err := meter.Int64Counter("corbie.scheduler.enqueues", otelmetric.WithDescription("Workflow enqueue outcomes."))
 	if err != nil {
 		return schedulerMetrics{}, fmt.Errorf("create enqueue counter: %w", err)
 	}
@@ -65,7 +67,7 @@ func (m schedulerMetrics) recordOperation(ctx context.Context, operation, outcom
 		m.operations.Add(ctx, 1, attrs)
 	}
 	if m.operationDuration != nil {
-		m.operationDuration.Record(ctx, duration.Milliseconds(), attrs)
+		m.operationDuration.Record(ctx, duration.Seconds(), attrs)
 	}
 }
 
@@ -75,7 +77,7 @@ func (m schedulerMetrics) recordJob(ctx context.Context, jobType, triggerSource,
 		m.jobs.Add(ctx, 1, attrs)
 	}
 	if m.jobDuration != nil {
-		m.jobDuration.Record(ctx, duration.Milliseconds(), attrs)
+		m.jobDuration.Record(ctx, duration.Seconds(), attrs)
 	}
 }
 
@@ -84,7 +86,7 @@ func (m schedulerMetrics) recordQueueAge(ctx context.Context, jobType string, av
 		return
 	}
 	age := max(time.Since(availableAt), 0)
-	m.queueAge.Record(ctx, age.Milliseconds(), otelmetric.WithAttributes(attribute.String("job_type", jobType)))
+	m.queueAge.Record(ctx, age.Seconds(), otelmetric.WithAttributes(attribute.String("job_type", jobType)))
 }
 
 func (m schedulerMetrics) recordPoll(ctx context.Context, outcome string, jobs int) {

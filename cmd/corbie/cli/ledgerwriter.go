@@ -105,7 +105,7 @@ func (a *ledgerWriterApp) connect(ctx context.Context, cfg *config.App, boot *co
 	if err != nil {
 		return fmt.Errorf("resolve ledger writer: %w", err)
 	}
-	a.telemetry, err = telemetry.Init(ctx, ledgerWriterService, boot.Env, serviceOTLPEndpoint)
+	a.telemetry, err = telemetry.Init(ctx, ledgerWriterService, boot.Env, serviceOTLPEndpoint, telemetry.WithServiceVersion(Version()))
 	if err != nil {
 		return fmt.Errorf("init telemetry: %w", err)
 	}
