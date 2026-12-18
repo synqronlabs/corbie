@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"math/rand"
 	"net"
 	"net/netip"
@@ -26,6 +27,7 @@ import (
 	"corbie.sh/delivery"
 	"corbie.sh/delivery/tlspolicy"
 	"corbie.sh/httpguard"
+	"corbie.sh/telemetry"
 )
 
 // DeliveryResult reports one delivery attempt: terminal status, SMTP
@@ -134,6 +136,7 @@ type RavenTransport struct {
 	limits     *DestinationLimiter
 	tlsPolicy  TLSPolicy
 	tlsConfig  *tls.Config
+	logger     *slog.Logger
 	mu         sync.Mutex
 	rngMu      sync.Mutex
 	pools      map[string]*ConnectionPool
@@ -142,7 +145,8 @@ type RavenTransport struct {
 }
 
 // TLSPolicy is the recipient-published TLS policy MTA-STS and DANE require. *tlspolicy.Client
-// implements it.
+// implements it. MTASTS returns a cached unexpired policy itself when a refresh fails; its error
+// means no policy could be discovered and none is cached.
 type TLSPolicy interface {
 	MTASTS(ctx context.Context, domain string) (tlspolicy.Policy, bool, error)
 	DANE(ctx context.Context, host string, port int) ([]tlspolicy.Record, bool, error)
@@ -177,7 +181,17 @@ func NewRavenTransport(cfg config.Delivery, smarthosts SmarthostResolver) *Raven
 		pools:      make(map[string]*ConnectionPool),
 		rng:        rand.New(rand.NewSource(time.Now().UnixNano())), // #nosec G404 -- MX shuffle only, not security-sensitive
 		newDialer:  ravenclient.NewDialer,
+		logger:     slog.Default(),
 	}
+}
+
+// WithLogger sets the logger for delivery decisions the transport makes without returning them,
+// such as delivering without MTA-STS after a failed policy lookup. Nil keeps the current logger.
+func (t *RavenTransport) WithLogger(logger *slog.Logger) *RavenTransport {
+	if logger != nil {
+		t.logger = logger
+	}
+	return t
 }
 
 // WithTLSPolicy enables MTA-STS and DANE enforcement through policy. A nil policy leaves both off.
@@ -349,12 +363,23 @@ func (t *RavenTransport) deliverSmarthost(ctx context.Context, task *events.Smtp
 }
 
 // mtaSTSPolicy returns the policy's MX hosts when a valid policy is in enforce mode.
+//
+// A lookup error means the policy client found no live policy and had no unexpired cached one, so
+// a policy it already knew is never dropped here. RFC 8461 section 5.1 then requires delivering as
+// though the domain published none; deferring would let anyone who can break the policy fetch
+// delay mail without making it any safer. The downgrade is logged so it is not silent.
 func (t *RavenTransport) mtaSTSPolicy(ctx context.Context, domain string, mxs []*net.MX) ([]*net.MX, bool) {
 	if t.tlsPolicy == nil {
 		return nil, false
 	}
 	policy, found, err := t.tlsPolicy.MTASTS(ctx, domain)
-	if err != nil || !found || policy.Mode != tlspolicy.ModeEnforce {
+	if err != nil {
+		telemetry.LoggerWithTrace(t.logger, ctx).WarnContext(ctx,
+			"MTA-STS policy lookup failed and no cached policy applies; delivering without MTA-STS enforcement",
+			"recipient_domain", domain, "err", err)
+		return nil, false
+	}
+	if !found || policy.Mode != tlspolicy.ModeEnforce {
 		return nil, false
 	}
 	allowed := make([]*net.MX, 0, len(mxs))
