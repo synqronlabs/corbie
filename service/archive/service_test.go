@@ -8,9 +8,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"math/rand"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -20,6 +22,7 @@ import (
 	"uuid"
 
 	smithy "github.com/aws/smithy-go"
+	smithyhttp "github.com/aws/smithy-go/transport/http"
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
 	"github.com/stretchr/testify/assert"
@@ -294,6 +297,70 @@ func TestClassifyS3WriteErrorTreatsSlowDownAsDeferred(t *testing.T) {
 
 	assert.Equal(t, WriteStatusDeferred, result.Status)
 	assert.Equal(t, "SlowDown", result.ErrorCode)
+}
+
+func TestClassifyS3WriteErrorNamesTheFailure(t *testing.T) {
+	sendErr := &smithyhttp.RequestSendError{Err: &net.OpError{Op: "dial", Net: "tcp", Err: errors.New("connection refused")}}
+	cases := map[string]struct {
+		err   error
+		class string
+		fault string
+	}{
+		"api":       {err: &smithy.GenericAPIError{Code: "AccessDenied", Message: "denied", Fault: smithy.FaultClient}, class: "api", fault: "client"},
+		"transport": {err: sendErr, class: "transport"},
+		"timeout":   {err: fmt.Errorf("put: %w", context.DeadlineExceeded), class: "timeout"},
+		"canceled":  {err: fmt.Errorf("put: %w", context.Canceled), class: "canceled"},
+		"other":     {err: errors.New("unexpected"), class: "other"},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			result := classifyS3WriteError(tc.err)
+
+			assert.Equal(t, tc.class, result.ErrorClass)
+			assert.Equal(t, tc.fault, result.ErrorFault)
+		})
+	}
+}
+
+func TestHandleMessageLogsAWriteFailureWithoutTheObjectKey(t *testing.T) {
+	cases := map[string]struct {
+		status    WriteStatus
+		retryable string
+	}{
+		"deferred": {status: WriteStatusDeferred, retryable: "true"},
+		"failed":   {status: WriteStatusFailed, retryable: "false"},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			stored := &spooltest.Spool{}
+			task := newTestTask(t, stored, time.Now().UTC())
+			task.Destination.ObjectKey = "2026/05/alice-at-example.test.eml"
+			writer := &fakeObjectWriter{result: WriteResult{
+				Status:     tc.status,
+				StatusCode: http.StatusForbidden,
+				ErrorCode:  "AccessDenied",
+				ErrorFault: "client",
+				ErrorClass: "api",
+				Message:    "denied for 2026/05/alice-at-example.test.eml",
+			}}
+			service := newTestService(t, stored, true, writer, nil)
+			var logs bytes.Buffer
+			service.logger = slog.New(slog.NewTextHandler(&logs, nil))
+
+			service.handleMessage(context.Background(), newFakeMsg(t, task, 1))
+
+			out := logs.String()
+			assert.Contains(t, out, "task_id="+task.GetMetadata().GetTaskId())
+			assert.Contains(t, out, "tenant_id="+task.GetMetadata().GetTenantId())
+			assert.Contains(t, out, "status_code=403")
+			assert.Contains(t, out, "error_code=AccessDenied")
+			assert.Contains(t, out, "error_fault=client")
+			assert.Contains(t, out, "error_class=api")
+			assert.Contains(t, out, "retryable="+tc.retryable)
+			assert.Contains(t, out, "message_hash=sha256:")
+			assert.NotContains(t, out, "alice-at-example", "the object key is never logged in the clear")
+		})
+	}
 }
 
 func newTestService(t *testing.T, stored *spooltest.Spool, active bool, writer ObjectWriter, httpClient HTTPDoer) *Service {

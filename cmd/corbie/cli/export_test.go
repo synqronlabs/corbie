@@ -5,3 +5,6 @@ package cli
 
 // CheckSeedFile exposes the edge seed check to the external tests.
 var CheckSeedFile = checkSeedFile
+
+// ReadHeadersFile exposes the edge telemetry headers file reader to the external tests.
+var ReadHeadersFile = readHeadersFile

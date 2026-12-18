@@ -113,9 +113,12 @@ func (s *Service) Refresh(ctx context.Context, clientID, refreshToken string) (T
 	}
 	if row.AppToken.RefreshRevokedAt.Valid {
 		// Reuse of a rotated token: end the installation rather than hand out
-		// another pair. The failure to revoke is logged by the caller, but the
-		// request is refused either way.
-		_ = s.revokeInstallation(ctx, row.AppInstallation.TenantID, row.AppInstallation.ID)
+		// another pair. A failure to revoke is returned as the server's own, so
+		// the caller logs it; the request is refused either way, and a retry
+		// with the same token tries the revocation again.
+		if err := s.revokeInstallation(ctx, row.AppInstallation.TenantID, row.AppInstallation.ID); err != nil {
+			return Tokens{}, fmt.Errorf("connectedapp: revoke installation after refresh token reuse: %w", err)
+		}
 		return Tokens{}, ErrInvalidGrant
 	}
 	if row.AppToken.RevokedAt.Valid || !s.now().Before(row.AppToken.RefreshExpiresAt) {

@@ -44,6 +44,7 @@ func TestResolveEdge(t *testing.T) {
 	assert.True(t, resolved.Delivery.StartTLSOpportunistic)
 	assert.Equal(t, 30, resolved.Delivery.Retry.Attempt1MinSeconds)
 	assert.False(t, resolved.Telemetry.Enabled)
+	assert.False(t, resolved.Telemetry.Insecure, "export is TLS unless declared otherwise")
 	binds, err := resolved.BindMap()
 	require.NoError(t, err)
 	assert.Equal(t, map[netip.Addr]netip.Addr{netip.MustParseAddr("203.0.113.7"): netip.MustParseAddr("10.0.0.7")}, binds)
@@ -66,6 +67,12 @@ func TestResolveEdgeRefusesAnIncompleteSection(t *testing.T) {
 		{name: "retry", change: func(e *Edge) { e.Delivery.Retry.Attempt2MaxSeconds = 1 }, want: "edge.delivery.retry.attempt_2"},
 		{name: "throttle", change: func(e *Edge) { e.Delivery.DestinationDefault.Burst = 0 }, want: "edge.delivery.destination_default.burst"},
 		{name: "telemetry endpoint", change: func(e *Edge) { e.Telemetry.Enabled = true }, want: "edge.telemetry.endpoint"},
+		{name: "telemetry insecure with a CA", change: func(e *Edge) {
+			e.Telemetry = EdgeTelemetry{Enabled: true, Endpoint: "otel.example.test:4317", Insecure: true, TLSCAFile: "/etc/corbie/ca.pem"}
+		}, want: "edge.telemetry.insecure"},
+		{name: "telemetry relative headers file", change: func(e *Edge) {
+			e.Telemetry = EdgeTelemetry{Enabled: true, Endpoint: "otel.example.test:4317", HeadersFile: "headers"}
+		}, want: "edge.telemetry.headers_file"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			edge := validEdge(t)

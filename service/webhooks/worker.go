@@ -16,10 +16,14 @@ import (
 	"uuid"
 
 	"github.com/nats-io/nats.go/jetstream"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/trace"
 
 	"corbie.sh/bus"
 	"corbie.sh/notify"
+	"corbie.sh/routing/httpcall"
 	db "corbie.sh/store/postgres/gen"
+	"corbie.sh/telemetry"
 )
 
 const (
@@ -86,7 +90,12 @@ func (w *worker) pull(ctx context.Context, consumer jetstream.Consumer) error {
 		}
 		var wg sync.WaitGroup
 		for msg := range batch.Messages() {
-			wg.Go(func() { w.handle(ctx, msg) })
+			wg.Go(func() {
+				// The event carries the trace of the mail operation that produced it.
+				msgCtx, span := bus.StartConsumerSpan(ctx, msg)
+				defer span.End()
+				w.handle(msgCtx, msg)
+			})
 		}
 		wg.Wait()
 		cancel()
@@ -108,7 +117,8 @@ func (w *worker) handle(ctx context.Context, msg jetstream.Msg) {
 	meta, err := msg.Metadata()
 	if err != nil {
 		// Without metadata the event cannot be identified; redeliver it rather than drop it.
-		w.retry(ctx, msg, retrySchedule[0], "event metadata unavailable", 0)
+		telemetry.RecordSpanError(trace.SpanFromContext(ctx), errors.New("event metadata unavailable"))
+		w.retry(ctx, msg, retrySchedule[0], "", result{reason: "event metadata unavailable", cause: httpcall.RedactError(err, nil)})
 		return
 	}
 	ev := eventOf(msg, meta, w.listenerID)
@@ -120,7 +130,7 @@ func (w *worker) handle(ctx context.Context, msg jetstream.Msg) {
 		}
 		return
 	}
-	res := result{reason: "endpoint unavailable"}
+	res := result{reason: "endpoint unavailable", local: true}
 	target, err := w.svc.endpoints.resolve(ctx, *sub)
 	if err == nil {
 		startedAt := time.Now()
@@ -130,6 +140,7 @@ func (w *worker) handle(ctx context.Context, msg jetstream.Msg) {
 		w.svc.logger.WarnContext(ctx, "webhook endpoint could not be resolved; will retry", "tenant_id", sub.TenantID, "subscription_id", w.subscriptionID, "listener_id", w.listenerID, "webhook_id", sub.WebhookID, "err", err)
 	}
 	w.svc.metrics.record(ctx, ev.kind, res)
+	recordDeliverySpan(ctx, sub.WebhookID.String(), w.subscriptionID.String(), ev.kind, res)
 	if res.delivered {
 		w.breaker.success()
 		if err := msg.Ack(); err != nil {
@@ -142,17 +153,38 @@ func (w *worker) handle(ctx context.Context, msg jetstream.Msg) {
 		delay = res.retryAfter
 	}
 	if w.breaker.failure() {
-		w.svc.logger.WarnContext(ctx, "webhook endpoint keeps failing; pausing its deliveries",
-			"tenant_id", sub.TenantID, "subscription_id", w.subscriptionID, "listener_id", w.listenerID, "webhook_id", sub.WebhookID, "reason", res.reason)
+		telemetry.LoggerWithTrace(w.svc.logger, ctx).WarnContext(ctx, "webhook endpoint keeps failing; pausing its deliveries",
+			w.failureAttrs(ev.id, res)...)
 	}
-	w.retry(ctx, msg, delay, res.reason, res.status)
+	w.retry(ctx, msg, delay, ev.id, res)
 }
 
-func (w *worker) retry(ctx context.Context, msg jetstream.Msg, delay time.Duration, reason string, status int) {
-	w.svc.logger.DebugContext(ctx, "webhook delivery failed; will retry", "subscription_id", w.subscriptionID, "reason", reason, "status", status, "retry_in", delay.String())
+// retry logs why the attempt on eventID failed and schedules msg's redelivery after delay.
+func (w *worker) retry(ctx context.Context, msg jetstream.Msg, delay time.Duration, eventID string, res result) {
+	args := w.failureAttrs(eventID, res)
+	args = append(args, "status", res.status, "retry_in", delay.String(), "will_retry", true)
+	telemetry.LoggerWithTrace(w.svc.logger, ctx).InfoContext(ctx, "webhook delivery failed; will retry", args...)
 	if err := msg.NakWithDelay(delay); err != nil {
 		w.svc.logger.WarnContext(ctx, "schedule webhook redelivery failed; it is redelivered after the acknowledgement deadline", "subscription_id", w.subscriptionID, "err", err)
 	}
+}
+
+// failureAttrs identifies a failed attempt for the operator log: whose subscription and endpoint,
+// which event, the stable reason, and the redacted cause when there is one. eventID is empty when
+// the event could not be identified.
+func (w *worker) failureAttrs(eventID string, res result) []any {
+	args := []any{"subscription_id", w.subscriptionID, "listener_id", w.listenerID}
+	if sub := w.sub.Load(); sub != nil {
+		args = append(args, "tenant_id", sub.TenantID, "webhook_id", sub.WebhookID)
+	}
+	if eventID != "" {
+		args = append(args, "event_id", eventID)
+	}
+	args = append(args, "reason", res.reason)
+	if res.cause != "" {
+		args = append(args, "err", res.cause)
+	}
+	return args
 }
 
 // eventOf describes msg as it is delivered. The ID is the producer's event ID when it set one, and
@@ -236,5 +268,28 @@ func sleep(ctx context.Context, d time.Duration) bool {
 		return false
 	case <-timer.C:
 		return true
+	}
+}
+
+// recordDeliverySpan puts a delivery's result on the event's span. An endpoint that refuses or
+// fails is the receiver's outcome, not a Corbie fault, so the span keeps its status unset.
+func recordDeliverySpan(ctx context.Context, webhookID, subscriptionID, kind string, res result) {
+	attrs := []attribute.KeyValue{
+		attribute.String("corbie.webhooks.webhook_id", webhookID),
+		attribute.String("corbie.webhooks.subscription_id", subscriptionID),
+		attribute.String("corbie.webhooks.event", kind),
+		attribute.Bool("corbie.webhooks.delivered", res.delivered),
+	}
+	if res.status > 0 {
+		attrs = append(attrs, attribute.Int("http.response.status_code", res.status))
+	}
+	if !res.delivered && res.reason != "" {
+		attrs = append(attrs, attribute.String("corbie.webhooks.reason", res.reason))
+	}
+	span := trace.SpanFromContext(ctx)
+	span.SetAttributes(attrs...)
+	if res.local {
+		// The reason is a fixed phrase; the cause can name the endpoint, so it stays out of the span.
+		telemetry.RecordSpanError(span, errors.New(res.reason))
 	}
 }

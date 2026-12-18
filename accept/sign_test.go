@@ -11,6 +11,7 @@ import (
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/pem"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -43,12 +44,16 @@ const sharedMessage = "From: Sender <sender@example.test>\r\nTo: a@remote.test, 
 	"Subject: hello\r\nDate: Sun, 29 Nov 2026 10:00:00 +0000\r\n\r\nbody line\r\n"
 
 type signStore struct {
-	domains  map[string]db.Domain
-	feedback []db.InsertFeedbackDeliveryRefParams
-	srsRefs  []db.UpsertForwardingSRSRefParams
+	domainErr error
+	domains   map[string]db.Domain
+	feedback  []db.InsertFeedbackDeliveryRefParams
+	srsRefs   []db.UpsertForwardingSRSRefParams
 }
 
 func (s *signStore) GetDomainByName(_ context.Context, arg db.GetDomainByNameParams) (db.Domain, error) {
+	if s.domainErr != nil {
+		return db.Domain{}, s.domainErr
+	}
 	domain, ok := s.domains[arg.DomainName]
 	if !ok || domain.TenantID != arg.TenantID {
 		return db.Domain{}, pgx.ErrNoRows
@@ -206,6 +211,23 @@ func TestMailSignerLeavesAnUnverifiedSenderWithoutAToken(t *testing.T) {
 	assert.NotContains(t, string(task.GetHeaderBlock()), "Feedback-ID")
 	assert.Equal(t, "sender@example.test", task.GetPayload().GetEnvelope().GetMailFrom())
 	assert.Empty(t, f.store.feedback)
+}
+
+func TestMailSignerFailsATaskWhoseSendingDomainLookupFails(t *testing.T) {
+	f := newSignFixture(t, true)
+	outage := errors.New("connection refused")
+	f.store.domainErr = outage
+	task := f.task(corbiev1.SmtpSigningPolicy_SMTP_SIGNING_POLICY_STANDARD, corbiev1.MailStreamType_MAIL_STREAM_TYPE_MARKETING)
+
+	err := f.signer.Sign(t.Context(), f.msg, &accept.Task{Message: task})
+
+	require.ErrorIs(t, err, outage)
+	require.ErrorContains(t, err, f.tenantID.String())
+	require.ErrorContains(t, err, `"example.test"`)
+	assert.Empty(t, task.GetHeaderBlock())
+	assert.Equal(t, "sender@example.test", task.GetPayload().GetEnvelope().GetMailFrom())
+	assert.Empty(t, f.store.feedback)
+	assert.False(t, f.keys.called)
 }
 
 func TestMailSignerRefusesAnInboundOnlyDomainBeforeLoadingKeys(t *testing.T) {

@@ -22,7 +22,9 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
 	otelmetric "go.opentelemetry.io/otel/metric"
+	"go.opentelemetry.io/otel/trace"
 	"google.golang.org/protobuf/proto"
 
 	corbiev1 "corbie.sh/api/proto/gen/corbie/v1"
@@ -30,14 +32,16 @@ import (
 	"corbie.sh/config"
 	mailledger "corbie.sh/ledger"
 	db "corbie.sh/store/postgres/gen"
+	"corbie.sh/telemetry"
 )
 
 const (
-	claimLease        = 5 * time.Minute
-	pollInterval      = time.Second
-	cleanupInterval   = time.Hour
-	finishedRetention = 30 * 24 * time.Hour
-	cleanupBatch      = int32(1000)
+	instrumentationName = "corbie.sh/outbox"
+	claimLease          = 5 * time.Minute
+	pollInterval        = time.Second
+	cleanupInterval     = time.Hour
+	finishedRetention   = 30 * 24 * time.Hour
+	cleanupBatch        = int32(1000)
 )
 
 // Store is the durable generated-task outbox boundary: claim, complete, retry,
@@ -55,8 +59,6 @@ type Store interface {
 type BacklogStore interface {
 	GeneratedTaskOutboxBacklog(ctx context.Context, ownerService string) (db.GeneratedTaskOutboxBacklogRow, error)
 }
-
-const instrumentationName = "corbie.sh/outbox"
 
 // dispatches counts dispatch attempts by owner, kind, and outcome (published or retried).
 var dispatches, _ = otel.Meter(instrumentationName).Int64Counter("corbie.outbox.dispatches",
@@ -171,7 +173,7 @@ func (d *Dispatcher) ProcessNext(ctx context.Context) (bool, error) {
 		return false, fmt.Errorf("claim generated SMTP task: %w", err)
 	}
 
-	if err := d.publish(ctx, row); err != nil {
+	if err := d.dispatch(ctx, row); err != nil {
 		d.countDispatch(ctx, row, "retried")
 		_, retryErr := d.Store.RetryGeneratedTaskOutbox(ctx, db.RetryGeneratedTaskOutboxParams{
 			DeadLetter:   false,
@@ -195,6 +197,25 @@ func (d *Dispatcher) ProcessNext(ctx context.Context) (bool, error) {
 		return true, fmt.Errorf("complete generated SMTP task: stale claim")
 	}
 	return true, nil
+}
+
+// dispatch publishes row inside the trace of the transaction that wrote it, so a DSN or SRS return
+// is part of the trace of the message that caused it.
+func (d *Dispatcher) dispatch(ctx context.Context, row db.SmtpGeneratedTaskOutbox) (err error) {
+	ctx, span := otel.Tracer(instrumentationName).Start(telemetry.ContextWithTraceparent(ctx, row.Traceparent), "corbie.outbox.dispatch",
+		trace.WithAttributes(
+			attribute.String("corbie.outbox.kind", row.Kind),
+			attribute.String("corbie.outbox.task_id", row.TaskID.String()),
+			attribute.Int("corbie.outbox.attempt", int(row.AttemptCount)),
+		))
+	defer func() {
+		if err != nil {
+			span.RecordError(err)
+			span.SetStatus(codes.Error, err.Error())
+		}
+		span.End()
+	}()
+	return d.publish(ctx, row)
 }
 
 func (d *Dispatcher) publish(ctx context.Context, row db.SmtpGeneratedTaskOutbox) error {

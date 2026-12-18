@@ -88,7 +88,7 @@ func (s *session) newDataRun(headerBytes int64) (*dataRun, context.Context) {
 	s.dataSuccessResponse = ""
 	ctx, span := s.startSpan(
 		"smtp.mta.data",
-		attribute.String("corbie.smtp.mail_from", s.mailFrom),
+		attribute.String("corbie.smtp.mail_from_domain", telemetry.MailboxDomain(s.mailFrom)),
 		attribute.Int("corbie.smtp.recipient_count", len(s.acceptedRecipients)),
 		attribute.Int64("corbie.smtp.header_bytes", headerBytes),
 		attribute.String("corbie.smtp.transaction_ref", transactionRef),
@@ -141,7 +141,8 @@ func (d *dataRun) admit(ctx context.Context) error {
 	}
 	reservation, err := s.reserveDataAdmission(ctx)
 	if err != nil {
-		d.commandReason = "rate_limited"
+		d.commandReason = rateLimitReason(err, "rate_limited")
+		d.failureCause = err
 		recordSpanError(d.span, err)
 		return smtpRateLimitCommandError(err)
 	}
@@ -297,7 +298,8 @@ func (d *dataRun) handleFeedback(ctx context.Context) (bool, error) {
 	}
 	reservation, err := s.reserveMessageAndTasks(ctx, nil)
 	if err != nil {
-		d.commandReason = "rate_limited"
+		d.commandReason = rateLimitReason(err, "rate_limited")
+		d.failureCause = err
 		recordSpanError(d.span, err)
 		return true, smtpRateLimitCommandError(err)
 	}
@@ -343,7 +345,7 @@ func (d *dataRun) scanAndVerify(ctx context.Context) error {
 	if s.auth == nil {
 		return nil
 	}
-	authCtx, authSpan := s.startSpanFromContext(ctx, "smtp.mta.verify_authentication", attribute.String("corbie.smtp.mail_from", s.mailFrom))
+	authCtx, authSpan := s.startSpanFromContext(ctx, "smtp.mta.verify_authentication", telemetry.MailboxSpanAttributes("corbie.smtp.mail_from", s.mailFrom)...)
 	authInput := s.authenticationInput()
 	authInput.SPF = s.prefetchedSPF(authCtx, authInput)
 	d.authResults = s.auth.Verify(authCtx, authInput, d.parsedHeaders, fileMessageSource{root: s.scratchRoot(), path: d.messagePath})

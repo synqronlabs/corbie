@@ -53,6 +53,8 @@ type mailEventRow struct {
 	SuppressionScope    string
 	SuppressionReason   string
 	SuppressionCount    uint64
+	// TraceID is the sampled trace that published the event, or empty.
+	TraceID string
 }
 
 func mapMailEvent(event *ledger.MailEvent) (mailEventRow, error) {

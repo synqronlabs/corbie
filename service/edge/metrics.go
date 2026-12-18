@@ -80,9 +80,13 @@ func (o *Observer) ObserveDelivery(ctx context.Context, observation smtp.Deliver
 	if o == nil {
 		return
 	}
+	outcome := observation.Outcome
+	if outcome == "" {
+		outcome = string(observation.Result.Status)
+	}
 	attrs := []attribute.KeyValue{
 		attribute.String("corbie.edge.pool_id", observation.PoolID),
-		attribute.String("corbie.edge.outcome", string(observation.Result.Status)),
+		attribute.String("corbie.edge.outcome", outcome),
 		attribute.String("corbie.edge.reason", string(observation.Result.Reason)),
 		// First attempt or retry, not the attempt number: retries of one task can run for a
 		// day, and every distinct number would be its own series.
@@ -100,6 +104,8 @@ func (o *Observer) ObserveDelivery(ctx context.Context, observation smtp.Deliver
 	span := trace.SpanFromContext(ctx)
 	span.SetAttributes(
 		attribute.String("corbie.edge.task_id", observation.TaskID),
+		attribute.String("corbie.edge.outcome", outcome),
+		attribute.String("corbie.edge.reason", string(observation.Result.Reason)),
 		attribute.Int("corbie.edge.attempt", int(observation.Attempt)),
 	)
 	for _, attempt := range observation.Result.Attempts {

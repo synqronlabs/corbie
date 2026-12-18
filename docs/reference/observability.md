@@ -20,7 +20,12 @@ release notes.
 | `OTEL_RESOURCE_ATTRIBUTES` | Anything else the backend should group by, such as cluster or region. |
 
 The edge agent runs outside the cluster and sends telemetry only when `edge.telemetry.enabled` is
-set ([Configuration](configuration.md)).
+set. It sends to `edge.telemetry.endpoint` over TLS, with optional authentication headers from a
+file, unless `edge.telemetry.insecure` is set ([Configuration](configuration.md)). Those settings
+apply only to that endpoint: when `OTEL_EXPORTER_OTLP_ENDPOINT` or a per-signal endpoint is set,
+the SDK uses it with the `OTEL_EXPORTER_OTLP_*` TLS and header settings instead. A collector that
+requires a client certificate needs that environment route, because `edge.telemetry` has no
+client certificate setting.
 
 Logs are not exported over OTLP; collect them from standard output. NATS stream and consumer
 backlog come from the NATS server's own exporter, not from Corbie.
@@ -37,6 +42,10 @@ it crosses: the bus carries W3C `traceparent` in message headers, and each consu
 span from it. A delivery attempt on an edge agent (`corbie.edge.deliver`) and a webhook delivery
 are therefore part of the trace that accepted the message, as are their retries.
 
+Public HTTP endpoints (the control-plane API and the feedback endpoints) do not continue a
+caller's trace: a request starts its own trace, linked to the caller's, so a client cannot choose
+which of its requests are sampled.
+
 Calls to Rspamd and MTA-STS policy fetches get client spans. A policy fetch does not send
 `traceparent`, because the policy host belongs to the recipient's domain. Webhook posts and
 routing script HTTP calls have no client span, because their URLs are the customer's and can
@@ -47,6 +56,10 @@ other side, such as a bounce or a webhook endpoint's error, is an attribute on a
 
 Spans never carry an email address or an authentication identity: they carry a stable hash
 (`*_hash`, the same value logs carry) and, for an address, its domain (`*_domain`).
+
+Each ledger event in ClickHouse (`mail_events.trace_id`) records the trace that published it, when
+that trace was sampled, so support can go from a message's events to its trace. Work queued
+through the outbox, such as SRS returns, is published inside the trace that wrote the row.
 
 ## Logs
 
