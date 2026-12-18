@@ -1,5 +1,31 @@
 # Changelog
 
+## [0.6.0](https://github.com/synqronlabs/corbie/compare/v0.5.1...v0.6.0) (2026-12-18)
+
+
+### ⚠ BREAKING CHANGES
+
+* **telemetry:** metric names and units changed; dashboards and alerts built on the old names need updating (see docs/reference/observability.md).
+* **edge:** metric names and units changed; dashboards and alerts built on the old names need updating (see docs/reference/observability.md).
+* **telemetry:** metric names and units changed; dashboards and alerts built on the old names need updating (see docs/reference/observability.md).
+
+### Features
+
+* **edge:** export telemetry over TLS with auth headers; link public callers' traces ([#84](https://github.com/synqronlabs/corbie/issues/84)) ([e5796b0](https://github.com/synqronlabs/corbie/commit/e5796b0a0df92575d32461d922549f3a6308298d))
+* **ledger:** record each event's trace and keep outbox work in its trace ([#83](https://github.com/synqronlabs/corbie/issues/83)) ([ef1ae85](https://github.com/synqronlabs/corbie/commit/ef1ae85b71ce2c0c967f012bb1a7841aa99a34ad))
+* **telemetry:** make metrics alertable and add release, runtime, and pool signals ([#82](https://github.com/synqronlabs/corbie/issues/82)) ([018a871](https://github.com/synqronlabs/corbie/commit/018a871fcbfcf7111bfe645b84ce20de08fad50c))
+* **telemetry:** measure outcomes, NATS auth, webhooks, and the outbox; trace Rspamd and MTA-STS calls ([#85](https://github.com/synqronlabs/corbie/issues/85)) ([732a194](https://github.com/synqronlabs/corbie/commit/732a194fc1d00e173c449d2c822574a898a4aaec))
+
+
+### Bug Fixes
+
+* **delivery:** apply cached MTA-STS policies and log failed lookups ([#76](https://github.com/synqronlabs/corbie/issues/76)) ([66b2a1e](https://github.com/synqronlabs/corbie/commit/66b2a1e7d438c7a0aa4549ca708359026f1b8fcf))
+* **edge:** surface reserve and FCrDNS resolver errors ([#77](https://github.com/synqronlabs/corbie/issues/77)) ([6cc70d5](https://github.com/synqronlabs/corbie/commit/6cc70d50ecef5d24defae8c39d13a1bf2c035125))
+* log swallowed control-plane and service failures with their cause ([#80](https://github.com/synqronlabs/corbie/issues/80)) ([6035ec0](https://github.com/synqronlabs/corbie/commit/6035ec09b386afa646e54c553861a245f96620f0))
+* **mta:** keep backend failures apart from negative answers on accept ([#78](https://github.com/synqronlabs/corbie/issues/78)) ([c0d5eb9](https://github.com/synqronlabs/corbie/commit/c0d5eb908156543049c4b6de0abbf26fb25b3402)), closes [#69](https://github.com/synqronlabs/corbie/issues/69)
+* **routing:** log redacted causes of outbound HTTP failures ([#79](https://github.com/synqronlabs/corbie/issues/79)) ([fdc2635](https://github.com/synqronlabs/corbie/commit/fdc26351e0c77e1ae13718cc5e00fa7d7a9c5b4e))
+* **telemetry:** keep the mail trace across delivery and mark span failures ([#81](https://github.com/synqronlabs/corbie/issues/81)) ([c994a96](https://github.com/synqronlabs/corbie/commit/c994a96cdc6de3503282548497b2827bcb67c004))
+
 ## [0.5.1](https://github.com/synqronlabs/corbie/compare/v0.5.0...v0.5.1) (2026-12-17)
 
 
