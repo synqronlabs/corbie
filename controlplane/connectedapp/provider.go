@@ -17,6 +17,7 @@ import (
 	"github.com/zitadel/oidc/v3/pkg/op"
 
 	"corbie.sh/identity"
+	"corbie.sh/telemetry"
 )
 
 // ProviderConfig is what the OIDC provider is built from.
@@ -94,13 +95,13 @@ func NewOAuthHandler(provider *op.Provider, svc *Service, issuer string, logger 
 func (h *OAuthHandler) DeviceAuthorization() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if err := r.ParseForm(); err != nil {
-			writeOAuthError(w, http.StatusBadRequest, "invalid_request", "the form could not be parsed")
+			h.badForm(w, r, err)
 			return
 		}
 		clientID := r.Form.Get("client_id")
 		client, err := h.svc.Client(r.Context(), clientID)
 		if err != nil {
-			writeOAuthError(w, http.StatusUnauthorized, "invalid_client", "the client is unknown or suspended")
+			h.clientFailure(w, r, clientID, err)
 			return
 		}
 		for _, scope := range strings.Fields(r.Form.Get("scope")) {
@@ -114,10 +115,35 @@ func (h *OAuthHandler) DeviceAuthorization() http.Handler {
 		}
 		r = r.WithContext(op.ContextWithIssuer(r.Context(), h.issuer))
 		if err := op.DeviceAuthorization(w, r, h.provider); err != nil {
-			h.logger.WarnContext(r.Context(), "device authorization failed", "err", err)
+			h.log(r).WarnContext(r.Context(), "device authorization failed", "client_id", clientID, "err", err)
 			writeOAuthError(w, http.StatusBadRequest, "invalid_request", "the device authorization request was refused")
 		}
 	})
+}
+
+// clientFailure answers a client lookup that failed. An unknown or suspended app is the client's
+// mistake, invalid_client (RFC 6749 section 5.2); any other failure is the server's, logged and
+// answered server_error so that an outage is not reported to the app as a bad registration.
+func (h *OAuthHandler) clientFailure(w http.ResponseWriter, r *http.Request, clientID string, err error) {
+	if errors.Is(err, ErrInvalidClient) {
+		h.log(r).DebugContext(r.Context(), "connected-app client refused", "client_id", clientID)
+		writeOAuthError(w, http.StatusUnauthorized, "invalid_client", "the client is unknown or suspended")
+		return
+	}
+	h.log(r).ErrorContext(r.Context(), "connected-app client lookup failed", "client_id", clientID, "err", err)
+	writeOAuthError(w, http.StatusInternalServerError, "server_error", "the request could not be completed")
+}
+
+// badForm answers a request body that is not a form. The cause is the client's, so it is logged
+// at debug; the form's values are never logged, because they carry codes and tokens.
+func (h *OAuthHandler) badForm(w http.ResponseWriter, r *http.Request, err error) {
+	h.log(r).DebugContext(r.Context(), "connected-app OAuth form could not be parsed", "path", r.URL.Path, "err", err)
+	writeOAuthError(w, http.StatusBadRequest, "invalid_request", "the form could not be parsed")
+}
+
+// log is the handler's logger with the request's trace.
+func (h *OAuthHandler) log(r *http.Request) *slog.Logger {
+	return telemetry.LoggerWithTrace(h.logger, r.Context())
 }
 
 // Token answers the device-code and refresh-token grants. It is Corbie's own
@@ -126,7 +152,7 @@ func (h *OAuthHandler) DeviceAuthorization() http.Handler {
 func (h *OAuthHandler) Token() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if err := r.ParseForm(); err != nil {
-			writeOAuthError(w, http.StatusBadRequest, "invalid_request", "the form could not be parsed")
+			h.badForm(w, r, err)
 			return
 		}
 		ctx := r.Context()
@@ -143,7 +169,7 @@ func (h *OAuthHandler) Token() http.Handler {
 			err = ErrUnsupportedGrant
 		}
 		if err != nil {
-			writeOAuthFailure(w, r, h.logger, err)
+			writeOAuthFailure(w, r, h.log(r), err)
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{
@@ -161,11 +187,11 @@ func (h *OAuthHandler) Token() http.Handler {
 func (h *OAuthHandler) Revocation() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if err := r.ParseForm(); err != nil {
-			writeOAuthError(w, http.StatusBadRequest, "invalid_request", "the form could not be parsed")
+			h.badForm(w, r, err)
 			return
 		}
 		if err := h.svc.RevokeToken(r.Context(), r.Form.Get("client_id"), r.Form.Get("token")); err != nil {
-			h.logger.ErrorContext(r.Context(), "revoke connected-app token", "err", err)
+			h.log(r).ErrorContext(r.Context(), "revoke connected-app token", "err", err)
 		}
 		w.WriteHeader(http.StatusOK)
 	})
@@ -202,6 +228,8 @@ func writeOAuthFailure(w http.ResponseWriter, r *http.Request, logger *slog.Logg
 		writeOAuthError(w, http.StatusBadRequest, "invalid_grant", "the grant is invalid")
 	case errors.Is(err, ErrInvalidScope):
 		writeOAuthError(w, http.StatusBadRequest, "invalid_scope", "the requested scope is invalid")
+	case errors.Is(err, ErrInvalidClient):
+		writeOAuthError(w, http.StatusUnauthorized, "invalid_client", "the client is unknown or suspended")
 	case errors.Is(err, ErrUnsupportedGrant):
 		writeOAuthError(w, http.StatusBadRequest, "unsupported_grant_type", "the grant type is not supported")
 	default:

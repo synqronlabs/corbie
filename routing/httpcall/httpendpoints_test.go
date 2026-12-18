@@ -4,9 +4,12 @@
 package httpcall
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -222,3 +225,144 @@ func TestValidateCredentialHeader(t *testing.T) {
 		}
 	}
 }
+
+// loggedClient is a client for endpoint whose log is captured as JSON lines.
+func loggedClient(endpoint Endpoint, transport http.RoundTripper) (*Client, *bytes.Buffer) {
+	var logs bytes.Buffer
+	client := New(Options{
+		Logger:    slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug})),
+		Resolver:  staticResolver{endpoint: endpoint},
+		Transport: transport,
+	})
+	return client, &logs
+}
+
+// oneLog decodes the single record logged, failing if there is not exactly one.
+func oneLog(t *testing.T, logs *bytes.Buffer) map[string]any {
+	t.Helper()
+	lines := strings.Split(strings.TrimSpace(logs.String()), "\n")
+	if len(lines) != 1 || lines[0] == "" {
+		t.Fatalf("want one log record, got %q", logs.String())
+	}
+	var record map[string]any
+	if err := json.Unmarshal([]byte(lines[0]), &record); err != nil {
+		t.Fatal(err)
+	}
+	return record
+}
+
+const (
+	urlSecret   = "urlsecret123"
+	querySecret = "querysecret456"
+)
+
+func TestCallFailuresAreLoggedWithContextAndRedacted(t *testing.T) {
+	cases := []struct {
+		name     string
+		handler  http.HandlerFunc
+		closed   bool
+		timeout  time.Duration
+		wantErr  string
+		wantMsg  string
+		wantHost bool
+	}{
+		{name: "transport", closed: true, wantErr: "transport error", wantMsg: "routing script endpoint call failed", wantHost: true},
+		{name: "timeout", handler: func(http.ResponseWriter, *http.Request) { time.Sleep(200 * time.Millisecond) },
+			timeout: 20 * time.Millisecond, wantErr: "timeout", wantMsg: "routing script endpoint call timed out", wantHost: true},
+		{name: "body read", handler: func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Length", "100")
+			_, _ = w.Write([]byte("short"))
+			if flusher, ok := w.(http.Flusher); ok {
+				flusher.Flush()
+			}
+			panic(http.ErrAbortHandler)
+		}, wantErr: "response body could not be read", wantMsg: "routing script endpoint response could not be read", wantHost: true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			handler := tc.handler
+			if handler == nil {
+				handler = func(http.ResponseWriter, *http.Request) {}
+			}
+			server := httptest.NewTLSServer(handler)
+			t.Cleanup(server.Close)
+			endpointURL := strings.Replace(server.URL, "https://", "https://user:"+urlSecret+"@", 1) + "/hook/" + urlSecret + "?key=" + urlSecret
+			client, logs := loggedClient(Endpoint{ID: uuid.New(), Ref: "risk", URL: endpointURL, SigningKID: "whk_1", Secret: "whsec_test"}, server.Client().Transport)
+			if tc.closed {
+				server.Close()
+			}
+			req := request()
+			req.Query = map[string]string{"rcpt": querySecret}
+			if tc.timeout > 0 {
+				req.Timeout = tc.timeout
+			}
+			tenantID, listenerID := uuid.New(), uuid.New()
+
+			response := client.Caller(tenantID, listenerID, uuid.New()).Call(context.Background(), req)
+
+			if response.Err != tc.wantErr || response.Status != 0 {
+				t.Fatalf("response = %+v, want only error %q", response, tc.wantErr)
+			}
+			record := oneLog(t, logs)
+			if record["msg"] != tc.wantMsg || record["level"] != "WARN" {
+				t.Fatalf("record = %v, want %q at WARN", record, tc.wantMsg)
+			}
+			if record["tenant_id"] != tenantID.String() || record["listener_id"] != listenerID.String() || record["endpoint"] != "risk" {
+				t.Fatalf("record = %v, want the tenant, listener, and endpoint", record)
+			}
+			if host, _ := record["host"].(string); tc.wantHost && host != strings.TrimPrefix(server.URL, "https://") {
+				t.Fatalf("host = %q, want %q", host, server.URL)
+			}
+			if cause, _ := record["err"].(string); cause == "" || len(cause) > MaxLoggedErrorBytes {
+				t.Fatalf("err = %q, want a bounded cause", cause)
+			}
+			for _, secret := range []string{urlSecret, querySecret, "whsec_test"} {
+				if strings.Contains(logs.String(), secret) {
+					t.Fatalf("log %s contains %q", logs.String(), secret)
+				}
+			}
+		})
+	}
+}
+
+func TestEndpointConfigurationFailuresAreLogged(t *testing.T) {
+	cases := []struct {
+		name     string
+		endpoint Endpoint
+		wantErr  string
+		wantMsg  string
+	}{
+		{name: "unparsable URL", endpoint: Endpoint{Ref: "risk", URL: "https://user:" + urlSecret + "@bad host/", Secret: "whsec_test"},
+			wantErr: "endpoint URL is invalid", wantMsg: "routing script endpoint URL is invalid"},
+		{name: "plain http", endpoint: Endpoint{Ref: "risk", URL: "http://hooks.example/" + urlSecret, Secret: "whsec_test"},
+			wantErr: "endpoint URL is invalid", wantMsg: "routing script endpoint URL is invalid"},
+		{name: "credential", endpoint: Endpoint{Ref: "risk", URL: "https://hooks.example/", CredentialHeader: "Authorization", CredentialValue: urlSecret + "\n"},
+			wantErr: "endpoint credential is invalid", wantMsg: "routing script request could not be authenticated"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			client, logs := loggedClient(tc.endpoint, roundTripFunc(func(*http.Request) (*http.Response, error) {
+				t.Fatal("a refused request is never sent")
+				return nil, nil
+			}))
+			tenantID := uuid.New()
+
+			response := client.Caller(tenantID, uuid.New(), uuid.New()).Call(context.Background(), request())
+
+			if response.Err != tc.wantErr {
+				t.Fatalf("response = %+v, want %q", response, tc.wantErr)
+			}
+			record := oneLog(t, logs)
+			if record["msg"] != tc.wantMsg || record["tenant_id"] != tenantID.String() || record["err"] == "" {
+				t.Fatalf("record = %v, want %q with the tenant and cause", record, tc.wantMsg)
+			}
+			if strings.Contains(logs.String(), urlSecret) {
+				t.Fatalf("log %s contains the secret", logs.String())
+			}
+		})
+	}
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }

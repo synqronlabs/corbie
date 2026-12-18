@@ -12,6 +12,7 @@ import (
 	"io"
 	"log/slog"
 	"math/rand"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -25,6 +26,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	smithy "github.com/aws/smithy-go"
+	smithyhttp "github.com/aws/smithy-go/transport/http"
 	"github.com/jackc/pgx/v5"
 	"github.com/nats-io/nats.go/jetstream"
 	"go.opentelemetry.io/otel"
@@ -221,19 +223,32 @@ func (s *Service) Start(ctx context.Context) (jetstream.ConsumeContext, error) {
 func (s *Service) handleMessage(ctx context.Context, msg jetstream.Msg) {
 	processingStartedAt := time.Now()
 	processingOutcome := "invalid"
-	defer func() {
-		s.metrics.recordProcessing(ctx, processingOutcome, time.Since(processingStartedAt))
-	}()
+	// Without its own tracer the outcome goes on the consumer span, which its owner ends.
+	span := trace.SpanFromContext(ctx)
 	if s.tracer != nil {
-		var span trace.Span
 		ctx, span = s.tracer.Start(ctx, "s3.egress.handle_message")
 		defer span.End()
 	}
+	defer func() {
+		s.metrics.recordProcessing(ctx, processingOutcome, time.Since(processingStartedAt))
+		recordArchiveOutcome(span, processingOutcome)
+	}()
 	d, ok := s.receive(ctx, msg)
 	if !ok {
 		return
 	}
 	processingOutcome = s.process(ctx, d)
+}
+
+// recordArchiveOutcome records a delivery's outcome on its span. Failed and invalid
+// deliveries are errors; a deferral is a normal retry, and expiry and tenant holds are decisions.
+// The recorded error is a fixed phrase: the cause can name a bucket, object key, or storage
+// credential, so it stays in the log line that shares this span's trace ID.
+func recordArchiveOutcome(span trace.Span, outcome string) {
+	span.SetAttributes(attribute.String("corbie.archive.outcome", outcome))
+	if outcome == "failed" || outcome == "invalid" {
+		telemetry.RecordSpanError(span, errors.New("s3 egress "+outcome))
+	}
 }
 
 // received is one delivery of an S3 egress task: the message, its decoded task, which delivery of
@@ -308,7 +323,11 @@ func (s *Service) process(ctx context.Context, d received) string {
 			BucketName: destination.BucketName,
 			ObjectKey:  d.task.GetDestination().GetObjectKey(),
 		}
-		d.logger.InfoContext(ctx, "s3 egress delayed for destination capacity", "task_id", d.task.GetMetadata().GetTaskId(), "delay", delay, "bucket_hash", telemetry.HashLogValue(destination.BucketName), "message_hash", telemetry.HashLogValue(err.Error()))
+		// The admission errors are this service's own and name no bucket or object key, so err
+		// is logged as it is; message_hash stays for correlation with earlier logs.
+		d.logger.InfoContext(ctx, "s3 egress delayed for destination capacity", "task_id", d.task.GetMetadata().GetTaskId(),
+			"tenant_id", d.task.GetMetadata().GetTenantId(), "delay", delay, "retryable", true,
+			"bucket_hash", telemetry.HashLogValue(destination.BucketName), "message_hash", telemetry.HashLogValue(err.Error()), "err", err)
 		s.settle(ctx, d, settlement{status: StatusOutcomeDeferred, destination: destination, result: result, ledgerAt: d.now, metric: "deferred", retry: true, delay: delay})
 		return "deferred"
 	}
@@ -365,24 +384,47 @@ func (s *Service) write(ctx context.Context, d received, destination StorageDest
 	s.metrics.recordUploadDuration(ctx, time.Since(startedAt))
 	result = withDestinationDefaults(result, d.task, destination)
 
-	taskID := d.task.GetMetadata().GetTaskId()
-	bucketHash := telemetry.HashLogValue(destination.BucketName)
-	objectKeyHash := telemetry.HashLogValue(d.task.GetDestination().GetObjectKey())
+	attrs := writeLogAttrs(d.task, destination, result)
 	switch result.Status {
 	case WriteStatusDelivered:
-		d.logger.InfoContext(ctx, "s3 egress delivered", "task_id", taskID, "bucket_hash", bucketHash, "object_key_hash", objectKeyHash, "status_code", result.StatusCode)
+		d.logger.InfoContext(ctx, "s3 egress delivered", attrs...)
 		s.settle(ctx, d, settlement{status: StatusOutcomeDelivered, destination: destination, result: result, ledgerAt: time.Now().UTC(), metric: "delivered"})
 		return "delivered"
 	case WriteStatusFailed:
-		d.logger.WarnContext(ctx, "s3 egress terminal failure", "task_id", taskID, "bucket_hash", bucketHash, "object_key_hash", objectKeyHash, "status_code", result.StatusCode, "error_code", result.ErrorCode, "message_hash", telemetry.HashLogValue(result.Message))
+		d.logger.WarnContext(ctx, "s3 egress terminal failure", attrs...)
 		s.settle(ctx, d, settlement{status: StatusOutcomeFailed, destination: destination, result: result, ledgerAt: time.Now().UTC(), metric: "failed"})
 		return "failed"
 	default:
 		delay := s.delayWithinDeadline(d.task, d.attempt, result.RetryAfter, d.now)
-		d.logger.InfoContext(ctx, "s3 egress deferred", "task_id", taskID, "delay", delay, "bucket_hash", bucketHash, "object_key_hash", objectKeyHash, "status_code", result.StatusCode, "error_code", result.ErrorCode, "message_hash", telemetry.HashLogValue(result.Message))
+		d.logger.InfoContext(ctx, "s3 egress deferred", append(attrs, "delay", delay)...)
 		s.settle(ctx, d, settlement{status: StatusOutcomeDeferred, destination: destination, result: result, ledgerAt: time.Now().UTC(), metric: "deferred", retry: true, delay: delay})
 		return "deferred"
 	}
+}
+
+// writeLogAttrs are the log fields for one write's result. The bucket, the object key, and the
+// storage service's message are hashed: an object key is rendered by the tenant's routing script
+// and can carry addresses or subjects, and a message or transport error can quote the bucket, the
+// key, or the request URL. The error's code, HTTP status, fault, and class come from the SDK's
+// typed error and carry none of these, so they are logged as they are.
+func writeLogAttrs(task *events.S3EgressTask, destination StorageDestination, result WriteResult) []any {
+	attrs := []any{
+		"task_id", task.GetMetadata().GetTaskId(),
+		"tenant_id", task.GetMetadata().GetTenantId(),
+		"bucket_hash", telemetry.HashLogValue(destination.BucketName),
+		"object_key_hash", telemetry.HashLogValue(task.GetDestination().GetObjectKey()),
+		"status_code", result.StatusCode,
+	}
+	if result.Status == WriteStatusDelivered && result.ErrorClass == "" {
+		return attrs
+	}
+	return append(attrs,
+		"retryable", result.Status == WriteStatusDeferred,
+		"error_code", result.ErrorCode,
+		"error_fault", result.ErrorFault,
+		"error_class", result.ErrorClass,
+		"message_hash", telemetry.HashLogValue(result.Message),
+	)
 }
 
 // settlement is how a delivery ends: the status the client and ledger see, the metric outcome,
@@ -848,6 +890,11 @@ type WriteResult struct {
 	Status     WriteStatus
 	StatusCode int
 	ErrorCode  string
+	// ErrorFault is the SDK's attribution of an API error: client, server, or unknown.
+	ErrorFault string
+	// ErrorClass is what kind of failure the write met: api, transport, timeout, canceled, or
+	// other. It is empty for a write that met no error.
+	ErrorClass string
 	Message    string
 	RetryAfter time.Duration
 	BucketName string
@@ -922,8 +969,9 @@ func (w AWSObjectWriter) client(destination StorageDestination) *s3.Client {
 
 func classifyS3WriteError(err error) WriteResult {
 	result := WriteResult{
-		Status:  WriteStatusDeferred,
-		Message: truncateStatusText(err.Error(), defaultS3StatusMessageLength),
+		Status:     WriteStatusDeferred,
+		ErrorClass: s3ErrorClass(err),
+		Message:    truncateStatusText(err.Error(), defaultS3StatusMessageLength),
 	}
 	var statusCoder interface{ HTTPStatusCode() int }
 	if errors.As(err, &statusCoder) {
@@ -931,6 +979,7 @@ func classifyS3WriteError(err error) WriteResult {
 	}
 	if apiErr, ok := errors.AsType[smithy.APIError](err); ok {
 		result.ErrorCode = apiErr.ErrorCode()
+		result.ErrorFault = apiErr.ErrorFault().String()
 		if apiErr.ErrorMessage() != "" {
 			result.Message = truncateStatusText(apiErr.ErrorMessage(), defaultS3StatusMessageLength)
 		}
@@ -951,6 +1000,29 @@ func classifyS3WriteError(err error) WriteResult {
 		result.Status = WriteStatusFailed
 	}
 	return result
+}
+
+// s3ErrorClass names the kind of failure err is, from its type alone.
+func s3ErrorClass(err error) string {
+	switch {
+	case errors.Is(err, context.Canceled):
+		return "canceled"
+	case errors.Is(err, context.DeadlineExceeded):
+		return "timeout"
+	}
+	if _, ok := errors.AsType[smithy.APIError](err); ok {
+		return "api"
+	}
+	if netErr, ok := errors.AsType[net.Error](err); ok && netErr.Timeout() {
+		return "timeout"
+	}
+	if _, ok := errors.AsType[*smithyhttp.RequestSendError](err); ok {
+		return "transport"
+	}
+	if _, ok := errors.AsType[net.Error](err); ok {
+		return "transport"
+	}
+	return "other"
 }
 
 func isRetryableS3ErrorCode(code string) bool {
@@ -1061,48 +1133,48 @@ func truncateStatusText(value string, limit int) string {
 
 type s3Metrics struct {
 	outcomes           otelmetric.Int64Counter
-	uploadLatency      otelmetric.Int64Histogram
-	retryDelay         otelmetric.Int64Histogram
-	processingDuration otelmetric.Int64Histogram
-	queueAge           otelmetric.Int64Histogram
+	uploadLatency      otelmetric.Float64Histogram
+	retryDelay         otelmetric.Float64Histogram
+	processingDuration otelmetric.Float64Histogram
+	queueAge           otelmetric.Float64Histogram
 }
 
 func newS3Metrics(meter otelmetric.Meter) (s3Metrics, error) {
 	outcomes, err := meter.Int64Counter(
-		"corbie.s3_egress.outcomes_total",
+		"corbie.s3_egress.outcomes",
 		otelmetric.WithDescription("Count of s3 egress delivery outcomes."),
 	)
 	if err != nil {
 		return s3Metrics{}, fmt.Errorf("create s3 outcome counter: %w", err)
 	}
-	uploadLatency, err := meter.Int64Histogram(
+	uploadLatency, err := meter.Float64Histogram(
 		"corbie.s3_egress.upload_duration",
-		otelmetric.WithDescription("S3 egress upload durations in milliseconds."),
-		otelmetric.WithUnit("ms"),
+		otelmetric.WithDescription("S3 egress upload durations in seconds."),
+		otelmetric.WithUnit("s"), telemetry.SlowDuration(),
 	)
 	if err != nil {
 		return s3Metrics{}, fmt.Errorf("create s3 upload duration histogram: %w", err)
 	}
-	retryDelay, err := meter.Int64Histogram(
+	retryDelay, err := meter.Float64Histogram(
 		"corbie.s3_egress.retry_delay",
-		otelmetric.WithDescription("S3 egress retry delays in milliseconds."),
-		otelmetric.WithUnit("ms"),
+		otelmetric.WithDescription("S3 egress retry delays in seconds."),
+		otelmetric.WithUnit("s"), telemetry.Age(),
 	)
 	if err != nil {
 		return s3Metrics{}, fmt.Errorf("create s3 retry delay histogram: %w", err)
 	}
-	processingDuration, err := meter.Int64Histogram(
+	processingDuration, err := meter.Float64Histogram(
 		"corbie.s3_egress.processing_duration",
-		otelmetric.WithDescription("S3 egress message processing duration in milliseconds."),
-		otelmetric.WithUnit("ms"),
+		otelmetric.WithDescription("S3 egress message processing duration in seconds."),
+		otelmetric.WithUnit("s"), telemetry.SlowDuration(),
 	)
 	if err != nil {
 		return s3Metrics{}, fmt.Errorf("create s3 processing duration histogram: %w", err)
 	}
-	queueAge, err := meter.Int64Histogram(
+	queueAge, err := meter.Float64Histogram(
 		"corbie.s3_egress.queue_age",
 		otelmetric.WithDescription("S3 egress task age when processing starts."),
-		otelmetric.WithUnit("ms"),
+		otelmetric.WithUnit("s"), telemetry.Age(),
 	)
 	if err != nil {
 		return s3Metrics{}, fmt.Errorf("create s3 queue age histogram: %w", err)
@@ -1124,19 +1196,19 @@ func (m s3Metrics) recordUploadDuration(ctx context.Context, duration time.Durat
 	if m.uploadLatency == nil {
 		return
 	}
-	m.uploadLatency.Record(ctx, duration.Milliseconds())
+	m.uploadLatency.Record(ctx, duration.Seconds())
 }
 
 func (m s3Metrics) recordRetryDelay(ctx context.Context, delay time.Duration) {
 	if m.retryDelay == nil {
 		return
 	}
-	m.retryDelay.Record(ctx, delay.Milliseconds())
+	m.retryDelay.Record(ctx, delay.Seconds())
 }
 
 func (m s3Metrics) recordProcessing(ctx context.Context, outcome string, duration time.Duration) {
 	if m.processingDuration != nil {
-		m.processingDuration.Record(ctx, duration.Milliseconds(), otelmetric.WithAttributes(attribute.String("outcome", outcome)))
+		m.processingDuration.Record(ctx, duration.Seconds(), otelmetric.WithAttributes(attribute.String("outcome", outcome)))
 	}
 }
 
@@ -1145,7 +1217,7 @@ func (m s3Metrics) recordQueueAge(ctx context.Context, acceptedAt time.Time) {
 		return
 	}
 	age := max(time.Since(acceptedAt), 0)
-	m.queueAge.Record(ctx, age.Milliseconds())
+	m.queueAge.Record(ctx, age.Seconds())
 }
 
 var _ ObjectWriter = AWSObjectWriter{}

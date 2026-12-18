@@ -370,7 +370,7 @@ func newMetrics(meter otelmetric.Meter) (metrics, error) {
 	if m.infraFaults, err = meter.Int64Counter("corbie.routing_script.infrastructure_faults", otelmetric.WithDescription("Routing script infrastructure faults; the message was deferred.")); err != nil {
 		return m, err
 	}
-	if m.duration, err = meter.Float64Histogram("corbie.routing_script.duration", otelmetric.WithUnit("ms"), otelmetric.WithDescription("Routing script invocation duration, endpoint waits included.")); err != nil {
+	if m.duration, err = meter.Float64Histogram("corbie.routing_script.duration", otelmetric.WithUnit("s"), telemetry.FastDuration(), otelmetric.WithDescription("Routing script invocation duration, endpoint waits included.")); err != nil {
 		return m, err
 	}
 	if m.overBudget, err = meter.Int64Counter("corbie.routing_script.compute_target_exceeded", otelmetric.WithDescription("Invocations above the measured 20 ms compute target.")); err != nil {
@@ -385,7 +385,7 @@ func newMetrics(meter otelmetric.Meter) (metrics, error) {
 	if m.httpCalls, err = meter.Int64Counter("corbie.routing_script.http_calls", otelmetric.WithDescription("corbie.http calls by outcome class.")); err != nil {
 		return m, err
 	}
-	if m.httpTime, err = meter.Float64Histogram("corbie.routing_script.http_duration", otelmetric.WithUnit("ms"), otelmetric.WithDescription("corbie.http call duration.")); err != nil {
+	if m.httpTime, err = meter.Float64Histogram("corbie.routing_script.http_duration", otelmetric.WithUnit("s"), telemetry.FastDuration(), otelmetric.WithDescription("corbie.http call duration.")); err != nil {
 		return m, err
 	}
 	return m, nil
@@ -403,7 +403,7 @@ func (m metrics) recordInvocation(ctx context.Context, _ Listener, outcome *poli
 		attribute.Bool("default_applied", outcome.DefaultApplied),
 	)
 	m.invocations.Add(ctx, 1, attrs)
-	m.duration.Record(ctx, float64(outcome.Duration.Microseconds())/1000, attrs)
+	m.duration.Record(ctx, outcome.Duration.Seconds(), attrs)
 	if outcome.Duration > policy.ComputeTarget {
 		m.overBudget.Add(ctx, 1)
 	}
@@ -427,7 +427,7 @@ func (m metrics) recordQuarantine(ctx context.Context, listener Listener, quaran
 func (m metrics) RecordCall(ctx context.Context, _, _ uuid.UUID, _ string, outcome string, duration time.Duration) {
 	attrs := otelmetric.WithAttributes(attribute.String("outcome", outcome))
 	m.httpCalls.Add(ctx, 1, attrs)
-	m.httpTime.Record(ctx, float64(duration.Microseconds())/1000, attrs)
+	m.httpTime.Record(ctx, duration.Seconds(), attrs)
 }
 
 // NewForService builds the sandbox engine and a Runtime for an SMTP service

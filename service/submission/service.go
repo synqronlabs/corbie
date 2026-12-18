@@ -32,7 +32,6 @@ import (
 	ravenserver "github.com/synqronlabs/raven/server"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
-	"go.opentelemetry.io/otel/codes"
 	otelmetric "go.opentelemetry.io/otel/metric"
 	"go.opentelemetry.io/otel/trace"
 
@@ -58,14 +57,14 @@ const (
 	// enforces on distinct recipients.
 	maxSubmissionRcptCommands = 4 * maxSubmissionRecipients
 	metricActiveSessions      = "corbie.smtp_submission.active_sessions"
-	metricCommandTotal        = "corbie.smtp_submission.command_total"
+	metricCommandTotal        = "corbie.smtp_submission.commands"
 	metricCommandDuration     = "corbie.smtp_submission.command_duration"
-	metricAuthFailures        = "corbie.smtp_submission.auth_failures_total"
-	metricAcceptedMessages    = "corbie.smtp_submission.accepted_messages_total"
+	metricAuthFailures        = "corbie.smtp_submission.auth_failures"
+	metricAcceptedMessages    = "corbie.smtp_submission.accepted_messages"
 	metricAcceptedMsgSize     = "corbie.smtp_submission.accepted_message_size"
 	metricRecipientCount      = "corbie.smtp_submission.recipient_count"
-	metricEgressTasks         = "corbie.smtp_submission.egress_tasks_total"
-	metricMessageOutcomes     = "corbie.smtp_submission.message_outcomes_total"
+	metricEgressTasks         = "corbie.smtp_submission.egress_tasks"
+	metricMessageOutcomes     = "corbie.smtp_submission.message_outcomes"
 )
 
 var (
@@ -732,7 +731,7 @@ func (s *session) Auth(mech string) (sasl.Server, error) {
 
 // Mail implements the Mail control-plane operation for the calling tenant.
 func (s *session) Mail(from string, opts *ravenserver.MailOptions) (resultErr error) {
-	ctx, span := s.startSpan("smtp.submission.mail", attribute.String("corbie.smtp.mail_from", from))
+	ctx, span := s.startSpan("smtp.submission.mail", telemetry.MailboxSpanAttributes("corbie.smtp.mail_from", from)...)
 	commandStartedAt := time.Now()
 	commandReason := ""
 	defer func() {
@@ -835,7 +834,7 @@ func (s *session) startTransaction(from string, opts *ravenserver.MailOptions) {
 
 // Rcpt implements the Rcpt control-plane operation for the calling tenant.
 func (s *session) Rcpt(to string, _ *ravenserver.RcptOptions) (resultErr error) {
-	ctx, span := s.startSpan("smtp.submission.rcpt", attribute.String("corbie.smtp.recipient", to))
+	ctx, span := s.startSpan("smtp.submission.rcpt", telemetry.MailboxSpanAttributes("corbie.smtp.recipient", to)...)
 	commandStartedAt := time.Now()
 	commandReason := ""
 	defer func() {
@@ -978,7 +977,7 @@ func (s *session) Logout() error {
 			)
 		}
 		if authIdentity := s.conn.AuthIdentity(); authIdentity != "" {
-			s.span.SetAttributes(attribute.String("corbie.smtp.auth_identity", authIdentity))
+			s.span.SetAttributes(attribute.String("corbie.smtp.auth_identity_hash", telemetry.HashLogValue(authIdentity)))
 		}
 	}
 
@@ -1294,7 +1293,7 @@ func (s *session) verifyCredentials(mechanism string, creds *sasl.Credentials) (
 		authcid = creds.AuthenticationID
 	}
 	if authcid != "" {
-		span.SetAttributes(attribute.String("corbie.smtp.authcid", authcid))
+		span.SetAttributes(attribute.String("corbie.smtp.authcid_hash", telemetry.HashLogValue(authcid)))
 	}
 	if refusal := s.authenticate(ctx, creds); refusal != nil {
 		commandReason = refusal.reason
@@ -1379,7 +1378,7 @@ func (s *session) recordAuthRefusal(ctx context.Context, span trace.Span, mechan
 	recordSpanError(span, refusal.cause)
 	s.span.AddEvent("smtp auth failed", trace.WithAttributes(
 		attribute.String("corbie.smtp.auth_mechanism", mechanism),
-		attribute.String("corbie.smtp.authcid", authcid),
+		attribute.String("corbie.smtp.authcid_hash", telemetry.HashLogValue(authcid)),
 	))
 	logFields := telemetry.AppendHashedField([]any{
 		"auth_mechanism", mechanism,
@@ -1397,17 +1396,17 @@ func (s *session) recordAuthSuccess(ctx context.Context, span trace.Span, mechan
 		attribute.String("corbie.smtp.listener_stream_type", s.listener.StreamType),
 	}
 	if authIdentity != "" {
-		span.SetAttributes(attribute.String("corbie.smtp.auth_identity", authIdentity))
+		span.SetAttributes(attribute.String("corbie.smtp.auth_identity_hash", telemetry.HashLogValue(authIdentity)))
 	}
 	span.SetAttributes(binding...)
 	s.span.SetAttributes(attribute.Bool("corbie.smtp.authenticated", true))
 	s.span.SetAttributes(binding...)
 	if authIdentity != "" {
-		s.span.SetAttributes(attribute.String("corbie.smtp.auth_identity", authIdentity))
+		s.span.SetAttributes(attribute.String("corbie.smtp.auth_identity_hash", telemetry.HashLogValue(authIdentity)))
 	}
 	s.span.AddEvent("smtp auth succeeded", trace.WithAttributes(
 		attribute.String("corbie.smtp.auth_mechanism", mechanism),
-		attribute.String("corbie.smtp.auth_identity", authIdentity),
+		attribute.String("corbie.smtp.auth_identity_hash", telemetry.HashLogValue(authIdentity)),
 		attribute.String("corbie.smtp.tenant_id", s.tenantID.String()),
 		attribute.String("corbie.smtp.listener_id", s.listener.ID.String()),
 	))
@@ -1450,7 +1449,7 @@ func (s *session) startSpanFromContext(parent context.Context, name string, attr
 	}
 	if s.conn != nil {
 		if authIdentity := s.conn.AuthIdentity(); authIdentity != "" {
-			baseAttrs = append(baseAttrs, attribute.String("corbie.smtp.auth_identity", authIdentity))
+			baseAttrs = append(baseAttrs, attribute.String("corbie.smtp.auth_identity_hash", telemetry.HashLogValue(authIdentity)))
 		}
 	}
 	if tlsVersion := tlsVersion(s.conn); tlsVersion != "" {
@@ -1486,7 +1485,7 @@ func (s *session) finishCommand(ctx context.Context, span trace.Span, command st
 type metrics struct {
 	activeSessions      otelmetric.Int64UpDownCounter
 	commandTotal        otelmetric.Int64Counter
-	commandDuration     otelmetric.Int64Histogram
+	commandDuration     otelmetric.Float64Histogram
 	authFailures        otelmetric.Int64Counter
 	acceptedMessages    otelmetric.Int64Counter
 	acceptedMessageSize otelmetric.Int64Histogram
@@ -1512,10 +1511,11 @@ func newMetrics(meter otelmetric.Meter) (metrics, error) {
 		return metrics{}, fmt.Errorf("create command counter: %w", err)
 	}
 
-	commandDuration, err := meter.Int64Histogram(
+	commandDuration, err := meter.Float64Histogram(
 		metricCommandDuration,
-		otelmetric.WithDescription("SMTP submission command durations in milliseconds."),
-		otelmetric.WithUnit("ms"),
+		otelmetric.WithDescription("SMTP submission command durations in seconds."),
+		otelmetric.WithUnit("s"),
+		telemetry.FastDuration(),
 	)
 	if err != nil {
 		return metrics{}, fmt.Errorf("create command duration histogram: %w", err)
@@ -1555,6 +1555,7 @@ func addMessageMetrics(meter otelmetric.Meter, m *metrics) error {
 		metricAcceptedMsgSize,
 		otelmetric.WithDescription("Accepted SMTP submission message sizes in bytes."),
 		otelmetric.WithUnit("By"),
+		telemetry.Size(),
 	)
 	if err != nil {
 		return fmt.Errorf("create accepted message size histogram: %w", err)
@@ -1564,6 +1565,7 @@ func addMessageMetrics(meter otelmetric.Meter, m *metrics) error {
 		metricRecipientCount,
 		otelmetric.WithDescription("Recipient counts for accepted SMTP submission messages."),
 		otelmetric.WithUnit("{recipient}"),
+		telemetry.Count(),
 	)
 	if err != nil {
 		return fmt.Errorf("create recipient count histogram: %w", err)
@@ -1623,7 +1625,7 @@ func (m metrics) recordCommand(ctx context.Context, command string, duration tim
 		m.commandTotal.Add(ctx, 1, otelmetric.WithAttributes(attrs...))
 	}
 	if m.commandDuration != nil {
-		m.commandDuration.Record(ctx, duration.Milliseconds(), otelmetric.WithAttributes(attrs...))
+		m.commandDuration.Record(ctx, duration.Seconds(), otelmetric.WithAttributes(attrs...))
 	}
 }
 
@@ -1743,8 +1745,7 @@ func recordSpanError(span trace.Span, err error) {
 	if err == nil {
 		return
 	}
-	span.RecordError(err)
-	span.SetStatus(codes.Error, err.Error())
+	telemetry.RecordSpanError(span, err)
 }
 
 func remoteAddr(conn *ravenserver.Conn) string {

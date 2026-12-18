@@ -33,8 +33,7 @@ func rcptOptions(opts *ravenserver.RcptOptions) ravenserver.RcptOptions {
 // rejection separately when a rate limiter is active.
 func (s *session) rejectInvalidRecipient(ctx context.Context, span trace.Span, to string, parseErr error) (string, error) {
 	if limitErr := s.applyRateLimit(ctx, []rateLimitBucket{sourceRateLimitBucket(s.limitCfg, s.sourceIP(), "invalid_recipient", 0)}); limitErr != nil {
-		recordSpanError(span, limitErr)
-		return "rate_limited_invalid_recipient", smtpRateLimitCommandError(limitErr)
+		return s.rcptRateLimitRejection(ctx, span, "rate_limited_invalid_recipient", limitErr)
 	}
 	rejectedErr := &ravenserver.SMTPError{
 		Code:         553,
@@ -77,8 +76,8 @@ func (s *session) acceptSRSReturn(ctx context.Context, span trace.Span, to, rout
 		return "recipient_limit_exceeded", true, err
 	}
 	if err := s.reserveAcceptedRecipient(ctx, ref.TenantID, ref.ListenerID); err != nil {
-		recordSpanError(span, err)
-		return "rate_limited", true, smtpRateLimitCommandError(err)
+		reason, rejectErr := s.rcptRateLimitRejection(ctx, span, "rate_limited", err)
+		return reason, true, rejectErr
 	}
 	s.acceptedRecipients = append(s.acceptedRecipients, acceptedRecipient{
 		address:   to,
@@ -101,7 +100,15 @@ func (s *session) resolveSRSReturn(ctx context.Context, span trace.Span, to stri
 		if errors.Is(lookupErr, pgx.ErrNoRows) {
 			return db.ForwardingSrsRef{}, "unknown_srs_return_recipient", &ravenserver.SMTPError{Code: 550, EnhancedCode: ravenserver.EnhancedCode{5, 1, 1}, Message: "invalid or expired SRS return recipient"}
 		}
-		recordSpanError(span, lookupErr)
+		wrappedErr := fmt.Errorf("look up forwarding SRS reference: %w", lookupErr)
+		recordSpanError(span, wrappedErr)
+		// The return address carries the SRS token, so only its domain is logged.
+		telemetry.LoggerWithTrace(s.logger, ctx).Error(
+			"failed to resolve smtp mta SRS return recipient; answered with a temporary failure",
+			"reason", "srs_return_lookup_failed",
+			"recipient_domain", telemetry.MailboxDomain(to),
+			"err", wrappedErr,
+		)
 		return db.ForwardingSrsRef{}, "srs_return_lookup_failed", &ravenserver.SMTPError{Code: 451, EnhancedCode: ravenserver.EnhancedCode{4, 3, 0}, Message: "unable to resolve SRS return recipient"}
 	}
 	if !strings.EqualFold(strings.TrimSpace(ref.SrsAddress), strings.TrimSpace(to)) {
@@ -122,7 +129,11 @@ func (s *session) acceptFeedback(ctx context.Context, span trace.Span, to, local
 		if s.hasNormalRecipients() {
 			return "mixed_feedback_recipients", true, &ravenserver.SMTPError{Code: 503, EnhancedCode: ravenserver.EnhancedCode{5, 5, 1}, Message: "feedback recipients cannot be mixed with normal recipients"}
 		}
-		if ref, lookupErr := s.routes.GetFeedbackDeliveryRefByTokenHash(ctx, feedbacktoken.DeliveryTokenHash(token)); lookupErr == nil {
+		ref, found, lookupErr := s.feedbackDeliveryRef(ctx, span, to, token)
+		if lookupErr != nil {
+			return "feedback_token_lookup_failed", true, lookupErr
+		}
+		if found {
 			return s.acceptFeedbackToken(span, to, token, ref.BounceAddress, opts)
 		}
 	}
@@ -142,6 +153,30 @@ func (s *session) acceptFeedback(ctx context.Context, span trace.Span, to, local
 		feedback: true,
 	})
 	return "feedback_report_recipient", true, nil
+}
+
+// feedbackDeliveryRef finds the delivery reference a feedback token names. found is false for a
+// token Corbie did not mint or no longer keeps, which is then treated as any other recipient. A
+// failed lookup is logged and answered with a temporary failure, so the report is retried rather
+// than refused or routed as ordinary mail.
+func (s *session) feedbackDeliveryRef(ctx context.Context, span trace.Span, to, token string) (db.FeedbackDeliveryRef, bool, error) {
+	ref, err := s.routes.GetFeedbackDeliveryRefByTokenHash(ctx, feedbacktoken.DeliveryTokenHash(token))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return db.FeedbackDeliveryRef{}, false, nil
+	}
+	if err != nil {
+		wrappedErr := fmt.Errorf("look up feedback delivery reference: %w", err)
+		recordSpanError(span, wrappedErr)
+		// The recipient carries the feedback token, so only its domain is logged.
+		telemetry.LoggerWithTrace(s.logger, ctx).Error(
+			"failed to resolve smtp mta feedback recipient; answered with a temporary failure",
+			"reason", "feedback_token_lookup_failed",
+			"recipient_domain", telemetry.MailboxDomain(to),
+			"err", wrappedErr,
+		)
+		return db.FeedbackDeliveryRef{}, false, &ravenserver.SMTPError{Code: 451, EnhancedCode: ravenserver.EnhancedCode{4, 3, 0}, Message: "unable to resolve feedback recipient"}
+	}
+	return ref, true, nil
 }
 
 // acceptFeedbackToken accepts a feedback report whose address carries a delivery
@@ -199,8 +234,7 @@ func (s *session) acceptRoutedRecipient(ctx context.Context, span trace.Span, to
 		return "recipient_limit_exceeded", err
 	}
 	if err := s.reserveAcceptedRecipient(ctx, route.TenantID, route.MtaListenerID); err != nil {
-		recordSpanError(span, err)
-		return "rate_limited", smtpRateLimitCommandError(err)
+		return s.rcptRateLimitRejection(ctx, span, "rate_limited", err)
 	}
 	s.acceptedRecipients = append(s.acceptedRecipients, acceptedRecipient{
 		address: to,
@@ -226,8 +260,7 @@ func (s *session) acceptRoutedRecipient(ctx context.Context, span trace.Span, to
 // rejectUnservedRoute answers a domain this deployment does not serve.
 func (s *session) rejectUnservedRoute(ctx context.Context, span trace.Span, to, routeDomain string) (string, error) {
 	if limitErr := s.applyRateLimit(ctx, []rateLimitBucket{sourceRateLimitBucket(s.limitCfg, s.sourceIP(), "invalid_recipient", 0)}); limitErr != nil {
-		recordSpanError(span, limitErr)
-		return "rate_limited_invalid_recipient", smtpRateLimitCommandError(limitErr)
+		return s.rcptRateLimitRejection(ctx, span, "rate_limited_invalid_recipient", limitErr)
 	}
 	rejectedErr := &ravenserver.SMTPError{
 		Code:         550,

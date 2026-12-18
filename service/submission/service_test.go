@@ -930,10 +930,10 @@ func TestSubmissionMetricsRecordLifecycleFailuresAndSizes(t *testing.T) {
 	assert.Equal(t, "temporary_failure", stringAttr(t, commandTotals.DataPoints[0].Attributes, "outcome"))
 	assert.Equal(t, "invalid_body", stringAttr(t, commandTotals.DataPoints[0].Attributes, "reason"))
 
-	commandDurations := int64HistogramMetric(t, rm, metricCommandDuration)
+	commandDurations := float64HistogramMetric(t, rm, metricCommandDuration)
 	assert.Len(t, commandDurations.DataPoints, 1)
 	assert.EqualValues(t, 1, commandDurations.DataPoints[0].Count)
-	assert.EqualValues(t, 175, commandDurations.DataPoints[0].Sum)
+	assert.InDelta(t, 0.175, commandDurations.DataPoints[0].Sum, 1e-9, "seconds")
 	assert.Equal(t, "DATA", stringAttr(t, commandDurations.DataPoints[0].Attributes, "command"))
 	assert.Equal(t, "temporary_failure", stringAttr(t, commandDurations.DataPoints[0].Attributes, "outcome"))
 
@@ -992,6 +992,15 @@ func int64SumMetric(t *testing.T, rm metricdata.ResourceMetrics, name string) me
 	sum, ok := metric.Data.(metricdata.Sum[int64])
 	require.Truef(t, ok, "metric %s is not an int64 sum", name)
 	return sum
+}
+
+func float64HistogramMetric(t *testing.T, rm metricdata.ResourceMetrics, name string) metricdata.Histogram[float64] {
+	t.Helper()
+
+	metric := findMetric(t, rm, name)
+	histogram, ok := metric.Data.(metricdata.Histogram[float64])
+	require.Truef(t, ok, "metric %s is not a float64 histogram", name)
+	return histogram
 }
 
 func int64HistogramMetric(t *testing.T, rm metricdata.ResourceMetrics, name string) metricdata.Histogram[int64] {

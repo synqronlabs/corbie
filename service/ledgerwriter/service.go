@@ -342,7 +342,7 @@ func (s *Service) processDecodedMessages(ctx context.Context, messages []ledgerM
 	defer cancel()
 	if err := s.writer.InsertMailEvents(insertCtx, rows); err != nil {
 		outcome = "failed"
-		span.RecordError(err)
+		telemetry.RecordSpanError(span, err)
 		logger.ErrorContext(ctx, "ledger writer insert failed", "rows", len(rows), "err", err)
 		s.metrics.recordInsert(ctx, "failed", len(rows))
 		for _, msg := range validMessages {
@@ -421,7 +421,7 @@ func endLedgerMessageSpan(span trace.Span, outcome string, err error) {
 	}
 	span.SetAttributes(attribute.String("corbie.ledger_writer.outcome", outcome))
 	if err != nil {
-		span.RecordError(err)
+		telemetry.RecordSpanError(span, err)
 	}
 	span.End()
 }
@@ -482,39 +482,39 @@ type ledgerMetrics struct {
 	inserts       otelmetric.Int64Counter
 	invalid       otelmetric.Int64Counter
 	batches       otelmetric.Int64Counter
-	batchDuration otelmetric.Int64Histogram
+	batchDuration otelmetric.Float64Histogram
 	batchSize     otelmetric.Int64Histogram
-	queueAge      otelmetric.Int64Histogram
+	queueAge      otelmetric.Float64Histogram
 }
 
 func newLedgerMetrics(meter otelmetric.Meter) (ledgerMetrics, error) {
 	inserts, err := meter.Int64Counter(
-		"corbie.ledger_writer.events_total",
+		"corbie.ledger_writer.events",
 		otelmetric.WithDescription("Count of ledger events processed by insertion outcome."),
 	)
 	if err != nil {
 		return ledgerMetrics{}, fmt.Errorf("create ledger insert counter: %w", err)
 	}
 	invalid, err := meter.Int64Counter(
-		"corbie.ledger_writer.invalid_messages_total",
+		"corbie.ledger_writer.invalid_messages",
 		otelmetric.WithDescription("Count of invalid ledger messages acknowledged without insertion."),
 	)
 	if err != nil {
 		return ledgerMetrics{}, fmt.Errorf("create ledger invalid counter: %w", err)
 	}
-	batches, err := meter.Int64Counter("corbie.ledger_writer.batches_total", otelmetric.WithDescription("Ledger insert batch outcomes."))
+	batches, err := meter.Int64Counter("corbie.ledger_writer.batches", otelmetric.WithDescription("Ledger insert batch outcomes."))
 	if err != nil {
 		return ledgerMetrics{}, fmt.Errorf("create ledger batch counter: %w", err)
 	}
-	batchDuration, err := meter.Int64Histogram("corbie.ledger_writer.batch_duration", otelmetric.WithDescription("Ledger insert batch duration."), otelmetric.WithUnit("ms"))
+	batchDuration, err := meter.Float64Histogram("corbie.ledger_writer.batch_duration", otelmetric.WithDescription("Ledger insert batch duration."), otelmetric.WithUnit("s"), telemetry.SlowDuration())
 	if err != nil {
 		return ledgerMetrics{}, fmt.Errorf("create ledger batch duration: %w", err)
 	}
-	batchSize, err := meter.Int64Histogram("corbie.ledger_writer.batch_size", otelmetric.WithDescription("Messages processed per ledger batch."), otelmetric.WithUnit("{message}"))
+	batchSize, err := meter.Int64Histogram("corbie.ledger_writer.batch_size", otelmetric.WithDescription("Messages processed per ledger batch."), otelmetric.WithUnit("{message}"), telemetry.Count())
 	if err != nil {
 		return ledgerMetrics{}, fmt.Errorf("create ledger batch size: %w", err)
 	}
-	queueAge, err := meter.Int64Histogram("corbie.ledger_writer.queue_age", otelmetric.WithDescription("Ledger event age when processing starts."), otelmetric.WithUnit("ms"))
+	queueAge, err := meter.Float64Histogram("corbie.ledger_writer.queue_age", otelmetric.WithDescription("Ledger event age when processing starts."), otelmetric.WithUnit("s"), telemetry.Age())
 	if err != nil {
 		return ledgerMetrics{}, fmt.Errorf("create ledger queue age: %w", err)
 	}
@@ -541,7 +541,7 @@ func (m ledgerMetrics) recordBatch(ctx context.Context, outcome string, size int
 		m.batches.Add(ctx, 1, attrs)
 	}
 	if m.batchDuration != nil {
-		m.batchDuration.Record(ctx, duration.Milliseconds(), attrs)
+		m.batchDuration.Record(ctx, duration.Seconds(), attrs)
 	}
 	if m.batchSize != nil {
 		m.batchSize.Record(ctx, int64(size), attrs)
@@ -553,5 +553,5 @@ func (m ledgerMetrics) recordQueueAge(ctx context.Context, occurredAt time.Time)
 		return
 	}
 	age := max(time.Since(occurredAt), 0)
-	m.queueAge.Record(ctx, age.Milliseconds())
+	m.queueAge.Record(ctx, age.Seconds())
 }

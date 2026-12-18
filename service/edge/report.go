@@ -5,6 +5,9 @@ package edge
 
 import (
 	"context"
+	"errors"
+	"fmt"
+	"log/slog"
 	"net"
 	"net/netip"
 	"slices"
@@ -14,12 +17,14 @@ import (
 
 	events "corbie.sh/api/proto/gen/corbie/v1"
 	messaging "corbie.sh/bus"
+	"corbie.sh/telemetry"
 )
 
 // An agent reports every minute: its IPs (bind and public address), each IP's FCrDNS result and
 // sends today, its capacity, version, and configuration generation (docs/design/delivery.md,
 // "Edge agents"). The control plane records reports in the IP inventory, and an IP becomes active
-// only while its PTR resolves back to it.
+// only while its PTR resolves back to it. A check the resolver could not answer is reported as
+// indeterminate, which leaves the IP as it is.
 
 // fcrdnsInterval is how often each IP's FCrDNS is checked again.
 const fcrdnsInterval = time.Hour
@@ -35,6 +40,9 @@ type fcrdnsResult struct {
 	ptr       string
 	ok        bool
 	checkedAt time.Time
+	// indeterminate is set when the latest lookup failed: ptr, ok, and checkedAt are then the last
+	// definitive result, or empty when there is none, and the IP is checked again at the next report.
+	indeterminate bool
 }
 
 // fcrdnsCache keeps each IP's last check. It is safe for concurrent use.
@@ -44,25 +52,65 @@ type fcrdnsCache struct {
 }
 
 // check returns the IP's FCrDNS result, checking again when the last check is older than
-// fcrdnsInterval: the first PTR name, and whether that name resolves back to the IP.
-func (c *fcrdnsCache) check(ctx context.Context, resolver Resolver, ip netip.Addr, now time.Time) fcrdnsResult {
+// fcrdnsInterval or could not be completed: the first PTR name, and whether that name resolves
+// back to the IP.
+//
+// A resolver failure is not a failed check: an IP whose check fails is paused, and a resolver
+// timeout says nothing about its PTR. The result keeps the last definitive answer and is marked
+// indeterminate, so the control plane leaves the IP as it is. The failure is logged when it starts
+// and when it ends, not at every report.
+func (c *fcrdnsCache) check(ctx context.Context, logger *slog.Logger, resolver Resolver, ip netip.Addr, now time.Time) fcrdnsResult {
 	c.mu.Lock()
 	cached, ok := c.results[ip]
 	c.mu.Unlock()
-	if ok && now.Sub(cached.checkedAt) < fcrdnsInterval {
+	if ok && !cached.indeterminate && now.Sub(cached.checkedAt) < fcrdnsInterval {
 		return cached
 	}
-	result := fcrdnsResult{checkedAt: now}
-	if names, err := resolver.LookupAddr(ctx, ip.String()); err == nil && len(names) > 0 {
-		result.ptr = strings.TrimSuffix(names[0], ".")
-		if addresses, err := resolver.LookupNetIP(ctx, "ip", result.ptr); err == nil {
-			result.ok = slices.Contains(addresses, ip)
+	ptr, fcrdnsOK, err := lookupFCrDNS(ctx, resolver, ip)
+	result := fcrdnsResult{ptr: ptr, ok: fcrdnsOK, checkedAt: now}
+	switch {
+	case err != nil:
+		result = fcrdnsResult{ptr: cached.ptr, ok: cached.ok, checkedAt: cached.checkedAt, indeterminate: true}
+		if !cached.indeterminate {
+			logger.WarnContext(ctx, "edge FCrDNS lookup failed; reporting it as indeterminate and retrying at the next report",
+				"ip", ip.String(), "err", err)
 		}
+	case cached.indeterminate:
+		logger.InfoContext(ctx, "edge FCrDNS lookup recovered", "ip", ip.String(), "fcrdns_ok", fcrdnsOK)
 	}
 	c.mu.Lock()
 	c.results[ip] = result
 	c.mu.Unlock()
 	return result
+}
+
+// lookupFCrDNS returns the IP's first PTR name and whether it resolves back to the IP. A missing
+// PTR or forward record is a definitive answer, not an error; the error is set only when the
+// resolver could not answer.
+func lookupFCrDNS(ctx context.Context, resolver Resolver, ip netip.Addr) (string, bool, error) {
+	names, err := resolver.LookupAddr(ctx, ip.String())
+	if len(names) == 0 {
+		if err != nil && !isNotFound(err) {
+			return "", false, fmt.Errorf("PTR lookup: %w", err)
+		}
+		return "", false, nil
+	}
+	ptr := strings.TrimSuffix(names[0], ".")
+	addresses, err := resolver.LookupNetIP(ctx, "ip", ptr)
+	if slices.Contains(addresses, ip) {
+		return ptr, true, nil
+	}
+	if err != nil && !isNotFound(err) {
+		return ptr, false, fmt.Errorf("forward lookup of %s: %w", ptr, err)
+	}
+	return ptr, false, nil
+}
+
+// isNotFound reports whether a lookup failed because the name or record does not exist (NXDOMAIN
+// or no data), which answers the check, rather than because the resolver could not answer.
+func isNotFound(err error) bool {
+	var dnsErr *net.DNSError
+	return errors.As(err, &dnsErr) && dnsErr.IsNotFound
 }
 
 // Report returns the agent's report at now.
@@ -110,8 +158,11 @@ func (a *Agent) checkFCrDNS(ctx context.Context, reported *events.ReportedIP, pu
 	if a.resolver == nil {
 		return
 	}
-	result := a.fcrdns.check(ctx, a.resolver, public, now)
-	reported.PtrHostname, reported.FcrdnsOk, reported.FcrdnsCheckedAtUnixMs = result.ptr, result.ok, result.checkedAt.UnixMilli()
+	result := a.fcrdns.check(ctx, telemetry.LoggerWithTrace(a.logger, ctx), a.resolver, public, now)
+	reported.PtrHostname, reported.FcrdnsOk, reported.FcrdnsIndeterminate = result.ptr, result.ok, result.indeterminate
+	if !result.checkedAt.IsZero() {
+		reported.FcrdnsCheckedAtUnixMs = result.checkedAt.UnixMilli()
+	}
 }
 
 // report publishes the agent's report every interval until done is closed.

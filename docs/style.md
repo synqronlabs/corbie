@@ -95,6 +95,19 @@ they change only in a commit that explains the behavior change.
 - Log at the boundary that decides what happens next. Say whether the operation will retry.
 - Never log secrets, tokens, message bodies, or full email addresses where a domain is enough.
 - Metric and span names start with `corbie.` followed by the service: `corbie.egress.attempts`.
+- A metric name says what is counted, without a `_total` or unit suffix; the unit goes in
+  `WithUnit`. Durations are seconds (`s`, a Float64 histogram), sizes are bytes (`By`).
+- Every histogram passes its buckets (`telemetry.FastDuration`, `SlowDuration`, `Age`, `Size`,
+  `Count`); the SDK default buckets fit neither seconds nor bytes.
+- Metric labels are bounded sets. A tenant, listener, domain, or address is never a label.
+- A new or renamed metric is listed in `docs/reference/observability.md`.
+- Span attributes follow the logging rules: an address or authentication identity goes on a span
+  only as `telemetry.MailboxSpanAttributes` or `telemetry.HashLogValue` gives it, never as itself.
+- A failure that ends an operation marks its span with `telemetry.RecordSpanError`; `RecordError`
+  alone leaves the span looking successful. An outcome that is the remote side's, such as a bounce
+  or a webhook endpoint's 500, is an attribute, not an error status.
+- A consumer of a bus message starts its span from the message's headers (`StartConsumerSpan` or
+  `ExtractContext`), so the work joins the trace that queued it.
 
 ## Tests
 

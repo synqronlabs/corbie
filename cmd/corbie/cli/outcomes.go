@@ -90,7 +90,7 @@ func (a *outcomesApp) connect(ctx context.Context, cfg *config.App, boot *config
 	if err := resolveOutcomesSecrets(ctx, a.provider, cfg); err != nil {
 		return err
 	}
-	if a.telemetry, err = telemetry.Init(ctx, outcomesService, boot.Env, serviceOTLPEndpoint); err != nil {
+	if a.telemetry, err = telemetry.Init(ctx, outcomesService, boot.Env, serviceOTLPEndpoint, telemetry.WithServiceVersion(Version())); err != nil {
 		return fmt.Errorf("init telemetry: %w", err)
 	}
 	if a.pool, err = postgres.New(ctx, cfg.DB); err != nil {

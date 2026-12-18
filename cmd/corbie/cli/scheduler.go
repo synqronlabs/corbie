@@ -107,7 +107,7 @@ func (a *schedulerApp) connect(ctx context.Context, cfg *config.App, boot *confi
 	if err != nil {
 		return fmt.Errorf("resolve etcd: %w", err)
 	}
-	if a.telemetry, err = telemetry.Init(ctx, schedulerService, boot.Env, serviceOTLPEndpoint); err != nil {
+	if a.telemetry, err = telemetry.Init(ctx, schedulerService, boot.Env, serviceOTLPEndpoint, telemetry.WithServiceVersion(Version())); err != nil {
 		return fmt.Errorf("init telemetry: %w", err)
 	}
 	if a.pool, err = postgres.New(ctx, cfg.DB); err != nil {

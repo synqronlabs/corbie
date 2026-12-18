@@ -17,8 +17,8 @@ import (
 // Callers must restrict extra attributes to bounded enums.
 type OperationMetrics struct {
 	operations otelmetric.Int64Counter
-	duration   otelmetric.Int64Histogram
-	queueAge   otelmetric.Int64Histogram
+	duration   otelmetric.Float64Histogram
+	queueAge   otelmetric.Float64Histogram
 }
 
 // NewOperationMetrics creates standard operation, duration, and queue-age metrics.
@@ -27,15 +27,15 @@ func NewOperationMetrics(meter otelmetric.Meter, prefix string) (OperationMetric
 	if prefix == "" {
 		return OperationMetrics{}, fmt.Errorf("operation metric prefix is empty")
 	}
-	operations, err := meter.Int64Counter(prefix+".operations_total", otelmetric.WithDescription("Operation outcomes."))
+	operations, err := meter.Int64Counter(prefix+".operations", otelmetric.WithDescription("Operation outcomes."))
 	if err != nil {
 		return OperationMetrics{}, fmt.Errorf("create operation counter: %w", err)
 	}
-	duration, err := meter.Int64Histogram(prefix+".operation_duration", otelmetric.WithDescription("Operation duration."), otelmetric.WithUnit("ms"))
+	duration, err := meter.Float64Histogram(prefix+".operation_duration", otelmetric.WithDescription("Operation duration."), otelmetric.WithUnit("s"), SlowDuration())
 	if err != nil {
 		return OperationMetrics{}, fmt.Errorf("create operation duration: %w", err)
 	}
-	queueAge, err := meter.Int64Histogram(prefix+".queue_age", otelmetric.WithDescription("Queued work age when processing starts."), otelmetric.WithUnit("ms"))
+	queueAge, err := meter.Float64Histogram(prefix+".queue_age", otelmetric.WithDescription("Queued work age when processing starts."), otelmetric.WithUnit("s"), Age())
 	if err != nil {
 		return OperationMetrics{}, fmt.Errorf("create queue age: %w", err)
 	}
@@ -52,7 +52,7 @@ func (m OperationMetrics) RecordOperation(ctx context.Context, operation, outcom
 		m.operations.Add(ctx, 1, options)
 	}
 	if m.duration != nil {
-		m.duration.Record(ctx, duration.Milliseconds(), options)
+		m.duration.Record(ctx, duration.Seconds(), options)
 	}
 }
 
@@ -65,5 +65,5 @@ func (m OperationMetrics) RecordQueueAge(ctx context.Context, operation string, 
 	attributes := make([]attribute.KeyValue, 0, len(attrs)+1)
 	attributes = append(attributes, attribute.String("operation", operation))
 	attributes = append(attributes, attrs...)
-	m.queueAge.Record(ctx, age.Milliseconds(), otelmetric.WithAttributes(attributes...))
+	m.queueAge.Record(ctx, age.Seconds(), otelmetric.WithAttributes(attributes...))
 }

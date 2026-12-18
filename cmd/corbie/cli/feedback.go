@@ -117,7 +117,7 @@ func (a *feedbackApp) connect(ctx context.Context, cfg *config.App, boot *config
 		return err
 	}
 	var err error
-	if a.telemetry, err = telemetry.Init(ctx, feedbackService, boot.Env, serviceOTLPEndpoint); err != nil {
+	if a.telemetry, err = telemetry.Init(ctx, feedbackService, boot.Env, serviceOTLPEndpoint, telemetry.WithServiceVersion(Version())); err != nil {
 		return fmt.Errorf("init telemetry: %w", err)
 	}
 	if a.pool, err = postgres.New(ctx, cfg.DB); err != nil {
