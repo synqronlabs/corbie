@@ -225,6 +225,28 @@ func checkOwnerOnly(key, path string) error {
 	return nil
 }
 
+// readOwnerOnly reads the owner-only file at path. The mode is checked on the opened file, so a
+// file swapped in after the check is never the one read.
+func readOwnerOnly(key, path string) ([]byte, error) {
+	f, err := os.Open(path) // #nosec G304 -- the operator configures this absolute path
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", key, err)
+	}
+	defer f.Close() //nolint:errcheck
+	info, err := f.Stat()
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", key, err)
+	}
+	if info.Mode().Perm()&0o077 != 0 {
+		return nil, fmt.Errorf("%s %s is readable by others than its owner (mode %v); make it 0600", key, path, info.Mode().Perm())
+	}
+	data, err := io.ReadAll(f)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", key, err)
+	}
+	return data, nil
+}
+
 // edgeTelemetryOptions builds the agent's OTLP transport: TLS unless the collector is declared
 // insecure, and the headers file's headers.
 func edgeTelemetryOptions(cfg config.EdgeTelemetry) ([]telemetry.Option, error) {
@@ -250,12 +272,9 @@ func edgeTelemetryOptions(cfg config.EdgeTelemetry) ([]telemetry.Option, error) 
 // Errors name the line, never its value, which is usually a credential.
 func readHeadersFile(path string) (map[string]string, error) {
 	const key = "edge.telemetry.headers_file"
-	if err := checkOwnerOnly(key, path); err != nil {
-		return nil, err
-	}
-	data, err := os.ReadFile(path) // #nosec G304 -- the operator configures this absolute path
+	data, err := readOwnerOnly(key, path)
 	if err != nil {
-		return nil, fmt.Errorf("%s: %w", key, err)
+		return nil, err
 	}
 	headers := map[string]string{}
 	for number, line := range strings.Split(string(data), "\n") {
