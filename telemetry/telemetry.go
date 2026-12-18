@@ -8,12 +8,15 @@ package telemetry
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"os"
 	"strconv"
 	"strings"
 	"time"
+
+	"google.golang.org/grpc/credentials"
 
 	"go.opentelemetry.io/contrib/instrumentation/runtime"
 
@@ -59,6 +62,21 @@ type Option func(*options)
 
 type options struct {
 	serviceVersion string
+	exporterTLS    *tls.Config
+	headers        map[string]string
+}
+
+// WithExporterTLS sends to the endpoint Init is given over TLS with cfg, instead of the plaintext
+// a collector beside the service needs. It does not apply to an endpoint from
+// OTEL_EXPORTER_OTLP_*, which the SDK configures from the environment.
+func WithExporterTLS(cfg *tls.Config) Option {
+	return func(o *options) { o.exporterTLS = cfg }
+}
+
+// WithExporterHeaders sends headers, such as a collector's authorization, with every export to the
+// endpoint Init is given.
+func WithExporterHeaders(headers map[string]string) Option {
+	return func(o *options) { o.headers = headers }
 }
 
 // WithServiceVersion sets the service.version resource attribute, so every signal can be split
@@ -127,28 +145,12 @@ func Init(ctx context.Context, serviceName, environment, otlpEndpoint string, op
 		return nil, fmt.Errorf("telemetry: resource: %w", err)
 	}
 
-	traceExporterOptions := []otlptracegrpc.Option{otlptracegrpc.WithTimeout(5 * time.Second)}
-	if endpoint := resolveTraceExporterEndpoint(otlpEndpoint); endpoint != "" {
-		traceExporterOptions = append(traceExporterOptions,
-			otlptracegrpc.WithInsecure(),
-			otlptracegrpc.WithEndpoint(endpoint),
-		)
-	}
-
-	exp, err := otlptracegrpc.New(ctx, traceExporterOptions...)
+	exp, err := otlptracegrpc.New(ctx, traceExporterOptions(resolveTraceExporterEndpoint(otlpEndpoint), o)...)
 	if err != nil {
 		return nil, fmt.Errorf("telemetry: exporter: %w", err)
 	}
 
-	metricExporterOptions := []otlpmetricgrpc.Option{otlpmetricgrpc.WithTimeout(5 * time.Second)}
-	if endpoint := resolveMetricExporterEndpoint(otlpEndpoint); endpoint != "" {
-		metricExporterOptions = append(metricExporterOptions,
-			otlpmetricgrpc.WithInsecure(),
-			otlpmetricgrpc.WithEndpoint(endpoint),
-		)
-	}
-
-	metricExp, err := otlpmetricgrpc.New(ctx, metricExporterOptions...)
+	metricExp, err := otlpmetricgrpc.New(ctx, metricExporterOptions(resolveMetricExporterEndpoint(otlpEndpoint), o)...)
 	if err != nil {
 		return nil, fmt.Errorf("telemetry: metric exporter: %w", err)
 	}
@@ -170,6 +172,43 @@ func Init(ctx context.Context, serviceName, environment, otlpEndpoint string, op
 	}
 
 	return &Provider{tracer: tp, meter: mp}, nil
+}
+
+// traceExporterOptions configures the trace exporter for endpoint; an empty endpoint leaves it to
+// the OTEL_EXPORTER_OTLP_* environment.
+func traceExporterOptions(endpoint string, o options) []otlptracegrpc.Option {
+	opts := []otlptracegrpc.Option{otlptracegrpc.WithTimeout(5 * time.Second)}
+	if endpoint == "" {
+		return opts
+	}
+	opts = append(opts, otlptracegrpc.WithEndpoint(endpoint))
+	if o.exporterTLS != nil {
+		opts = append(opts, otlptracegrpc.WithTLSCredentials(credentials.NewTLS(o.exporterTLS)))
+	} else {
+		opts = append(opts, otlptracegrpc.WithInsecure())
+	}
+	if len(o.headers) > 0 {
+		opts = append(opts, otlptracegrpc.WithHeaders(o.headers))
+	}
+	return opts
+}
+
+// metricExporterOptions configures the metric exporter as traceExporterOptions does the trace one.
+func metricExporterOptions(endpoint string, o options) []otlpmetricgrpc.Option {
+	opts := []otlpmetricgrpc.Option{otlpmetricgrpc.WithTimeout(5 * time.Second)}
+	if endpoint == "" {
+		return opts
+	}
+	opts = append(opts, otlpmetricgrpc.WithEndpoint(endpoint))
+	if o.exporterTLS != nil {
+		opts = append(opts, otlpmetricgrpc.WithTLSCredentials(credentials.NewTLS(o.exporterTLS)))
+	} else {
+		opts = append(opts, otlpmetricgrpc.WithInsecure())
+	}
+	if len(o.headers) > 0 {
+		opts = append(opts, otlpmetricgrpc.WithHeaders(o.headers))
+	}
+	return opts
 }
 
 func resolveTraceSamplerForEnvironment(environment, name, arg string) (traceSamplerConfig, error) {

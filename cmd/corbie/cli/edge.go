@@ -91,7 +91,11 @@ func runEdge(ctx context.Context, env Env, args []string) error {
 		return err
 	}
 	if cfg.Telemetry.Enabled {
-		provider, err := telemetry.Init(ctx, edgeService, boot.Env, cfg.Telemetry.Endpoint, telemetry.WithServiceVersion(Version()))
+		exportOptions, err := edgeTelemetryOptions(cfg.Telemetry)
+		if err != nil {
+			return err
+		}
+		provider, err := telemetry.Init(ctx, edgeService, boot.Env, cfg.Telemetry.Endpoint, append(exportOptions, telemetry.WithServiceVersion(Version()))...)
 		if err != nil {
 			return fmt.Errorf("init telemetry: %w", err)
 		}
@@ -206,14 +210,119 @@ func writeEdgeSeed(path, seed string) error {
 
 // checkSeedFile refuses a seed its owner alone cannot read: it is the agent's credential.
 func checkSeedFile(path string) error {
+	return checkOwnerOnly("edge.nats.seed_file", path)
+}
+
+// checkOwnerOnly refuses a credential file that anyone but its owner can read.
+func checkOwnerOnly(key, path string) error {
 	info, err := os.Stat(path)
 	if err != nil {
-		return fmt.Errorf("edge.nats.seed_file: %w", err)
+		return fmt.Errorf("%s: %w", key, err)
 	}
 	if info.Mode().Perm()&0o077 != 0 {
-		return fmt.Errorf("edge.nats.seed_file %s is readable by others than its owner (mode %v); make it 0600", path, info.Mode().Perm())
+		return fmt.Errorf("%s %s is readable by others than its owner (mode %v); make it 0600", key, path, info.Mode().Perm())
 	}
 	return nil
+}
+
+// readOwnerOnly reads the owner-only file at path. The mode is checked on the opened file, so a
+// file swapped in after the check is never the one read.
+func readOwnerOnly(key, path string) ([]byte, error) {
+	f, err := os.Open(path) // #nosec G304 -- the operator configures this absolute path
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", key, err)
+	}
+	defer f.Close() //nolint:errcheck
+	info, err := f.Stat()
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", key, err)
+	}
+	if info.Mode().Perm()&0o077 != 0 {
+		return nil, fmt.Errorf("%s %s is readable by others than its owner (mode %v); make it 0600", key, path, info.Mode().Perm())
+	}
+	data, err := io.ReadAll(f)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", key, err)
+	}
+	return data, nil
+}
+
+// edgeTelemetryOptions builds the agent's OTLP transport: TLS unless the collector is declared
+// insecure, and the headers file's headers.
+func edgeTelemetryOptions(cfg config.EdgeTelemetry) ([]telemetry.Option, error) {
+	var opts []telemetry.Option
+	if !cfg.Insecure {
+		tlsConfig, err := clientTLSConfig("edge.telemetry.tls_ca_file", cfg.TLSCAFile, cfg.TLSServerName)
+		if err != nil {
+			return nil, err
+		}
+		opts = append(opts, telemetry.WithExporterTLS(tlsConfig))
+	}
+	if cfg.HeadersFile != "" {
+		headers, err := readHeadersFile(cfg.HeadersFile)
+		if err != nil {
+			return nil, err
+		}
+		opts = append(opts, telemetry.WithExporterHeaders(headers))
+	}
+	return opts, nil
+}
+
+// readHeadersFile reads "Name: value" lines; blank lines and lines starting with # are skipped.
+// Errors name the line, never its value, which is usually a credential.
+func readHeadersFile(path string) (map[string]string, error) {
+	const key = "edge.telemetry.headers_file"
+	data, err := readOwnerOnly(key, path)
+	if err != nil {
+		return nil, err
+	}
+	headers := map[string]string{}
+	for number, line := range strings.Split(string(data), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		name, value, ok := strings.Cut(line, ":")
+		name, value = strings.ToLower(strings.TrimSpace(name)), strings.TrimSpace(value)
+		if !ok || !validMetadataName(name) || !validMetadataValue(name, value) {
+			return nil, fmt.Errorf("%s line %d is not a \"Name: value\" header", key, number+1)
+		}
+		headers[name] = value
+	}
+	return headers, nil
+}
+
+const metadataNameChars = "abcdefghijklmnopqrstuvwxyz0123456789-_."
+
+// validMetadataName reports whether name is a gRPC metadata key: lowercase letters, digits, '-',
+// '_', and '.'. The exporter silently drops any other key.
+func validMetadataName(name string) bool {
+	if name == "" {
+		return false
+	}
+	for _, c := range name {
+		if !strings.ContainsRune(metadataNameChars, c) {
+			return false
+		}
+	}
+	return true
+}
+
+// validMetadataValue reports whether value can be sent under name. A "-bin" key carries any bytes;
+// any other value must be printable ASCII, or gRPC refuses every export that carries it.
+func validMetadataValue(name, value string) bool {
+	if value == "" {
+		return false
+	}
+	if strings.HasSuffix(name, "-bin") {
+		return true
+	}
+	for i := range len(value) {
+		if value[i] < 0x20 || value[i] > 0x7e {
+			return false
+		}
+	}
+	return true
 }
 
 // serveEdge runs the agent with the probe endpoints until ctx ends, connecting again whenever the
@@ -289,15 +398,21 @@ func edgeTLSConfig(natsCfg config.EdgeNATS) (*tls.Config, error) {
 	if natsCfg.TLSCAFile == "" && natsCfg.TLSServerName == "" {
 		return nil, nil
 	}
-	tlsConfig := &tls.Config{MinVersion: tls.VersionTLS12, ServerName: natsCfg.TLSServerName}
-	if natsCfg.TLSCAFile != "" {
-		pem, err := os.ReadFile(natsCfg.TLSCAFile)
+	return clientTLSConfig("edge.nats.tls_ca_file", natsCfg.TLSCAFile, natsCfg.TLSServerName)
+}
+
+// clientTLSConfig verifies a server against the CA file at caFile (key names it in errors), or
+// the system roots when caFile is empty, as serverName when that is set.
+func clientTLSConfig(key, caFile, serverName string) (*tls.Config, error) {
+	tlsConfig := &tls.Config{MinVersion: tls.VersionTLS12, ServerName: serverName}
+	if caFile != "" {
+		pem, err := os.ReadFile(caFile) // #nosec G304 -- the operator configures this absolute path
 		if err != nil {
-			return nil, fmt.Errorf("edge.nats.tls_ca_file: %w", err)
+			return nil, fmt.Errorf("%s: %w", key, err)
 		}
 		pool := x509.NewCertPool()
 		if !pool.AppendCertsFromPEM(pem) {
-			return nil, fmt.Errorf("edge.nats.tls_ca_file %s has no certificates", natsCfg.TLSCAFile)
+			return nil, fmt.Errorf("%s %s has no certificates", key, caFile)
 		}
 		tlsConfig.RootCAs = pool
 	}

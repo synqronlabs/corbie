@@ -322,15 +322,15 @@ func (s *Service) routes() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", probes.HealthHandler())
 	mux.HandleFunc("GET /readyz", s.handleReady)
-	mux.Handle("POST /v1/feedback/learn/spam", otelhttp.NewHandler(http.HandlerFunc(s.handleLearnSpam), "POST /v1/feedback/learn/spam"))
-	mux.Handle("POST /v1/feedback/learn/ham", otelhttp.NewHandler(http.HandlerFunc(s.handleLearnHam), "POST /v1/feedback/learn/ham"))
+	mux.Handle("POST /v1/feedback/learn/spam", otelhttp.NewHandler(http.HandlerFunc(s.handleLearnSpam), "POST /v1/feedback/learn/spam", otelhttp.WithPublicEndpointFn(telemetry.PublicEndpoint)))
+	mux.Handle("POST /v1/feedback/learn/ham", otelhttp.NewHandler(http.HandlerFunc(s.handleLearnHam), "POST /v1/feedback/learn/ham", otelhttp.WithPublicEndpointFn(telemetry.PublicEndpoint)))
 	mux.HandleFunc("POST /v1/feedback/learn/{disposition}", func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusBadRequest, "learning disposition must be spam or ham")
 	})
 	mux.HandleFunc("/v1/feedback/learn/{disposition}", func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 	})
-	mux.Handle("POST /v1/feedback/unsubscribe/{token}", otelhttp.NewHandler(http.HandlerFunc(s.handleOneClickUnsubscribe), "POST /v1/feedback/unsubscribe/{token}"))
+	mux.Handle("POST /v1/feedback/unsubscribe/{token}", otelhttp.NewHandler(http.HandlerFunc(s.handleOneClickUnsubscribe), "POST /v1/feedback/unsubscribe/{token}", otelhttp.WithPublicEndpointFn(telemetry.PublicEndpoint)))
 	mux.HandleFunc("/v1/feedback/unsubscribe/{token}", func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 	})

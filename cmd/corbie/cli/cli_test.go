@@ -165,3 +165,52 @@ func TestEdgeRefusesASeedOthersCanRead(t *testing.T) {
 		t.Fatalf("an owner-only seed: %v", err)
 	}
 }
+
+func TestEdgeTelemetryHeadersFile(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "otlp-headers")
+	write := func(content string, mode os.FileMode) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(content), mode); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(path, mode); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	write("# collector credentials\nAuthorization: Bearer s3cret\n\nX-Scope-OrgID: edge\n", 0o600)
+	headers, err := cli.ReadHeadersFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if headers["authorization"] != "Bearer s3cret" || headers["x-scope-orgid"] != "edge" || len(headers) != 2 {
+		t.Fatalf("headers: %v", headers)
+	}
+
+	write("Authorization: Bearer s3cret\n", 0o644)
+	if _, err := cli.ReadHeadersFile(path); err == nil || !strings.Contains(err.Error(), "0600") {
+		t.Fatalf("a world-readable headers file: %v", err)
+	}
+
+	write("Authorization Bearer s3cret\n", 0o600)
+	_, err = cli.ReadHeadersFile(path)
+	if err == nil || !strings.Contains(err.Error(), "line 1") {
+		t.Fatalf("a malformed line: %v", err)
+	}
+	if strings.Contains(err.Error(), "s3cret") {
+		t.Fatalf("the error repeats the credential: %v", err)
+	}
+
+	// gRPC drops a key outside its character set and refuses a value with a control character.
+	for _, line := range []string{"Authorization@: Bearer s3cret\n", "Authorization: Bearer\ts3cret\n"} {
+		write(line, 0o600)
+		if _, err := cli.ReadHeadersFile(path); err == nil || !strings.Contains(err.Error(), "line 1") || strings.Contains(err.Error(), "s3cret") {
+			t.Fatalf("header %q: %v", line, err)
+		}
+	}
+	write("Trace-Proto-Bin: \x01\x02\n", 0o600)
+	if _, err := cli.ReadHeadersFile(path); err != nil {
+		t.Fatalf("a -bin header carries any bytes: %v", err)
+	}
+}
