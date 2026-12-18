@@ -128,6 +128,12 @@ message ReportedIP {
   uint64 sent_today = 6;
   string sent_today_date = 7;
   int64 last_sent_at_unix_ms = 8;
+  // True when the agent's resolver could not answer its latest FCrDNS check (a
+  // timeout, SERVFAIL, or other resolver failure, as opposed to a missing or
+  // mismatched record). ptr_hostname, fcrdns_ok, and fcrdns_checked_at_unix_ms
+  // then carry the agent's last definitive result, if it has one, and the
+  // control plane keeps the IP's recorded check and status unchanged.
+  bool fcrdns_indeterminate = 9;
 }
 
 // AgentCapacity is the agent's machine-wide delivery capacity.

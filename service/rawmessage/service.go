@@ -167,78 +167,96 @@ func (s *Service) serveMessage(w http.ResponseWriter, r *http.Request) {
 	ctx, span := s.tracer.Start(r.Context(), "raw_message.serve")
 	defer span.End()
 	logger := telemetry.LoggerWithTrace(s.logger, ctx)
-	startedAt := time.Now()
-
-	status := http.StatusOK
-	outcome := "delivered"
-	var taskID string
-	var tenantID string
-	var listenerID string
-	var bytesServed int64
-	defer func() {
-		s.metrics.recordRequest(ctx, outcome, status)
-		logger.InfoContext(ctx,
-			"raw message request completed",
-			"task_id", taskID,
-			"tenant_id", tenantID,
-			"listener_id", listenerID,
-			"status", status,
-			"outcome", outcome,
-			"remote_ip_hash", telemetry.HashLogValue(telemetry.HostFromAddr(r.RemoteAddr)),
-			"bytes", bytesServed,
-			"duration_ms", time.Since(startedAt).Milliseconds(),
-		)
-	}()
+	rec := &requestRecord{status: http.StatusOK, outcome: "delivered", startedAt: time.Now()}
+	defer s.finish(ctx, logger, r, rec)
 
 	name := r.PathValue("name")
 	requestTaskID, ok := strings.CutSuffix(name, ".eml")
 	if !ok || strings.TrimSpace(requestTaskID) == "" {
-		status = http.StatusNotFound
-		outcome = "bad_path"
-		writeError(w, status, "message not found")
+		rec.refuse(w, http.StatusNotFound, "bad_path", nil)
 		return
 	}
-	taskID = requestTaskID
+	rec.taskID = requestTaskID
 
 	claims, err := s.verifyRequestToken(r)
 	if err != nil {
-		status = http.StatusUnauthorized
-		outcome = "auth_failed"
 		s.metrics.recordTokenFailure(ctx, tokenFailureReason(err))
-		writeError(w, status, "unauthorized")
+		rec.refuse(w, http.StatusUnauthorized, "auth_failed", err)
 		return
 	}
-	taskID = claims.TaskID
-	tenantID = claims.TenantID
-	listenerID = claims.ListenerID
+	rec.taskID, rec.tenantID, rec.listenerID = claims.TaskID, claims.TenantID, claims.ListenerID
 
 	if err := authorizeClaimsForRequest(claims, requestTaskID); err != nil {
-		status = http.StatusForbidden
-		outcome = "forbidden"
-		writeError(w, status, "forbidden")
+		rec.refuse(w, http.StatusForbidden, "forbidden", err)
 		return
 	}
 	if err := authorizeSpoolKey(claims); err != nil {
-		status = http.StatusForbidden
-		outcome = "unsafe_spool_key"
-		writeError(w, status, "forbidden")
+		rec.refuse(w, http.StatusForbidden, "unsafe_spool_key", err)
 		return
 	}
 	object, err := s.describe(ctx, claims)
 	if err != nil {
-		status, outcome = fileErrorStatus(err)
-		writeError(w, status, errorMessageForStatus(status))
+		status, outcome := fileErrorStatus(err)
+		rec.refuse(w, status, outcome, err)
 		return
 	}
-	bytesServed = object.Size
-	status, outcome = s.stream(ctx, logger, w, r, claims, object)
+	rec.bytes = object.Size
+	rec.status, rec.outcome, rec.cause = s.stream(ctx, logger, w, r, claims, object)
+}
+
+// requestRecord is what one request's completion log and metrics report. Its fields name the
+// message, never its content; cause is the error behind a refusal, logged for the operator and
+// never sent to the client.
+type requestRecord struct {
+	status     int
+	outcome    string
+	taskID     string
+	tenantID   string
+	listenerID string
+	bytes      int64
+	cause      error
+	startedAt  time.Time
+}
+
+// refuse answers the request with status and a generic message, and records why.
+func (rec *requestRecord) refuse(w http.ResponseWriter, status int, outcome string, cause error) {
+	rec.status, rec.outcome, rec.cause = status, outcome, cause
+	writeError(w, status, errorMessageForStatus(status))
+}
+
+// finish records the request's metrics and logs its completion. A storage failure (5xx) is an
+// error and an integrity mismatch a warning, both with their cause; refused credentials and
+// missing messages are expected and logged at info.
+func (s *Service) finish(ctx context.Context, logger *slog.Logger, r *http.Request, rec *requestRecord) {
+	s.metrics.recordRequest(ctx, rec.outcome, rec.status)
+	level := slog.LevelInfo
+	switch {
+	case rec.status >= http.StatusInternalServerError:
+		level = slog.LevelError
+	case rec.status == http.StatusConflict:
+		level = slog.LevelWarn
+	}
+	attrs := []any{
+		"task_id", rec.taskID,
+		"tenant_id", rec.tenantID,
+		"listener_id", rec.listenerID,
+		"status", rec.status,
+		"outcome", rec.outcome,
+		"remote_ip_hash", telemetry.HashLogValue(telemetry.HostFromAddr(r.RemoteAddr)),
+		"bytes", rec.bytes,
+		"duration_ms", time.Since(rec.startedAt).Milliseconds(),
+	}
+	if rec.cause != nil {
+		attrs = append(attrs, "err", rec.cause)
+	}
+	logger.Log(ctx, level, "raw message request completed", attrs...)
 }
 
 // stream sends the described message. The stored object's digest is known to be right only after
 // its last byte is read, so a message that turns out corrupt, or a read that fails, once bytes are
 // sent aborts the connection: the client sees a truncated response, never a clean one. A read that
-// fails before any byte is sent is answered 503.
-func (s *Service) stream(ctx context.Context, logger *slog.Logger, w http.ResponseWriter, r *http.Request, claims *rawmessage.Claims, object spool.Object) (int, string) {
+// fails before any byte is sent is answered 503, and its cause returned for the completion log.
+func (s *Service) stream(ctx context.Context, logger *slog.Logger, w http.ResponseWriter, r *http.Request, claims *rawmessage.Claims, object spool.Object) (int, string, error) {
 	w.Header().Set("Content-Type", "message/rfc822")
 	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", claims.TaskID+".eml"))
 	w.Header().Set("Cache-Control", "private, no-store")
@@ -247,7 +265,7 @@ func (s *Service) stream(ctx context.Context, logger *slog.Logger, w http.Respon
 	s.metrics.recordBytes(ctx, object.Size)
 	if r.Method == http.MethodHead {
 		w.WriteHeader(http.StatusOK)
-		return http.StatusOK, "delivered"
+		return http.StatusOK, "delivered", nil
 	}
 	body := &countingWriter{w: w}
 	if _, err := s.messages.Get(ctx, claims.SpoolKey, body); err != nil {
@@ -255,12 +273,13 @@ func (s *Service) stream(ctx context.Context, logger *slog.Logger, w http.Respon
 			w.Header().Del("Content-Length")
 			w.Header().Del("Content-Disposition")
 			writeError(w, http.StatusServiceUnavailable, errorMessageForStatus(http.StatusServiceUnavailable))
-			return http.StatusServiceUnavailable, "spool_unavailable"
+			return http.StatusServiceUnavailable, "spool_unavailable", fmt.Errorf("%w: read: %w", errSpoolUnavailable, err)
 		}
-		logger.ErrorContext(ctx, "raw message stream aborted", "task_id", claims.TaskID, "sent", body.n, "err", err)
+		logger.ErrorContext(ctx, "raw message stream aborted", "task_id", claims.TaskID,
+			"tenant_id", claims.TenantID, "listener_id", claims.ListenerID, "sent", body.n, "err", err)
 		panic(http.ErrAbortHandler)
 	}
-	return http.StatusOK, "delivered"
+	return http.StatusOK, "delivered", nil
 }
 
 // countingWriter counts the bytes written through it. It forwards no empty write, which would
@@ -364,7 +383,7 @@ var (
 // names, by its size and digest as stored, before any of it is sent.
 func (s *Service) describe(ctx context.Context, claims *rawmessage.Claims) (spool.Object, error) {
 	if claims.SizeBytes > s.cfg.MaxPayloadBytes {
-		return spool.Object{}, errMessageInvalid
+		return spool.Object{}, fmt.Errorf("%w: token names %d bytes, over the %d-byte limit", errMessageInvalid, claims.SizeBytes, s.cfg.MaxPayloadBytes)
 	}
 	startedAt := time.Now()
 	object, err := s.messages.Stat(ctx, claims.SpoolKey)
@@ -373,10 +392,10 @@ func (s *Service) describe(ctx context.Context, claims *rawmessage.Claims) (spoo
 		return spool.Object{}, errMessageMissing
 	}
 	if err != nil {
-		return spool.Object{}, fmt.Errorf("%w: %w", errSpoolUnavailable, err)
+		return spool.Object{}, fmt.Errorf("%w: stat: %w", errSpoolUnavailable, err)
 	}
 	if object.Size != claims.SizeBytes {
-		return spool.Object{}, errMessageSizeMismatch
+		return spool.Object{}, fmt.Errorf("%w: stored %d bytes, token names %d", errMessageSizeMismatch, object.Size, claims.SizeBytes)
 	}
 	if !strings.EqualFold(hex.EncodeToString(object.SHA256), claims.SHA256Hex) {
 		return spool.Object{}, errMessageHashMismatch

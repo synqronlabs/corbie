@@ -215,6 +215,10 @@ type Durable struct {
 	Stream, Consumer, Subject string
 }
 
+// subscribeMaxDeliver is how many times Subscribe's consumer delivers one message before
+// JetStream gives up on it.
+const subscribeMaxDeliver = 5
+
 // Subscribe creates a durable pull consumer on the given subject.
 // handler receives a decoded Protobuf message; returning an error Nacks the message.
 func Subscribe[T proto.Message](
@@ -224,29 +228,53 @@ func Subscribe[T proto.Message](
 	newMsg func() T,
 	handler func(context.Context, T) error,
 ) (jetstream.ConsumeContext, error) {
-	stream, consumer, subject := durable.Stream, durable.Consumer, durable.Subject
-	return c.StartConsumer(ctx, stream, jetstream.ConsumerConfig{
-		Name:          consumer,
-		Durable:       consumer,
-		FilterSubject: subject,
+	return c.StartConsumer(ctx, durable.Stream, jetstream.ConsumerConfig{
+		Name:          durable.Consumer,
+		Durable:       durable.Consumer,
+		FilterSubject: durable.Subject,
 		DeliverPolicy: jetstream.DeliverAllPolicy,
 		AckPolicy:     jetstream.AckExplicitPolicy,
-		MaxDeliver:    5,
+		MaxDeliver:    subscribeMaxDeliver,
 		AckWait:       30 * time.Second,
-	}, 1, slog.Default(), func(messageCtx context.Context, m jetstream.Msg) {
+	}, 1, slog.Default(), subscribeHandler(slog.Default(), durable, newMsg, handler))
+}
+
+// subscribeHandler decodes each message for handler and settles it: a message that does not
+// decode is terminated, one handler fails on is logged and Nacked for redelivery, and the rest
+// are acknowledged. The log names the durable and the delivery, never the message's content.
+func subscribeHandler[T proto.Message](
+	logger *slog.Logger,
+	durable Durable,
+	newMsg func() T,
+	handler func(context.Context, T) error,
+) func(context.Context, jetstream.Msg) {
+	return func(ctx context.Context, m jetstream.Msg) {
 		msg := newMsg()
 		if err := proto.Unmarshal(m.Data(), msg); err != nil {
-			telemetry.LoggerWithTrace(slog.Default(), messageCtx).ErrorContext(messageCtx, "messaging decode failed", "subject", subject, "err", err)
-			_ = Term(messageCtx, slog.Default(), m)
+			telemetry.LoggerWithTrace(logger, ctx).ErrorContext(ctx, "messaging decode failed", "subject", durable.Subject, "err", err)
+			_ = Term(ctx, logger, m)
 			return
 		}
-		if err := handler(messageCtx, msg); err != nil {
-			telemetry.RecordSpanError(trace.SpanFromContext(messageCtx), err)
-			_ = Nak(messageCtx, slog.Default(), m)
+		if err := handler(ctx, msg); err != nil {
+			telemetry.RecordSpanError(trace.SpanFromContext(ctx), err)
+			fields := []any{
+				"nats_stream", durable.Stream,
+				"nats_consumer", durable.Consumer,
+				"nats_subject", m.Subject(),
+				"err", err,
+			}
+			if metadata, metadataErr := m.Metadata(); metadataErr == nil && metadata != nil {
+				fields = append(fields,
+					"nats_delivery_count", metadata.NumDelivered,
+					"will_retry", metadata.NumDelivered < subscribeMaxDeliver,
+				)
+			}
+			telemetry.LoggerWithTrace(logger, ctx).ErrorContext(ctx, "messaging handler failed", fields...)
+			_ = Nak(ctx, logger, m)
 			return
 		}
-		_ = Ack(messageCtx, slog.Default(), m)
-	})
+		_ = Ack(ctx, logger, m)
+	}
 }
 
 type natsHeaderCarrier struct {

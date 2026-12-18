@@ -6,6 +6,7 @@ package ippool
 import (
 	"context"
 	"crypto/sha256"
+	"errors"
 	"log/slog"
 	"net/netip"
 	"testing"
@@ -18,6 +19,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	events "corbie.sh/api/proto/gen/corbie/v1"
 	"corbie.sh/controlplane/api"
 	db "corbie.sh/store/postgres/gen"
 )
@@ -267,10 +269,11 @@ func TestReportBumpsTheGenerationWhenThePoolsChange(t *testing.T) {
 
 func TestReportPausesAnAddressWhoseRecheckFailed(t *testing.T) {
 	agentID := uuid.New()
+	addressID := uuid.New()
 	store := &fakeAgents{
 		agent:           db.EdgeAgent{ID: agentID, Status: agentStatusActive, ConfigGeneration: 1},
 		reportedAgent:   db.EdgeAgent{ID: agentID, Status: agentStatusActive, ConfigGeneration: 1},
-		reportedAddress: db.IpAddress{ID: uuid.New(), Status: addressStatusActive},
+		existingAddress: db.IpAddress{ID: addressID, AgentID: &agentID, Status: addressStatusActive},
 		poolIDs:         [][]uuid.UUID{{}},
 	}
 	svc := newAgentService(t, store, &fakePublisher{}, fakeCredentials{})
@@ -282,12 +285,109 @@ func TestReportPausesAnAddressWhoseRecheckFailed(t *testing.T) {
 		}},
 	})
 	require.NoError(t, err)
-	require.Len(t, store.reportedIPs, 1)
-	assert.False(t, store.reportedIPs[0].FcrdnsCheckedAt.Valid, "a failed check records no completed check")
 	require.Len(t, store.statusUpdates, 1)
+	assert.Equal(t, addressID, store.statusUpdates[0].ID, "the address is paused before the failed check is recorded")
 	assert.Equal(t, addressStatusPaused, store.statusUpdates[0].Status)
 	require.NotNil(t, store.statusUpdates[0].PauseReason)
 	assert.Equal(t, fcrDNSRecheckPauseReason, *store.statusUpdates[0].PauseReason)
+	require.Len(t, store.reportedIPs, 1)
+	assert.False(t, store.reportedIPs[0].FcrdnsCheckedAt.Valid, "a failed check records no completed check")
+}
+
+// An active address must keep a PTR and a check time, so when it cannot be paused (for example the
+// pool's last active address) the failed check is not recorded over them and the report succeeds.
+func TestReportKeepsTheCheckOfAnAddressThatCouldNotBePaused(t *testing.T) {
+	agentID := uuid.New()
+	ptr := "mail.example.test"
+	checked := pgtype.Timestamptz{Time: time.Unix(1_800_000_000, 0).UTC(), Valid: true}
+	store := &fakeAgents{
+		agent:         db.EdgeAgent{ID: agentID, Status: agentStatusActive, ConfigGeneration: 1},
+		reportedAgent: db.EdgeAgent{ID: agentID, Status: agentStatusActive, ConfigGeneration: 1},
+		existingAddress: db.IpAddress{
+			ID: uuid.New(), AgentID: &agentID, Status: addressStatusActive, PtrHostname: &ptr, FcrdnsCheckedAt: checked,
+		},
+		statusUpdateErr: errors.New("pool would lose its last active address"),
+		poolIDs:         [][]uuid.UUID{{}},
+	}
+	svc := newAgentService(t, store, &fakePublisher{}, fakeCredentials{})
+
+	err := svc.Report(context.Background(), Report{
+		AgentID:   agentID,
+		Addresses: []ReportedIP{{PublicIP: "203.0.113.40", FCRDNSOK: false}},
+	})
+	require.NoError(t, err)
+	require.Len(t, store.statusUpdates, 1)
+	require.Len(t, store.reportedIPs, 1)
+	require.NotNil(t, store.reportedIPs[0].PtrHostname)
+	assert.Equal(t, ptr, *store.reportedIPs[0].PtrHostname)
+	assert.Equal(t, checked, store.reportedIPs[0].FcrdnsCheckedAt)
+}
+
+// A resolver failure on the agent says nothing about the address's PTR: the address keeps its
+// recorded check and status, where a failed check would pause it.
+func TestReportKeepsAnAddressWhoseRecheckWasIndeterminate(t *testing.T) {
+	agentID := uuid.New()
+	ptr := "mail.example.test"
+	checked := pgtype.Timestamptz{Time: time.Unix(1_800_000_000, 0).UTC(), Valid: true}
+	store := &fakeAgents{
+		agent:         db.EdgeAgent{ID: agentID, Status: agentStatusActive, ConfigGeneration: 1},
+		reportedAgent: db.EdgeAgent{ID: agentID, Status: agentStatusActive, ConfigGeneration: 1},
+		existingAddress: db.IpAddress{
+			ID: uuid.New(), AgentID: &agentID, Status: addressStatusActive, PtrHostname: &ptr, FcrdnsCheckedAt: checked,
+		},
+		reportedAddress: db.IpAddress{ID: uuid.New(), Status: addressStatusActive},
+		poolIDs:         [][]uuid.UUID{{}},
+	}
+	svc := newAgentService(t, store, &fakePublisher{}, fakeCredentials{})
+
+	err := svc.Report(context.Background(), Report{
+		AgentID:   agentID,
+		Addresses: []ReportedIP{{PublicIP: "203.0.113.40", FCRDNSOK: false, FCRDNSIndeterminate: true}},
+	})
+	require.NoError(t, err)
+	require.Len(t, store.reportedIPs, 1)
+	require.NotNil(t, store.reportedIPs[0].PtrHostname)
+	assert.Equal(t, ptr, *store.reportedIPs[0].PtrHostname, "the recorded PTR is kept")
+	assert.Equal(t, checked, store.reportedIPs[0].FcrdnsCheckedAt, "the recorded check is kept")
+	assert.Empty(t, store.statusUpdates, "an indeterminate recheck does not pause the address")
+}
+
+// An address first reported with an indeterminate check records no check, whatever the agent
+// carried from before.
+func TestReportRecordsNoCheckForANewAddressWithAnIndeterminateCheck(t *testing.T) {
+	agentID := uuid.New()
+	store := &fakeAgents{
+		agent:           db.EdgeAgent{ID: agentID, Status: agentStatusActive, ConfigGeneration: 1},
+		reportedAgent:   db.EdgeAgent{ID: agentID, Status: agentStatusActive, ConfigGeneration: 1},
+		existingErr:     pgx.ErrNoRows,
+		reportedAddress: db.IpAddress{ID: uuid.New(), Status: addressStatusProvisioning},
+		poolIDs:         [][]uuid.UUID{{}},
+	}
+	svc := newAgentService(t, store, &fakePublisher{}, fakeCredentials{})
+
+	err := svc.Report(context.Background(), Report{
+		AgentID: agentID,
+		Addresses: []ReportedIP{{
+			PublicIP: "203.0.113.41", PTRHostname: "mail.example.test", FCRDNSOK: true,
+			FCRDNSCheckedAt: time.Unix(1_800_000_000, 0), FCRDNSIndeterminate: true,
+		}},
+	})
+	require.NoError(t, err)
+	require.Len(t, store.reportedIPs, 1)
+	assert.Nil(t, store.reportedIPs[0].PtrHostname)
+	assert.False(t, store.reportedIPs[0].FcrdnsCheckedAt.Valid)
+	assert.Empty(t, store.statusUpdates)
+}
+
+func TestReportFromProtoCarriesAnIndeterminateCheck(t *testing.T) {
+	agentID := uuid.New()
+	report := reportFromProto(agentID, &events.EdgeAgentReport{Ips: []*events.ReportedIP{
+		{PublicIp: "203.0.113.40", FcrdnsIndeterminate: true},
+		{PublicIp: "203.0.113.41"},
+	}})
+	require.Len(t, report.Addresses, 2)
+	assert.True(t, report.Addresses[0].FCRDNSIndeterminate)
+	assert.False(t, report.Addresses[1].FCRDNSIndeterminate, "an agent that predates the field reports definitive checks")
 }
 
 func TestReportRequiresAnActiveAgent(t *testing.T) {

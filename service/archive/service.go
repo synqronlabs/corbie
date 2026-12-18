@@ -12,6 +12,7 @@ import (
 	"io"
 	"log/slog"
 	"math/rand"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -25,6 +26,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	smithy "github.com/aws/smithy-go"
+	smithyhttp "github.com/aws/smithy-go/transport/http"
 	"github.com/jackc/pgx/v5"
 	"github.com/nats-io/nats.go/jetstream"
 	"go.opentelemetry.io/otel"
@@ -320,7 +322,11 @@ func (s *Service) process(ctx context.Context, d received) string {
 			BucketName: destination.BucketName,
 			ObjectKey:  d.task.GetDestination().GetObjectKey(),
 		}
-		d.logger.InfoContext(ctx, "s3 egress delayed for destination capacity", "task_id", d.task.GetMetadata().GetTaskId(), "delay", delay, "bucket_hash", telemetry.HashLogValue(destination.BucketName), "message_hash", telemetry.HashLogValue(err.Error()))
+		// The admission errors are this service's own and name no bucket or object key, so err
+		// is logged as it is; message_hash stays for correlation with earlier logs.
+		d.logger.InfoContext(ctx, "s3 egress delayed for destination capacity", "task_id", d.task.GetMetadata().GetTaskId(),
+			"tenant_id", d.task.GetMetadata().GetTenantId(), "delay", delay, "retryable", true,
+			"bucket_hash", telemetry.HashLogValue(destination.BucketName), "message_hash", telemetry.HashLogValue(err.Error()), "err", err)
 		s.settle(ctx, d, settlement{status: StatusOutcomeDeferred, destination: destination, result: result, ledgerAt: d.now, metric: "deferred", retry: true, delay: delay})
 		return "deferred"
 	}
@@ -377,24 +383,47 @@ func (s *Service) write(ctx context.Context, d received, destination StorageDest
 	s.metrics.recordUploadDuration(ctx, time.Since(startedAt))
 	result = withDestinationDefaults(result, d.task, destination)
 
-	taskID := d.task.GetMetadata().GetTaskId()
-	bucketHash := telemetry.HashLogValue(destination.BucketName)
-	objectKeyHash := telemetry.HashLogValue(d.task.GetDestination().GetObjectKey())
+	attrs := writeLogAttrs(d.task, destination, result)
 	switch result.Status {
 	case WriteStatusDelivered:
-		d.logger.InfoContext(ctx, "s3 egress delivered", "task_id", taskID, "bucket_hash", bucketHash, "object_key_hash", objectKeyHash, "status_code", result.StatusCode)
+		d.logger.InfoContext(ctx, "s3 egress delivered", attrs...)
 		s.settle(ctx, d, settlement{status: StatusOutcomeDelivered, destination: destination, result: result, ledgerAt: time.Now().UTC(), metric: "delivered"})
 		return "delivered"
 	case WriteStatusFailed:
-		d.logger.WarnContext(ctx, "s3 egress terminal failure", "task_id", taskID, "bucket_hash", bucketHash, "object_key_hash", objectKeyHash, "status_code", result.StatusCode, "error_code", result.ErrorCode, "message_hash", telemetry.HashLogValue(result.Message))
+		d.logger.WarnContext(ctx, "s3 egress terminal failure", attrs...)
 		s.settle(ctx, d, settlement{status: StatusOutcomeFailed, destination: destination, result: result, ledgerAt: time.Now().UTC(), metric: "failed"})
 		return "failed"
 	default:
 		delay := s.delayWithinDeadline(d.task, d.attempt, result.RetryAfter, d.now)
-		d.logger.InfoContext(ctx, "s3 egress deferred", "task_id", taskID, "delay", delay, "bucket_hash", bucketHash, "object_key_hash", objectKeyHash, "status_code", result.StatusCode, "error_code", result.ErrorCode, "message_hash", telemetry.HashLogValue(result.Message))
+		d.logger.InfoContext(ctx, "s3 egress deferred", append(attrs, "delay", delay)...)
 		s.settle(ctx, d, settlement{status: StatusOutcomeDeferred, destination: destination, result: result, ledgerAt: time.Now().UTC(), metric: "deferred", retry: true, delay: delay})
 		return "deferred"
 	}
+}
+
+// writeLogAttrs are the log fields for one write's result. The bucket, the object key, and the
+// storage service's message are hashed: an object key is rendered by the tenant's routing script
+// and can carry addresses or subjects, and a message or transport error can quote the bucket, the
+// key, or the request URL. The error's code, HTTP status, fault, and class come from the SDK's
+// typed error and carry none of these, so they are logged as they are.
+func writeLogAttrs(task *events.S3EgressTask, destination StorageDestination, result WriteResult) []any {
+	attrs := []any{
+		"task_id", task.GetMetadata().GetTaskId(),
+		"tenant_id", task.GetMetadata().GetTenantId(),
+		"bucket_hash", telemetry.HashLogValue(destination.BucketName),
+		"object_key_hash", telemetry.HashLogValue(task.GetDestination().GetObjectKey()),
+		"status_code", result.StatusCode,
+	}
+	if result.Status == WriteStatusDelivered && result.ErrorClass == "" {
+		return attrs
+	}
+	return append(attrs,
+		"retryable", result.Status == WriteStatusDeferred,
+		"error_code", result.ErrorCode,
+		"error_fault", result.ErrorFault,
+		"error_class", result.ErrorClass,
+		"message_hash", telemetry.HashLogValue(result.Message),
+	)
 }
 
 // settlement is how a delivery ends: the status the client and ledger see, the metric outcome,
@@ -860,6 +889,11 @@ type WriteResult struct {
 	Status     WriteStatus
 	StatusCode int
 	ErrorCode  string
+	// ErrorFault is the SDK's attribution of an API error: client, server, or unknown.
+	ErrorFault string
+	// ErrorClass is what kind of failure the write met: api, transport, timeout, canceled, or
+	// other. It is empty for a write that met no error.
+	ErrorClass string
 	Message    string
 	RetryAfter time.Duration
 	BucketName string
@@ -934,8 +968,9 @@ func (w AWSObjectWriter) client(destination StorageDestination) *s3.Client {
 
 func classifyS3WriteError(err error) WriteResult {
 	result := WriteResult{
-		Status:  WriteStatusDeferred,
-		Message: truncateStatusText(err.Error(), defaultS3StatusMessageLength),
+		Status:     WriteStatusDeferred,
+		ErrorClass: s3ErrorClass(err),
+		Message:    truncateStatusText(err.Error(), defaultS3StatusMessageLength),
 	}
 	var statusCoder interface{ HTTPStatusCode() int }
 	if errors.As(err, &statusCoder) {
@@ -943,6 +978,7 @@ func classifyS3WriteError(err error) WriteResult {
 	}
 	if apiErr, ok := errors.AsType[smithy.APIError](err); ok {
 		result.ErrorCode = apiErr.ErrorCode()
+		result.ErrorFault = apiErr.ErrorFault().String()
 		if apiErr.ErrorMessage() != "" {
 			result.Message = truncateStatusText(apiErr.ErrorMessage(), defaultS3StatusMessageLength)
 		}
@@ -963,6 +999,29 @@ func classifyS3WriteError(err error) WriteResult {
 		result.Status = WriteStatusFailed
 	}
 	return result
+}
+
+// s3ErrorClass names the kind of failure err is, from its type alone.
+func s3ErrorClass(err error) string {
+	switch {
+	case errors.Is(err, context.Canceled):
+		return "canceled"
+	case errors.Is(err, context.DeadlineExceeded):
+		return "timeout"
+	}
+	if _, ok := errors.AsType[smithy.APIError](err); ok {
+		return "api"
+	}
+	if netErr, ok := errors.AsType[net.Error](err); ok && netErr.Timeout() {
+		return "timeout"
+	}
+	if _, ok := errors.AsType[*smithyhttp.RequestSendError](err); ok {
+		return "transport"
+	}
+	if _, ok := errors.AsType[net.Error](err); ok {
+		return "transport"
+	}
+	return "other"
 }
 
 func isRetryableS3ErrorCode(code string) bool {

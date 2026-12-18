@@ -23,7 +23,7 @@ func Fail[R any](ctx context.Context, e *Errors, err error) R {
 	if res, ok := f.response(ctx).(R); ok {
 		return res
 	}
-	e.logger.ErrorContext(ctx, "operation does not declare the problem's status",
+	e.requestLogger(ctx).ErrorContext(ctx, "operation does not declare the problem's status",
 		"status", f.status, "code", f.problem.Code, "err", err)
 	internal := failure{
 		status:  http.StatusInternalServerError,

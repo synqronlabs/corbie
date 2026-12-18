@@ -261,14 +261,18 @@ type ReportedIP struct {
 	PTRHostname     string
 	FCRDNSOK        bool
 	FCRDNSCheckedAt time.Time
-	SentToday       uint64
-	SentTodayDate   string
-	LastSentAt      time.Time
+	// FCRDNSIndeterminate is set when the agent's resolver could not answer its latest check. The
+	// address's recorded check and status are then kept: a resolver failure is not a failed check.
+	FCRDNSIndeterminate bool
+	SentToday           uint64
+	SentTodayDate       string
+	LastSentAt          time.Time
 }
 
 // Report records an agent's version, last-seen time, and addresses, and reconnects it when the set
 // of pools its addresses are in changed. An active address whose FCrDNS recheck failed is paused,
-// which is the gate a failed recheck enforces.
+// which is the gate a failed recheck enforces; one whose recheck the agent could not complete is
+// kept as it is.
 type Report struct {
 	AgentID   uuid.UUID
 	Version   string
@@ -302,40 +306,52 @@ func (s *AgentService) Report(ctx context.Context, report Report) error {
 }
 
 // reportAddresses records each reported address and pauses an active one whose check failed. An
-// address another agent holds is refused: an IP belongs to exactly one machine.
+// address another agent holds is refused: an IP belongs to exactly one machine. A check the agent
+// could not complete keeps the address's recorded check and does not pause it.
 func (s *AgentService) reportAddresses(ctx context.Context, agentID uuid.UUID, addresses []ReportedIP) error {
 	for _, address := range addresses {
 		params, err := reportParams(agentID, address)
 		if err != nil {
 			return err
 		}
-		if err := s.claim(ctx, agentID, params.IpAddress); err != nil {
+		existing, err := s.claim(ctx, agentID, params.IpAddress)
+		if err != nil {
 			return err
 		}
-		reported, err := s.store.ReportIPAddress(ctx, params)
-		if err != nil {
-			return fmt.Errorf("ippool: record reported address %s: %w", address.PublicIP, err)
+		failed := !address.FCRDNSOK && !address.FCRDNSIndeterminate
+		if address.FCRDNSIndeterminate || (failed && !s.pauseFailedRecheck(ctx, existing)) {
+			keepRecordedCheck(&params, existing)
 		}
-		if !address.FCRDNSOK {
-			s.pauseFailedRecheck(ctx, reported)
+		if _, err := s.store.ReportIPAddress(ctx, params); err != nil {
+			return fmt.Errorf("ippool: record reported address %s: %w", address.PublicIP, err)
 		}
 	}
 	return nil
 }
 
-// claim refuses an address another agent already holds.
-func (s *AgentService) claim(ctx context.Context, agentID uuid.UUID, address netip.Addr) error {
+// keepRecordedCheck replaces a report's FCrDNS result with the one already recorded for the
+// address, or with none for an address reported for the first time.
+func keepRecordedCheck(params *db.ReportIPAddressParams, existing *db.IpAddress) {
+	params.PtrHostname, params.FcrdnsCheckedAt = nil, pgtype.Timestamptz{}
+	if existing != nil {
+		params.PtrHostname, params.FcrdnsCheckedAt = existing.PtrHostname, existing.FcrdnsCheckedAt
+	}
+}
+
+// claim refuses an address another agent already holds, and returns the address's recorded row,
+// or nil when it has none.
+func (s *AgentService) claim(ctx context.Context, agentID uuid.UUID, address netip.Addr) (*db.IpAddress, error) {
 	existing, err := s.store.GetIPAddressByAddress(ctx, address)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return nil
+		return nil, nil
 	}
 	if err != nil {
-		return fmt.Errorf("ippool: read reported address %s: %w", address, err)
+		return nil, fmt.Errorf("ippool: read reported address %s: %w", address, err)
 	}
 	if existing.AgentID != nil && *existing.AgentID != agentID {
-		return ErrAddressClaimed
+		return nil, ErrAddressClaimed
 	}
-	return nil
+	return &existing, nil
 }
 
 // publishAfterReport bumps the generation when the agent's pools changed, then writes the agent's
@@ -359,11 +375,14 @@ func (s *AgentService) publishAfterReport(ctx context.Context, agent db.EdgeAgen
 	return nil
 }
 
-// pauseFailedRecheck pauses an active address whose PTR no longer resolves back to it. The update
-// can fail when the pool would lose its last active address; that is logged for an operator.
-func (s *AgentService) pauseFailedRecheck(ctx context.Context, address db.IpAddress) {
-	if address.Status != addressStatusActive {
-		return
+// pauseFailedRecheck pauses an active address whose PTR no longer resolves back to it, before the
+// failed check is recorded: an active address must keep a PTR hostname and a check time, so the
+// report could not clear them while it stays active. It reports whether the failed check may be
+// recorded. The update can fail, for example when the pool would lose its last active address; that
+// is logged for an operator, and the address keeps its recorded check.
+func (s *AgentService) pauseFailedRecheck(ctx context.Context, address *db.IpAddress) bool {
+	if address == nil || address.Status != addressStatusActive {
+		return true
 	}
 	reason := fcrDNSRecheckPauseReason
 	_, err := s.store.UpdateIPAddressStatus(ctx, db.UpdateIPAddressStatusParams{
@@ -371,7 +390,9 @@ func (s *AgentService) pauseFailedRecheck(ctx context.Context, address db.IpAddr
 	})
 	if err != nil {
 		s.log(ctx).ErrorContext(ctx, "pause an address whose FCrDNS recheck failed", "ip_address_id", address.ID, "err", err)
+		return false
 	}
+	return true
 }
 
 // ReportConsumerName is the control plane's durable consumer of EDGE_REPORTS.
@@ -435,7 +456,8 @@ func reportFromProto(agentID uuid.UUID, report *events.EdgeAgentReport) Report {
 	for _, ip := range report.GetIps() {
 		address := ReportedIP{
 			PublicIP: ip.GetPublicIp(), BindIP: ip.GetBindIp(), PTRHostname: ip.GetPtrHostname(),
-			FCRDNSOK: ip.GetFcrdnsOk(), SentToday: ip.GetSentToday(), SentTodayDate: ip.GetSentTodayDate(),
+			FCRDNSOK: ip.GetFcrdnsOk(), FCRDNSIndeterminate: ip.GetFcrdnsIndeterminate(),
+			SentToday: ip.GetSentToday(), SentTodayDate: ip.GetSentTodayDate(),
 		}
 		if checked := ip.GetFcrdnsCheckedAtUnixMs(); checked > 0 {
 			address.FCRDNSCheckedAt = time.UnixMilli(checked).UTC()

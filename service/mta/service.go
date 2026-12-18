@@ -525,6 +525,7 @@ func (b *backend) NewSession(conn *ravenserver.Conn) (ravenserver.Session, error
 	if err != nil {
 		b.capacity.Leave()
 		recordSpanError(span, err)
+		logRateLimitError(ctx, logger, "CONNECT", err)
 		span.End()
 		return nil, smtpRateLimitSessionError(err)
 	}
@@ -750,9 +751,8 @@ func (s *session) Rcpt(to string, opts *ravenserver.RcptOptions) (resultErr erro
 	}()
 
 	if err := s.applyRateLimit(ctx, []rateLimitBucket{sourceRateLimitBucket(s.limitCfg, s.sourceIP(), "rcpt", 0)}); err != nil {
-		commandReason = "rate_limited"
-		recordSpanError(span, err)
-		return smtpRateLimitCommandError(err)
+		commandReason, resultErr = s.rcptRateLimitRejection(ctx, span, "rate_limited", err)
+		return resultErr
 	}
 
 	parsedRecipient, err := mailaddr.ParseEnvelope(to)

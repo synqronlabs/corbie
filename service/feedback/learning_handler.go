@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"strings"
 	"time"
@@ -38,7 +39,37 @@ var (
 	errLearningEvidenceMiss   = errors.New("learning evidence was not found")
 	errLearningNotConfigured  = errors.New("learning is not configured")
 	errLearningBadDisposition = errors.New("learning disposition must be spam or ham")
+	errLearningRspamd         = errors.New("rspamd learning failed")
 )
+
+// learningError is a learning request that failed after it was authenticated: the error, with
+// the workspace and, once matched, the evidence it was for, so the boundary that answers it can
+// log them. None of its fields carry message content.
+type learningError struct {
+	err      error
+	tenantID uuid.UUID
+	evidence *learningEvidence
+}
+
+// Error implements the error interface.
+func (f *learningError) Error() string { return f.err.Error() }
+
+// Unwrap returns the cause the response mapping matches.
+func (f *learningError) Unwrap() error { return f.err }
+
+// logAttrs are the identifiers the failure carries, as log fields.
+func (f *learningError) logAttrs() []any {
+	attrs := []any{"tenant_id", f.tenantID}
+	if f.evidence == nil {
+		return attrs
+	}
+	attrs = append(attrs, "listener_id", f.evidence.ListenerID, "evidence_event_id", f.evidence.EventID,
+		"matched_hash_kind", f.evidence.HashKind)
+	if f.evidence.TaskID != uuid.Nil() {
+		attrs = append(attrs, "task_id", f.evidence.TaskID)
+	}
+	return attrs
+}
 
 type learningAuthResult struct {
 	TenantID uuid.UUID
@@ -102,48 +133,53 @@ func (s *Service) processLearningRequest(ctx context.Context, r *http.Request, d
 	hash := sha256.Sum256(raw)
 	evidence, ok, err := s.findLearningEvidence(ctx, auth.TenantID, hash)
 	if err != nil {
-		return learningResponse{}, err
+		return learningResponse{}, &learningError{err: err, tenantID: auth.TenantID}
 	}
 	if !ok {
 		logger := telemetry.LoggerWithTrace(s.logger, ctx)
 		logger.WarnContext(ctx, "tenant learning evidence not found", "tenant_id", auth.TenantID, "hash_sha256", hex.EncodeToString(hash[:]))
 		return learningResponse{}, errLearningEvidenceMiss
 	}
+	resp, err := s.learn(ctx, disposition, auth.TenantID, raw, evidence)
+	if err != nil {
+		return learningResponse{}, &learningError{err: err, tenantID: auth.TenantID, evidence: &evidence}
+	}
+	return resp, nil
+}
+
+// learn records the audit row for matched evidence and trains Rspamd on raw, once per audit row.
+func (s *Service) learn(ctx context.Context, disposition LearningDisposition, tenantID uuid.UUID, raw []byte, evidence learningEvidence) (learningResponse, error) {
+	resp := learningResponse{
+		Disposition:     disposition,
+		TenantID:        tenantID,
+		ListenerID:      evidence.ListenerID,
+		MatchedHashKind: evidence.HashKind,
+	}
 	auditRow, err := s.insertLearningAudit(ctx, disposition, evidence)
 	if err != nil {
 		return learningResponse{}, err
 	}
 	if auditRow.Status == "learned" {
-		return learningResponse{
-			Disposition:     disposition,
-			TenantID:        auth.TenantID,
-			ListenerID:      evidence.ListenerID,
-			MatchedHashKind: evidence.HashKind,
-		}, nil
+		return resp, nil
 	}
 	if s.learner == nil {
 		s.markLearningAuditFailed(ctx, auditRow.EventID, errLearningNotConfigured)
 		return learningResponse{}, errLearningNotConfigured
 	}
 	if err := s.learner.Learn(ctx, LearningInput{
-		TenantID:    auth.TenantID,
+		TenantID:    tenantID,
 		ListenerID:  evidence.ListenerID,
 		Disposition: disposition,
 		RawMIME:     raw,
 	}); err != nil {
 		s.markLearningAuditFailed(ctx, auditRow.EventID, err)
-		return learningResponse{}, fmt.Errorf("rspamd learning failed: %w", err)
+		return learningResponse{}, fmt.Errorf("%w: %w", errLearningRspamd, err)
 	}
 	if err := s.markLearningAuditLearned(ctx, auditRow.EventID); err != nil {
 		return learningResponse{}, err
 	}
 	s.publishLearningLedger(ctx, disposition, evidence)
-	return learningResponse{
-		Disposition:     disposition,
-		TenantID:        auth.TenantID,
-		ListenerID:      evidence.ListenerID,
-		MatchedHashKind: evidence.HashKind,
-	}, nil
+	return resp, nil
 }
 
 func (s *Service) acquireLearningRequest() (func(), error) {
@@ -368,13 +404,26 @@ func (s *Service) writeLearningError(w http.ResponseWriter, r *http.Request, err
 	case errors.Is(err, errLearningEvidenceMiss):
 		writeErrorWithTraceID(w, r, http.StatusNotFound, "message evidence not found")
 	case errors.Is(err, errLearningNotConfigured):
+		s.logLearningFailure(r.Context(), slog.LevelWarn, "tenant learning is not configured", err)
 		writeError(w, http.StatusServiceUnavailable, "learning is not configured")
-	case strings.Contains(err.Error(), "rspamd learning failed"):
+	case errors.Is(err, errLearningRspamd):
+		s.logLearningFailure(r.Context(), slog.LevelError, "tenant learning failed in rspamd", err)
 		writeError(w, http.StatusBadGateway, "rspamd learning failed")
 	default:
-		s.logger.Warn("tenant learning failed", "err", err)
+		s.logLearningFailure(r.Context(), slog.LevelError, "tenant learning failed", err)
 		writeError(w, http.StatusInternalServerError, "tenant learning failed")
 	}
+}
+
+// logLearningFailure logs a learning request the service could not complete, with the request's
+// trace and the workspace and evidence the request was for, when they are known.
+func (s *Service) logLearningFailure(ctx context.Context, level slog.Level, msg string, err error) {
+	attrs := []any{"err", err}
+	var failure *learningError
+	if errors.As(err, &failure) {
+		attrs = append(attrs, failure.logAttrs()...)
+	}
+	telemetry.LoggerWithTrace(s.logger, ctx).Log(ctx, level, msg, attrs...)
 }
 
 // recordLearningRequest counts one learning attempt by terminal outcome. An
