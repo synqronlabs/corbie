@@ -12,6 +12,7 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"strings"
 	"time"
 
 	"uuid"
@@ -93,9 +94,12 @@ type Sender struct {
 // DeliveryObservation is one finished task: its result, how long it took, and how long it waited
 // in the queue. An observer records it as metrics and spans; the sender itself is transport-only.
 type DeliveryObservation struct {
-	PoolID     string
-	TaskID     string
-	Attempt    uint32
+	PoolID  string
+	TaskID  string
+	Attempt uint32
+	// Outcome is the task's outcome, such as "delivered" or "suppressed". It differs from
+	// Result.Status when no attempt was made: a suppressed task has no transport status.
+	Outcome    string
 	Result     DeliveryResult
 	Duration   time.Duration
 	QueueAge   time.Duration
@@ -161,6 +165,11 @@ type verdict struct {
 	feedbackCount uint64
 	delay         time.Duration
 	attempted     bool
+}
+
+// deliveryOutcome names a task outcome for telemetry: DELIVERY_RESULT_SUPPRESSED is "suppressed".
+func deliveryOutcome(result events.DeliveryResult) string {
+	return strings.ToLower(strings.TrimPrefix(result.String(), "DELIVERY_RESULT_"))
 }
 
 func terminal(result events.DeliveryResult, delivery DeliveryResult) verdict {
@@ -398,7 +407,7 @@ func (d *Sender) finish(ctx context.Context, r *run, v verdict) {
 	if d.observer != nil {
 		d.observer.ObserveDelivery(ctx, DeliveryObservation{
 			PoolID: r.poolID, TaskID: r.task.GetMetadata().GetTaskId(), Attempt: r.attempt,
-			Result: v.delivery, Duration: now.Sub(r.startedAt), QueueAge: taskQueueAge(r.task, now), RetryDelay: v.delay,
+			Outcome: deliveryOutcome(v.result), Result: v.delivery, Duration: now.Sub(r.startedAt), QueueAge: taskQueueAge(r.task, now), RetryDelay: v.delay,
 		})
 	}
 	attempt := Attempt{Task: r.task, Number: r.attempt, OccurredAt: d.now().UTC(), AgentID: d.cfg.AgentID,

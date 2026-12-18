@@ -5,6 +5,7 @@ package submission
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"errors"
 	"log/slog"
@@ -210,7 +211,7 @@ func TestSourceAdmissionConnectionReleasesReservationOnce(t *testing.T) {
 	reservation := &countingReservation{}
 	serverSide, clientSide := net.Pipe()
 	defer func() { _ = clientSide.Close() }()
-	conn := newSourceAdmissionConn(serverSide, reservation, 0, nil)
+	conn := newSourceAdmissionConn(serverSide, reservation, 0, "192.0.2.1", nil)
 
 	require.NoError(t, conn.Close())
 	require.NoError(t, conn.Close())
@@ -250,3 +251,103 @@ func (r *countingReservation) Release(context.Context) error {
 	r.releases++
 	return nil
 }
+
+type failingAuthLocks struct{ err error }
+
+func (l failingAuthLocks) IsLocked(context.Context, string) (bool, error)  { return false, l.err }
+func (failingAuthLocks) Lock(context.Context, string, time.Duration) error { return nil }
+func (failingAuthLocks) Ping(context.Context) error                        { return nil }
+func (failingAuthLocks) Close()                                            {}
+
+type failingSourceLimiter struct{ err error }
+
+func (l failingSourceLimiter) Reserve(context.Context, []ratelimit.Bucket) (ratelimit.Reservation, error) {
+	return nil, l.err
+}
+func (failingSourceLimiter) Ping(context.Context) error { return nil }
+func (failingSourceLimiter) Close()                     {}
+
+func TestSourceAdmissionListenerKeepsABackendFailureApartFromALimit(t *testing.T) {
+	outage := errors.New("valkey: connection refused")
+	tests := []struct {
+		name     string
+		controls *sourceAbuseControls
+		reason   string
+		level    string
+		cause    string
+	}{
+		{
+			name:     "lock check fails",
+			controls: &sourceAbuseControls{authLocks: failingAuthLocks{err: outage}},
+			reason:   "source_abuse_backend_error", level: "ERROR", cause: outage.Error(),
+		},
+		{
+			name:     "session reservation fails",
+			controls: &sourceAbuseControls{limiter: failingSourceLimiter{err: outage}},
+			reason:   "source_abuse_backend_error", level: "ERROR", cause: outage.Error(),
+		},
+		{
+			name:     "source over its rate",
+			controls: &sourceAbuseControls{limiter: failingSourceLimiter{err: &ratelimit.Error{Bucket: "session"}}},
+			reason:   "source_rate_limited", level: "WARN",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var logs bytes.Buffer
+			response := admitOneConnection(t, tt.controls, slog.New(slog.NewJSONHandler(&logs, nil)))
+
+			assert.Equal(t, "421 4.7.0 service temporarily unavailable\r\n", response)
+			out := logs.String()
+			assert.Contains(t, out, `"level":"`+tt.level+`"`)
+			assert.Contains(t, out, `"reason":"`+tt.reason+`"`)
+			assert.Contains(t, out, `"remote_ip":"127.0.0.1"`)
+			if tt.cause != "" {
+				assert.Contains(t, out, tt.cause)
+			} else {
+				assert.NotContains(t, out, `"err"`)
+			}
+		})
+	}
+}
+
+// admitOneConnection dials a listener guarded by controls and returns the line it answers with.
+func admitOneConnection(t *testing.T, controls *sourceAbuseControls, logger *slog.Logger) string {
+	t.Helper()
+	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	admission := &sourceAdmissionListener{Listener: listener, ctx: context.Background(), controls: controls, logger: logger}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		if conn, err := admission.Accept(); err == nil {
+			_ = conn.Close()
+		}
+	}()
+	client, err := (&net.Dialer{}).DialContext(t.Context(), "tcp", listener.Addr().String())
+	require.NoError(t, err)
+	defer func() { _ = client.Close() }()
+	response, err := bufio.NewReader(client).ReadString('\n')
+	require.NoError(t, err)
+	_ = listener.Close()
+	<-done
+	return response
+}
+
+func TestSourceAdmissionConnectionLogsReleaseFailureWithItsSource(t *testing.T) {
+	var logs bytes.Buffer
+	serverSide, clientSide := net.Pipe()
+	defer func() { _ = clientSide.Close() }()
+	reservation := &failingReleaseReservation{err: errors.New("valkey: timeout")}
+	conn := newSourceAdmissionConn(serverSide, reservation, 0, "192.0.2.1", slog.New(slog.NewJSONHandler(&logs, nil)))
+
+	require.NoError(t, conn.Close())
+
+	assert.Contains(t, logs.String(), `"remote_ip":"192.0.2.1"`)
+	assert.Contains(t, logs.String(), "valkey: timeout")
+}
+
+type failingReleaseReservation struct{ err error }
+
+func (r *failingReleaseReservation) Renew(context.Context) error   { return nil }
+func (r *failingReleaseReservation) Release(context.Context) error { return r.err }

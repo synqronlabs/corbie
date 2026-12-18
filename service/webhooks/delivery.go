@@ -6,9 +6,9 @@ package webhooks
 import (
 	"bytes"
 	"context"
-	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -44,12 +44,18 @@ type event struct {
 	body       []byte
 }
 
-// result is the outcome of one attempt: delivered, or when to try again and why not.
+// result is the outcome of one attempt: delivered, or when to try again and why not. reason is
+// short and stable (it labels metrics); cause is the underlying error for the operator log, with
+// the endpoint URL redacted and its length bounded, or empty.
 type result struct {
 	delivered  bool
 	status     int
 	retryAfter time.Duration
 	reason     string
+	cause      string
+	// local marks a failure on Corbie's side, before the receiver was reached: the span records
+	// it as an error. A receiver's refusal or an unreachable receiver is an attribute only.
+	local bool
 }
 
 // retryDelay is the delay before redelivering an event that has been attempted attempts times.
@@ -70,59 +76,81 @@ func post(ctx context.Context, client *http.Client, target endpoint, ev event, n
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, target.url, bytes.NewReader(ev.body))
 	if err != nil {
-		return result{reason: "invalid endpoint url"}
+		return result{reason: "invalid endpoint url", cause: httpcall.RedactError(err, nil), local: true}
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("User-Agent", userAgent)
 	req.Header.Set(EventHeader, ev.kind)
 	req.Header.Set(httpcall.ListenerHeader, ev.listenerID)
-	if err := authenticate(req, target, ev, now); err != nil {
-		return result{reason: err.Error()}
+	if reason, err := authenticate(req, target, ev, now); err != nil {
+		return result{reason: reason, cause: httpcall.RedactError(err, req.URL), local: true}
 	}
 	resp, err := client.Do(req)
 	if err != nil {
+		reason := "transport error"
 		if ctx.Err() != nil {
-			return result{reason: "timeout"}
+			reason = "timeout"
 		}
-		return result{reason: "transport error"}
+		return result{reason: reason, cause: httpcall.RedactError(err, req.URL)}
 	}
 	defer func() { _ = resp.Body.Close() }()
-	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, maxResponseBytes))
+	_, readErr := io.Copy(io.Discard, io.LimitReader(resp.Body, maxResponseBytes))
 	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+		// The receiver accepted the event; a response it did not finish sending changes nothing.
 		return result{delivered: true, status: resp.StatusCode}
 	}
-	return result{status: resp.StatusCode, retryAfter: parseRetryAfter(resp.Header.Get("Retry-After"), now), reason: "status " + strconv.Itoa(resp.StatusCode)}
+	return refused(resp, readErr, req.URL, now)
+}
+
+// refused is the result of a non-2xx response. The cause notes a response body that could not be
+// read and a Retry-After that could not be parsed, without the header's value.
+func refused(resp *http.Response, readErr error, target *url.URL, now time.Time) result {
+	res := result{status: resp.StatusCode, reason: "status " + strconv.Itoa(resp.StatusCode)}
+	var causes []string
+	if readErr != nil {
+		causes = append(causes, "read response body: "+httpcall.RedactError(readErr, target))
+	}
+	retryAfter, ok := parseRetryAfter(resp.Header.Get("Retry-After"), now)
+	if !ok {
+		causes = append(causes, "Retry-After is neither seconds nor an HTTP date; using the retry schedule")
+	}
+	res.retryAfter = retryAfter
+	res.cause = strings.Join(causes, "; ")
+	return res
 }
 
 // authenticate signs the request with the endpoint's secret, or sets its stored credential in
-// place of the signature. The request ID is the event's, the same on every retry.
-func authenticate(req *http.Request, target endpoint, ev event, now time.Time) error {
+// place of the signature. The request ID is the event's, the same on every retry. On failure it
+// returns the stable reason and the cause, which names a credential header but never its value.
+func authenticate(req *http.Request, target endpoint, ev event, now time.Time) (string, error) {
 	if target.credentialHeader != "" {
 		if err := httpcall.ValidateCredentialHeader(target.credentialHeader, target.credentialValue); err != nil {
-			return fmt.Errorf("endpoint credential is invalid")
+			return "endpoint credential is invalid", err
 		}
 		req.Header.Set(httpcall.RequestIDHeader, ev.id)
 		req.Header.Set(target.credentialHeader, target.credentialValue)
-		return nil
+		return "", nil
 	}
 	if err := httpcall.Sign(req, ev.body, ev.id, target.signingKID, target.secret, now); err != nil {
-		return fmt.Errorf("request could not be signed")
+		return "request could not be signed", err
 	}
-	return nil
+	return "", nil
 }
 
 // parseRetryAfter reads a Retry-After in seconds or as an HTTP date, capped at maxRetryAfter. It
-// returns zero when there is none.
-func parseRetryAfter(value string, now time.Time) time.Duration {
+// returns zero when there is none, and zero and false when value is neither form.
+func parseRetryAfter(value string, now time.Time) (time.Duration, bool) {
 	value = strings.TrimSpace(value)
 	if value == "" {
-		return 0
+		return 0, true
 	}
 	var delay time.Duration
 	if seconds, err := strconv.Atoi(value); err == nil {
 		delay = time.Duration(seconds) * time.Second
 	} else if at, err := http.ParseTime(value); err == nil {
 		delay = at.Sub(now)
+	} else {
+		return 0, false
 	}
-	return min(max(delay, 0), maxRetryAfter)
+	return min(max(delay, 0), maxRetryAfter), true
 }

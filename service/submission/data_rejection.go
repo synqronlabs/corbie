@@ -31,7 +31,11 @@ type dataRejection struct {
 func (s *session) rejectDataMessage(ctx context.Context, span trace.Span, rejection dataRejection) error {
 	includeSupportRef := submissionFailureNeedsSupportReference(rejection.reason)
 	logCause := submissionRejectionLogCause(rejection.reason, rejection.cause)
-	recordSpanError(span, rejection.cause)
+	if rejection.cause != nil {
+		// The cause can quote the From address, which a span must not carry; the reason is a
+		// fixed label and the full cause stays in the log.
+		recordSpanError(span, errors.New("message rejected: "+rejection.reason))
+	}
 	if span != nil {
 		attrs := []attribute.KeyValue{
 			attribute.String("corbie.smtp.message_outcome", "rejected"),
