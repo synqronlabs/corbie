@@ -223,19 +223,32 @@ func (s *Service) Start(ctx context.Context) (jetstream.ConsumeContext, error) {
 func (s *Service) handleMessage(ctx context.Context, msg jetstream.Msg) {
 	processingStartedAt := time.Now()
 	processingOutcome := "invalid"
-	defer func() {
-		s.metrics.recordProcessing(ctx, processingOutcome, time.Since(processingStartedAt))
-	}()
+	// Without its own tracer the outcome goes on the consumer span, which its owner ends.
+	span := trace.SpanFromContext(ctx)
 	if s.tracer != nil {
-		var span trace.Span
 		ctx, span = s.tracer.Start(ctx, "s3.egress.handle_message")
 		defer span.End()
 	}
+	defer func() {
+		s.metrics.recordProcessing(ctx, processingOutcome, time.Since(processingStartedAt))
+		recordArchiveOutcome(span, processingOutcome)
+	}()
 	d, ok := s.receive(ctx, msg)
 	if !ok {
 		return
 	}
 	processingOutcome = s.process(ctx, d)
+}
+
+// recordArchiveOutcome records a delivery's outcome on its span. Failed and invalid
+// deliveries are errors; a deferral is a normal retry, and expiry and tenant holds are decisions.
+// The recorded error is a fixed phrase: the cause can name a bucket, object key, or storage
+// credential, so it stays in the log line that shares this span's trace ID.
+func recordArchiveOutcome(span trace.Span, outcome string) {
+	span.SetAttributes(attribute.String("corbie.archive.outcome", outcome))
+	if outcome == "failed" || outcome == "invalid" {
+		telemetry.RecordSpanError(span, errors.New("s3 egress "+outcome))
+	}
 }
 
 // received is one delivery of an S3 egress task: the message, its decoded task, which delivery of

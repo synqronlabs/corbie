@@ -78,9 +78,13 @@ func (o *Observer) ObserveDelivery(ctx context.Context, observation smtp.Deliver
 	if o == nil {
 		return
 	}
+	outcome := observation.Outcome
+	if outcome == "" {
+		outcome = string(observation.Result.Status)
+	}
 	attrs := []attribute.KeyValue{
 		attribute.String("corbie.edge.pool_id", observation.PoolID),
-		attribute.String("corbie.edge.outcome", string(observation.Result.Status)),
+		attribute.String("corbie.edge.outcome", outcome),
 		attribute.String("corbie.edge.reason", string(observation.Result.Reason)),
 		attribute.Int("corbie.edge.attempt", int(observation.Attempt)),
 	}
@@ -94,7 +98,12 @@ func (o *Observer) ObserveDelivery(ctx context.Context, observation smtp.Deliver
 			attribute.String("corbie.edge.reason", string(observation.Result.Reason))))
 	}
 	span := trace.SpanFromContext(ctx)
-	span.SetAttributes(attribute.String("corbie.edge.task_id", observation.TaskID))
+	span.SetAttributes(
+		attribute.String("corbie.edge.task_id", observation.TaskID),
+		attribute.String("corbie.edge.outcome", outcome),
+		attribute.String("corbie.edge.reason", string(observation.Result.Reason)),
+		attribute.Int("corbie.edge.attempt", int(observation.Attempt)),
+	)
 	for _, attempt := range observation.Result.Attempts {
 		span.AddEvent("delivery.attempt", trace.WithAttributes(
 			attribute.String("server.address", attempt.Host),

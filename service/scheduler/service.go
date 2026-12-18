@@ -431,7 +431,7 @@ func (s *Service) runDriverScan(ctx context.Context, driver workflowDriver) erro
 	outcome := "success"
 	if err != nil {
 		outcome = "failed"
-		span.RecordError(err)
+		telemetry.RecordSpanError(span, err)
 		if !errors.Is(err, context.Canceled) {
 			telemetry.LoggerWithTrace(s.logger, ctx).ErrorContext(ctx, "reconcile scan failed", slog.String("driver", driver.Name()), slog.String("err", err.Error()))
 		}
@@ -543,7 +543,7 @@ func (s *Service) processStartedWorkflowJob(ctx context.Context, job db.Workflow
 	if !ok {
 		outcome = "unsupported"
 		err := fmt.Errorf("unsupported job type %q", job.JobType)
-		span.RecordError(err)
+		telemetry.RecordSpanError(span, err)
 		if failErr := s.failWorkflowJob(ctx, job, err); failErr != nil {
 			logger.ErrorContext(ctx, "failed to mark unsupported workflow job as failed", "err", failErr)
 		}
@@ -552,7 +552,7 @@ func (s *Service) processStartedWorkflowJob(ctx context.Context, job db.Workflow
 
 	if err := driver.ProcessJob(ctx, job); err != nil {
 		outcome = "failed"
-		span.RecordError(err)
+		telemetry.RecordSpanError(span, err)
 		if failErr := s.failWorkflowJob(ctx, job, err); failErr != nil {
 			logger.ErrorContext(ctx, "failed to mark workflow job as failed", "driver", driver.Name(), "err", failErr)
 		}
@@ -562,7 +562,7 @@ func (s *Service) processStartedWorkflowJob(ctx context.Context, job db.Workflow
 
 	if _, err := s.queries.CompleteWorkflowJob(ctx, db.CompleteWorkflowJobParams{ID: job.ID, AttemptCount: job.AttemptCount}); err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		outcome = "completion_failed"
-		span.RecordError(err)
+		telemetry.RecordSpanError(span, err)
 		logger.ErrorContext(ctx, "failed to complete workflow job", "driver", driver.Name(), "err", err)
 	}
 }

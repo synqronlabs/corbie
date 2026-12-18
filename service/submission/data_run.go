@@ -74,7 +74,7 @@ func (s *session) newSubmissionRun(headerBytes int64) (*submissionRun, context.C
 	s.dataSuccessResponse = ""
 	ctx, span := s.startSpan(
 		"smtp.submission.data",
-		attribute.String("corbie.smtp.mail_from", s.from),
+		attribute.String("corbie.smtp.mail_from_domain", telemetry.MailboxDomain(s.from)),
 		attribute.Int("corbie.smtp.recipient_count", len(s.to)),
 		attribute.Int64("corbie.smtp.header_bytes", headerBytes),
 		attribute.String("corbie.smtp.transaction_ref", transactionRef),

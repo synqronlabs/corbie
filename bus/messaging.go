@@ -256,7 +256,7 @@ func subscribeHandler[T proto.Message](
 			return
 		}
 		if err := handler(ctx, msg); err != nil {
-			trace.SpanFromContext(ctx).RecordError(err)
+			telemetry.RecordSpanError(trace.SpanFromContext(ctx), err)
 			fields := []any{
 				"nats_stream", durable.Stream,
 				"nats_consumer", durable.Consumer,
