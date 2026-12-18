@@ -10,6 +10,8 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"strconv"
+	"sync/atomic"
 	"time"
 
 	"uuid"
@@ -22,6 +24,7 @@ import (
 	"corbie.sh/config"
 	"corbie.sh/httpguard"
 	db "corbie.sh/store/postgres/gen"
+	"corbie.sh/telemetry"
 )
 
 const (
@@ -64,6 +67,8 @@ type Service struct {
 	now       func() time.Time
 	// workers are the running deliveries by subscription. Only Run touches it.
 	workers map[uuid.UUID]*worker
+	// openBreakers counts subscriptions paused by their breaker.
+	openBreakers *atomic.Int64
 }
 
 // New checks the dependencies and returns the Service.
@@ -78,7 +83,8 @@ func New(opts Options) (*Service, error) {
 	case opts.Consumers == nil:
 		return nil, errors.New("webhooks: consumers are required")
 	}
-	m, err := newMetrics(otel.Meter(instrumentationName))
+	openBreakers := &atomic.Int64{}
+	m, err := newMetrics(otel.Meter(instrumentationName), openBreakers)
 	if err != nil {
 		return nil, err
 	}
@@ -88,7 +94,7 @@ func New(opts Options) (*Service, error) {
 	}
 	return &Service{
 		logger: opts.Logger, store: opts.Store, js: opts.Consumers, endpoints: newEndpoints(opts.Secrets),
-		http: client, metrics: m, now: time.Now, workers: make(map[uuid.UUID]*worker),
+		http: client, metrics: m, now: time.Now, workers: make(map[uuid.UUID]*worker), openBreakers: openBreakers,
 	}, nil
 }
 
@@ -161,6 +167,7 @@ func (s *Service) reconcile(ctx context.Context) error {
 func (s *Service) start(ctx context.Context, row db.ListWebhookSubscriptionTargetsRow) {
 	workerCtx, cancel := context.WithCancel(ctx)
 	w := &worker{svc: s, subscriptionID: row.SubscriptionID, listenerID: row.ListenerID, cancel: cancel, done: make(chan struct{})}
+	w.breaker.open = s.openBreakers
 	w.sub.Store(&row)
 	s.workers[row.SubscriptionID] = w
 	go w.run(workerCtx)
@@ -169,6 +176,7 @@ func (s *Service) start(ctx context.Context, row db.ListWebhookSubscriptionTarge
 func (w *worker) stop() {
 	w.cancel()
 	<-w.done
+	w.breaker.release()
 }
 
 func (s *Service) stopAll() {
@@ -178,18 +186,49 @@ func (s *Service) stopAll() {
 	}
 }
 
-// metrics counts delivery attempts by event kind and outcome.
+// metrics counts delivery attempts by event kind, outcome, and the endpoint's status class, times
+// the requests, and reports how many subscriptions are paused by their breaker.
 type metrics struct {
 	attempts metric.Int64Counter
+	duration metric.Float64Histogram
 }
 
-func newMetrics(meter metric.Meter) (metrics, error) {
+func newMetrics(meter metric.Meter, openBreakers *atomic.Int64) (metrics, error) {
 	attempts, err := meter.Int64Counter("corbie.webhooks.delivery_attempts",
-		metric.WithDescription("Notification webhook delivery attempts by event kind and outcome."))
+		metric.WithDescription("Notification webhook delivery attempts by event kind, outcome, and status class."))
 	if err != nil {
 		return metrics{}, fmt.Errorf("webhooks: delivery attempts counter: %w", err)
 	}
-	return metrics{attempts: attempts}, nil
+	duration, err := meter.Float64Histogram("corbie.webhooks.request_duration",
+		metric.WithDescription("Time for a webhook endpoint to answer a delivery."), metric.WithUnit("s"), telemetry.FastDuration())
+	if err != nil {
+		return metrics{}, fmt.Errorf("webhooks: request duration histogram: %w", err)
+	}
+	_, err = meter.Int64ObservableGauge("corbie.webhooks.paused_subscriptions",
+		metric.WithDescription("Subscriptions whose endpoint kept failing and whose deliveries are paused."),
+		metric.WithInt64Callback(func(_ context.Context, o metric.Int64Observer) error {
+			o.Observe(openBreakers.Load())
+			return nil
+		}))
+	if err != nil {
+		return metrics{}, fmt.Errorf("webhooks: paused subscriptions gauge: %w", err)
+	}
+	return metrics{attempts: attempts, duration: duration}, nil
+}
+
+// statusClass is the endpoint's answer as a bounded label: 2xx to 5xx, or none when it did not
+// answer.
+func statusClass(res result) string {
+	if res.status < 100 || res.status > 599 {
+		return "none"
+	}
+	return strconv.Itoa(res.status/100) + "xx"
+}
+
+func (m metrics) recordDuration(ctx context.Context, kind string, res result, d time.Duration) {
+	if m.duration != nil {
+		m.duration.Record(ctx, d.Seconds(), metric.WithAttributes(attribute.String("event", kind), attribute.String("status_class", statusClass(res))))
+	}
 }
 
 func (m metrics) record(ctx context.Context, kind string, res result) {
@@ -197,5 +236,6 @@ func (m metrics) record(ctx context.Context, kind string, res result) {
 	if res.delivered {
 		outcome = "delivered"
 	}
-	m.attempts.Add(ctx, 1, metric.WithAttributes(attribute.String("event", kind), attribute.String("outcome", outcome)))
+	m.attempts.Add(ctx, 1, metric.WithAttributes(attribute.String("event", kind), attribute.String("outcome", outcome),
+		attribute.String("status_class", statusClass(res))))
 }

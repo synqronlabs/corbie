@@ -272,6 +272,10 @@ func (c *countingInboundRouteResolver) RetryGeneratedTaskOutbox(_ context.Contex
 	return 1, nil
 }
 
+func (c *countingInboundRouteResolver) GeneratedTaskOutboxBacklog(context.Context, string) (db.GeneratedTaskOutboxBacklogRow, error) {
+	return db.GeneratedTaskOutboxBacklogRow{}, nil
+}
+
 func (c *countingInboundRouteResolver) DeleteFinishedGeneratedTaskOutbox(_ context.Context, _ db.DeleteFinishedGeneratedTaskOutboxParams) (int64, error) {
 	return 0, nil
 }

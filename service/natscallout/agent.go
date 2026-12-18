@@ -189,13 +189,17 @@ func NewAgentHandler(store AgentStore, issuer, xkey nkeys.KeyPair, config AgentH
 // Handle processes one authorization request, with the client-tier handler's two failure modes: a
 // refused agent gets a signed error response and a nil error, and an infrastructure failure an
 // error and no response, which the server treats as a refusal when the callout times out.
-func (h *AgentHandler) Handle(ctx context.Context, requestPayload []byte, serverXKey string) ([]byte, error) {
+func (h *AgentHandler) Handle(ctx context.Context, requestPayload []byte, serverXKey string) (_ []byte, err error) {
+	result := admitted
+	ctx, done := startDecision(ctx, "hub")
+	defer func() { done(&result, err) }()
 	request, subject, err := h.envelope.decode(requestPayload, serverXKey)
 	if err != nil {
 		return nil, err
 	}
 	grant, err := verifyAgent(ctx, h.store, request.ConnectOptions, request.ClientInformation.Nonce)
 	if errors.Is(err, ErrUnknownAgent) {
+		result = refusedFor(err)
 		response, encodeErr := errorResponse(h.issuer, request, subject, refusalReason, h.now())
 		if encodeErr != nil {
 			return nil, encodeErr

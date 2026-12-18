@@ -257,6 +257,12 @@ func (c *cachedInboundRouteResolver) RetryGeneratedTaskOutbox(ctx context.Contex
 	return c.queries.RetryGeneratedTaskOutbox(ctx, arg)
 }
 
+// GeneratedTaskOutboxBacklog reports the owner's undispatched generated tasks, for the outbox's
+// backlog gauges.
+func (c *cachedInboundRouteResolver) GeneratedTaskOutboxBacklog(ctx context.Context, ownerService string) (db.GeneratedTaskOutboxBacklogRow, error) {
+	return c.queries.GeneratedTaskOutboxBacklog(ctx, ownerService)
+}
+
 // DeleteFinishedGeneratedTaskOutbox deletes the specified finished generated task outbox after verifying tenant ownership.
 func (c *cachedInboundRouteResolver) DeleteFinishedGeneratedTaskOutbox(ctx context.Context, arg db.DeleteFinishedGeneratedTaskOutboxParams) (int64, error) {
 	return c.queries.DeleteFinishedGeneratedTaskOutbox(ctx, arg)

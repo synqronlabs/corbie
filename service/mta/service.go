@@ -78,6 +78,7 @@ type inboundRouteResolver interface {
 	CompleteGeneratedTaskOutbox(ctx context.Context, arg db.CompleteGeneratedTaskOutboxParams) (int64, error)
 	RetryGeneratedTaskOutbox(ctx context.Context, arg db.RetryGeneratedTaskOutboxParams) (int64, error)
 	DeleteFinishedGeneratedTaskOutbox(ctx context.Context, arg db.DeleteFinishedGeneratedTaskOutboxParams) (int64, error)
+	GeneratedTaskOutboxBacklog(ctx context.Context, ownerService string) (db.GeneratedTaskOutboxBacklogRow, error)
 	GetTenantFeature(ctx context.Context, arg db.GetTenantFeatureParams) (bool, error)
 }
 

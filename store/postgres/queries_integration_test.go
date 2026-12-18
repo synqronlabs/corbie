@@ -288,3 +288,37 @@ func TestIntegrationListSuppressedRecipientsReturnsOnlyTheCallersTenantAndGlobal
 	assert.ElementsMatch(t, []string{"tenant@example.net", "global@example.net"},
 		[]string{rows[0].CanonicalEmailAddress, rows[1].CanonicalEmailAddress})
 }
+
+func TestIntegrationGeneratedTaskOutboxBacklogCountsUndispatchedRows(t *testing.T) {
+	ctx := t.Context()
+	pool := testutil.NewPostgresPool(t)
+	q := db.New(pool)
+	tenant, err := q.CreateTenant(ctx, "outbox")
+	require.NoError(t, err)
+	var listenerID uuid.UUID
+	require.NoError(t, pool.QueryRow(ctx,
+		`INSERT INTO listeners (tenant_id, listener_type, stream_type, display_name) VALUES ($1, 'mta', 'transactional', 'Inbound') RETURNING id`,
+		tenant.ID).Scan(&listenerID))
+	insert := func(owner, status string, age time.Duration) {
+		t.Helper()
+		_, err := pool.Exec(ctx, `INSERT INTO smtp_generated_task_outbox
+			(id, owner_service, kind, dedupe_key, task_id, source_task_id, tenant_id, listener_id, subject, task_payload, status, created_at)
+			VALUES ($1, $2, 'srs_return', $3, $4, $5, $6, $7, 'smtp.egress', '\x00', $8, CURRENT_TIMESTAMP - $9::interval)`,
+			uuid.New(), owner, uuid.New().String(), uuid.New(), uuid.New(), tenant.ID, listenerID, status, age.String())
+		require.NoError(t, err)
+	}
+	insert("smtp-mta", "pending", time.Hour)
+	insert("smtp-mta", "publishing", time.Minute)
+	insert("smtp-mta", "published", 48*time.Hour)
+	insert("smtp-egress", "pending", 72*time.Hour)
+
+	backlog, err := q.GeneratedTaskOutboxBacklog(ctx, "smtp-mta")
+	require.NoError(t, err)
+	assert.EqualValues(t, 2, backlog.Pending, "pending and publishing, not published or another owner's")
+	assert.InDelta(t, time.Hour.Seconds(), backlog.OldestAgeSeconds, 60)
+
+	empty, err := q.GeneratedTaskOutboxBacklog(ctx, "nobody")
+	require.NoError(t, err)
+	assert.Zero(t, empty.Pending)
+	assert.Zero(t, empty.OldestAgeSeconds)
+}

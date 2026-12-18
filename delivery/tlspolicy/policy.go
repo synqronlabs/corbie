@@ -26,6 +26,8 @@ import (
 	"time"
 
 	"github.com/miekg/dns"
+	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
+	"go.opentelemetry.io/otel/propagation"
 
 	"corbie.sh/httpguard"
 	"corbie.sh/telemetry"
@@ -178,25 +180,37 @@ const fetchTimeout = 5 * time.Second
 // never uses a proxy from the environment, and treats a redirect as a failed fetch, as RFC 8461
 // section 3.3 requires.
 func newPolicyHTTPClient(allowPrivate bool) *http.Client {
+	return policyHTTPClient(newPolicyTransport(allowPrivate))
+}
+
+// policyHTTPClient wraps transport in a client that times out, refuses redirects, and records a
+// client span for each fetch. The trace context is not sent: the policy host is a third party's.
+func policyHTTPClient(transport *http.Transport) *http.Client {
+	return &http.Client{
+		Timeout: fetchTimeout,
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+		Transport: otelhttp.NewTransport(transport,
+			otelhttp.WithPropagators(propagation.NewCompositeTextMapPropagator())),
+	}
+}
+
+// newPolicyTransport dials only public addresses unless allowPrivate and ignores proxy settings.
+func newPolicyTransport(allowPrivate bool) *http.Transport {
 	dialer := httpguard.SafeDialer{
 		Context:      "mta-sts policy",
 		AllowPrivate: allowPrivate,
 		Resolver:     net.DefaultResolver,
 		Dialer:       net.Dialer{Timeout: fetchTimeout},
 	}
-	return &http.Client{
-		Timeout: fetchTimeout,
-		CheckRedirect: func(*http.Request, []*http.Request) error {
-			return http.ErrUseLastResponse
-		},
-		Transport: &http.Transport{
-			Proxy:               nil,
-			DialContext:         dialer.DialContext,
-			ForceAttemptHTTP2:   true,
-			MaxIdleConns:        16,
-			IdleConnTimeout:     30 * time.Second,
-			TLSHandshakeTimeout: fetchTimeout,
-		},
+	return &http.Transport{
+		Proxy:               nil,
+		DialContext:         dialer.DialContext,
+		ForceAttemptHTTP2:   true,
+		MaxIdleConns:        16,
+		IdleConnTimeout:     30 * time.Second,
+		TLSHandshakeTimeout: fetchTimeout,
 	}
 }
 

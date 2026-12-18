@@ -77,10 +77,13 @@ func NewHandler(verifier *Verifier, issuer nkeys.KeyPair, xkey nkeys.KeyPair, co
 // answer, and the server logs the reason. An infrastructure or protocol failure
 // returns an error and no response, which fails closed because the server then
 // rejects the connection when the callout times out.
-func (h *Handler) Handle(ctx context.Context, requestPayload []byte, serverXKey string) ([]byte, error) {
+func (h *Handler) Handle(ctx context.Context, requestPayload []byte, serverXKey string) (_ []byte, err error) {
 	if h == nil || h.verifier == nil || h.issuer == nil {
 		return nil, fmt.Errorf("nats auth callout: handler is not configured")
 	}
+	result := admitted
+	ctx, done := startDecision(ctx, "client")
+	defer func() { done(&result, err) }()
 	request, subject, err := h.envelope.decode(requestPayload, serverXKey)
 	if err != nil {
 		return nil, err
@@ -95,6 +98,7 @@ func (h *Handler) Handle(ctx context.Context, requestPayload []byte, serverXKey 
 		// Admitted.
 	case errors.Is(err, ErrInvalidCredentials), errors.Is(err, ErrAmbiguousCredentials),
 		errors.Is(err, ErrNotificationsDisabled), errors.Is(err, ErrCredentialLocked):
+		result = refusedFor(err)
 		response, encodeErr := errorResponse(h.issuer, request, subject, refusalReason, h.now())
 		if encodeErr != nil {
 			return nil, encodeErr
