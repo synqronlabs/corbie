@@ -20,8 +20,12 @@ release notes.
 | `OTEL_RESOURCE_ATTRIBUTES` | Anything else the backend should group by, such as cluster or region. |
 
 The edge agent runs outside the cluster and sends telemetry only when `edge.telemetry.enabled` is
-set. It sends over TLS, with optional authentication headers from a file, unless
-`edge.telemetry.insecure` is set ([Configuration](configuration.md)).
+set. It sends to `edge.telemetry.endpoint` over TLS, with optional authentication headers from a
+file, unless `edge.telemetry.insecure` is set ([Configuration](configuration.md)). Those settings
+apply only to that endpoint: when `OTEL_EXPORTER_OTLP_ENDPOINT` or a per-signal endpoint is set,
+the SDK uses it with the `OTEL_EXPORTER_OTLP_*` TLS and header settings instead. A collector that
+requires a client certificate needs that environment route, because `edge.telemetry` has no
+client certificate setting.
 
 Logs are not exported over OTLP; collect them from standard output. NATS stream and consumer
 backlog come from the NATS server's own exporter, not from Corbie.

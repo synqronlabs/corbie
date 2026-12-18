@@ -265,12 +265,45 @@ func readHeadersFile(path string) (map[string]string, error) {
 		}
 		name, value, ok := strings.Cut(line, ":")
 		name, value = strings.ToLower(strings.TrimSpace(name)), strings.TrimSpace(value)
-		if !ok || name == "" || value == "" || strings.ContainsAny(name, " \t") {
+		if !ok || !validMetadataName(name) || !validMetadataValue(name, value) {
 			return nil, fmt.Errorf("%s line %d is not a \"Name: value\" header", key, number+1)
 		}
 		headers[name] = value
 	}
 	return headers, nil
+}
+
+const metadataNameChars = "abcdefghijklmnopqrstuvwxyz0123456789-_."
+
+// validMetadataName reports whether name is a gRPC metadata key: lowercase letters, digits, '-',
+// '_', and '.'. The exporter silently drops any other key.
+func validMetadataName(name string) bool {
+	if name == "" {
+		return false
+	}
+	for _, c := range name {
+		if !strings.ContainsRune(metadataNameChars, c) {
+			return false
+		}
+	}
+	return true
+}
+
+// validMetadataValue reports whether value can be sent under name. A "-bin" key carries any bytes;
+// any other value must be printable ASCII, or gRPC refuses every export that carries it.
+func validMetadataValue(name, value string) bool {
+	if value == "" {
+		return false
+	}
+	if strings.HasSuffix(name, "-bin") {
+		return true
+	}
+	for i := range len(value) {
+		if value[i] < 0x20 || value[i] > 0x7e {
+			return false
+		}
+	}
+	return true
 }
 
 // serveEdge runs the agent with the probe endpoints until ctx ends, connecting again whenever the

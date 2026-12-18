@@ -201,4 +201,16 @@ func TestEdgeTelemetryHeadersFile(t *testing.T) {
 	if strings.Contains(err.Error(), "s3cret") {
 		t.Fatalf("the error repeats the credential: %v", err)
 	}
+
+	// gRPC drops a key outside its character set and refuses a value with a control character.
+	for _, line := range []string{"Authorization@: Bearer s3cret\n", "Authorization: Bearer\ts3cret\n"} {
+		write(line, 0o600)
+		if _, err := cli.ReadHeadersFile(path); err == nil || !strings.Contains(err.Error(), "line 1") || strings.Contains(err.Error(), "s3cret") {
+			t.Fatalf("header %q: %v", line, err)
+		}
+	}
+	write("Trace-Proto-Bin: \x01\x02\n", 0o600)
+	if _, err := cli.ReadHeadersFile(path); err != nil {
+		t.Fatalf("a -bin header carries any bytes: %v", err)
+	}
 }
