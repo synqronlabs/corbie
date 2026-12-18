@@ -35,6 +35,9 @@ func TestRecordArchiveOutcomeFailsOnlyFailedAndInvalidDeliveries(t *testing.T) {
 			require.Len(t, spans, 1)
 			assert.Equal(t, want, spans[0].Status().Code)
 			assert.Contains(t, spans[0].Attributes(), attribute.String("corbie.archive.outcome", outcome))
+			if want == codes.Error {
+				require.Len(t, spans[0].Events(), 1, "the failure is recorded as an exception event")
+			}
 		})
 	}
 }

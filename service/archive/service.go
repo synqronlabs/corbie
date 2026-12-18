@@ -31,7 +31,6 @@ import (
 	"github.com/nats-io/nats.go/jetstream"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
-	"go.opentelemetry.io/otel/codes"
 	otelmetric "go.opentelemetry.io/otel/metric"
 	"go.opentelemetry.io/otel/trace"
 	"golang.org/x/time/rate"
@@ -243,10 +242,12 @@ func (s *Service) handleMessage(ctx context.Context, msg jetstream.Msg) {
 
 // recordArchiveOutcome records a delivery's outcome on its span. Failed and invalid
 // deliveries are errors; a deferral is a normal retry, and expiry and tenant holds are decisions.
+// The recorded error is a fixed phrase: the cause can name a bucket, object key, or storage
+// credential, so it stays in the log line that shares this span's trace ID.
 func recordArchiveOutcome(span trace.Span, outcome string) {
 	span.SetAttributes(attribute.String("corbie.archive.outcome", outcome))
 	if outcome == "failed" || outcome == "invalid" {
-		span.SetStatus(codes.Error, "s3 egress "+outcome)
+		telemetry.RecordSpanError(span, errors.New("s3 egress "+outcome))
 	}
 }
 

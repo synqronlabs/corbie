@@ -117,6 +117,7 @@ func (w *worker) handle(ctx context.Context, msg jetstream.Msg) {
 	meta, err := msg.Metadata()
 	if err != nil {
 		// Without metadata the event cannot be identified; redeliver it rather than drop it.
+		telemetry.RecordSpanError(trace.SpanFromContext(ctx), errors.New("event metadata unavailable"))
 		w.retry(ctx, msg, retrySchedule[0], "", result{reason: "event metadata unavailable", cause: httpcall.RedactError(err, nil)})
 		return
 	}
@@ -129,7 +130,7 @@ func (w *worker) handle(ctx context.Context, msg jetstream.Msg) {
 		}
 		return
 	}
-	res := result{reason: "endpoint unavailable"}
+	res := result{reason: "endpoint unavailable", local: true}
 	target, err := w.svc.endpoints.resolve(ctx, *sub)
 	if err == nil {
 		res = post(ctx, w.svc.http, target, ev, w.svc.now())
@@ -261,5 +262,10 @@ func recordDeliverySpan(ctx context.Context, webhookID, subscriptionID, kind str
 	if !res.delivered && res.reason != "" {
 		attrs = append(attrs, attribute.String("corbie.webhooks.reason", res.reason))
 	}
-	trace.SpanFromContext(ctx).SetAttributes(attrs...)
+	span := trace.SpanFromContext(ctx)
+	span.SetAttributes(attrs...)
+	if res.local {
+		// The reason is a fixed phrase; the cause can name the endpoint, so it stays out of the span.
+		telemetry.RecordSpanError(span, errors.New(res.reason))
+	}
 }

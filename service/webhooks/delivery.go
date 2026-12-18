@@ -53,6 +53,9 @@ type result struct {
 	retryAfter time.Duration
 	reason     string
 	cause      string
+	// local marks a failure on Corbie's side, before the receiver was reached: the span records
+	// it as an error. A receiver's refusal or an unreachable receiver is an attribute only.
+	local bool
 }
 
 // retryDelay is the delay before redelivering an event that has been attempted attempts times.
@@ -73,14 +76,14 @@ func post(ctx context.Context, client *http.Client, target endpoint, ev event, n
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, target.url, bytes.NewReader(ev.body))
 	if err != nil {
-		return result{reason: "invalid endpoint url", cause: httpcall.RedactError(err, nil)}
+		return result{reason: "invalid endpoint url", cause: httpcall.RedactError(err, nil), local: true}
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("User-Agent", userAgent)
 	req.Header.Set(EventHeader, ev.kind)
 	req.Header.Set(httpcall.ListenerHeader, ev.listenerID)
 	if reason, err := authenticate(req, target, ev, now); err != nil {
-		return result{reason: reason, cause: httpcall.RedactError(err, req.URL)}
+		return result{reason: reason, cause: httpcall.RedactError(err, req.URL), local: true}
 	}
 	resp, err := client.Do(req)
 	if err != nil {
