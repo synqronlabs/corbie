@@ -469,3 +469,61 @@ func (r recordingClickHouseRow) Err() error {
 func (r recordingClickHouseRow) ScanStruct(any) error {
 	return errors.New("not implemented")
 }
+
+func TestHandleLearningRequestLogsServerFailuresWithTheirContext(t *testing.T) {
+	cases := map[string]struct {
+		learner *RspamdLearningBridge
+		status  int
+		message string
+		level   string
+		cause   string
+	}{
+		"not configured": {
+			learner: nil, status: http.StatusServiceUnavailable,
+			message: "learning is not configured", level: "WARN", cause: "learning is not configured",
+		},
+		"rspamd failed": {
+			learner: NewRspamdLearningBridge(&recordingRspamdLearner{err: errors.New("rspamd unavailable")}),
+			status:  http.StatusBadGateway, message: "rspamd learning failed", level: "ERROR", cause: "rspamd unavailable",
+		},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			tenantID, listenerID, eventID := uuid.New(), uuid.New(), uuid.New()
+			secret := "learn-secret"
+			hash, err := credentials.Hash(secret)
+			require.NoError(t, err)
+			raw := []byte("Subject: private\r\n\r\nconfidential body\r\n")
+			queries := &testLearningQueries{credentials: []db.ListenerCredential{{
+				TenantID: tenantID, Username: "crb_tx_demo", SecretHash: hash,
+			}}}
+			svc := testLearningService(t, queries, &recordingLearningEvidenceStore{
+				result: learningEvidence{
+					TenantID: tenantID, ListenerID: listenerID, HashKind: learningHashRendered,
+					EventID: eventID, MatchedHash: sha256.Sum256(raw),
+				},
+				found: true,
+			}, tc.learner)
+			var logs bytes.Buffer
+			svc.logger = slog.New(slog.NewTextHandler(&logs, nil))
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/v1/feedback/learn/spam", bytesReader(raw))
+			req.SetBasicAuth("crb_tx_demo", secret)
+			rec := httptest.NewRecorder()
+
+			svc.handleLearningRequest(rec, req, LearningDispositionSpam)
+
+			assert.Equal(t, tc.status, rec.Code)
+			var body map[string]string
+			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
+			assert.Equal(t, tc.message, body["error"], "the response stays generic")
+			out := logs.String()
+			assert.Contains(t, out, "level="+tc.level)
+			assert.Contains(t, out, tc.cause)
+			assert.Contains(t, out, "tenant_id="+tenantID.String())
+			assert.Contains(t, out, "listener_id="+listenerID.String())
+			assert.Contains(t, out, "evidence_event_id="+eventID.String())
+			assert.NotContains(t, out, "confidential body", "message content is never logged")
+			assert.NotContains(t, out, secret)
+		})
+	}
+}
