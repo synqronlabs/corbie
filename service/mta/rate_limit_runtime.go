@@ -6,13 +6,16 @@ package mta
 import (
 	"context"
 	"crypto/sha256"
+	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"time"
 
 	"uuid"
 
 	ravenserver "github.com/synqronlabs/raven/server"
+	"go.opentelemetry.io/otel/trace"
 
 	"corbie.sh/config"
 	"corbie.sh/ratelimit"
@@ -24,20 +27,78 @@ type rateLimitScope struct {
 	ListenerID uuid.UUID
 }
 
-func smtpRateLimitSessionError(error) *ravenserver.SMTPError {
+// reasonRateLimiterUnavailable is the command reason for a limiter error that is not a refusal: the
+// limiter's backend, or the policy lookup a reservation needs, failed. It stays apart from the
+// refusal reasons so an outage is not counted, or answered, as a client over its quota.
+const reasonRateLimiterUnavailable = "rate_limiter_unavailable"
+
+// rateLimitRefused reports whether err is a quota refusal rather than a limiter failure.
+func rateLimitRefused(err error) bool {
+	return errors.Is(err, errRateLimited)
+}
+
+// rateLimitReason is the command reason for a limiter error: refusedReason for a refusal,
+// otherwise reasonRateLimiterUnavailable.
+func rateLimitReason(err error, refusedReason string) string {
+	if rateLimitRefused(err) {
+		return refusedReason
+	}
+	return reasonRateLimiterUnavailable
+}
+
+// smtpRateLimitSessionError answers a new session the limiter did not admit. A refusal says the
+// service is rate limited; a limiter failure gets a generic temporary failure.
+func smtpRateLimitSessionError(err error) *ravenserver.SMTPError {
+	if rateLimitRefused(err) {
+		return &ravenserver.SMTPError{
+			Code:         421,
+			EnhancedCode: ravenserver.EnhancedCode{4, 7, 0},
+			Message:      "service temporarily rate limited",
+		}
+	}
 	return &ravenserver.SMTPError{
 		Code:         421,
-		EnhancedCode: ravenserver.EnhancedCode{4, 7, 0},
-		Message:      "service temporarily rate limited",
+		EnhancedCode: ravenserver.EnhancedCode{4, 3, 0},
+		Message:      "service temporarily unavailable",
 	}
 }
 
-func smtpRateLimitCommandError(error) *ravenserver.SMTPError {
+// smtpRateLimitCommandError answers a command the limiter did not admit, as
+// smtpRateLimitSessionError answers a session.
+func smtpRateLimitCommandError(err error) *ravenserver.SMTPError {
+	if rateLimitRefused(err) {
+		return &ravenserver.SMTPError{
+			Code:         451,
+			EnhancedCode: ravenserver.EnhancedCode{4, 7, 0},
+			Message:      "temporarily rate limited",
+		}
+	}
 	return &ravenserver.SMTPError{
 		Code:         451,
-		EnhancedCode: ravenserver.EnhancedCode{4, 7, 0},
-		Message:      "temporarily rate limited",
+		EnhancedCode: ravenserver.EnhancedCode{4, 3, 0},
+		Message:      "temporary local failure",
 	}
+}
+
+// logRateLimitError logs a limiter error where the reply is decided. logger carries the session and
+// source address. A refusal is routine and logged at debug; a limiter failure is an error, and the
+// client is told to retry later.
+func logRateLimitError(ctx context.Context, logger *slog.Logger, command string, err error) {
+	logger = telemetry.LoggerWithTrace(logger, ctx)
+	if rateLimitRefused(err) {
+		logger.Debug("smtp mta rate limit refused", "command", command, "err", err)
+		return
+	}
+	logger.Error("smtp mta rate limiter unavailable; answered with a temporary failure",
+		"command", command, "reason", reasonRateLimiterUnavailable, "err", err)
+}
+
+// rcptRateLimitRejection records and logs a limiter error at RCPT, and returns the command reason
+// and the reply. DATA leaves logging to its failure log, which carries the support reference.
+func (s *session) rcptRateLimitRejection(ctx context.Context, span trace.Span, refusedReason string, err error) (string, error) {
+	recordSpanError(span, err)
+	logRateLimitError(ctx, s.logger, "RCPT", err)
+	return rateLimitReason(err, refusedReason), smtpRateLimitCommandError(err)
 }
 
 func smtpMessageTooLargeError() *ravenserver.SMTPError {

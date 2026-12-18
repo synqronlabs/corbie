@@ -167,6 +167,13 @@ Rules:
   the window after acceptance.
 - Each pod has a scratch size limit and a session cap, and answers `421` to new sessions when either
   runs out, rather than failing a transfer midway.
+- **A backend failure is never read as a negative answer.** A reverse path with no verified,
+  sending-enabled domain gets no feedback token, but a failed domain lookup fails acceptance (`451`), so the
+  client retries instead of the message going out without its token. A feedback or SRS return
+  address whose reference lookup fails is answered `451`, not refused or routed as ordinary mail. A
+  rate limiter that cannot answer is logged as an outage (`rate_limiter_unavailable` in `mta`,
+  `source_abuse_backend_error` in `submission`) with its error, apart from a source over its quota;
+  either way the client sees only a generic temporary reply.
 - Messages Corbie generates (auto-replies, DSNs, SRS returns) take the same path: build, sign, store,
   publish.
 - Effects that are not outbound SMTP (archive, notifications) are tasks on their own streams,

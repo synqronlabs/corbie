@@ -213,33 +213,61 @@ func (l *sourceAdmissionListener) Accept() (net.Conn, error) {
 		if remoteAddr := conn.RemoteAddr(); remoteAddr != nil {
 			sourceIP = telemetry.HostFromAddr(remoteAddr.String())
 		}
-		locked, err := l.controls.AuthLocked(l.ctx, sourceIP)
-		if err != nil || locked {
-			reason := "source_locked"
-			if err != nil {
-				reason = "source_abuse_backend_error"
-			}
-			l.reject(conn, reason)
+		reservation, refusal := l.admit(sourceIP)
+		if refusal != nil {
+			l.reject(conn, sourceIP, refusal)
 			continue
 		}
-		reservation, err := l.controls.ReserveSession(l.ctx, sourceIP)
-		if err != nil {
-			l.reject(conn, "source_rate_limited")
-			continue
-		}
-		renewable, ok := reservation.(ratelimit.RenewableReservation)
-		if !ok {
-			_ = reservation.Release(context.Background())
-			l.reject(conn, "source_reservation_not_renewable")
-			continue
-		}
-		return newSourceAdmissionConn(conn, renewable, l.controls.reservationTTL(), l.logger), nil
+		return newSourceAdmissionConn(conn, reservation, l.controls.reservationTTL(), sourceIP, l.logger), nil
 	}
 }
 
-func (l *sourceAdmissionListener) reject(conn net.Conn, reason string) {
+// sourceRefusal is why a connection was not admitted. err is set when a backend failed rather than
+// the source being locked or over its rate.
+type sourceRefusal struct {
+	reason string
+	err    error
+}
+
+// admit checks the source's authentication lock and reserves its session budget. A backend failure
+// refuses the connection like a limit does, but under its own reason and with its error, so an
+// outage is not mistaken for abuse.
+func (l *sourceAdmissionListener) admit(sourceIP string) (ratelimit.RenewableReservation, *sourceRefusal) {
+	locked, err := l.controls.AuthLocked(l.ctx, sourceIP)
+	if err != nil {
+		return nil, &sourceRefusal{"source_abuse_backend_error", fmt.Errorf("check source authentication lock: %w", err)}
+	}
+	if locked {
+		return nil, &sourceRefusal{reason: "source_locked"}
+	}
+	reservation, err := l.controls.ReserveSession(l.ctx, sourceIP)
+	if errors.Is(err, ratelimit.ErrLimited) {
+		return nil, &sourceRefusal{reason: "source_rate_limited"}
+	}
+	if err != nil {
+		return nil, &sourceRefusal{"source_abuse_backend_error", fmt.Errorf("reserve source session: %w", err)}
+	}
+	renewable, ok := reservation.(ratelimit.RenewableReservation)
+	if !ok {
+		if err := reservation.Release(context.Background()); err != nil {
+			return nil, &sourceRefusal{"source_reservation_not_renewable", fmt.Errorf("release source reservation: %w", err)}
+		}
+		return nil, &sourceRefusal{reason: "source_reservation_not_renewable"}
+	}
+	return renewable, nil
+}
+
+// reject answers a refused connection with a generic temporary failure and closes it. A backend
+// failure is logged as an error with its cause; a locked or rate-limited source is a warning.
+func (l *sourceAdmissionListener) reject(conn net.Conn, sourceIP string, refusal *sourceRefusal) {
 	if l.logger != nil {
-		l.logger.Warn("rejected smtp submission connection", "reason", reason)
+		logger := telemetry.LoggerWithTrace(l.logger, l.ctx)
+		if refusal.err != nil {
+			logger.Error("rejected smtp submission connection; client may retry",
+				"reason", refusal.reason, "remote_ip", sourceIP, "err", refusal.err)
+		} else {
+			logger.Warn("rejected smtp submission connection", "reason", refusal.reason, "remote_ip", sourceIP)
+		}
 	}
 	_ = conn.SetWriteDeadline(time.Now().Add(5 * time.Second))
 	err := smtpSourceSessionError()
@@ -255,8 +283,13 @@ type sourceAdmissionConn struct {
 	closeOnce   sync.Once
 }
 
-func newSourceAdmissionConn(conn net.Conn, reservation ratelimit.RenewableReservation, ttl time.Duration, logger *slog.Logger) *sourceAdmissionConn {
+// newSourceAdmissionConn holds reservation for conn's lifetime, renewing it every third of ttl.
+// logger is nil or carries the connection's source address.
+func newSourceAdmissionConn(conn net.Conn, reservation ratelimit.RenewableReservation, ttl time.Duration, sourceIP string, logger *slog.Logger) *sourceAdmissionConn {
 	ctx, cancel := context.WithCancel(context.Background())
+	if logger != nil {
+		logger = logger.With("remote_ip", sourceIP)
+	}
 	c := &sourceAdmissionConn{
 		Conn:        conn,
 		reservation: reservation,
@@ -286,7 +319,7 @@ func (c *sourceAdmissionConn) renew(ctx context.Context, ttl time.Duration) {
 			cancel()
 			if err != nil {
 				if c.logger != nil {
-					c.logger.Warn("closing smtp submission connection after source reservation renewal failed")
+					c.logger.Warn("closing smtp submission connection after source reservation renewal failed", "err", err)
 				}
 				_ = c.Close()
 				return
@@ -304,7 +337,7 @@ func (c *sourceAdmissionConn) Close() error {
 		releaseCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		if err := c.reservation.Release(releaseCtx); err != nil && c.logger != nil {
-			c.logger.Warn("failed to release smtp submission source reservation")
+			c.logger.Warn("failed to release smtp submission source reservation; it lapses at its TTL", "err", err)
 		}
 	})
 	return closeErr
