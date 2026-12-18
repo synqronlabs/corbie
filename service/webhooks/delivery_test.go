@@ -130,12 +130,22 @@ func TestPostTransportFailureIsRetried(t *testing.T) {
 }
 
 func TestParseRetryAfter(t *testing.T) {
-	assert.Equal(t, time.Duration(0), parseRetryAfter("", testNow))
-	assert.Equal(t, time.Duration(0), parseRetryAfter("soon", testNow))
-	assert.Equal(t, time.Duration(0), parseRetryAfter("-5", testNow))
-	assert.Equal(t, 30*time.Second, parseRetryAfter("30", testNow))
-	assert.Equal(t, maxRetryAfter, parseRetryAfter("86400", testNow))
-	assert.Equal(t, 2*time.Minute, parseRetryAfter(testNow.Add(2*time.Minute).Format(http.TimeFormat), testNow))
+	for _, tc := range []struct {
+		value string
+		want  time.Duration
+		ok    bool
+	}{
+		{"", 0, true},
+		{"soon", 0, false},
+		{"-5", 0, true},
+		{"30", 30 * time.Second, true},
+		{"86400", maxRetryAfter, true},
+		{testNow.Add(2 * time.Minute).Format(http.TimeFormat), 2 * time.Minute, true},
+	} {
+		got, ok := parseRetryAfter(tc.value, testNow)
+		assert.Equal(t, tc.want, got, tc.value)
+		assert.Equal(t, tc.ok, ok, tc.value)
+	}
 }
 
 func TestRetryDelayGrowsAndThenHolds(t *testing.T) {
@@ -161,4 +171,40 @@ func TestBreakerPausesAfterConsecutiveFailures(t *testing.T) {
 	assert.Equal(t, breakerPauseMax, b.pause())
 	b.success()
 	assert.Zero(t, b.pause())
+}
+
+func TestPostTransportFailureCarriesARedactedCause(t *testing.T) {
+	server, _ := receiver(t, http.StatusOK, nil)
+	target := strings.Replace(server.URL, "http://", "http://user:pass-secret@", 1) + "/hooks/path-secret?token=query-secret"
+	server.Close()
+
+	res := post(context.Background(), http.DefaultClient, endpoint{url: target, signingKID: "k", secret: "s"}, testEvent(), testNow)
+
+	assert.Equal(t, "transport error", res.reason, "the stable reason is unchanged")
+	assert.Contains(t, res.cause, strings.TrimPrefix(server.URL, "http://"), "the cause names the host")
+	assert.LessOrEqual(t, len(res.cause), httpcall.MaxLoggedErrorBytes)
+	for _, secret := range []string{"pass-secret", "path-secret", "query-secret"} {
+		assert.NotContains(t, res.cause, secret)
+	}
+}
+
+func TestPostNotesAnUnreadableRetryAfter(t *testing.T) {
+	server, _ := receiver(t, http.StatusServiceUnavailable, http.Header{"Retry-After": {"soon"}})
+
+	res := post(context.Background(), server.Client(), endpoint{url: server.URL, signingKID: "k", secret: "s"}, testEvent(), testNow)
+
+	assert.Equal(t, "status 503", res.reason)
+	assert.Equal(t, time.Duration(0), res.retryAfter, "the retry schedule applies")
+	assert.Contains(t, res.cause, "Retry-After")
+	assert.NotContains(t, res.cause, "soon", "the header's value is not logged")
+}
+
+func TestPostInvalidCredentialCarriesTheCauseWithoutTheValue(t *testing.T) {
+	target := endpoint{url: "https://hooks.example/", credentialHeader: "Authorization", credentialValue: "Bearer value-secret\n"}
+
+	res := post(context.Background(), http.DefaultClient, target, testEvent(), testNow)
+
+	assert.Equal(t, "endpoint credential is invalid", res.reason)
+	assert.NotEmpty(t, res.cause)
+	assert.NotContains(t, res.cause, "value-secret")
 }
