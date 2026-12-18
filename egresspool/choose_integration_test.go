@@ -7,6 +7,7 @@ package egresspool_test
 
 import (
 	"context"
+	"sync/atomic"
 	"testing"
 
 	"uuid"
@@ -66,14 +67,18 @@ func insertID(t *testing.T, pool *pgxpool.Pool, sql string, args ...any) uuid.UU
 	return id
 }
 
+// nextTestIP numbers the IPs newPool inserts. A random host number collided often enough among a
+// few pools to fail the unique constraint on ip_address.
+var nextTestIP atomic.Int32
+
 // newPool inserts a transactional pool, with one active IP when withIP is set.
 func newPool(t *testing.T, pool *pgxpool.Pool, agent uuid.UUID, name, status string, withIP bool) uuid.UUID {
 	t.Helper()
 	id := insertID(t, pool, `INSERT INTO ip_pools (name, stream_type, status) VALUES ($1, 'transactional', $2) RETURNING id`, name, status)
 	if withIP {
 		insertID(t, pool, `INSERT INTO ip_addresses (ip_address, pool_id, agent_id, ptr_hostname, fcrdns_checked_at, status)
-			VALUES (('192.0.2.' || (floor(random() * 250) + 1)::int)::inet, $1, $2, $3, now(), 'active') RETURNING id`,
-			id, agent, name+".mail.example.test")
+			VALUES (('192.0.2.' || $4::int)::inet, $1, $2, $3, now(), 'active') RETURNING id`,
+			id, agent, name+".mail.example.test", nextTestIP.Add(1))
 	}
 	return id
 }
