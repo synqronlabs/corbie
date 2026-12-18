@@ -101,6 +101,13 @@ they change only in a commit that explains the behavior change.
   `Count`); the SDK default buckets fit neither seconds nor bytes.
 - Metric labels are bounded sets. A tenant, listener, domain, or address is never a label.
 - A new or renamed metric is listed in `docs/reference/observability.md`.
+- Span attributes follow the logging rules: an address or authentication identity goes on a span
+  only as `telemetry.MailboxSpanAttributes` or `telemetry.HashLogValue` gives it, never as itself.
+- A failure that ends an operation marks its span with `telemetry.RecordSpanError`; `RecordError`
+  alone leaves the span looking successful. An outcome that is the remote side's, such as a bounce
+  or a webhook endpoint's 500, is an attribute, not an error status.
+- A consumer of a bus message starts its span from the message's headers (`StartConsumerSpan` or
+  `ExtractContext`), so the work joins the trace that queued it.
 
 ## Tests
 

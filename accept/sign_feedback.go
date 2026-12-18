@@ -26,6 +26,11 @@ const (
 	feedbackEnvelopeIDPrefix = "corbie."
 )
 
+// errNoSendingDomain marks a reverse path with no verified, sending-enabled domain of the workspace.
+// Such a sender gets no feedback token; any other lookup failure fails the task, so the accept path
+// answers 451 and the client retries rather than sending without a token.
+var errNoSendingDomain = errors.New("no verified sending domain")
+
 // feedbackRef is a minted delivery token: the task's reverse path becomes its bounce address once
 // the task is signed, because DKIM picks its domain from the reverse path the sender gave.
 type feedbackRef struct {
@@ -76,7 +81,7 @@ func (s *MailSigner) oneClickHeaders(task *corbiev1.SmtpEgressTask, message sign
 }
 
 // feedbackToken mints the task's delivery token and writes its reference. A sender without a
-// verified sending domain gets no token.
+// verified sending domain gets no token; a failed domain lookup is returned.
 func (s *MailSigner) feedbackToken(ctx context.Context, task *corbiev1.SmtpEgressTask, message signedMessage) (*feedbackRef, error) {
 	env := task.GetPayload().GetEnvelope()
 	recipient := firstRecipient(task)
@@ -89,8 +94,11 @@ func (s *MailSigner) feedbackToken(ctx context.Context, task *corbiev1.SmtpEgres
 		return nil, fmt.Errorf("accept: parse feedback tenant ID: %w", err)
 	}
 	domain, err := s.verifiedSendingDomain(ctx, tenantID, env.GetMailFrom())
+	if errors.Is(err, errNoSendingDomain) {
+		return nil, nil
+	}
 	if err != nil {
-		return nil, nil //nolint:nilerr // Corbie sends without a token from an unverified domain.
+		return nil, fmt.Errorf("accept: feedback sending domain for tenant %s: %w", tenantID, err)
 	}
 	token, tokenHash, err := s.feedback.NewDeliveryToken()
 	if err != nil {
@@ -134,11 +142,12 @@ func (r *feedbackRef) apply(task *corbiev1.SmtpEgressTask) {
 }
 
 // verifiedSendingDomain returns the closest verified, sending-enabled domain of the workspace that
-// owns the reverse path's domain or one of its parents.
+// owns the reverse path's domain or one of its parents. It returns errNoSendingDomain when there is
+// none, and the store's error, with the domain it looked up, when the lookup fails.
 func (s *MailSigner) verifiedSendingDomain(ctx context.Context, tenantID uuid.UUID, mailFrom string) (string, error) {
 	parsed, err := mailaddr.ParseEnvelope(mailFrom)
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("%w: parse reverse path: %w", errNoSendingDomain, err)
 	}
 	for candidate := normalizeDomain(parsed.Domain); candidate != ""; candidate = parentDomain(candidate) {
 		row, err := s.store.GetDomainByName(ctx, db.GetDomainByNameParams{TenantID: tenantID, DomainName: candidate})
@@ -146,17 +155,17 @@ func (s *MailSigner) verifiedSendingDomain(ctx context.Context, tenantID uuid.UU
 			continue
 		}
 		if err != nil {
-			return "", err
+			return "", fmt.Errorf("look up domain %q: %w", candidate, err)
 		}
 		if !row.SendingEnabled {
-			return "", fmt.Errorf("domain %q is not enabled for outbound sending", candidate)
+			return "", fmt.Errorf("%w: domain %q is not enabled for outbound sending", errNoSendingDomain, candidate)
 		}
 		if row.Status == nil || !strings.EqualFold(strings.TrimSpace(*row.Status), "verified") {
-			return "", fmt.Errorf("sending domain %q is not verified", candidate)
+			return "", fmt.Errorf("%w: sending domain %q is not verified", errNoSendingDomain, candidate)
 		}
 		return normalizeDomain(row.DomainName), nil
 	}
-	return "", fmt.Errorf("no verified sending domain for %q", parsed.Domain)
+	return "", fmt.Errorf("%w for %q", errNoSendingDomain, parsed.Domain)
 }
 
 // rewriteForwardedSender gives a forwarded task an SRS reverse path and writes the reference an SRS

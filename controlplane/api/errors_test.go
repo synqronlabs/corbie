@@ -12,18 +12,21 @@ import (
 	"net/http"
 	"testing"
 	"time"
+	"uuid"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/trace"
 
 	"corbie.sh/controlplane/api/gen"
+	"corbie.sh/identity"
 	"corbie.sh/ratelimit"
 )
 
 var (
 	errDomainNotFound = errors.New("domain not found")
 	errDomainClaimed  = errors.New("domain already claimed")
+	errDNSUnavailable = errors.New("dns provider unavailable")
 )
 
 func newTestErrors(t *testing.T, logs *bytes.Buffer) *Errors {
@@ -31,6 +34,7 @@ func newTestErrors(t *testing.T, logs *bytes.Buffer) *Errors {
 	e, err := NewErrors(slog.New(slog.NewTextHandler(logs, nil)), []Mapping{
 		{Err: errDomainNotFound, Status: http.StatusNotFound, Code: "domain_not_found", Detail: "domain not found"},
 		{Err: errDomainClaimed, Status: http.StatusConflict, Code: "domain_already_claimed", Detail: "the domain is claimed by another workspace"},
+		{Err: errDNSUnavailable, Status: http.StatusServiceUnavailable, Code: "dns_unavailable", Detail: "DNS is unavailable"},
 	})
 	require.NoError(t, err)
 	return e
@@ -101,6 +105,39 @@ func TestFailMapsATableErrorToTheDeclaredType(t *testing.T) {
 	assert.Equal(t, http.StatusNotFound, notFound.Response.Status, "the body's status equals the response's")
 	assert.Equal(t, gen.NewOptString(traceID), notFound.XTraceID)
 	assert.Empty(t, logs.String(), "a mapped error is not logged")
+}
+
+func TestFailLogsAMappedServerError(t *testing.T) {
+	var logs bytes.Buffer
+	e := newTestErrors(t, &logs)
+	ctx, traceID := tracedContext(t)
+	ctx = WithRoute(ctx, Route{OperationID: "createDomain", Pattern: "/v1/tenants/{slug}/domains", Matched: true})
+	tenantID, userID := uuid.New(), uuid.New()
+	ctx = identity.WithPrincipal(ctx, identity.Principal{Kind: identity.Human, UserID: userID, TenantID: tenantID})
+
+	f := e.failure(ctx, fmt.Errorf("provision: lookup resolver 10.0.0.53: %w", errDNSUnavailable))
+
+	assert.Equal(t, http.StatusServiceUnavailable, f.status)
+	assert.Equal(t, "DNS is unavailable", f.problem.Detail.Value, "the caller sees only the mapped detail")
+	out := logs.String()
+	assert.Contains(t, out, "level=ERROR")
+	assert.Contains(t, out, "resolver 10.0.0.53", "the cause is logged for the operator")
+	assert.Contains(t, out, "status=503")
+	assert.Contains(t, out, "code=dns_unavailable")
+	assert.Contains(t, out, "trace_id="+traceID)
+	assert.Contains(t, out, "operation=createDomain")
+	assert.Contains(t, out, "tenant_id="+tenantID.String())
+	assert.Contains(t, out, "principal=user:"+userID.String())
+}
+
+func TestFailDoesNotLogAMappedClientError(t *testing.T) {
+	var logs bytes.Buffer
+	e := newTestErrors(t, &logs)
+
+	f := e.failure(context.Background(), errDomainClaimed)
+
+	assert.Equal(t, http.StatusConflict, f.status)
+	assert.Empty(t, logs.String())
 }
 
 func TestFailAnswers500WhenTheOperationDoesNotDeclareTheStatus(t *testing.T) {

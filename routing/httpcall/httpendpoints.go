@@ -29,6 +29,7 @@ import (
 
 	"corbie.sh/httpguard"
 	"corbie.sh/routing/policy"
+	"corbie.sh/telemetry"
 )
 
 // Request signing headers. They are the webhook signing scheme the endpoint
@@ -116,7 +117,7 @@ type breaker struct {
 // Options configures a Client. Blocked lists extra destination CIDRs to
 // refuse on top of the non-public ranges httpguard always refuses.
 type Options struct {
-	// Logger receives endpoint resolution failures; nil uses slog.Default.
+	// Logger receives endpoint resolution and call failures; nil uses slog.Default.
 	Logger   *slog.Logger
 	Resolver Resolver
 	Metrics  Metrics
@@ -270,25 +271,68 @@ func (c *Client) call(ctx context.Context, caller *caller, request policy.HTTPRe
 	}
 	defer release()
 
-	target, err := url.Parse(endpoint.URL)
-	if err != nil || target.Scheme != "https" {
-		return policy.HTTPResponse{Err: policy.HTTPErrorEndpointURLInvalid}
-	}
-	addQuery(target, request.Query)
-
 	callCtx, cancel := context.WithTimeout(ctx, request.Timeout)
 	defer cancel()
-	httpRequest, err := http.NewRequestWithContext(callCtx, request.Method, target.String(), bytes.NewReader(request.Body))
+	call := &attempt{caller: caller, key: key, endpoint: endpoint}
+	httpRequest, refusal := c.build(callCtx, call, request)
+	if refusal != "" {
+		return policy.HTTPResponse{Err: refusal}
+	}
+	return c.send(callCtx, call, httpRequest)
+}
+
+// attempt is one call as operator logs describe it. target is the request URL once it is built.
+type attempt struct {
+	caller   *caller
+	key      endpointKey
+	endpoint Endpoint
+	target   *url.URL
+}
+
+// build prepares the authenticated request for call. Its failures come from the endpoint's stored
+// configuration or from Corbie, never from the script, so they are logged for operators; the
+// script sees only the generic refusal.
+func (c *Client) build(ctx context.Context, call *attempt, request policy.HTTPRequest) (*http.Request, string) {
+	target, err := url.Parse(call.endpoint.URL)
+	if err == nil && target.Scheme != "https" {
+		err = fmt.Errorf("endpoint URL scheme %q is not https", target.Scheme)
+	}
 	if err != nil {
-		return policy.HTTPResponse{Err: policy.HTTPErrorRequestBuild}
+		c.logFailure(ctx, call, "routing script endpoint URL is invalid", err)
+		return nil, policy.HTTPErrorEndpointURLInvalid
+	}
+	addQuery(target, request.Query)
+	call.target = target
+
+	httpRequest, err := http.NewRequestWithContext(ctx, request.Method, target.String(), bytes.NewReader(request.Body))
+	if err != nil {
+		c.logFailure(ctx, call, "routing script request could not be built", err)
+		return nil, policy.HTTPErrorRequestBuild
 	}
 	for name, value := range request.Headers {
 		httpRequest.Header.Set(name, value)
 	}
-	if refusal := c.authenticate(httpRequest, request.Body, endpoint, caller); refusal != "" {
-		return policy.HTTPResponse{Err: refusal}
+	if refusal, err := c.authenticate(httpRequest, request.Body, call.endpoint, call.caller); err != nil {
+		c.logFailure(ctx, call, "routing script request could not be authenticated", err)
+		return nil, refusal
 	}
-	return c.send(callCtx, key, httpRequest)
+	return httpRequest, ""
+}
+
+// logFailure records why call failed. The endpoint URL is reduced to its host and the error is
+// redacted and bounded, because the URL and the script's query may carry credentials or message
+// data. The call is not retried here: the script decides what a failure means.
+func (c *Client) logFailure(ctx context.Context, call *attempt, message string, err error) {
+	args := []any{
+		"tenant_id", call.caller.tenantID.String(), "listener_id", call.caller.listenerID.String(),
+		"revision_id", call.caller.revisionID.String(), "endpoint", call.key.ref,
+		"endpoint_id", call.endpoint.ID.String(),
+	}
+	if call.target != nil {
+		args = append(args, "host", call.target.Host)
+	}
+	args = append(args, "err", RedactError(err, call.target), "will_retry", false)
+	telemetry.LoggerWithTrace(c.logger, ctx).WarnContext(ctx, message, args...)
 }
 
 // checkRequest refuses a method or headers a script may not send.
@@ -315,11 +359,12 @@ func (c *Client) resolve(ctx context.Context, caller *caller, key endpointKey) (
 	if err == nil {
 		return endpoint, true
 	}
+	logger := telemetry.LoggerWithTrace(c.logger, ctx)
 	if errors.Is(err, ErrEndpointUnavailable) {
-		c.logger.DebugContext(ctx, "routing script endpoint unavailable",
+		logger.DebugContext(ctx, "routing script endpoint unavailable",
 			"tenant_id", caller.tenantID.String(), "endpoint", key.ref, "err", err)
 	} else {
-		c.logger.WarnContext(ctx, "routing script endpoint could not be resolved",
+		logger.WarnContext(ctx, "routing script endpoint could not be resolved",
 			"tenant_id", caller.tenantID.String(), "listener_id", caller.listenerID.String(),
 			"endpoint", key.ref, "err", err, "will_retry", false)
 	}
@@ -344,43 +389,49 @@ func addQuery(target *url.URL, params map[string]string) {
 	target.RawQuery = query.Encode()
 }
 
-// authenticate sets the endpoint's credential, or Corbie's identifiers and signature.
-func (c *Client) authenticate(httpRequest *http.Request, body []byte, endpoint Endpoint, caller *caller) string {
+// authenticate sets the endpoint's credential, or Corbie's identifiers and signature. On failure it
+// returns the script's refusal and the cause for the operator log.
+func (c *Client) authenticate(httpRequest *http.Request, body []byte, endpoint Endpoint, caller *caller) (string, error) {
 	if endpoint.CredentialHeader != "" {
 		// A third-party API: the credential is set last so a script header of
 		// the same name cannot replace it, and no Corbie identifiers leave.
 		if err := ValidateCredentialHeader(endpoint.CredentialHeader, endpoint.CredentialValue); err != nil {
-			return policy.HTTPErrorAuthInvalid
+			// The validation error names the header, never the value.
+			return policy.HTTPErrorAuthInvalid, err
 		}
 		httpRequest.Header.Set(endpoint.CredentialHeader, endpoint.CredentialValue)
-		return ""
+		return "", nil
 	}
 	httpRequest.Header.Set(ListenerHeader, caller.listenerID.String())
 	httpRequest.Header.Set(RevisionHeader, caller.revisionID.String())
 	if err := Sign(httpRequest, body, uuid.New().String(), endpoint.SigningKID, endpoint.Secret, c.now()); err != nil {
-		return policy.HTTPErrorSigningFailed
+		return policy.HTTPErrorSigningFailed, err
 	}
-	return ""
+	return "", nil
 }
 
 // send makes the request and reads at most the response size a script may see; a transport
-// failure or a 5xx counts against the endpoint.
-func (c *Client) send(callCtx context.Context, key endpointKey, httpRequest *http.Request) policy.HTTPResponse {
+// failure or a 5xx counts against the endpoint. A failure is logged with its redacted cause; the
+// script sees only the generic refusal.
+func (c *Client) send(callCtx context.Context, call *attempt, httpRequest *http.Request) policy.HTTPResponse {
 	httpResponse, err := c.http.Do(httpRequest)
 	if err != nil {
-		c.recordResult(key, false)
+		c.recordResult(call.key, false)
 		if errors.Is(callCtx.Err(), context.DeadlineExceeded) {
+			c.logFailure(callCtx, call, "routing script endpoint call timed out", err)
 			return policy.HTTPResponse{Err: policy.HTTPErrorTimeout}
 		}
+		c.logFailure(callCtx, call, "routing script endpoint call failed", err)
 		return policy.HTTPResponse{Err: policy.HTTPErrorTransport}
 	}
 	defer func() { _ = httpResponse.Body.Close() }()
 	body, err := io.ReadAll(io.LimitReader(httpResponse.Body, policy.MaxHTTPResponseBodyBytes))
 	if err != nil {
-		c.recordResult(key, false)
+		c.recordResult(call.key, false)
+		c.logFailure(callCtx, call, "routing script endpoint response could not be read", err)
 		return policy.HTTPResponse{Err: policy.HTTPErrorResponseBodyRead}
 	}
-	c.recordResult(key, httpResponse.StatusCode < 500)
+	c.recordResult(call.key, httpResponse.StatusCode < 500)
 	return policy.HTTPResponse{Status: httpResponse.StatusCode, Headers: responseHeaders(httpResponse.Header), Body: body}
 }
 

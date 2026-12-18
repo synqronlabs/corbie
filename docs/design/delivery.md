@@ -167,6 +167,13 @@ Rules:
   the window after acceptance.
 - Each pod has a scratch size limit and a session cap, and answers `421` to new sessions when either
   runs out, rather than failing a transfer midway.
+- **A backend failure is never read as a negative answer.** A reverse path with no verified,
+  sending-enabled domain gets no feedback token, but a failed domain lookup fails acceptance (`451`), so the
+  client retries instead of the message going out without its token. A feedback or SRS return
+  address whose reference lookup fails is answered `451`, not refused or routed as ordinary mail. A
+  rate limiter that cannot answer is logged as an outage (`rate_limiter_unavailable` in `mta`,
+  `source_abuse_backend_error` in `submission`) with its error, apart from a source over its quota;
+  either way the client sees only a generic temporary reply.
 - Messages Corbie generates (auto-replies, DSNs, SRS returns) take the same path: build, sign, store,
   publish.
 - Effects that are not outbound SMTP (archive, notifications) are tasks on their own streams,
@@ -268,11 +275,22 @@ binary. It depends on NATS only.
   permit. Machine-wide resources (CPU, file descriptors, connections) have their own caps, so one
   busy pool cannot starve another on the same machine. A loop whose last fetch found nothing
   reserves one delivery slot for the next fetch rather than one per task its IPs may send, so idle
-  pools cannot hold every slot between them.
+  pools cannot hold every slot between them. A pool configured with no IP on this agent logs a warning and its
+  loop stops until the configuration changes.
 - **Delivering a task.** Read the message from `SPOOL`, resolve MX, open or reuse a connection from
   the chosen IP with raven, apply TLS requirements (STARTTLS, `REQUIRETLS`, MTA-STS, DANE), and
   stream the task's header block followed by the stored message. Send in-progress acknowledgements
   during long transfers.
+- **MTA-STS lookups follow RFC 8461 section 5.1.** A fetched policy is refetched at most daily but
+  stays valid for its whole `max_age`: when a refresh fails (a DNS error, an HTTPS failure, a bad
+  policy document) or the `_mta-sts` record disappears, the agent keeps applying the cached policy,
+  logs a warning, and asks again after five minutes, so an `enforce` policy it knows is never
+  silently downgraded. A domain with no `_mta-sts` record (NXDOMAIN, no record, or not exactly one
+  valid `v=STSv1` record) has no policy. When the lookup fails and no unexpired policy is cached,
+  the agent logs a warning with the recipient domain and delivers as though the domain published no
+  policy, as the RFC requires; it does not defer, since deferring would let whoever can break the
+  policy fetch delay mail without making it safer. The cache is in memory, so an agent restart
+  forgets it.
 - **Results.** Publish one outcome event per task, then acknowledge it. On a temporary failure,
   negatively acknowledge it with the delay from the retry policy (or the delay the remote server
   asked for). A task past its maximum lifetime becomes a terminal failure. The outcome records
@@ -289,7 +307,8 @@ binary. It depends on NATS only.
   Negatively acknowledging them instead would burn the delivery count, raise terminal-failure DSNs
   for mail that was never attempted, and deliver a backlog the moment the hold lifts.
 - **Reports.** Every minute, and when anything changes: its IPs (bind and public address), FCrDNS
-  results, capacity, version, and each IP's sent count for today.
+  results (or that the resolver could not answer), capacity, version, and each IP's sent count for
+  today.
 - **Holds no platform credentials.** No database access, no DKIM keys, no API tokens, and no stored
   workspace credentials: a smarthost's credentials are fetched for one delivery and discarded
   ("Smarthost relays"). It does read stored messages for every workspace and keeps a connection to
@@ -394,7 +413,11 @@ Rules:
 
 - An IP reported for the first time is `provisioning` with no pool.
 - An IP can become `active` only while its PTR equals its hostname and the hostname resolves back to
-  it. A failed recheck pauses it and raises an alert.
+  it. A failed recheck pauses it and raises an alert. A recheck fails only on a definitive answer: no
+  PTR record, no address record for the name, or an address record that does not match. When the
+  agent's resolver cannot answer (a timeout, `SERVFAIL`), the agent logs it, reports the check as
+  indeterminate, and checks again at its next report; the control plane keeps the IP's recorded
+  check and status.
 - An agent is enrolled with a single-use token; rotating or revoking its credentials is an API
   operation. An operator drains a host by removing its IPs from their pools, waiting for the backlog
   to clear, then revoking the agent.

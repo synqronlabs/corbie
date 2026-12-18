@@ -4,6 +4,7 @@
 package rawmessage
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -155,6 +156,7 @@ func TestServeMessageRejectsAnotherWorkspacesKey(t *testing.T) {
 
 func TestServeMessageAnswers503WhenTheSpoolIsUnavailable(t *testing.T) {
 	service, token, _ := testRawMessageService(t, rawmessage.Claims{})
+	logs := captureLogs(service)
 	service.messages = brokenStore{statErr: errors.New("nats: no responders")}
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/messages/task-1.eml", nil)
 	req.Header.Set("Authorization", "Bearer "+token)
@@ -163,10 +165,49 @@ func TestServeMessageAnswers503WhenTheSpoolIsUnavailable(t *testing.T) {
 	service.routes().ServeHTTP(rec, req)
 
 	assert.Equal(t, http.StatusServiceUnavailable, rec.Code)
+	assert.NotContains(t, rec.Body.String(), "nats", "the client learns nothing about the cause")
+	assertFailureLogged(t, logs.String(), "ERROR", "spool_unavailable", "stat: nats: no responders")
+}
+
+func TestServeMessageLogsAnIntegrityMismatch(t *testing.T) {
+	service, token, body := testRawMessageService(t, rawmessage.Claims{})
+	logs := captureLogs(service)
+	object := storedObject(body)
+	object.Size++
+	service.messages = brokenStore{object: object}
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/messages/task-1.eml", nil)
+	req.Header.Set("Authorization", "Bearer "+token)
+	rec := httptest.NewRecorder()
+
+	service.routes().ServeHTTP(rec, req)
+
+	assert.Equal(t, http.StatusConflict, rec.Code)
+	assertFailureLogged(t, logs.String(), "WARN", "integrity_mismatch", "raw message file size mismatch")
+}
+
+// captureLogs sends service's logs to the returned buffer.
+func captureLogs(service *Service) *bytes.Buffer {
+	var logs bytes.Buffer
+	service.logger = slog.New(slog.NewTextHandler(&logs, nil))
+	return &logs
+}
+
+// assertFailureLogged checks that the completion log names the message, its workspace and
+// listener, the outcome, and the cause, at level, and none of the message's content.
+func assertFailureLogged(t *testing.T, logs, level, outcome, cause string) {
+	t.Helper()
+	assert.Contains(t, logs, "level="+level)
+	assert.Contains(t, logs, "task_id=task-1")
+	assert.Contains(t, logs, "tenant_id="+testTenantID.String())
+	assert.Contains(t, logs, "listener_id=22222222-2222-2222-2222-222222222222")
+	assert.Contains(t, logs, "outcome="+outcome)
+	assert.Contains(t, logs, cause)
+	assert.NotContains(t, logs, "Subject: raw", "message content is never logged")
 }
 
 func TestServeMessageAnswers503WhenTheReadFailsBeforeAnyByte(t *testing.T) {
 	service, token, body := testRawMessageService(t, rawmessage.Claims{})
+	logs := captureLogs(service)
 	service.messages = brokenStore{object: storedObject(body), getErr: errors.New("nats: timeout")}
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/messages/task-1.eml", nil)
 	req.Header.Set("Authorization", "Bearer "+token)
@@ -176,6 +217,8 @@ func TestServeMessageAnswers503WhenTheReadFailsBeforeAnyByte(t *testing.T) {
 
 	assert.Equal(t, http.StatusServiceUnavailable, rec.Code)
 	assert.Empty(t, rec.Header().Get("Content-Disposition"))
+	assert.NotContains(t, rec.Body.String(), "nats", "the client learns nothing about the cause")
+	assertFailureLogged(t, logs.String(), "ERROR", "spool_unavailable", "read: nats: timeout")
 }
 
 func TestServeMessageAbortsAStreamThatTurnsOutCorrupt(t *testing.T) {

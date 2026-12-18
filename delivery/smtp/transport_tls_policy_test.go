@@ -4,7 +4,10 @@
 package smtp
 
 import (
+	"bytes"
 	"context"
+	"errors"
+	"log/slog"
 	"net"
 	"testing"
 
@@ -54,6 +57,30 @@ func TestMTASTSPolicyDoesNotEnforceTestingOrMissingPolicies(t *testing.T) {
 	transport.tlsPolicy = fakeTLSPolicy{}
 	_, enforce = transport.mtaSTSPolicy(context.Background(), "example.test", []*net.MX{{Host: "mx.example.test."}})
 	assert.False(t, enforce)
+}
+
+func TestMTASTSPolicyLogsALookupFailureAndDeliversWithoutEnforcement(t *testing.T) {
+	logs := &bytes.Buffer{}
+	transport := (&RavenTransport{tlsPolicy: fakeTLSPolicy{
+		policyErr: errors.New("tlspolicy: fetch https://mta-sts.example.test/.well-known/mta-sts.txt: status 503"),
+	}}).WithLogger(slog.New(slog.NewTextHandler(logs, nil)))
+	mxs := []*net.MX{{Host: "mx.example.test."}}
+
+	allowed, enforce := transport.mtaSTSPolicy(context.Background(), "example.test", mxs)
+	assert.False(t, enforce, "RFC 8461 delivers as though no policy exists when none can be fetched or is cached")
+	assert.Nil(t, allowed)
+	assert.Contains(t, logs.String(), "level=WARN")
+	assert.Contains(t, logs.String(), "recipient_domain=example.test")
+	assert.Contains(t, logs.String(), "status 503")
+}
+
+func TestMTASTSPolicyMissingPolicyIsNotLogged(t *testing.T) {
+	logs := &bytes.Buffer{}
+	transport := (&RavenTransport{tlsPolicy: fakeTLSPolicy{}}).WithLogger(slog.New(slog.NewTextHandler(logs, nil)))
+
+	_, enforce := transport.mtaSTSPolicy(context.Background(), "example.test", []*net.MX{{Host: "mx.example.test."}})
+	assert.False(t, enforce)
+	assert.Empty(t, logs.String())
 }
 
 func TestDANERefusesAnUnvalidatedAnswer(t *testing.T) {

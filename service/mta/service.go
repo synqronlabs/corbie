@@ -26,7 +26,6 @@ import (
 	"github.com/synqronlabs/raven/spf"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
-	"go.opentelemetry.io/otel/codes"
 	otelmetric "go.opentelemetry.io/otel/metric"
 	"go.opentelemetry.io/otel/trace"
 
@@ -526,6 +525,7 @@ func (b *backend) NewSession(conn *ravenserver.Conn) (ravenserver.Session, error
 	if err != nil {
 		b.capacity.Leave()
 		recordSpanError(span, err)
+		logRateLimitError(ctx, logger, "CONNECT", err)
 		span.End()
 		return nil, smtpRateLimitSessionError(err)
 	}
@@ -706,7 +706,7 @@ func matchesFeedbackDeliveryAddress(presented, expected string) bool {
 
 // Mail implements the Mail control-plane operation for the calling tenant.
 func (s *session) Mail(from string, opts *ravenserver.MailOptions) (resultErr error) {
-	ctx, span := s.startSpan("smtp.mta.mail", attribute.String("corbie.smtp.mail_from", from))
+	ctx, span := s.startSpan("smtp.mta.mail", telemetry.MailboxSpanAttributes("corbie.smtp.mail_from", from)...)
 	commandStartedAt := time.Now()
 	commandReason := ""
 	defer func() {
@@ -743,7 +743,7 @@ func (s *session) Mail(from string, opts *ravenserver.MailOptions) (resultErr er
 
 // Rcpt implements the Rcpt control-plane operation for the calling tenant.
 func (s *session) Rcpt(to string, opts *ravenserver.RcptOptions) (resultErr error) {
-	ctx, span := s.startSpan("smtp.mta.rcpt", attribute.String("corbie.smtp.recipient", to))
+	ctx, span := s.startSpan("smtp.mta.rcpt", telemetry.MailboxSpanAttributes("corbie.smtp.recipient", to)...)
 	commandStartedAt := time.Now()
 	commandReason := ""
 	defer func() {
@@ -751,9 +751,8 @@ func (s *session) Rcpt(to string, opts *ravenserver.RcptOptions) (resultErr erro
 	}()
 
 	if err := s.applyRateLimit(ctx, []rateLimitBucket{sourceRateLimitBucket(s.limitCfg, s.sourceIP(), "rcpt", 0)}); err != nil {
-		commandReason = "rate_limited"
-		recordSpanError(span, err)
-		return smtpRateLimitCommandError(err)
+		commandReason, resultErr = s.rcptRateLimitRejection(ctx, span, "rate_limited", err)
+		return resultErr
 	}
 
 	parsedRecipient, err := mailaddr.ParseEnvelope(to)
@@ -1758,8 +1757,7 @@ func recordSpanError(span trace.Span, err error) {
 	if err == nil {
 		return
 	}
-	span.RecordError(err)
-	span.SetStatus(codes.Error, err.Error())
+	telemetry.RecordSpanError(span, err)
 }
 
 func remoteAddr(conn *ravenserver.Conn) string {

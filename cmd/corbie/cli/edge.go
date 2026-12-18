@@ -392,11 +392,11 @@ func runEdgeAgent(ctx context.Context, logger *slog.Logger, cfg config.Edge, cli
 	if err != nil {
 		return err
 	}
-	policy, err := tlspolicy.New(cfg.Delivery.AllowPrivateDestinations)
+	policy, err := tlspolicy.New(cfg.Delivery.AllowPrivateDestinations, logger)
 	if err != nil {
 		return fmt.Errorf("open TLS policy resolver: %w", err)
 	}
-	transport := smtp.NewRavenTransport(cfg.Delivery, edge.NewRelayCredentials(js.Conn(), agentID)).WithTLSPolicy(policy)
+	transport := smtp.NewRavenTransport(cfg.Delivery, edge.NewRelayCredentials(js.Conn(), agentID)).WithTLSPolicy(policy).WithLogger(logger)
 	defer func() { _ = transport.Close() }()
 	holds := edge.NewHolds()
 	observer, err := edge.NewObserver()

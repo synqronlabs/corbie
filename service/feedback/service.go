@@ -265,7 +265,7 @@ func (s *Service) startConsumer(ctx context.Context) (jetstream.ConsumeContext, 
 		s.metrics.RecordQueueAge(messageCtx, "feedback_signal", time.UnixMilli(signal.GetOccurredAtUnixMs()), attribute.String("signal_type", signal.GetSignalType().String()))
 		if err := s.handleFeedbackSignal(messageCtx, &signal); err != nil {
 			outcome = "failed"
-			trace.SpanFromContext(messageCtx).RecordError(err)
+			telemetry.RecordSpanError(trace.SpanFromContext(messageCtx), err)
 			logger.WarnContext(messageCtx, "smtp feedback signal processing failed", "signal_id", signal.GetSignalId(), "err", err)
 			_ = messaging.Nak(messageCtx, logger, msg)
 			return
@@ -304,7 +304,7 @@ func (s *Service) startRawConsumer(ctx context.Context) (jetstream.ConsumeContex
 		s.metrics.RecordQueueAge(messageCtx, "raw_report", time.UnixMilli(report.GetReceivedAtUnixMs()))
 		if err := s.handleRawFeedbackReport(messageCtx, &report); err != nil {
 			outcome = "failed"
-			trace.SpanFromContext(messageCtx).RecordError(err)
+			telemetry.RecordSpanError(trace.SpanFromContext(messageCtx), err)
 			logger.WarnContext(messageCtx, "smtp raw feedback processing failed", "report_id", report.GetReportId(), "err", err)
 			_ = messaging.Nak(messageCtx, logger, msg)
 			return
