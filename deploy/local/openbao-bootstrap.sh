@@ -28,13 +28,32 @@ for service in $services; do
   policy="path \"secret/data/services/$service/*\" { capabilities = [\"read\"] }
 path \"secret/data/services/platform/*\" { capabilities = [\"read\"] }"
   case "$service" in
+    # Corbie deletes a tenant secret permanently, every version and its metadata, which needs delete
+    # on secret/metadata; delete on secret/data is only a soft delete of the latest version.
     controlplane)
       policy="$policy
-path \"secret/data/tenants/*\" { capabilities = [\"create\", \"read\", \"update\", \"delete\"] }"
+path \"secret/data/tenants/*\" { capabilities = [\"create\", \"read\", \"update\"] }
+path \"secret/metadata/tenants/*\" { capabilities = [\"delete\"] }"
       ;;
-    scheduler | webhooks)
+    # The scheduler writes and deletes DKIM keys, and drains the secret cleanup queue, which holds
+    # only versioned resource paths. OpenBao applies only the most specific matching path, so the
+    # DKIM path repeats read.
+    scheduler)
+      policy="$policy
+path \"secret/data/tenants/*\" { capabilities = [\"read\"] }
+path \"secret/data/tenants/+/domains/+/dkim\" { capabilities = [\"create\", \"read\", \"update\"] }
+path \"secret/metadata/tenants/+/domains/+/dkim\" { capabilities = [\"delete\"] }
+path \"secret/metadata/tenants/+/resources/*\" { capabilities = [\"delete\"] }"
+      ;;
+    webhooks)
       policy="$policy
 path \"secret/data/tenants/*\" { capabilities = [\"read\"] }"
+      ;;
+    # The archive reads the storage integration each archive action names.
+    archive)
+      policy="$policy
+path \"secret/data/tenants/+/resources/storage-integrations/*\" { capabilities = [\"read\"] }
+path \"secret/data/tenants/+/integrations/s3/*\" { capabilities = [\"read\"] }"
       ;;
     mta)
       policy="$policy
