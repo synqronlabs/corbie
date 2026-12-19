@@ -63,6 +63,8 @@ func TestStoredAcceptancePayloadRawAccessAndWebhookParity(t *testing.T) {
 	var payload RequestPayload
 	require.NoError(t, json.Unmarshal(acceptedBody, &payload))
 	require.Equal(t, "message-ref-1", payload.MessageRef)
+	require.Equal(t, Envelope{MailFrom: "sender@example.test", RcptTo: []string{"recipient@example.test"}}, payload.Envelope)
+	require.NotContains(t, string(acceptedBody), "return_path", "return_path is omitted when no rewrite applied")
 	require.Equal(t, revisionID, payload.RoutingDecision.ScriptRevisionID)
 	require.Equal(t, int32(3), payload.RoutingDecision.ScriptRevision)
 	require.Equal(t, []string{"hello from the script"}, payload.RoutingDecision.Log)
@@ -94,4 +96,33 @@ func TestStoredAcceptancePayloadRawAccessAndWebhookParity(t *testing.T) {
 	expected, err := json.Marshal(payload)
 	require.NoError(t, err)
 	require.Equal(t, expected, submissionBody)
+}
+
+func TestAcceptancePayloadReportsReturnPathBesideMailFrom(t *testing.T) {
+	rawMessage := "From: sender@example.test\r\nSubject: hello\r\n\r\nbody\r\n"
+	hashed := sha256.Sum256([]byte(rawMessage))
+	builder, err := NewBuilder(BuilderConfig{
+		RawMessageURL: "https://raw.example.test", Issuer: "corbie-test", Audience: "raw-message-test",
+		TokenTTL: time.Hour, KeyID: "test-key", SigningKey: []byte("test-signing-key-with-enough-bytes"),
+	})
+	require.NoError(t, err)
+	task := &events.AcceptedMessage{
+		Metadata: &events.EgressMetadata{TaskId: "task-1", TenantId: "tenant-1", ListenerId: "listener-1"},
+		Payload: &events.Payload{
+			SpoolKey: "tenant/listener/message.eml", Sha256: hashed[:], SizeBytes: int64(len(rawMessage)),
+			Envelope: &events.Envelope{MailFrom: "sender@example.test", RcptTo: []*events.Recipient{{Address: "recipient@example.test"}}},
+		},
+		ReturnPath: "b+token@bounces.example.test",
+	}
+
+	body, err := builder.BuildStoredAcceptancePayload(task, mail.Header{}, 1, time.Unix(1_800_000_000, 0), false)
+	require.NoError(t, err)
+
+	var payload struct {
+		Envelope map[string]any `json:"envelope"`
+	}
+	require.NoError(t, json.Unmarshal(body, &payload))
+	require.Equal(t, map[string]any{
+		"mail_from": "sender@example.test", "return_path": "b+token@bounces.example.test", "rcpt_to": []any{"recipient@example.test"},
+	}, payload.Envelope)
 }

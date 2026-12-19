@@ -156,10 +156,13 @@ type Verdicts struct {
 	Error         string   `json:"error"`
 }
 
-// Envelope carries the SMTP envelope sender and recipients.
+// Envelope carries the SMTP envelope as the listener accepted it: the client's MAIL FROM and the
+// recipients. ReturnPath is the reverse path delivery uses when Corbie rewrote it, such as a
+// submission's feedback bounce address; it is omitted when no rewrite applied.
 type Envelope struct {
-	MailFrom string   `json:"mail_from"`
-	RcptTo   []string `json:"rcpt_to"`
+	MailFrom   string   `json:"mail_from"`
+	ReturnPath string   `json:"return_path,omitempty"`
+	RcptTo     []string `json:"rcpt_to"`
 }
 
 // MessageSummary carries parsed RFC 5322 headers.
@@ -272,7 +275,7 @@ func (b *Builder) buildAcceptance(task *events.AcceptedMessage, headers mail.Hea
 		ListenerID: metadata.GetListenerId(), MessageRef: metadata.GetMessageRef(),
 		Attempt: attempt, AcceptedAtUTC: metadata.GetAcceptedAtUtc(), OccurredAtUTC: now.UTC().Unix(),
 		RoutingDecision: RoutingDecisionPayload(metadata.GetRoutingDecision()),
-		Verdicts:        verdictsPayload(task.GetVerdicts()), Envelope: envelopePayload(task.GetPayload().GetEnvelope()),
+		Verdicts:        verdictsPayload(task.GetVerdicts()), Envelope: envelopePayload(task.GetPayload().GetEnvelope(), task.GetReturnPath()),
 		Message: messageSummary(headers), Headers: headerFields(headers),
 		RawEmail: rawEmail,
 	}
@@ -323,8 +326,8 @@ func verdictsPayload(verdicts *events.MtaVerdicts) *Verdicts {
 	}
 	return &Verdicts{Action: verdicts.GetAction(), Score: verdicts.GetScore(), RequiredScore: verdicts.GetRequiredScore(), IsSpam: verdicts.GetIsSpam(), HasMalware: verdicts.GetHasMalware(), MalwareNames: append([]string{}, verdicts.GetMalwareNames()...), IsSkipped: verdicts.GetIsSkipped(), Error: verdicts.GetError()}
 }
-func envelopePayload(env *events.Envelope) Envelope {
-	out := Envelope{MailFrom: env.GetMailFrom(), RcptTo: make([]string, 0, len(env.GetRcptTo()))}
+func envelopePayload(env *events.Envelope, returnPath string) Envelope {
+	out := Envelope{MailFrom: env.GetMailFrom(), ReturnPath: returnPath, RcptTo: make([]string, 0, len(env.GetRcptTo()))}
 	for _, recipient := range env.GetRcptTo() {
 		if recipient != nil {
 			out.RcptTo = append(out.RcptTo, recipient.GetAddress())

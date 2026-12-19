@@ -351,6 +351,11 @@ message AcceptedMessage {
   // Optional verdict data from the inbound MTA for this recipient context.
   // When scanning is skipped, is_skipped is true.
   MtaVerdicts verdicts = 4;
+
+  // The reverse path delivery uses when the accept path rewrote it, such as a
+  // submission's feedback bounce address. payload.envelope.mail_from stays the
+  // client's MAIL FROM. Empty when no rewrite applied.
+  string return_path = 5;
 }
 
 // MtaVerdicts is the compact tenant-safe verdict surface from inbound MTA

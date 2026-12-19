@@ -13,6 +13,8 @@ MAIL FROM:<b+9f8e7d6c5b4a@bounces.acme.com>
 
 Because `bounces.acme.com` is a CNAME pointing to `@@DNS_DELEGATION_HOST@@`, any asynchronous bounce or feedback report sent to that return path arrives directly at Corbie's feedback processing, which decodes the token and correlates the signal back to the exact delivery task and recipient that produced it.
 
+The listener's [`accepted` event](../webhooks-and-events/raw-email-access.md#example-accepted-payload) reports this address as `envelope.return_path`; `envelope.mail_from` stays the `MAIL FROM` your client sent.
+
 ## Synchronous vs. Asynchronous Bounces (DSNs)
 
 A delivery failure can happen at two different points:

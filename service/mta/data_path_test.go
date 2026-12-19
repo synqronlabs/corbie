@@ -568,6 +568,8 @@ end`, nil)
 	var payload mailnotify.RequestPayload
 	require.NoError(t, json.Unmarshal(transport.body, &payload))
 	assert.Equal(t, []string{"allowed@example.test"}, payload.Envelope.RcptTo)
+	assert.Equal(t, "sender@example.net", payload.Envelope.MailFrom, "an MTA accepted event reports the client's MAIL FROM")
+	assert.Empty(t, payload.Envelope.ReturnPath, "an MTA accepted event has no return_path")
 	assert.Equal(t, 1, storedMessageCount(t, sess), "no raw copy is stored for the suppressed recipient")
 }
 
