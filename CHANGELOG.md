@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.7.0](https://github.com/synqronlabs/corbie/compare/v0.6.0...v0.7.0) (2026-12-19)
+
+
+### ⚠ BREAKING CHANGES
+
+* **events:** on Submission listeners, accepted events' envelope.mail_from is now the client's MAIL FROM rather than the rewritten bounce address. A consumer that read the bounce address from envelope.mail_from must read envelope.return_path instead.
+
+### Bug Fixes
+
+* **deploy:** grant each service the OpenBao paths it uses ([#87](https://github.com/synqronlabs/corbie/issues/87)) ([b346efc](https://github.com/synqronlabs/corbie/commit/b346efc8bf246ca00186d4436d9ee835caad308e))
+* **events:** report the client's MAIL FROM on submission accepted events ([#88](https://github.com/synqronlabs/corbie/issues/88)) ([e31d8ab](https://github.com/synqronlabs/corbie/commit/e31d8ab8d17f1030b2d5edb58d4ec8ff822e9367))
+
 ## [0.6.0](https://github.com/synqronlabs/corbie/compare/v0.5.1...v0.6.0) (2026-12-18)
 
 
