@@ -34,6 +34,7 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	otelmetric "go.opentelemetry.io/otel/metric"
 	"go.opentelemetry.io/otel/trace"
+	"google.golang.org/protobuf/proto"
 
 	events "corbie.sh/api/proto/gen/corbie/v1"
 	messaging "corbie.sh/bus"
@@ -412,8 +413,7 @@ func (s *session) publishAcceptanceNotifications(ctx context.Context, scratch *s
 			s.logger.WarnContext(ctx, "failed to read submission acceptance notification headers", "err", err)
 			continue
 		}
-		notificationTask := &events.AcceptedMessage{Metadata: metadata, Payload: task.GetPayload()}
-		body, err := s.notifications.Builder.BuildStoredAcceptancePayload(notificationTask, headers, 1, acceptedAt, false)
+		body, err := s.notifications.Builder.BuildStoredAcceptancePayload(acceptedEventMessage(task, s.from), headers, 1, acceptedAt, false)
 		if err != nil {
 			s.logger.WarnContext(ctx, "failed to encode submission acceptance notification", "err", err)
 			continue
@@ -422,6 +422,21 @@ func (s *session) publishAcceptanceNotifications(ctx context.Context, scratch *s
 			s.logger.WarnContext(ctx, "failed to publish submission acceptance notification", "err", err)
 		}
 	}
+}
+
+// acceptedEventMessage is the record task's accepted event is built from. By then the accept path
+// may have pointed the task's reverse path at its feedback bounce address; the event reports
+// mailFrom, the client's MAIL FROM, and the rewritten address as the return path.
+func acceptedEventMessage(task *events.SmtpEgressTask, mailFrom string) *events.AcceptedMessage {
+	payload := proto.CloneOf(task.GetPayload())
+	returnPath := ""
+	if env := payload.GetEnvelope(); env != nil {
+		if env.GetMailFrom() != mailFrom {
+			returnPath = env.GetMailFrom()
+		}
+		env.MailFrom = mailFrom
+	}
+	return &events.AcceptedMessage{Metadata: task.GetMetadata(), Payload: payload, ReturnPath: returnPath}
 }
 
 // submissionHeaderFixups maps the submission listener's RFC 5322 repair switch

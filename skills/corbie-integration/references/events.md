@@ -312,6 +312,7 @@ Rotate an endpoint's signing secret with `POST /v1/tenants/{slug}/webhook-endpoi
 | `routing_decision.log` | Up to 8 `corbie.log` lines (line breaks escaped, 256 bytes each). |
 | `routing_decision.fault` | `{reason, message, line?}` when script faulted. Reasons: `runtime_error`, `deadline_exceeded`, `memory_exhausted`, `invalid_effect`, `routing_budget_exhausted`, `quarantined`. |
 | `routing_decision.http_calls` | One per `corbie.http` call: `{endpoint, status, duration_ms, timeout_ms, request_bytes, response_bytes, error?, cached?}`. `timeout_ms` is the timeout actually applied after the 800 ms maximum and remaining transaction budget. Bodies are never recorded. |
+| `envelope` | The SMTP envelope as accepted: `mail_from` is the client's `MAIL FROM` (empty for a null reverse path); `rcpt_to` the recipients. `return_path?` is the rewritten reverse path delivery uses, on Submission listeners the bounce address `b+<token>@bounces.<domain>`; omitted when no rewrite applies (always on MTA listeners). Read the bounce address from `return_path`, never `mail_from`. |
 | `verdicts` | Rspamd scan results (MTA). |
 | `headers` | Sorted array of all decoded headers; MTA messages include Corbie's `Authentication-Results`. |
 | `raw_email` | Populated on MTA listeners with a signed single-message JWT; empty on Submission listeners (test fields, not presence). |

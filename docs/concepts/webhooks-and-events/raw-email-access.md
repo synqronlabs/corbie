@@ -72,6 +72,20 @@ An event from an MTA listener. The identifiers, digest, and token are illustrati
 }
 ```
 
+`envelope.mail_from` is the client's `MAIL FROM` as the listener accepted it, on both listener types. On a Submission listener Corbie delivers with a per-delivery bounce address instead, and the event reports it beside the sender as `envelope.return_path`:
+
+```json
+{
+  "envelope": {
+    "mail_from": "billing@acme.com",
+    "return_path": "b+9f8e7d6c5b4a@bounces.acme.com",
+    "rcpt_to": ["customer@example.org"]
+  }
+}
+```
+
+`return_path` is omitted when no rewrite applies: always on MTA listeners, and on Submission listeners for a null reverse path (`MAIL FROM:<>`) or a dropped message.
+
 ## Downloading and verifying the raw `.eml` message
 
 On MTA listeners, both `headers[]` and the downloadable `.eml` include an `Authentication-Results` header prepended by the receiving MTA. Its authserv-id is the installation's `smtp_mta.domain` (for example `@@SMTP_MTA_HOST@@`), and it reports exactly the SPF, DKIM, DMARC, and ARC verdicts the routing script saw in `mail.auth`. Only that authserv-id is authoritative; any `Authentication-Results` header already present in the message came from an earlier hop.

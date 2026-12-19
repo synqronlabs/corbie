@@ -53,7 +53,7 @@ Published to `tenant.<tenant_id>.listener.<listener_id>.events.accepted`:
 | `occurred_at_utc` | `int64` | Unix timestamp (seconds) when this payload was emitted. |
 | `routing_decision` | `object` | What the listener's routing script did; see below. |
 | `verdicts` | `object?` | [Rspamd](https://rspamd.com/) scan results (`action`, `score`, `required_score`, `is_spam`, `has_malware`, `malware_names`, `is_skipped`, `error`). |
-| `envelope` | `object` | `{ mail_from: string, rcpt_to: string[] }` |
+| `envelope` | `object` | `{ mail_from: string, return_path?: string, rcpt_to: string[] }`, the SMTP envelope as the listener accepted it. `mail_from` is the client's `MAIL FROM` (empty for a null reverse path). `return_path` is the reverse path Corbie delivers with when it rewrote it: on a Submission listener, the per-delivery bounce address `b+<token>@bounces.<domain>` ([bounces and complaints](../concepts/deliverability/bounces-and-complaints.md)). It is omitted when no rewrite applies: always on MTA listeners, and on Submission listeners for a null reverse path (`MAIL FROM:<>`) or a dropped message. |
 | `message` | `object` | Parsed RFC 5322 summary (`subject`, `from`, `to`, `cc`, `message_id`, `date`). |
 | `headers` | `object[]` | Sorted array of `{ name: string, value: string }` decoded message headers, including the MTA-prepended `Authentication-Results` on inbound mail. |
 | `raw_email` | `object` | `{ url, token_type, access_token, expires_at_utc, size_bytes, sha256_hex, content_type }` (populated on MTA listeners; empty on Submission listeners). |

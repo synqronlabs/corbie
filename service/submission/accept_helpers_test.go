@@ -26,6 +26,17 @@ type noopSigner struct{}
 
 func (noopSigner) Sign(context.Context, accept.Message, *accept.Task) error { return nil }
 
+// bounceSigner points each task's reverse path at a bounce address, as the feedback signer does
+// for a sender with a verified sending domain.
+type bounceSigner struct{ address string }
+
+func (s bounceSigner) Sign(_ context.Context, _ accept.Message, task *accept.Task) error {
+	if smtp, ok := task.Message.(*events.SmtpEgressTask); ok {
+		smtp.GetPayload().GetEnvelope().MailFrom = s.address
+	}
+	return nil
+}
+
 // noSuppression finds no suppressed recipients: these tests are about what submission builds.
 type noSuppression struct{}
 
@@ -50,8 +61,14 @@ func (p sharedPoolsOnly) ListIPPoolsByStreamType(ctx context.Context, streamType
 // spool.
 func testEgressPublisher(t *testing.T, pub publisher, pools ipPoolQuerier) (*egressTaskPublisher, *spooltest.Spool) {
 	t.Helper()
+	return testEgressPublisherWithSigner(t, pub, pools, noopSigner{})
+}
+
+// testEgressPublisherWithSigner is testEgressPublisher with signer in the accept path.
+func testEgressPublisherWithSigner(t *testing.T, pub publisher, pools ipPoolQuerier, signer accept.Signer) (*egressTaskPublisher, *spooltest.Spool) {
+	t.Helper()
 	stored := &spooltest.Spool{}
-	acceptor, err := accept.New(mailledger.SourceSMTPSubmission, stored, pub, sharedPoolsOnly{pools}, noopSigner{}, noSuppression{})
+	acceptor, err := accept.New(mailledger.SourceSMTPSubmission, stored, pub, sharedPoolsOnly{pools}, signer, noSuppression{})
 	require.NoError(t, err)
 	return newEgressTaskPublisher(pub, pools, acceptor), stored
 }
