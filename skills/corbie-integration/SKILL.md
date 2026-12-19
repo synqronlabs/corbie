@@ -3,7 +3,7 @@ name: corbie-integration
 description: Integrate Corbie (corbie.sh) email infrastructure into an application. Use whenever the user wants to send outbound email through a Corbie submission listener, receive or route inbound mail through an MTA listener, write/simulate/publish Lua 5.4 routing scripts, make routing-time decisions with corbie.http, or consume accepted/attempt/fault delivery events via the Client Notification Stream or webhook subscriptions. Also use for Corbie listener credentials, workspace API tokens and scopes, sending domain policies, inbound routes, raw_email JWTs, delivery diagnostics, and the Corbie TypeScript/Python/Go/Java mail and admin SDKs.
 license: AGPL-3.0-only
 metadata:
-  version: "0.6.0" # x-release-please-version
+  version: "0.7.0" # x-release-please-version
 ---
 
 # Corbie application integration
