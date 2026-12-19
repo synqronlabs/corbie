@@ -77,14 +77,15 @@ OpenBao running in the same cluster reviews the token with its own ServiceAccoun
 also needs `token_reviewer_jwt` and `kubernetes_ca_cert` in the config. The role's tokens must be
 renewable outside development. The policy is the same one the service's AppRole would carry: read
 on its own `services/<service>/…` paths and the shared `services/platform/…` paths it uses, and
-the workspace secrets below. A KV v2 delete removes the secret's metadata, so a service that
-deletes needs `delete` on `secret/metadata/…`, not on `secret/data/…`.
+the workspace secrets below. Corbie deletes a workspace secret permanently, every version and its
+metadata, so a service that deletes needs `delete` on `secret/metadata/…`; `delete` on
+`secret/data/…` only soft-deletes the latest version, and nothing uses it.
 `deploy/local/openbao-bootstrap.sh` writes these policies.
 
 | Service | Workspace secrets (under the `secret` mount) | Why |
 | --- | --- | --- |
 | `controlplane` | `data/tenants/*`: create, read, update; `metadata/tenants/*`: delete | Writes DKIM keys and every integration's secrets, and removes one a failed request staged. |
-| `scheduler` | `data/tenants/*`: read; `data/tenants/+/domains/+/dkim`: create, read, update; `metadata/tenants/*`: delete | Provisions, rotates, and removes DKIM keys; reads relay and storage secrets for the configuration backfill; drains the secret cleanup queue. |
+| `scheduler` | `data/tenants/*`: read; `data/tenants/+/domains/+/dkim`: create, read, update; `metadata/tenants/+/domains/+/dkim`, `metadata/tenants/+/resources/*`: delete | Provisions, rotates, and removes DKIM keys; reads relay and storage secrets for the configuration backfill; drains the secret cleanup queue. |
 | `mta`, `submission` | `data/tenants/*`: read | DKIM keys for signing; the signing secrets and credentials of the webhook endpoints routing scripts call. |
 | `webhooks` | `data/tenants/*`: read | Endpoint signing secrets and credentials. |
 | `archive` | `data/tenants/+/resources/storage-integrations/*`, `data/tenants/+/integrations/s3/*`: read | The storage integration an archive action names. |
