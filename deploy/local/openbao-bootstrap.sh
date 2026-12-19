@@ -28,13 +28,29 @@ for service in $services; do
   policy="path \"secret/data/services/$service/*\" { capabilities = [\"read\"] }
 path \"secret/data/services/platform/*\" { capabilities = [\"read\"] }"
   case "$service" in
+    # Deleting a tenant secret removes its metadata, which is what a KV v2 delete needs.
     controlplane)
       policy="$policy
-path \"secret/data/tenants/*\" { capabilities = [\"create\", \"read\", \"update\", \"delete\"] }"
+path \"secret/data/tenants/*\" { capabilities = [\"create\", \"read\", \"update\"] }
+path \"secret/metadata/tenants/*\" { capabilities = [\"delete\"] }"
       ;;
-    scheduler | webhooks)
+    # The scheduler writes and deletes DKIM keys, and drains the secret cleanup queue. OpenBao
+    # applies only the most specific matching path, so the DKIM path repeats read.
+    scheduler)
+      policy="$policy
+path \"secret/data/tenants/*\" { capabilities = [\"read\"] }
+path \"secret/data/tenants/+/domains/+/dkim\" { capabilities = [\"create\", \"read\", \"update\"] }
+path \"secret/metadata/tenants/*\" { capabilities = [\"delete\"] }"
+      ;;
+    webhooks)
       policy="$policy
 path \"secret/data/tenants/*\" { capabilities = [\"read\"] }"
+      ;;
+    # The archive reads the storage integration each archive action names.
+    archive)
+      policy="$policy
+path \"secret/data/tenants/+/resources/storage-integrations/*\" { capabilities = [\"read\"] }
+path \"secret/data/tenants/+/integrations/s3/*\" { capabilities = [\"read\"] }"
       ;;
     mta)
       policy="$policy
