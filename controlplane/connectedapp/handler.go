@@ -113,7 +113,11 @@ func toAPI(installation Installation) gen.ConnectedAppInstallation {
 		AppName:    installation.AppName,
 		ClientID:   installation.ClientID,
 		Scopes:     installation.Scopes,
+		Status:     gen.ConnectedAppInstallationStatus(installation.Status),
 		ApprovedAt: installation.ApprovedAt.UTC(),
+	}
+	if installation.RevokedAt != nil {
+		out.RevokedAt = gen.NewOptDateTime(installation.RevokedAt.UTC())
 	}
 	if installation.LastUsedAt != nil {
 		out.LastUsedAt = gen.NewOptDateTime(installation.LastUsedAt.UTC())

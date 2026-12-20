@@ -46,10 +46,17 @@ ConnectedAppDecisionRequest:
       items: { type: string }
       default: []
 
+ConnectedAppInstallationStatus:
+  type: string
+  description: >-
+    active holds access to the workspace; revoked lost it, by a member revoking it or by a reused
+    refresh token, and stays listed as history.
+  enum: [active, revoked]
+
 ConnectedAppInstallation:
   type: object
   additionalProperties: false
-  required: [id, app_name, client_id, scopes, approved_at]
+  required: [id, app_name, client_id, scopes, status, approved_at]
   properties:
     id: { type: string, format: uuid }
     app_name: { type: string }
@@ -57,5 +64,10 @@ ConnectedAppInstallation:
     scopes:
       type: array
       items: { type: string }
+    status: { $ref: "#/ConnectedAppInstallationStatus" }
     approved_at: { type: string, format: date-time }
+    revoked_at:
+      type: string
+      format: date-time
+      description: When the installation was revoked. Present only when status is revoked.
     last_used_at: { type: string, format: date-time }

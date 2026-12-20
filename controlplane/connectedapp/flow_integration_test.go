@@ -206,6 +206,7 @@ func TestIntegrationDeviceFlowIssuesAndRefreshes(t *testing.T) {
 	installations, err := f.svc.Installations(ctx, f.workspace)
 	require.NoError(t, err)
 	require.Len(t, installations, 1)
+	assert.Equal(t, "revoked", installations[0].Status, "refresh-token reuse revokes the installation")
 	assert.Equal(t, string(identity.RoleOwner), string(f.owner.Role))
 }
 
@@ -243,10 +244,18 @@ func TestIntegrationRevokingAnInstallationEndsAppAccess(t *testing.T) {
 	installations, err := f.svc.Installations(ctx, f.workspace)
 	require.NoError(t, err)
 	require.Len(t, installations, 1)
+	assert.Equal(t, "active", installations[0].Status)
+	assert.Nil(t, installations[0].RevokedAt)
 	require.NoError(t, f.svc.RevokeInstallation(ctx, f.workspace, f.owner, installations[0].ID))
 
 	_, err = f.apps.Authenticate(ctx, access)
 	require.ErrorIs(t, err, identity.ErrUnauthenticated)
+
+	installations, err = f.svc.Installations(ctx, f.workspace)
+	require.NoError(t, err)
+	require.Len(t, installations, 1, "a revoked installation stays listed as history")
+	assert.Equal(t, "revoked", installations[0].Status)
+	require.NotNil(t, installations[0].RevokedAt)
 
 	var installed, revoked int
 	require.NoError(t, f.pool.QueryRow(ctx, `SELECT count(*) FROM audit_log WHERE action = 'app.install'`).Scan(&installed))

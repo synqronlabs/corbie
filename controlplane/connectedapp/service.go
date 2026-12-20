@@ -114,11 +114,14 @@ type Workspace struct {
 
 // Installation is one app approved in one workspace.
 type Installation struct {
-	ID         uuid.UUID
-	AppName    string
-	ClientID   string
-	Scopes     []string
+	ID       uuid.UUID
+	AppName  string
+	ClientID string
+	Scopes   []string
+	// Status is "active" or "revoked"; a revoked installation stays listed as history.
+	Status     string
 	ApprovedAt time.Time
+	RevokedAt  *time.Time
 	LastUsedAt *time.Time
 }
 
@@ -295,7 +298,7 @@ func markApproved(ctx context.Context, q db.Querier, a approval) error {
 	return nil
 }
 
-// Installations lists the workspace's installations, newest first.
+// Installations lists the workspace's installations, revoked ones included, newest first.
 func (s *Service) Installations(ctx context.Context, t tenant.Tenant) ([]Installation, error) {
 	rows, err := s.store.ListInstallationsByTenant(ctx, t.ID)
 	if err != nil {
@@ -308,7 +311,9 @@ func (s *Service) Installations(ctx context.Context, t tenant.Tenant) ([]Install
 			AppName:    row.DisplayName,
 			ClientID:   row.ClientID,
 			Scopes:     row.AppInstallation.GrantedScopes,
+			Status:     row.AppInstallation.Status,
 			ApprovedAt: row.AppInstallation.ApprovedAt,
+			RevokedAt:  timePtr(row.AppInstallation.RevokedAt),
 			LastUsedAt: timePtr(row.AppInstallation.LastUsedAt),
 		}
 	}
