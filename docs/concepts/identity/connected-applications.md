@@ -39,7 +39,7 @@ The application receives an **access token**, which lives one hour, and a **refr
 
 ## Connections and revocation
 
-Each workspace lists its connections under **Connected applications** in the dashboard, and at `GET /v1/tenants/{slug}/connected-apps`. Each entry shows the application, the permissions it holds, when it was approved, and when it last called the API. Revoking (`DELETE /v1/tenants/{slug}/connected-apps/{installation_id}`) stops the application at once; reconnecting needs a fresh approval.
+Each workspace lists its connections under **Connected applications** in the dashboard, and at `GET /v1/tenants/{slug}/connected-apps`. Each entry shows the application, the permissions it holds, when it was approved, and when it last called the API. A revoked connection stays in the list as history: its `status` is `revoked` and `revoked_at` says when, while the one that still has access is `active`. Revoking (`DELETE /v1/tenants/{slug}/connected-apps/{installation_id}`) stops the application at once; reconnecting needs a fresh approval.
 
 ## Scopes you will see
 

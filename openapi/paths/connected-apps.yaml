@@ -52,7 +52,9 @@ connectedApps:
     tags: [Connected apps]
     operationId: listConnectedApps
     summary: List connected apps
-    description: The apps installed in the workspace, newest approval first.
+    description: >-
+      The apps installed in the workspace, newest approval first. Revoked installations stay in the
+      list as history; `status` tells them apart from the active one.
     x-tenant-bound: true
     x-required-scopes: [connected_apps.read]
     responses:
