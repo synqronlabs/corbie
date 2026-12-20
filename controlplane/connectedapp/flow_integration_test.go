@@ -257,6 +257,16 @@ func TestIntegrationRevokingAnInstallationEndsAppAccess(t *testing.T) {
 	assert.Equal(t, "revoked", installations[0].Status)
 	require.NotNil(t, installations[0].RevokedAt)
 
+	err = f.svc.RevokeInstallation(ctx, f.workspace, f.owner, installations[0].ID)
+	require.ErrorIs(t, err, connectedapp.ErrAlreadyRevoked, "revoking twice is a conflict, not a missing installation")
+	err = f.svc.RevokeInstallation(ctx, f.workspace, f.owner, uuid.New())
+	require.ErrorIs(t, err, connectedapp.ErrNotFound)
+	other, err := f.queries.CreateTenant(ctx, "other")
+	require.NoError(t, err)
+	otherWorkspace := tenant.Tenant{ID: other.ID, Slug: other.Slug, State: tenant.Active}
+	err = f.svc.RevokeInstallation(ctx, otherWorkspace, f.owner, installations[0].ID)
+	require.ErrorIs(t, err, connectedapp.ErrNotFound, "another workspace's revoked installation stays not found")
+
 	var installed, revoked int
 	require.NoError(t, f.pool.QueryRow(ctx, `SELECT count(*) FROM audit_log WHERE action = 'app.install'`).Scan(&installed))
 	require.NoError(t, f.pool.QueryRow(ctx, `SELECT count(*) FROM audit_log WHERE action = 'app.revoke'`).Scan(&revoked))

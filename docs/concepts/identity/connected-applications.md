@@ -110,6 +110,7 @@ Calling a workspace you did not approve the application for is refused, even if 
 | --- | --- |
 | `404 connected_app_not_found` | The code expired or was mistyped, or the application is unknown. Start again from the application. |
 | `409 connected_app_already_installed` | The application is already connected to this workspace. Revoke it first to approve different permissions. |
+| `409 connected_app_already_revoked` | The connection was revoked already, by a member or because an old refresh token was reused. It stays in the list as history; there is nothing more to revoke. |
 | `422 connected_app_scope_invalid` | The permissions approved must be a non-empty subset of what the application requested and what you may grant. |
 | `403 connected_apps_forbidden` | Only an owner or admin manages a workspace's connected applications. |
 

@@ -329,7 +329,7 @@ func (s *Service) RevokeInstallation(ctx context.Context, t tenant.Tenant, actor
 			return fmt.Errorf("connectedapp: revoke installation: %w", err)
 		}
 		if n == 0 {
-			return ErrNotFound
+			return notRevoked(ctx, q, t, id)
 		}
 		if err := q.RevokeInstallationTokens(ctx, id); err != nil {
 			return fmt.Errorf("connectedapp: revoke installation tokens: %w", err)
@@ -340,6 +340,22 @@ func (s *Service) RevokeInstallation(ctx context.Context, t tenant.Tenant, actor
 			Action: "app.revoke", ResourceType: "app_installation", ResourceID: id.String(), Status: "success",
 		})
 	})
+}
+
+// notRevoked explains a revocation that changed no row: the workspace has no
+// such installation, or it was revoked already.
+func notRevoked(ctx context.Context, q db.Querier, t tenant.Tenant, id uuid.UUID) error {
+	row, err := q.GetInstallation(ctx, db.GetInstallationParams{ID: id, TenantID: t.ID})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return fmt.Errorf("connectedapp: look up installation: %w", err)
+	}
+	if row.AppInstallation.Status == "revoked" {
+		return ErrAlreadyRevoked
+	}
+	return ErrNotFound
 }
 
 // RegisterClient records an app an operator registered. The client ID is public;
