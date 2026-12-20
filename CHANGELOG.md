@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.7.1](https://github.com/synqronlabs/corbie/compare/v0.7.0...v0.7.1) (2026-12-20)
+
+
+### Bug Fixes
+
+* **connected-apps:** answer 409 when revoking a revoked installation ([#92](https://github.com/synqronlabs/corbie/issues/92)) ([04962c7](https://github.com/synqronlabs/corbie/commit/04962c7a4ef5fab67b633e09b341f82918b50519))
+* **connected-apps:** report each installation's status and revoked_at ([#90](https://github.com/synqronlabs/corbie/issues/90)) ([60a26f0](https://github.com/synqronlabs/corbie/commit/60a26f01d09305f45f53603812853018925d5927))
+
 ## [0.7.0](https://github.com/synqronlabs/corbie/compare/v0.6.0...v0.7.0) (2026-12-19)
 
 
