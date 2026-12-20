@@ -27,6 +27,9 @@ var (
 	// ErrAlreadyInstalled is a second live approval of the same app in the same
 	// workspace; the workspace revokes the existing installation first.
 	ErrAlreadyInstalled = errors.New("connectedapp: already installed")
+	// ErrAlreadyRevoked is a revocation of an installation that was revoked
+	// already; it stays listed as history.
+	ErrAlreadyRevoked = errors.New("connectedapp: already revoked")
 	// ErrScopeNotAllowed is a grant that is empty, outside what the app
 	// requested, or outside what the approving member holds.
 	ErrScopeNotAllowed = errors.New("connectedapp: scope not allowed")
@@ -40,6 +43,7 @@ var (
 var Errors = []api.Mapping{
 	{Err: ErrNotFound, Status: http.StatusNotFound, Code: "connected_app_not_found", Detail: "connected app or verification code not found"},
 	{Err: ErrAlreadyInstalled, Status: http.StatusConflict, Code: "connected_app_already_installed", Detail: "the app is already installed in this workspace"},
+	{Err: ErrAlreadyRevoked, Status: http.StatusConflict, Code: "connected_app_already_revoked", Detail: "the installation is already revoked"},
 	{Err: ErrScopeNotAllowed, Status: http.StatusUnprocessableEntity, Code: "connected_app_scope_invalid", Detail: "the granted scopes must be a non-empty subset of what the app requested and what you may grant"},
 	{Err: ErrForbidden, Status: http.StatusForbidden, Code: "connected_apps_forbidden", Detail: "only an owner or administrator manages the workspace's connected apps"},
 }

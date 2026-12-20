@@ -78,7 +78,8 @@ connectedApp:
     summary: Revoke a connected app
     description: >-
       Ends the installation and every token it holds. The app's next request is refused; the
-      installation stays as history.
+      installation stays as history. Revoking an installation that is already revoked is a
+      conflict (connected_app_already_revoked).
     x-tenant-bound: true
     x-required-scopes: [connected_apps.write]
     responses:
