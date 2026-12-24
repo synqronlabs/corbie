@@ -11,13 +11,13 @@ helmCharts:
   # The bus every service uses.
   - name: nats
     repo: https://nats-io.github.io/k8s/helm/charts
-    version: 2.14.5
+    version: 2.15.4
     releaseName: nats
     valuesFile: nats-values.yaml
   # The client-facing tier, a JetStream domain of its own behind a leafnode.
   - name: nats
     repo: https://nats-io.github.io/k8s/helm/charts
-    version: 2.14.5
+    version: 2.15.4
     releaseName: nats-client
     valuesFile: nats-client-values.yaml
   - name: clickhouse-operator-helm
