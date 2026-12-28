@@ -19,7 +19,7 @@ RUN apk add --no-cache git libcap && \
     echo "nonroot:x:65532:" > /tmp/group
 
 # renovate: datasource=github-tags depName=coredns/coredns
-ARG COREDNS_VERSION=v1.14.3
+ARG COREDNS_VERSION=v1.15.0
 # The tag's commit, checked so a moved tag can't change what is built. A version bump updates both
 # and confirms the patch still applies; the build fails otherwise.
 ARG COREDNS_COMMIT=17fceec6d93fd1dde5ba6888c363f131ff6d647f
