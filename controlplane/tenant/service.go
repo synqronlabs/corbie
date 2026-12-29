@@ -81,6 +81,19 @@ func (s *Service) Held(ctx context.Context, tenantID uuid.UUID) (Held, error) {
 	return Held{Access: held.Access, Outbound: held.Outbound}, nil
 }
 
+// Get returns the workspace slug names and the scopes it is held in.
+func (s *Service) Get(ctx context.Context, slug string) (Summary, error) {
+	t, err := lookup(ctx, s.store, slug)
+	if err != nil {
+		return Summary{}, err
+	}
+	held, err := s.Held(ctx, t.ID)
+	if err != nil {
+		return Summary{}, err
+	}
+	return Summary{Tenant: t, Held: held}, nil
+}
+
 // List returns one page of workspaces, in slug order: page.Limit rows, for api.Paginate. The
 // page's cursor is the last row's slug and ID.
 func (s *Service) List(ctx context.Context, page api.Page) ([]Summary, error) {

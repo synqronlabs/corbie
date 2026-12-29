@@ -53,6 +53,16 @@ func (h *Handler) GetTenant(ctx context.Context, _ gen.GetTenantParams) (gen.Get
 	return &gen.TenantHeaders{XTraceID: api.TraceID(ctx), Response: ToAPI(t, held)}, nil
 }
 
+// GetPlatformTenant returns any workspace for a platform administrator, with the scopes it is
+// held in. Membership in the workspace is not required.
+func (h *Handler) GetPlatformTenant(ctx context.Context, params gen.GetPlatformTenantParams) (gen.GetPlatformTenantRes, error) {
+	summary, err := h.svc.Get(ctx, string(params.Slug))
+	if err != nil {
+		return api.Fail[gen.GetPlatformTenantRes](ctx, h.errs, err), nil
+	}
+	return &gen.TenantHeaders{XTraceID: api.TraceID(ctx), Response: ToAPI(summary.Tenant, summary.Held)}, nil
+}
+
 // ListTenants returns one page of workspaces in slug order.
 func (h *Handler) ListTenants(ctx context.Context, params gen.ListTenantsParams) (gen.ListTenantsRes, error) {
 	page, err := api.ParsePage(params.PageSize.Or(api.DefaultPageSize), params.PageToken.Or(""), pageKey, 2, false)

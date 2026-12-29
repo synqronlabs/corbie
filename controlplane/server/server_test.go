@@ -74,11 +74,12 @@ func (h *holds) TenantAccessHeldBySlug(_ context.Context, slug string) (bool, er
 // workspaces is a tenant.Store over fixed workspaces: acme and other are active, gone is closed.
 type workspaces struct {
 	rows   map[string]db.Tenant
+	holds  map[uuid.UUID]db.GetTenantHoldsRow
 	looked []string
 }
 
 func newWorkspaces() *workspaces {
-	w := &workspaces{rows: map[string]db.Tenant{}}
+	w := &workspaces{rows: map[string]db.Tenant{}, holds: map[uuid.UUID]db.GetTenantHoldsRow{}}
 	for i, slug := range []string{"acme", "other", "gone"} {
 		row := db.Tenant{ID: uuid.UUID{byte(i + 1)}, Slug: slug, Status: "active"}
 		if slug == "gone" {
@@ -107,8 +108,8 @@ func (w *workspaces) CreateTenant(context.Context, string) (db.Tenant, error) {
 	return db.Tenant{}, errors.New("not used")
 }
 
-func (w *workspaces) GetTenantHolds(context.Context, uuid.UUID) (db.GetTenantHoldsRow, error) {
-	return db.GetTenantHoldsRow{}, nil
+func (w *workspaces) GetTenantHolds(_ context.Context, tenantID uuid.UUID) (db.GetTenantHoldsRow, error) {
+	return w.holds[tenantID], nil
 }
 
 func (w *workspaces) ListTenantHolds(context.Context, uuid.UUID) ([]db.TenantHold, error) {
@@ -463,6 +464,19 @@ func TestAWorkspaceIsResolvedBeforeItsOperation(t *testing.T) {
 
 	status, _ = serve(t, handler, http.MethodGet, "/v1/tenants/gone", "")
 	assert.Equal(t, http.StatusOK, status, "the resolved workspace reaches getTenant")
+}
+
+func TestAPlatformAdministratorReadsAHeldWorkspace(t *testing.T) {
+	w := newWorkspaces()
+	acme := w.rows["acme"]
+	w.holds[acme.ID] = db.GetTenantHoldsRow{Access: true, Outbound: true}
+	handler := newTestHandlerWith(t, w, &holds{held: map[string]bool{"acme": true}}, acceptAll{})
+
+	status, _ := serve(t, handler, http.MethodGet, "/v1/platform/tenants/acme", "")
+	assert.Equal(t, http.StatusOK, status, "the platform read is not blocked by an access hold")
+	status, code := serve(t, handler, http.MethodGet, "/v1/platform/tenants/missing", "")
+	assert.Equal(t, http.StatusNotFound, status)
+	assert.Equal(t, "tenant_not_found", code)
 }
 
 func TestAnInvalidListSearchIsABadRequest(t *testing.T) {
