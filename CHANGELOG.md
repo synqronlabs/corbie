@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.2](https://github.com/synqronlabs/corbie/compare/v0.7.1...v0.7.2) (2026-12-29)
+
+
+### Features
+
+* **tenant:** read any workspace for platform administrators ([#98](https://github.com/synqronlabs/corbie/issues/98)) ([08369e1](https://github.com/synqronlabs/corbie/commit/08369e1d8739ee20d4d866f67915e532ea856af6))
+
 ## [0.7.1](https://github.com/synqronlabs/corbie/compare/v0.7.0...v0.7.1) (2026-12-20)
 
 
