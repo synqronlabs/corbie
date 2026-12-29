@@ -39,6 +39,23 @@ tenants:
 
 platformTenant:
   parameters: [{$ref: "../components/parameters.yaml#/TenantSlug"}]
+  get:
+    tags: [Tenants]
+    operationId: getPlatformTenant
+    summary: Get a tenant as an operator
+    description: >-
+      Returns the workspace, its lifecycle state, and whether it is held. A platform administrator
+      reads any workspace; membership in it is not required.
+    x-platform-only: true
+    x-required-scopes: [platform.admin]
+    responses:
+      "200": {description: Tenant., headers: {X-Trace-ID: {$ref: "../components/headers.yaml#/TraceID"}}, content: {application/json: {schema: {$ref: "../components/schemas/tenants.yaml#/Tenant"}}}}
+      "400": {$ref: "../components/responses.yaml#/BadRequest"}
+      "401": {$ref: "../components/responses.yaml#/Unauthorized"}
+      "403": {$ref: "../components/responses.yaml#/Forbidden"}
+      "404": {$ref: "../components/responses.yaml#/NotFound"}
+      "500": {$ref: "../components/responses.yaml#/InternalServerError"}
+      "503": {$ref: "../components/responses.yaml#/ServiceUnavailable"}
   delete:
     tags: [Tenants]
     operationId: requestTenantDeletion

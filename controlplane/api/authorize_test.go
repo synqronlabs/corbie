@@ -178,6 +178,11 @@ func TestHumansAreAuthorizedByKindMembershipAndScope(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, p.PlatformAdmin)
 
+	_, err = f.call(gen.GetPlatformTenantOperation, "other", owner)
+	require.ErrorIs(t, err, identity.ErrForbidden, "a member does not get the platform read")
+	_, err = f.call(gen.GetPlatformTenantOperation, "other", admin)
+	require.NoError(t, err, "a platform administrator reads any workspace")
+
 	_, err = f.call(gen.GetMeOperation, "", "not-a-token")
 	require.ErrorIs(t, err, identity.ErrUnauthenticated)
 	_, err = f.call(gen.GetMeOperation, "", "cbs_unknown")
