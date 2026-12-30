@@ -27,6 +27,7 @@ import (
 	"github.com/testcontainers/testcontainers-go/wait"
 
 	messaging "corbie.sh/bus"
+	"corbie.sh/natsauth"
 	"corbie.sh/store/objectkey"
 	db "corbie.sh/store/postgres/gen"
 	"corbie.sh/store/spool"
@@ -210,10 +211,24 @@ func startHub(t *testing.T) *hub {
 	require.NoError(t, err)
 	placeholderPublic, err := placeholder.PublicKey()
 	require.NoError(t, err)
+	profile, err := messaging.StreamProfileForEnvironment("development")
+	require.NoError(t, err)
+	publish, subscribe, ok := natsauth.ServicePermissions("controlplane", profile)
+	require.True(t, ok)
 	config := fmt.Sprintf(`max_payload: 2097152
 jetstream: {}
 accounts {
-  BUS { jetstream: enabled, users: [ {user: svc, password: svc}, {user: callout, password: callout} ] }
+  BUS {
+    jetstream: enabled
+    users: [
+      {user: svc, password: svc},
+      {user: controlplane, password: controlplane, permissions: {
+        publish: {allow: [%s]},
+        subscribe: {allow: [%s]},
+      }},
+      {user: callout, password: callout},
+    ]
+  }
   SYS { users: [ {nkey: %s, permissions: {publish: {deny: ">"}, subscribe: {deny: ">"}}} ] }
 }
 system_account: SYS
@@ -221,10 +236,10 @@ authorization {
   auth_callout {
     issuer: %s
     account: BUS
-    auth_users: [ callout, svc ]
+    auth_users: [ callout, controlplane, svc ]
   }
 }
-`, placeholderPublic, issuerPublic)
+`, quotedSubjects(publish), quotedSubjects(subscribe), placeholderPublic, issuerPublic)
 	ctx := context.Background()
 	ctr, err := natsmod.Run(ctx, "nats:2.14.5-alpine",
 		natsmod.WithConfigFile(strings.NewReader(config)),
@@ -267,7 +282,7 @@ func (h *hub) serveCallout(t *testing.T, agents ...*testAgent) {
 // the control plane would from its queue group.
 func (h *hub) answerRelayCredentials(t *testing.T) {
 	t.Helper()
-	nc, err := nats.Connect(h.url, nats.UserInfo("svc", "svc"))
+	nc, err := nats.Connect(h.url, nats.UserInfo("controlplane", "controlplane"))
 	require.NoError(t, err)
 	t.Cleanup(nc.Close)
 	_, err = nc.QueueSubscribe(messaging.RelayCredentialsSubjectWildcard, messaging.RelayCredentialsQueue, func(msg *nats.Msg) {
@@ -275,6 +290,14 @@ func (h *hub) answerRelayCredentials(t *testing.T) {
 	})
 	require.NoError(t, err)
 	require.NoError(t, nc.Flush())
+}
+
+func quotedSubjects(subjects []string) string {
+	quoted := make([]string, len(subjects))
+	for i, subject := range subjects {
+		quoted[i] = fmt.Sprintf("%q", subject)
+	}
+	return strings.Join(quoted, ", ")
 }
 
 func (h *hub) seed(t *testing.T, mine, theirs uuid.UUID, agents ...*testAgent) {
