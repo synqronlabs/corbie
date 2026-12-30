@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.3](https://github.com/synqronlabs/corbie/compare/v0.7.2...v0.7.3) (2026-12-30)
+
+
+### Bug Fixes
+
+* **spool:** read object metadata through the stream leader ([#102](https://github.com/synqronlabs/corbie/issues/102)) ([2096e32](https://github.com/synqronlabs/corbie/commit/2096e32fcfa84af0110796d19247be31c32fcfec))
+
 ## [0.7.2](https://github.com/synqronlabs/corbie/compare/v0.7.1...v0.7.2) (2026-12-29)
 
 
