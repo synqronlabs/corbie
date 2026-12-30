@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.4](https://github.com/synqronlabs/corbie/compare/v0.7.3...v0.7.4) (2026-12-30)
+
+
+### Bug Fixes
+
+* **natsauth:** let control plane answer edge relay requests ([#106](https://github.com/synqronlabs/corbie/issues/106)) ([87ef817](https://github.com/synqronlabs/corbie/commit/87ef817ae21fe1b948173f5335ab833da6f5e16b))
+
 ## [0.7.3](https://github.com/synqronlabs/corbie/compare/v0.7.2...v0.7.3) (2026-12-30)
 
 
