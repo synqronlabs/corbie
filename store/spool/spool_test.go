@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nats-io/nats.go/jetstream"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -37,4 +38,36 @@ func TestParseDigestReadsTheObjectStoreDigest(t *testing.T) {
 		_, err := parseDigest(value)
 		assert.Error(t, err, value)
 	}
+}
+
+func TestJetStreamAPIPrefix(t *testing.T) {
+	cases := map[string]struct {
+		opts jetstream.JetStreamOptions
+		want string
+	}{
+		"default":                 {opts: jetstream.JetStreamOptions{}, want: "$JS.API."},
+		"prefix without dot":      {opts: jetstream.JetStreamOptions{APIPrefix: "custom"}, want: "custom."},
+		"prefix with dot":         {opts: jetstream.JetStreamOptions{APIPrefix: "custom."}, want: "custom."},
+		"domain":                  {opts: jetstream.JetStreamOptions{Domain: "corbie"}, want: "$JS.corbie.API."},
+		"prefix wins over domain": {opts: jetstream.JetStreamOptions{APIPrefix: "custom", Domain: "corbie"}, want: "custom."},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			assert.Equal(t, tc.want, jetStreamAPIPrefix(tc.opts))
+		})
+	}
+}
+
+func TestMetadataSubjectEncodesTheSpoolKey(t *testing.T) {
+	key := "11111111-1111-1111-1111-111111111111/2026-11-30/22222222-2222-2222-2222-222222222222"
+	got := metadataSubject(key)
+	assert.Equal(t, "$O.SPOOL.M."+base64.URLEncoding.EncodeToString([]byte(key)), got)
+}
+
+func TestMetadataAPIErrorMapsNotFound(t *testing.T) {
+	require.NoError(t, metadataAPIError(nil))
+	require.ErrorIs(t, metadataAPIError(&jetstream.APIError{ErrorCode: jetstream.JSErrCodeMessageNotFound}), jetstream.ErrObjectNotFound)
+	require.ErrorIs(t, metadataAPIError(&jetstream.APIError{ErrorCode: jetstream.JSErrCodeStreamNotFound}), jetstream.ErrBucketNotFound)
+	other := &jetstream.APIError{Code: 500, ErrorCode: 9999, Description: "boom"}
+	require.ErrorIs(t, metadataAPIError(other), other)
 }

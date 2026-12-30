@@ -612,9 +612,11 @@ func objectWriteGrant(bucket string) []string {
 	}
 }
 
-// ObjectReadGrant lets a service read an object-store bucket.
+// ObjectReadGrant lets a service read an object-store bucket. Metadata goes through the stream's
+// leader-routed message-get API; direct get is kept for clients still rolling forward.
 func ObjectReadGrant(bucket string) []string {
 	return append(orderedReadGrant("OBJ_"+bucket, "$O."+bucket+".C.>"),
+		"$JS.API.STREAM.MSG.GET.OBJ_"+bucket,
 		"$JS.API.DIRECT.GET.OBJ_"+bucket+".$O."+bucket+".M.*")
 }
 

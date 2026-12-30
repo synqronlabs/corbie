@@ -102,9 +102,12 @@ func agentPermissions(grant AgentGrant) jwt.Permissions {
 			"$JS.ACK."+stream+"."+messaging.PoolConsumerName+".>",
 		)
 	}
-	// An object is read by its metadata first, with a direct get, then its chunks.
+	// An object's metadata is read first through the stream leader's message-get API, then its
+	// chunks through ordered consumers. Direct get remains for agents still rolling forward.
 	pub = append(pub, orderedReadGrant("OBJ_"+spool.Bucket, "$O."+spool.Bucket+".C.>")...)
-	pub = append(pub, "$JS.API.DIRECT.GET.OBJ_"+spool.Bucket+".$O."+spool.Bucket+".M.*")
+	pub = append(pub,
+		"$JS.API.STREAM.MSG.GET.OBJ_"+spool.Bucket,
+		"$JS.API.DIRECT.GET.OBJ_"+spool.Bucket+".$O."+spool.Bucket+".M.*")
 	pub = append(pub, kvWatchGrant(messaging.EdgeAgentsBucket, "agents."+id+".>")...)
 	pub = append(pub, kvWatchGrant(messaging.EdgeHoldsBucket, "holds.>")...)
 	pub = append(pub,
