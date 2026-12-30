@@ -476,6 +476,8 @@ func bootstrapPublish(profile bus.StreamProfile) []string {
 func controlPlanePublish() []string {
 	publish := []string{
 		bus.DNSVerificationSubject, bus.TenantReconciliationSubject,
+		// The relay credential broker answers edge agents in their own inboxes.
+		InboxPrefix + "edge.>",
 		"$JS.API.STREAM.INFO." + bus.ReconciliationStreamName,
 		"$JS.API.STREAM.INFO." + bus.ClientNotifyStreamName,
 		"$JS.API.CONSUMER.CREATE." + bus.ClientNotifyStreamName + ".*." + bus.ClientNotifySubjectWildcard,

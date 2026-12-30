@@ -84,6 +84,17 @@ func TestRenderClientCarriesTheCalloutAndTheLeafnodeRemote(t *testing.T) {
 	assert.Contains(t, config, `"$JS.API.CONSUMER.CREATE.CLIENT_NOTIFY.*.tenant.*.listener.*.events.>`)
 }
 
+func TestControlPlaneCanAnswerEdgeRelayCredentialRequests(t *testing.T) {
+	profile, err := bus.StreamProfileForEnvironment("development")
+	require.NoError(t, err)
+	publish, subscribe, ok := ServicePermissions("controlplane", profile)
+	require.True(t, ok)
+
+	assert.Contains(t, publish, InboxPrefix+"edge.>", "the relay credential broker replies to the edge agent's inbox")
+	assert.NotContains(t, publish, "_INBOX.>", "the grant is scoped to edge agents' inboxes")
+	assert.Contains(t, subscribe, bus.RelayCredentialsSubjectWildcard)
+}
+
 func TestRenderRefusesIncompleteMaterial(t *testing.T) {
 	profile, err := bus.StreamProfileForEnvironment("development")
 	require.NoError(t, err)

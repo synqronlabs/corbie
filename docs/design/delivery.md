@@ -466,7 +466,8 @@ a `relay` service in compute that could not send from a dedicated pool's IPs.
 - **The fetch.** Before it sends, the agent requests the smarthost's host, port, and credentials on
   `relay.credentials.<agent_id>`, carrying the grant and the pool it fetched the task from. The control
   plane answers only for a valid, unexpired grant, a relay that is active, and an agent holding an IP
-  in that pool, where the pool is the workspace's dedicated pool or a relay pool. It reads the
+  in that pool, where the pool is the workspace's dedicated pool or a relay pool. The control plane's
+  bus grant lets it publish those answers to the edge inbox prefix (`_INBOX.corbie.edge.>`). It reads the
   credentials from OpenBao. The agent uses them for that delivery and keeps them nowhere. A relay
   the workspace turned off fails the task, as it always has; any other refusal, or a fetch with no
   answer, defers it, so another attempt, perhaps from another agent, can be answered.
