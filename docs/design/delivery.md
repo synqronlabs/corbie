@@ -200,6 +200,10 @@ Rules:
   lost replica can be rebuilt from its peers inside the recovery target: rebuild copy time, not
   disk, is what bounds the spool. Size from `accepted messages/day × average size × retention days`,
   multiplied by the stream replica count.
+- **Metadata lookups go to the stream leader.** Readers use the stream's leader-routed
+  `STREAM.MSG.GET` API for object metadata, not direct get. A direct-get request can be answered by
+  a non-leader replica from its local store; while a large object is replicating, a lagging
+  follower can report a freshly written object as missing.
 - **Storage latency bounds large messages.** An object is written as sequential 128 KiB chunk
   commits, so a 100 MiB message is roughly 800 synchronous commits before `250`. Network block
   storage at a few thousand IOPS (gp3's baseline) turns that into a queue at volume; node-local
@@ -324,7 +328,7 @@ Permission is deny by default: the table is the whole grant, and everything else
 | The agent may | Subject space |
 | --- | --- |
 | Pull and acknowledge its pools' tasks | consumer message-next and consumer info on `EGRESS_<pool>` for that pool's durable, and publish to its acknowledgement space |
-| Read the spool | create, pull from, look up, and delete ordered ephemeral consumers on the object store stream, filtered to its chunk subjects; direct get of object metadata; and stream info for it |
+| Read the spool | create, pull from, look up, and delete ordered ephemeral consumers on the object store stream, filtered to its chunk subjects; leader-routed message get for object metadata; direct get of object metadata, retained while agents on older binaries roll forward; and stream info for it |
 | Watch its own configuration | the same ordered consumers on the agent key-value stream, filtered to `agents.<agent_id>.>`, and direct get of its own keys |
 | Watch held workspaces | the same on the hold key-value stream, filtered to `holds.>` |
 | Read suppression before an attempt | message-get on the suppression key-value stream |

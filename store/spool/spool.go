@@ -15,6 +15,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -29,6 +30,11 @@ import (
 
 // Bucket is the object store that holds accepted messages.
 const Bucket = "SPOOL"
+
+const (
+	streamName            = "OBJ_" + Bucket
+	metadataSubjectPrefix = "$O." + Bucket + ".M."
+)
 
 // ErrFull reports that the spool's byte budget is spent. The write is refused, never stored by
 // discarding older messages; the accept path answers with a temporary failure.
@@ -81,8 +87,10 @@ func CreateBucket(ctx context.Context, js jetstream.JetStream, cfg BucketConfig)
 
 // Spool reads and writes messages in the bucket.
 type Spool struct {
-	js    jetstream.JetStream
-	store jetstream.ObjectStore
+	js         jetstream.JetStream
+	store      jetstream.ObjectStore
+	apiPrefix  string
+	apiTimeout time.Duration
 }
 
 // Open binds to the existing bucket; it never creates it.
@@ -91,7 +99,27 @@ func Open(ctx context.Context, js jetstream.JetStream) (*Spool, error) {
 	if err != nil {
 		return nil, fmt.Errorf("spool: open bucket: %w", err)
 	}
-	return &Spool{js: js, store: store}, nil
+	opts := js.Options()
+	timeout := opts.DefaultTimeout
+	if timeout <= 0 {
+		timeout = 5 * time.Second
+	}
+	return &Spool{js: js, store: store, apiPrefix: jetStreamAPIPrefix(opts), apiTimeout: timeout}, nil
+}
+
+// jetStreamAPIPrefix mirrors how nats.go chooses the JetStream API prefix, including a domain
+// configured with NewWithDomain.
+func jetStreamAPIPrefix(opts jetstream.JetStreamOptions) string {
+	if opts.APIPrefix != "" {
+		if strings.HasSuffix(opts.APIPrefix, ".") {
+			return opts.APIPrefix
+		}
+		return opts.APIPrefix + "."
+	}
+	if opts.Domain != "" {
+		return "$JS." + opts.Domain + ".API."
+	}
+	return jetstream.DefaultAPIPrefix
 }
 
 // Object describes a stored message.
@@ -166,7 +194,7 @@ func (s *Spool) info(ctx context.Context, key string) (*jetstream.ObjectInfo, Ob
 	if err := objectkey.ValidateSpoolKey(key); err != nil {
 		return nil, Object{}, fmt.Errorf("spool: %w", err)
 	}
-	info, err := s.store.GetInfo(ctx, key)
+	info, err := s.metadata(ctx, key)
 	if err != nil {
 		if errors.Is(err, jetstream.ErrObjectNotFound) {
 			return nil, Object{}, fmt.Errorf("%w: %s", ErrNotFound, key)
@@ -180,12 +208,83 @@ func (s *Spool) info(ctx context.Context, key string) (*jetstream.ObjectInfo, Ob
 	return info, object, nil
 }
 
+// metadata looks up the object metadata through the stream leader's message-get API. Direct get
+// can be answered by a non-leader replica from its local store; during a large put a lagging
+// follower can report not found for metadata the leader already committed.
+func (s *Spool) metadata(ctx context.Context, key string) (*jetstream.ObjectInfo, error) {
+	if _, ok := ctx.Deadline(); !ok {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, s.apiTimeout)
+		defer cancel()
+	}
+	req, err := json.Marshal(streamMsgGetRequest{LastFor: metadataSubject(key)})
+	if err != nil {
+		return nil, fmt.Errorf("encode metadata request: %w", err)
+	}
+	subject := s.apiPrefix + "STREAM.MSG.GET." + streamName
+	msg, err := s.js.Conn().RequestWithContext(ctx, subject, req)
+	if err != nil {
+		return nil, err
+	}
+	var resp streamMsgGetResponse
+	if err := json.Unmarshal(msg.Data, &resp); err != nil {
+		return nil, fmt.Errorf("decode metadata response: %w", err)
+	}
+	if err := metadataAPIError(resp.Error); err != nil {
+		return nil, err
+	}
+	if resp.Message == nil {
+		return nil, jetstream.ErrInvalidJetStreamResponse
+	}
+	var info jetstream.ObjectInfo
+	if err := json.Unmarshal(resp.Message.Data, &info); err != nil {
+		return nil, jetstream.ErrBadObjectMeta
+	}
+	if info.Deleted {
+		return nil, jetstream.ErrObjectNotFound
+	}
+	info.ModTime = resp.Message.Time
+	return &info, nil
+}
+
+type streamMsgGetRequest struct {
+	LastFor string `json:"last_by_subj"`
+}
+
+type streamMsgGetResponse struct {
+	Error   *jetstream.APIError `json:"error,omitempty"`
+	Message *streamMessage      `json:"message,omitempty"`
+}
+
+type streamMessage struct {
+	Data []byte    `json:"data"`
+	Time time.Time `json:"time"`
+}
+
+func metadataAPIError(apiErr *jetstream.APIError) error {
+	if apiErr == nil {
+		return nil
+	}
+	switch apiErr.ErrorCode {
+	case jetstream.JSErrCodeMessageNotFound:
+		return jetstream.ErrObjectNotFound
+	case jetstream.JSErrCodeStreamNotFound:
+		return jetstream.ErrBucketNotFound
+	default:
+		return apiErr
+	}
+}
+
+func metadataSubject(key string) string {
+	return metadataSubjectPrefix + base64.URLEncoding.EncodeToString([]byte(key))
+}
+
 // readChunks copies the object's chunks to w in order, holding at most readWindow at a time.
 func (s *Spool) readChunks(ctx context.Context, info *jetstream.ObjectInfo, w io.Writer) (int64, error) {
 	if info.Chunks == 0 {
 		return 0, nil
 	}
-	consumer, err := s.js.OrderedConsumer(ctx, "OBJ_"+Bucket, jetstream.OrderedConsumerConfig{
+	consumer, err := s.js.OrderedConsumer(ctx, streamName, jetstream.OrderedConsumerConfig{
 		FilterSubjects: []string{"$O." + Bucket + ".C." + info.NUID},
 	})
 	if err != nil {

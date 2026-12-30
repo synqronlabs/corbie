@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -25,6 +26,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/testcontainers/testcontainers-go"
+	natsmod "github.com/testcontainers/testcontainers-go/modules/nats"
+	"github.com/testcontainers/testcontainers-go/network"
 	"github.com/testcontainers/testcontainers-go/wait"
 
 	"corbie.sh/store/objectkey"
@@ -111,6 +114,113 @@ func TestIntegrationKeysMustBeSpoolKeys(t *testing.T) {
 func TestIntegrationOpenNeverCreatesTheBucket(t *testing.T) {
 	_, err := spool.Open(context.Background(), newJetStream(t))
 	require.ErrorIs(t, err, jetstream.ErrBucketNotFound)
+}
+
+// A reader must find a freshly written large object through any replica of a replicated stream.
+// The reader has no direct-get permission, so the test fails if spool metadata lookup uses the
+// replica-local direct-get path instead of the leader-routed message-get API.
+func TestIntegrationReplicatedMetadataReadFromEveryReplica(t *testing.T) {
+	ctx := t.Context()
+	urls := newReplicatedNATS(t, 3)
+	admin, err := nats.Connect(urls[0], nats.UserInfo("admin", "admin"), nats.Timeout(10*time.Second))
+	require.NoError(t, err)
+	t.Cleanup(admin.Close)
+	js, err := jetstream.New(admin)
+	require.NoError(t, err)
+	require.Eventually(t, func() bool {
+		return spool.CreateBucket(ctx, js, spool.BucketConfig{MaxAge: time.Hour, MaxBytes: 512 * mib, Replicas: 3}) == nil
+	}, 30*time.Second, 200*time.Millisecond, "the replicated spool bucket was not created")
+	stream, err := js.Stream(ctx, "OBJ_SPOOL")
+	require.NoError(t, err)
+	streamInfo, err := stream.Info(ctx)
+	require.NoError(t, err)
+	require.Equal(t, 3, streamInfo.Config.Replicas)
+
+	writer, err := spool.Open(ctx, js)
+	require.NoError(t, err)
+	path, digest := writeMessage(t, 25*mib)
+	key := newKey()
+	put, err := writer.PutFile(ctx, key, path)
+	require.NoError(t, err)
+	assert.Equal(t, int64(25*mib), put.Size)
+	assert.Equal(t, digest, put.SHA256)
+
+	for i, url := range urls {
+		t.Run(fmt.Sprintf("replica-%d", i+1), func(t *testing.T) {
+			nc, err := nats.Connect(url, nats.UserInfo("reader", "reader"), nats.Timeout(10*time.Second))
+			require.NoError(t, err)
+			t.Cleanup(nc.Close)
+			readerJS, err := jetstream.New(nc)
+			require.NoError(t, err)
+			reader, err := spool.Open(ctx, readerJS)
+			require.NoError(t, err)
+
+			object, err := reader.Stat(ctx, key)
+			require.NoError(t, err, "stat metadata through replica %d", i+1)
+			assert.Equal(t, put, object)
+
+			got, err := reader.Get(ctx, key, io.Discard)
+			require.NoError(t, err, "read the object through replica %d", i+1)
+			assert.Equal(t, put, got)
+		})
+	}
+}
+
+func newReplicatedNATS(t *testing.T, nodes int) []string {
+	t.Helper()
+	ctx := t.Context()
+	net, err := network.New(ctx)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = net.Remove(context.Background()) })
+	names := make([]string, nodes)
+	for i := range names {
+		names[i] = fmt.Sprintf("nats-%d", i+1)
+	}
+	urls := make([]string, 0, nodes)
+	for i, name := range names {
+		route := names[(i+1)%nodes]
+		config := fmt.Sprintf(`server_name: %s
+port: 4222
+http_port: 8222
+jetstream {
+  store_dir: /tmp/js
+  max_file_store: 2GB
+}
+cluster {
+  name: nats
+  port: 6222
+  routes: [ nats-route://%s:6222 ]
+}
+authorization {
+  users: [
+    { user: "admin", password: "admin" }
+    { user: "reader", password: "reader", permissions: {
+        publish: { allow: [
+          "$JS.API.STREAM.INFO.OBJ_SPOOL",
+          "$JS.API.STREAM.MSG.GET.OBJ_SPOOL",
+          "$JS.API.CONSUMER.CREATE.OBJ_SPOOL.*.$O.SPOOL.C.>",
+          "$JS.API.CONSUMER.INFO.OBJ_SPOOL.*",
+          "$JS.API.CONSUMER.DELETE.OBJ_SPOOL.*",
+          "$JS.API.CONSUMER.MSG.NEXT.OBJ_SPOOL.*"
+        ] }
+        subscribe: { allow: ["_INBOX.>"] }
+      }
+    }
+  ]
+}
+`, name, route)
+		ctr, err := natsmod.Run(ctx, "nats:2.14.5-alpine",
+			natsmod.WithConfigFile(strings.NewReader(config)),
+			network.WithNetwork([]string{name}, net),
+			testcontainers.WithWaitStrategy(wait.ForLog("Server is ready").WithStartupTimeout(60*time.Second)),
+		)
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = ctr.Terminate(context.Background()) })
+		url, err := ctr.ConnectionString(ctx)
+		require.NoError(t, err)
+		urls = append(urls, url)
+	}
+	return urls
 }
 
 func newKey() string {
