@@ -9,9 +9,9 @@ Each recipe is a complete script. Paste it into a listener's **Routing script** 
 
 ## The script behind the homepage
 
-The routing map on the Corbie homepage runs this script. It archives every message to a compliance bucket first, whatever happens to it next. Then it asks [Jev](https://docs.typesafe.ai/api/system-one), TypeSafe AI's hosted classifier, what kind of mail it is: a scam is blocked, billing is forwarded to the billing team and then dropped (so a copy reaches billing and nothing is delivered to your mailboxes), and technical support — like anything else, including a failed call — is relayed to your mail server.
+The routing map on the Corbie homepage runs this script. It archives every message to a compliance bucket first, whatever happens to it next. Then it asks [Jev](https://docs.typesafe.ai/api/system-one), TypeSafe AI's hosted classifier, what kind of mail it is: a scam is blocked, billing is forwarded to the billing team and then dropped (so a copy reaches billing and nothing is delivered to your mailboxes), and technical support — like anything else, including a failed call, which is logged — is relayed to your mail server.
 
-To run it, create a webhook endpoint `jev` for `https://api.typesafe.ai/v1/systemone`, store your TypeSafe key on it as an [API credential](../webhooks-and-events/webhooks.md#calling-a-third-party-api), and turn on the listener's body access so `mail.body:text()` can send the message text.
+To run it, create a webhook endpoint `jev` for `https://api.typesafe.ai/v1/systemone`, store your TypeSafe key on it as an [API credential](../webhooks-and-events/webhooks.md#calling-a-third-party-api), and turn on the listener's body access so `mail.body:text()` can send the message text. The script pins the versioned model name `jev-1.14` rather than the moving `jev-latest` alias; TypeSafe model names and access are per account, so check `GET /v1/models` with your key and use the exact name it returns.
 
 ```lua
 local deps = {
@@ -32,7 +32,7 @@ function handle(mail, corbie)
     ref = "jev", method = "POST", timeout_ms = 800,
     headers = { ["content-type"] = "application/json" },
     body = corbie.json:encode{
-      model = "jev-latest",
+      model = "jev-1.14",
       state = { subject = mail.message.subject, text = mail.body:text(2048) },
       questions = {
         kind = {
@@ -49,7 +49,14 @@ function handle(mail, corbie)
     },
   }
   local answers = (jev.status == 200 and jev.json and jev.json.answers) or {}
-  local kind = answers.kind and answers.kind.choice or "other"
+  local kind = answers.kind and answers.kind.choice
+  if type(kind) ~= "string" then
+    local why = jev.error
+      or (jev.status ~= 200 and "HTTP " .. tostring(jev.status))
+      or "response missing answers.kind.choice"
+    corbie.log("jev fallback: " .. why .. " (" .. tostring(jev.duration_ms) .. "ms)")
+    kind = "other"
+  end
 
   if kind == "scam" then
     return corbie.drop{ reason = "phishing or scam" }
@@ -62,7 +69,9 @@ function handle(mail, corbie)
 end
 ```
 
-Jev answers with the chosen option, such as `{"answers": {"kind": {"type": "choice", "choice": "billing", "confidence": 0.94}}}`. Anything other than a `200` with an answer (a timeout, an error status, or an unexpected body) leaves the kind as `other`, so mail simply reaches your mail server; return `corbie.defer{}` in that case if you would rather have senders retry. The billing branch still has to finish with a terminal, and `corbie.drop` is the one that delivers nothing after the forward.
+Jev answers with the chosen option, such as `{"answers": {"kind": {"type": "choice", "choice": "billing", "confidence": 0.94}}}`. Anything other than a `200` with an answer (a timeout, an error status, or an unexpected body) leaves the kind as `other` and logs the reason with `corbie.log`, so mail simply reaches your mail server and the fallback is visible in the message's `accepted` event; return `corbie.defer{}` in that case if you would rather have senders retry. The billing branch still has to finish with a terminal, and `corbie.drop` is the one that delivers nothing after the forward.
+
+`corbie.http` accepts `timeout_ms` up to 800 ms; a literal value above 800 is refused when saving, publishing, or simulating, and a computed value is capped at 800 and by the remaining shared 2 s budget for an inbound message's recipients. [TypeSafe's docs](https://docs.typesafe.ai/concepts/system-one) say most Jev calls finish in about 100 ms, but there is no latency guarantee, and long requests or automatic regional routing can take longer. If the classifier does not answer reliably within 800 ms, check the endpoint's latency from your network, send less text in `state`, use a faster endpoint or model, or return `corbie.defer{}` if classification must succeed before delivery. The timeout actually applied is recorded as `timeout_ms` in `http_calls`.
 
 ## Inbound (MTA listeners)
 
@@ -141,7 +150,7 @@ Your `classifier` endpoint runs whatever model you like, typically a fast one th
 
 ### Ask Jev to triage mail
 
-[Jev](https://docs.typesafe.ai/api/system-one) by TypeSafe AI is a hosted model that answers yes/no, multiple-choice, and rubric questions about the content you send it. Create a webhook endpoint `jev` for `https://api.typesafe.ai/v1/systemone`, store your TypeSafe key on it as an [API credential](../webhooks-and-events/webhooks.md#calling-a-third-party-api) (`Authorization: Bearer <key>`), and turn on the listener's body access. One call asks every question:
+[Jev](https://docs.typesafe.ai/api/system-one) by TypeSafe AI is a hosted model that answers yes/no, multiple-choice, and rubric questions about the content you send it. Create a webhook endpoint `jev` for `https://api.typesafe.ai/v1/systemone`, store your TypeSafe key on it as an [API credential](../webhooks-and-events/webhooks.md#calling-a-third-party-api) (`Authorization: Bearer <key>`), and turn on the listener's body access. One call asks every question. The script pins `jev-1.14`; use the exact model name `GET /v1/models` returns for your key.
 
 ```lua
 local deps = {
@@ -155,7 +164,7 @@ function handle(mail, corbie)
     ref = "jev", method = "POST", timeout_ms = 800,
     headers = { ["content-type"] = "application/json" },
     body = corbie.json:encode{
-      model = "jev-latest",
+      model = "jev-1.14",
       state = {
         subject = mail.message.subject,
         from = mail.from.address,
@@ -174,6 +183,12 @@ function handle(mail, corbie)
     },
   }
   local answers = (r.error == nil and r.status == 200 and r.json and r.json.answers) or {}
+  if r.error or r.status ~= 200 or type(answers.phishing) ~= "table" or type(answers.topic) ~= "table" then
+    local why = r.error
+      or (r.status ~= 200 and "HTTP " .. tostring(r.status))
+      or "response missing answers.phishing or answers.topic"
+    corbie.log("jev fallback: " .. why .. " (" .. tostring(r.duration_ms) .. "ms)")
+  end
   local phishing = answers.phishing or {}
   if type(phishing.noul) == "number" and phishing.noul >= 0.9 then
     return corbie.reject{ text = "message rejected by recipient policy", reason = "phishing" }
@@ -188,7 +203,7 @@ function handle(mail, corbie)
 end
 ```
 
-`answers.phishing.noul` is the probability that the answer is yes, and `answers.topic` carries the chosen option with its `confidence`. Any failure (a timeout, an error status, an unreadable reply, or a reply missing either answer) delivers to the inbox, so the classifier never blocks mail. Jev usually answers well inside the 800 ms limit, and a message for several recipients is classified once. The content you put in `state` is sent to TypeSafe, so include only what the questions need.
+`answers.phishing.noul` is the probability that the answer is yes, and `answers.topic` carries the chosen option with its `confidence`. Any failure (a timeout, an error status, an unreadable reply, or a reply missing either answer) delivers to the inbox and logs the reason with `corbie.log`, so the classifier never blocks mail. A message for several recipients is classified once. The content you put in `state` is sent to TypeSafe, so include only what the questions need. `corbie.http` caps `timeout_ms` at 800 ms; if calls do not fit inside it, apply the timeout and model guidance in [the homepage recipe above](#the-script-behind-the-homepage), using `corbie.defer{}` when classification must succeed before delivery.
 
 ### Route aliases with a table
 
