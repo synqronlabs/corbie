@@ -70,7 +70,7 @@ spec:
       nodeSelector: {corbie.sh/role: cluster}
       containers:
         - name: valkey
-          image: valkey/valkey:8.1.8-alpine
+          image: valkey/valkey:8.1.13-alpine
           args: [valkey-server, --appendonly, "yes", --appendfsync, everysec]
           ports: [{name: valkey, containerPort: 6379}]
           startupProbe: {exec: {command: [valkey-cli, ping]}, periodSeconds: 3, failureThreshold: 30}

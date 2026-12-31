@@ -94,7 +94,7 @@ spec:
       serviceAccountName: openbao
       containers:
         - name: openbao
-          image: openbao/openbao:2.7.3
+          image: openbao/openbao:2.7.4
           args: [server, -dev, -dev-root-token-id=root, -dev-listen-address=0.0.0.0:8200]
           env:
             - {name: BAO_LOG_LEVEL, value: info}
@@ -220,7 +220,7 @@ spec:
     spec:
       containers:
         - name: mailpit
-          image: axllent/mailpit:v1.34.1
+          image: axllent/mailpit:v1.35.1
           ports:
             - {name: smtp, containerPort: 1025}
             - {name: http, containerPort: 8025}

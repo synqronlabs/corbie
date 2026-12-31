@@ -28,7 +28,7 @@ spec:
         fsGroup: 65534
       initContainers:
         - name: copy-seed
-          image: busybox:1.37.0
+          image: busybox:1.38.0
           command: [sh, -ec, "cp /seed/agent.nk /run/corbie-edge/agent.nk && chmod 0600 /run/corbie-edge/agent.nk"]
           securityContext:
             allowPrivilegeEscalation: false
