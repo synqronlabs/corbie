@@ -14,11 +14,11 @@ spec:
       restartPolicy: Never
       initContainers:
         - name: wait-for-openbao
-          image: busybox:1.37.0
+          image: busybox:1.38.0
           command: [sh, -ec, "until nc -z openbao 8200; do sleep 2; done"]
       containers:
         - name: bootstrap
-          image: openbao/openbao:2.7.3
+          image: openbao/openbao:2.7.4
           command: [sh, /bootstrap/openbao-bootstrap.sh]
           env:
             - {name: VAULT_ADDR, value: "http://openbao:8200"}

@@ -71,11 +71,11 @@ spec:
       nodeSelector: {corbie.sh/role: cluster}
       initContainers:
         - name: wait-for-etcd
-          image: busybox:1.37.0
+          image: busybox:1.38.0
           command: [sh, -ec, "until nc -z etcd 2379; do sleep 2; done"]
       containers:
         - name: coredns
-          image: coredns/coredns:1.14.3
+          image: coredns/coredns:1.15.0
           args: [-conf, /etc/coredns/Corefile]
           env:
             - {name: COREDNS_ETCD_ENDPOINT, value: "http://etcd:2379"}
@@ -189,7 +189,7 @@ spec:
         fsGroupChangePolicy: OnRootMismatch
       initContainers:
         - name: update-root-trust-anchor
-          image: klutchell/unbound:1.23.1
+          image: klutchell/unbound:v1.26.3
           command: [unbound-anchor]
           args: [-a, /var/unbound/root.key, -v]
           securityContext:
@@ -202,7 +202,7 @@ spec:
             - {name: state, mountPath: /var/unbound}
       containers:
         - name: unbound
-          image: klutchell/unbound:1.23.1
+          image: klutchell/unbound:v1.26.3
           ports:
             - {name: dns-udp, containerPort: 53, protocol: UDP}
             - {name: dns-tcp, containerPort: 53, protocol: TCP}

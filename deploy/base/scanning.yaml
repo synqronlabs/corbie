@@ -15,7 +15,7 @@ spec:
       nodeSelector: {corbie.sh/role: cluster}
       containers:
         - name: clamav
-          image: clamav/clamav-debian:1.5.2
+          image: clamav/clamav-debian:1.5.5
           ports: [{name: clamd, containerPort: 3310}]
           startupProbe: {tcpSocket: {port: clamd}, periodSeconds: 10, failureThreshold: 90}
           readinessProbe: {exec: {command: [clamdscan, --ping, "1"]}, periodSeconds: 15}
@@ -53,11 +53,11 @@ spec:
       nodeSelector: {corbie.sh/role: cluster}
       initContainers:
         - name: wait-for-backends
-          image: busybox:1.37.0
+          image: busybox:1.38.0
           command: [sh, -ec, "until nc -z valkey 6379; do sleep 2; done; until nc -z clamav 3310; do sleep 5; done; until nc -z unbound 53; do sleep 2; done"]
       containers:
         - name: rspamd
-          image: rspamd/rspamd:4.0.1
+          image: rspamd/rspamd:4.3.5
           ports:
             - {name: proxy, containerPort: 11332}
             - {name: normal, containerPort: 11333}

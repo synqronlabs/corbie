@@ -69,7 +69,7 @@ spec:
         # Secrets first, which is what lets the two NATS tiers start, and then it
         # waits for them itself before bootstrapping streams and the mirror.
         - name: wait-for-openbao
-          image: busybox:1.37.0
+          image: busybox:1.38.0
           command: [sh, -ec, "until nc -z openbao 8200; do sleep 2; done"]
       containers:
         - name: nats

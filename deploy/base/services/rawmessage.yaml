@@ -20,7 +20,7 @@ spec:
         runAsGroup: 65534
       initContainers:
         - name: wait-for-dependencies
-          image: busybox:1.37.0
+          image: busybox:1.38.0
           command: [sh, -ec, "until nc -z nats 4222; do sleep 2; done; until nc -z openbao 8200; do sleep 2; done"]
       containers:
         - name: rawmessage

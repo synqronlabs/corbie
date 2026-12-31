@@ -130,7 +130,7 @@ patches:
         path: /spec/template/spec/initContainers/-
         value:
           name: prepare-scratch
-          image: busybox:1.37.0
+          image: busybox:1.38.0
           command: [sh, -ec, "mkdir -p /var/lib/corbie/scratch/accept /var/lib/corbie/scratch/s3"]
           volumeMounts: [{name: scratch, mountPath: /var/lib/corbie/scratch}]
   # Archive names its filtered consumer after the pod. A rolling update would leave the old
