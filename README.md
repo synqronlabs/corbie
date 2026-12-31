@@ -343,7 +343,7 @@ npx skills add corbie.sh --skill corbie-integration
 Then paste this prompt into your agent:
 
 ```text
-Help me set up Corbie for my use case. Use the corbie-integration skill and read docs/README.md first. Ask whether I want to send, receive, or route email and what infrastructure I already have. Recommend the simplest setup and explain the plan before making changes. Use my own accounts and resources, keep secrets out of git, and start with script simulation or local testing. Ask before provisioning, deploying, or sending real email.
+Help me set up Corbie for my use case. Use the corbie-integration skill and read https://corbie.sh/docs/ first. Ask whether I want to send, receive, or route email and what infrastructure I already have. Recommend the simplest setup and explain the plan before making changes. Use my own accounts and resources, keep secrets out of git, and start with script simulation or local testing. Ask before provisioning, deploying, or sending real email.
 ```
 
 </details>
