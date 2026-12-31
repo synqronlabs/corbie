@@ -332,6 +332,23 @@ See [High-Performance SMTP Extensions](docs/concepts/sending-and-receiving/smtp-
 </p>
 
 <details>
+<summary><strong>Ask your agent to integrate Corbie</strong></summary>
+
+Install the Corbie integration skill in Claude Code, Codex, OpenCode, Cursor, or another Agent Skills client:
+
+```sh
+npx skills add corbie.sh --skill corbie-integration
+```
+
+Then paste this prompt into your agent:
+
+```text
+Help me set up Corbie for my use case. Use the corbie-integration skill and read https://corbie.sh/docs/ first. Ask whether I want to send, receive, or route email and what infrastructure I already have. Recommend the simplest setup and explain the plan before making changes. Use my own accounts and resources, keep secrets out of git, and start with script simulation or local testing. Ask before provisioning, deploying, or sending real email.
+```
+
+</details>
+
+<details>
 <summary><strong>Build from source &amp; run locally</strong></summary>
 
 You need the Go toolchain pinned in [`go.mod`](go.mod), `make`, and Docker or Podman for integration tests and images. `make generate` installs the remaining pinned tools it needs:
@@ -345,6 +362,10 @@ make test       # unit tests with the race detector
 `make dev-up` runs the full platform on a local k3d cluster with a simulated outside world for DNS and delivery. See [`deploy/local/README.md`](deploy/local/README.md) for prerequisites and usage, or `make help` for every target.
 
 </details>
+
+<p align="center">
+  <sub><strong>Disclaimer:</strong> Corbie is not intended to be easily self-hosted. The source build and local k3d stack are for development, testing, and contributing; production use is through the hosted service.</sub>
+</p>
 
 <details>
 <summary><strong>Container images &amp; cosign verification</strong></summary>
